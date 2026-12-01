@@ -180,7 +180,7 @@ pub enum LoopMoveReplay {
     Conflicting,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LoopMoveReceipt {
     pub transaction_id: [u8; 16],
     pub event_id: [u8; 16],
@@ -189,6 +189,8 @@ pub struct LoopMoveReceipt {
     pub replayed: bool,
     /// Fresh committed floor consequence only; historical replay has no presentation.
     pub floor_effect: Option<u16>,
+    /// Definition and fluid subtype of a fresh fluid item arriving on ground.
+    pub ground_fluid: Option<(String, u8)>,
     /// Fresh route placement in map coordinates, including the fallback tile.
     pub teleport_landing: Option<(i32, i32, i16)>,
 }
@@ -525,6 +527,7 @@ async fn committed_loop_move(
             operation: row.try_get("operation")?,
             replayed: true,
             floor_effect: None,
+            ground_fluid: None,
             teleport_landing: None,
         })));
     }
@@ -1312,7 +1315,7 @@ async fn apply_loop_move_with_source_policy<C: ItemLoopContent>(
                 COALESCE(game_item_loop_drop_ref(g.corpse_ref), false) AS loop_drop, \
                 i.definition_production_key=$2 AND game_item_loop_map_mint_source(i.item_instance_id) AS fixed_map_cask, \
                 COALESCE(game_item_loop_drop_ref(g.corpse_ref), false) \
-                OR game_item_loop_map_mint_source(i.item_instance_id) OR game_item_action_ground_source(i.item_instance_id) OR game_item_map_harvest_source(i.item_instance_id) OR game_item_plain_corpse_source(i.item_instance_id) AS loop_pickup, \
+                OR game_item_loop_map_mint_source(i.item_instance_id) OR game_item_action_ground_source(i.item_instance_id) OR game_item_map_harvest_source(i.item_instance_id) OR game_item_quest_floor_reward_source(i.item_instance_id) OR game_item_plain_corpse_source(i.item_instance_id) AS loop_pickup, \
                 game_item_loop_native_corpse_source(i.item_instance_id) AS native_corpse, \
                 COALESCE(game_dragged_rat_ground_current(i.item_instance_id,g.world_id,g.channel_id,$3::text::numeric,g.stack_ordinal),false) AS historical_rat_custody \
            FROM game_item_instances i \
@@ -1993,12 +1996,28 @@ async fn apply_loop_move_with_source_policy<C: ItemLoopContent>(
     })
     .execute(&mut **tx)
     .await?;
+    let ground_fluid = if let LoopDestination::Ground(destination) = &request.destination
+        && request.pickup_cell.as_ref() != Some(&destination.spatial_position)
+        && quantity == 1
+    {
+        sqlx::query_scalar::<_, i16>(
+            "SELECT fluid_subtype FROM game_item_fluid_states WHERE item_instance_id=encode($1,'hex')::uuid",
+        )
+        .bind(request.item.as_slice())
+        .fetch_optional(&mut **tx)
+        .await?
+        .and_then(|subtype| u8::try_from(subtype).ok())
+        .map(|subtype| (definition.production_key, subtype))
+    } else {
+        None
+    };
     Ok(LoopMoveReceipt {
         transaction_id,
         event_id,
         operation,
         replayed: false,
         floor_effect: None,
+        ground_fluid,
         teleport_landing,
     })
 }
@@ -2734,7 +2753,7 @@ impl DurabilityRoot {
                         AND (g.spatial_position,g.map_revision,g.content_revision,g.native_room_placement_context) \
                             = ($5,$6,$7,$8) \
                         AND (game_item_loop_drop_ref(g.corpse_ref) \
-                             OR game_item_loop_map_mint_source(i.item_instance_id) OR game_item_action_ground_source(i.item_instance_id) OR game_item_map_harvest_source(i.item_instance_id)) \
+                             OR game_item_loop_map_mint_source(i.item_instance_id) OR game_item_action_ground_source(i.item_instance_id) OR game_item_map_harvest_source(i.item_instance_id) OR game_item_quest_floor_reward_source(i.item_instance_id)) \
                       FOR SHARE OF i, target",
                 )
                 .bind(root.as_slice()).bind(world.as_bytes().as_slice())
@@ -2853,7 +2872,7 @@ impl DurabilityRoot {
                           WHERE g.world_id = encode($1,'hex')::uuid \
                             AND g.scope_kind=$4 AND g.channel_id IS NOT DISTINCT FROM encode($2,'hex')::uuid AND g.instance_id IS NOT DISTINCT FROM encode($5,'hex')::uuid AND i.lifecycle = 1 \
                             AND (ef.transaction_id IS NOT NULL OR cr.item_instance_id IS NOT NULL OR game_item_loop_drop_ref(g.corpse_ref) \
-                                 OR game_item_loop_map_mint_source(i.item_instance_id) OR game_item_action_ground_source(i.item_instance_id) OR game_item_map_harvest_source(i.item_instance_id) OR game_item_plain_corpse_source(i.item_instance_id) \
+                                 OR game_item_loop_map_mint_source(i.item_instance_id) OR game_item_action_ground_source(i.item_instance_id) OR game_item_map_harvest_source(i.item_instance_id) OR game_item_quest_floor_reward_source(i.item_instance_id) OR game_item_plain_corpse_source(i.item_instance_id) \
                                  OR sa.transaction_id IS NOT NULL \
                                  OR (fl.transaction_id IS NOT NULL AND (fl.expires_at_unix_ms IS NOT NULL OR fc.item_instance_id IS NOT NULL OR (fl.definition_production_key='oteryn:item.tibia.i2126' AND (fl.definition_family,fl.definition_production_key,fl.definition_revision)=(i.definition_family,i.definition_production_key,i.definition_revision_ref))))) \
                           ORDER BY g.stack_ordinal, i.item_instance_id \

@@ -33,6 +33,12 @@
       "keys": []
     },
     {
+      "path": "content/quests/world-callbacks/batch3-a-monk-shrine-reset.json",
+      "keys": [
+        "oteryn:quest-callback/the-way-of-the-monk-shrine-reset"
+      ]
+    },
+    {
       "path": "content/quests/world-callbacks/batch3-a-the_cursed_crystal.json",
       "keys": []
     },

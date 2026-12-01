@@ -474,6 +474,49 @@ fn m49_arrival_spawn_rolls_back_when_the_world_readset_fence_fails() -> TestResu
 }
 
 #[test]
+fn linked_encounter_health_applies_every_hit_once_and_does_not_touch_other_actors() -> TestResult {
+    let mut runtime = runtime(1)?;
+    let mut at = MovementLocalPosition {
+        x: 330,
+        y: 330,
+        floor: 7,
+    };
+    let key = "creature:rat";
+    let a = checked(runtime.admit_encounter_actor(key, 20, at))?;
+    at.x += 1;
+    let b = checked(runtime.admit_encounter_actor(key, 20, at))?;
+    at.x += 1;
+    let outside = checked(runtime.admit_encounter_actor(key, 20, at))?;
+    assert!(runtime.link_encounter_health(&[a, a]).is_err());
+    checked(runtime.link_encounter_health(&[a, b]))?;
+    let hit = OwnerDamageCommand {
+        target: key.as_bytes(),
+        occurrence: b"linked-one",
+        binding: b"linked-one\0damage",
+        damage: 7,
+    };
+    assert!(checked(runtime.borrow_exact_actor_commit().commit_damage(a, hit))?.applied);
+    assert!(!checked(runtime.borrow_exact_actor_commit().commit_damage(a, hit))?.applied);
+    assert_eq!(runtime.live_creature_health(a), Some(13));
+    assert_eq!(runtime.live_creature_health(b), Some(13));
+    assert_eq!(runtime.live_creature_health(outside), Some(20));
+    let lethal = checked(runtime.borrow_exact_actor_commit().commit_damage(
+        b,
+        OwnerDamageCommand {
+            target: key.as_bytes(),
+            occurrence: b"linked-two",
+            binding: b"linked-two\0damage",
+            damage: 13,
+        },
+    ))?;
+    assert_eq!(lethal.health_after, 0);
+    assert_eq!(runtime.live_creature_health(a), None);
+    assert_eq!(runtime.live_creature_health(b), None);
+    assert_eq!(runtime.live_creature_health(outside), Some(20));
+    Ok(())
+}
+
+#[test]
 fn ward_waves_exact_damage_floor_and_nearby_hits_survive_replay() -> TestResult {
     let mut runtime = runtime(1)?;
     let target = checked(runtime.admit_encounter_actor("creature:rat", 20, position(111)))?;

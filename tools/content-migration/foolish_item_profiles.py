@@ -1,0 +1,71 @@
+"""Capture and admit the missing portable items used by Bozo's programme."""
+import argparse
+from copy import deepcopy
+import hashlib
+import json
+from pathlib import Path
+import sys
+
+ROOT = Path(__file__).resolve().parents[2]
+DIRECTORY = "tools/content-schema/native-gameplay"
+PACKET = DIRECTORY + "/foolish-item-profiles.json"
+IDS = {102, 107, 113, 117, 118, 119, 121, 124, 125, 127, 128, 129, 130, 141, 142, 143, 144, 895, 3468, 9149}
+XML = "8a4a526c6e45b5a282679334eb1e1e25a5b72af13aa92c8a0d409755ebdbc509"
+APPEARANCES = "aa44a154f30c7ed59acc25f246286396e4043851ef0b54ef3cf3951e46d1ce50"
+
+
+def capture(xml_path, appearances_path):
+    sys.path.insert(0, str(ROOT / DIRECTORY))
+    import build_source_item_profiles as source
+    from import_cyclopedia_global import apply_profile_weights
+
+    xml = xml_path.read_bytes()
+    appearances = appearances_path.read_bytes()
+    if hashlib.sha256(xml).hexdigest() != XML or hashlib.sha256(appearances).hexdigest() != APPEARANCES:
+        raise ValueError("What a Foolish Quest item source digest")
+    nodes = source.xml_index(xml)
+    objects = source.engine_items.load_appearance_objects(appearances)
+    facts = {row["server_item_id"]: row for row in source.policies(appearances, xml, IDS)}
+    bindings = source.binding_index(source.BINDINGS.read_bytes())
+    records = [
+        source.profile(number, nodes[number], objects[number], facts[number], bindings, None)
+        for number in sorted(IDS)
+    ]
+    bound = source.bind_profiles(
+        dict(schema="OTERYN_NATIVE_ITEM_PROFILES/v1", records=records), bindings, IDS
+    )
+    apply_profile_weights(bound["records"], ROOT)
+    packet = dict(schema="OTERYN_FOOLISH_ITEM_PROFILES/v1", crystal_xml_sha256=XML,
+                  canary_appearances_sha256=APPEARANCES, records=bound["records"])
+    (ROOT / PACKET).write_text(json.dumps(packet, indent=2, sort_keys=True) + "\n")
+
+
+def admit(root, items, order):
+    from srx1_profile_updates import compact_item_record
+
+    packet = json.loads((root / PACKET).read_bytes())
+    records = packet["records"]
+    keys = {f"oteryn:item.tibia.i{i}" for i in IDS}
+    if (packet["schema"] != "OTERYN_FOOLISH_ITEM_PROFILES/v1"
+            or packet["crystal_xml_sha256"] != XML
+            or packet["canary_appearances_sha256"] != APPEARANCES
+            or len(records) != len(keys)
+            or {row["production_definition"]["production_key"] for row in records} != keys):
+        raise ValueError("What a Foolish Quest item admission packet")
+    existing = {row["production_definition"]["production_key"]: row for row in items["records"]}
+    for row in records:
+        key = row["production_definition"]["production_key"]
+        if key in existing and compact_item_record(deepcopy(row)) != compact_item_record(
+            deepcopy(existing[key])
+        ):
+            raise ValueError("Conflicting existing item profile " + key)
+        existing[key] = row
+    items["records"] = sorted(existing.values(), key=order)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("crystal_xml", type=Path)
+    parser.add_argument("canary_appearances", type=Path)
+    args = parser.parse_args()
+    capture(args.crystal_xml, args.canary_appearances)

@@ -8,6 +8,7 @@ use oteryn_gameplay_entities::carrier::encounter_access::{
     EncounterDefenders, StagedQuestEncounter,
 };
 use oteryn_gameplay_entities::content_adapters::NativeGameplayRuntimeExt;
+use oteryn_gameplay_quests::quest::world_callbacks::ActorRelativeSpawn;
 use oteryn_gameplay_quests::quest::world_callbacks::{ClearedEncounterWave, EncounterDeployment};
 
 struct PreparedPhase {
@@ -105,6 +106,66 @@ impl EncounterVisit {
 }
 
 impl ComposedFreshAdmission<'_, '_, '_> {
+    pub(super) fn spawn_relative_quest_creature(
+        &self,
+        runtime: &mut ChannelRuntimeV1,
+        map: &BundleMap,
+        actor: ExactActorRef,
+        spawn: &ActorRelativeSpawn,
+    ) {
+        let Some(at) = runtime
+            .read_actor_position(actor)
+            .ok()
+            .and_then(|p| native(p.position()))
+        else {
+            return;
+        };
+        let Some(position) = spawn.resolve(Position {
+            x: at.x,
+            y: at.y,
+            floor: at.floor,
+        }) else {
+            return;
+        };
+        let at = local(position);
+        if !self.quest_spawn_cell_available(runtime, map, position) {
+            return;
+        }
+        if let Ok(policy) = runtime.companion_policy(&spawn.creature) {
+            // An occupied or unavailable destination consumes the single attempt.
+            let _ = runtime.commit_quest_creature_spawn(&[(
+                &spawn.creature,
+                policy.maximum_health,
+                at,
+            )]);
+        }
+    }
+
+    pub(super) fn quest_spawn_cell_available(
+        &self,
+        runtime: &ChannelRuntimeV1,
+        map: &BundleMap,
+        position: Position,
+    ) -> bool {
+        let at = local(position);
+        self.movement_cells.index().lookup(
+            self.movement_cells.scope(),
+            LogicalCell {
+                x: at.x,
+                y: at.y,
+                z: i32::from(at.floor),
+            },
+        ) == Ok(CollisionClass::Walkable)
+            && !map
+                .facts
+                .quest_callback_blocked(map.overlay.base(), tile(position), false)
+            && runtime.positioned_melee_census().is_ok_and(|census| {
+                census
+                    .iter()
+                    .all(|(_, position, _)| position.position() != at)
+            })
+    }
+
     pub(super) fn has_encounter_victory(
         &self,
         runtime: &ChannelRuntimeV1,
@@ -1130,6 +1191,39 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if !participants.contains(&(actor, session)) {
             return UseDisposition::Rejected;
         }
+        if encounter.phase == Some(oteryn_gameplay_quests::quest::world_callbacks::EncounterPhase::SecretLibrary)
+            && !self.states.quest_sessions.lock().is_ok_and(|sessions| {
+                players.iter().all(|(_, session, _)| {
+                    sessions.get(session).and_then(|state| state.copy.as_ref()).is_some_and(|copy| {
+                        let tracks = copy.tracks();
+                        if callback.key.ends_with("/oberon") {
+                            return tracks.get("oteryn:quest-progress/quest/u11_80/the_secret_library/falcon_bastion/killing_bosses")
+                                .is_some_and(|&value| value >= 5)
+                                || tracks.get("oteryn:quest-progress/chosen/secret-library/stage").is_some_and(|&value| value >= 7);
+                        }
+                        let open = tracks.get("oteryn:quest-progress/quest/u11_80/the_secret_library/library/monument_open") == Some(&1)
+                            || tracks.get("oteryn:quest-progress/chosen/secret-library/access") == Some(&1);
+                        open && (!callback.key.ends_with("/finale") || [
+                            "oteryn:quest-progress/quest/u11_80/the_secret_library/library/ghulosh_defeated",
+                            "oteryn:quest-progress/quest/u11_80/the_secret_library/library/gorzindel_defeated",
+                            "oteryn:quest-progress/quest/u11_80/the_secret_library/library/lokathmor_defeated",
+                            "oteryn:quest-progress/quest/u11_80/the_secret_library/library/mazzinor_defeated",
+                        ].iter().all(|key| tracks.get(*key) == Some(&1)))
+                    })
+                })
+            })
+        {
+            return UseDisposition::Rejected;
+        }
+        if encounter.skirmish.is_some()
+            && encounter.players.first().is_none_or(|first| {
+                !players.iter().any(|(who, s, at)| {
+                    *who == actor && *s == session && at.position() == local(first.from)
+                })
+            })
+        {
+            return UseDisposition::Rejected;
+        }
         let sequence_participants = if let Some(sequence) = &encounter.sequence {
             if self
                 .active_generation
@@ -1175,23 +1269,33 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             None
         };
         let mut monsters = Vec::new();
+        let source_forces_spawn = matches!(
+            &encounter.phase,
+            Some(oteryn_gameplay_quests::quest::world_callbacks::EncounterPhase::Rebirth(_))
+        );
         for (index, monster) in encounter.monsters.iter().enumerate() {
             let at = local(monster.position);
-            if self.movement_cells.index().lookup(
-                self.movement_cells.scope(),
-                LogicalCell {
-                    x: at.x,
-                    y: at.y,
-                    z: i32::from(at.floor),
-                },
-            ) != Ok(CollisionClass::Walkable)
-                || map.facts.quest_callback_blocked(
-                    map.overlay.base(),
-                    tile(monster.position),
-                    false,
-                )
-                || census.iter().any(|(_, pos, _)| pos.position() == at)
-            {
+            let spawn_cell = tile(monster.position);
+            let admissible = if source_forces_spawn {
+                map.overlay
+                    .base()
+                    .tile(spawn_cell.x, spawn_cell.y, spawn_cell.floor)
+                    .is_some()
+                    && !map.facts.house_tile(spawn_cell)
+            } else {
+                self.movement_cells.index().lookup(
+                    self.movement_cells.scope(),
+                    LogicalCell {
+                        x: at.x,
+                        y: at.y,
+                        z: i32::from(at.floor),
+                    },
+                ) == Ok(CollisionClass::Walkable)
+                    && !map
+                        .facts
+                        .quest_callback_blocked(map.overlay.base(), spawn_cell, false)
+            };
+            if !admissible || census.iter().any(|(_, pos, _)| pos.position() == at) {
                 return UseDisposition::Occupied;
             }
             let Ok(policy) = runtime.companion_policy(&monster.creature) else {

@@ -258,7 +258,7 @@ pub(super) fn valid_scene(callback: &Callback, scene: &SceneEdits) -> bool {
                         .iter()
                         .all(|edit| edit.remove.is_none() && edit.destination.is_none())
             }
-            Trigger::Use => false,
+            Trigger::Use | Trigger::AddItem | Trigger::RemoveItem => false,
         };
     let pads = &scene.player_pads;
     let pads_valid = pads.is_empty()

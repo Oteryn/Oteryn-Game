@@ -1248,6 +1248,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             } = intent
         {
             let _ = runtime.open_protected_boss(actor, session, text, now.get());
+            if !states.is_dead(actor) {
+                states
+                    .encounter_phases
+                    .answer_oberon(&mut runtime, actor, session, text);
+            }
         }
         result
     }

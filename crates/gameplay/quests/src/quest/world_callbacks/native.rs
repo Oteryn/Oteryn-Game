@@ -19,6 +19,13 @@ pub(super) fn valid_native_callback(callback: &Callback, rule: NativeRule) -> bo
             &crate::quest::barbarian_mead::RANGES,
             crate::quest::barbarian_mead::SOURCE,
         ),
+        NativeRule::SeaSerpentTelescope => (
+            Trigger::Use,
+            (31942, 31045, -2),
+            None,
+            &crate::quest::sea_serpent::RANGES,
+            crate::quest::sea_serpent::SOURCE,
+        ),
         NativeRule::CultsSymbol { symbol } => {
             let Some(position) = cults::SYMBOL_POSITIONS.get(usize::from(symbol)).copied() else {
                 return false;
@@ -54,11 +61,12 @@ pub(super) fn valid_native_callback(callback: &Callback, rule: NativeRule) -> bo
         && callback.selector.native
             == match rule {
                 NativeRule::BarbarianMead => Some(crate::quest::barbarian_mead::NATIVE),
+                NativeRule::SeaSerpentTelescope => Some(crate::quest::sea_serpent::TELESCOPE),
                 _ => None,
             }
         && callback.trigger == trigger
         && callback.selector.position
-            == Some(Position {
+            == (rule != NativeRule::SeaSerpentTelescope).then_some(Position {
                 x: position.0,
                 y: position.1,
                 floor: position.2,
@@ -93,6 +101,7 @@ pub(super) fn valid_native_callback(callback: &Callback, rule: NativeRule) -> bo
             .any(|reference| reference.starts_with(source))
         && !callback.completes
         && callback.requirements.is_none()
+        && callback.admission.is_none()
         && callback.effects.outfit_reward.is_none()
         && callback.lever.is_none()
         && !callback.reversible
@@ -116,6 +125,26 @@ pub(super) fn valid_native_callback(callback: &Callback, rule: NativeRule) -> bo
 }
 
 impl Callback {
+    /// A native outcome may project a single source-authored effect from its receipt.
+    pub fn committed_effect(&self, changes: &[QuestTrackChange]) -> Option<super::CallbackEffect> {
+        if self.native_rule == Some(NativeRule::SeaSerpentTelescope)
+            && changes.iter().any(|change| {
+                change.track == crate::quest::sea_serpent::TRACKS[4] && change.after > change.before
+            })
+        {
+            // Crystal actions_bait.lua:73, CONST_ME_WATERCREATURE.
+            return Some(super::CallbackEffect {
+                position: Position {
+                    x: 31933,
+                    y: 31037,
+                    floor: -7,
+                },
+                effect: 34,
+            });
+        }
+        None
+    }
+
     /// Presentation follows a newly committed receipt. Replayed receipts do not
     /// repeat success text; the dispatch owner supplies that distinction.
     pub fn committed_message<'a>(&'a self, changes: &[QuestTrackChange]) -> Option<&'a str> {
@@ -125,6 +154,7 @@ impl Callback {
             return Some(&clock.empty_message);
         }
         match self.native_rule {
+            Some(NativeRule::SeaSerpentTelescope) => crate::quest::sea_serpent::message(changes),
             Some(NativeRule::BarbarianMead) => crate::quest::barbarian_mead::message(changes),
             // Crystal actions_cult_symbol.lua:43-47. Mission-only repair is silent.
             Some(NativeRule::CultsSymbol { .. }) => {

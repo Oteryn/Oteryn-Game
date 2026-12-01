@@ -219,7 +219,7 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
             if !agony
                 && (crate::gameplay_transport::paced_movement::underwater_drown::is_environment_drown(
                     &tick.provenance,
-                ) || crate::gameplay_transport::encounter_phases::is_curse(&tick.provenance))
+                ) || crate::gameplay_transport::encounter_phases::is_curse(&tick.provenance) || crate::gameplay_transport::quest_tool_use::corpse_transform::is_corpse_damage(&tick.provenance))
             {
                 next = crate::spell::actor_conditions::stage_typed_hit_in_world(
                     runtime, actor, &next, amount, hit_kind, now_us,

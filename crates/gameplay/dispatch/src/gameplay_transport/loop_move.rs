@@ -305,6 +305,12 @@ pub struct LoopGroundOverlay {
 }
 
 impl LoopGroundOverlay {
+    pub(super) fn appearance(&self, item: [u8; 16]) -> Option<u32> {
+        self.facts
+            .get(&item)
+            .map(|entry| u32::from(entry.appearance_id))
+    }
+
     fn build_with_native(
         base: Arc<WorldBase>,
         scope: crate::foundation::RuntimeScopeRefV1,
@@ -1512,6 +1518,19 @@ pub(super) async fn move_loop_item_with_house_capacity(
         map.facts
             .emit_movement_effect(TilePos { x, y, floor }, effect);
     }
+    if let Ok(Ok(receipt)) = &committed
+        && !receipt.replayed
+        && let Some((item, subtype)) = &receipt.ground_fluid
+        && let LoopTarget::Ground(to) = request.target
+        && let Some(map) = admission.bundle_map()
+        && let (Ok(x), Ok(y), Ok(floor)) = (
+            u16::try_from(to.x),
+            u16::try_from(to.y),
+            i8::try_from(to.floor),
+        )
+    {
+        admission.publish_quest_ground_add(map, TilePos { x, y, floor }, Some(item), *subtype);
+    }
     // Publish the tile-order event while the same Channel lane still excludes
     // observers. Even pickup + re-drop between two view polls must append the item.
     let ground_position = match (request.target, &committed) {
@@ -1531,7 +1550,7 @@ pub(super) async fn move_loop_item_with_house_capacity(
             .committed_move(request.item, ground_position);
     }
     if rat_corpse
-        && matches!(committed, Ok(Ok(receipt)) if !receipt.replayed)
+        && matches!(&committed, Ok(Ok(receipt)) if !receipt.replayed)
         && let Some(to) = ground_position
         && let Some(floor) = to.floor.checked_neg()
     {

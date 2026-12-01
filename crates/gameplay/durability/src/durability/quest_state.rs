@@ -63,6 +63,7 @@ use crate::domain::progression::FiniteProgressionPolicy;
 use crate::domain::{CharacterId, CharacterRevision};
 use crate::foundation::{CommandId, CommandRef, GameSessionId, RuntimeScopeRefV1};
 
+mod competitive_trial;
 mod counter_alias;
 pub mod escort;
 mod map_marks;
@@ -748,7 +749,7 @@ pub(super) fn report_refused_experience(
     }
 }
 
-mod authored_admission;
+pub(super) mod authored_admission;
 /// Insert the quest XP obligation of a committing transition: a fresh UUIDv7 occurrence (the
 /// transaction's statement time and database randomness), the amount and the quest's pin.
 pub(super) mod capacity;
@@ -763,7 +764,7 @@ pub mod native_doors;
 pub mod kill_objectives;
 pub mod carlos_trade;
 pub(super) mod committed_actions;
-mod persist;
+pub(super) mod persist;
 mod planegazer_finale;
 pub mod native_kills;
 pub(crate) mod native_observation;
@@ -780,7 +781,7 @@ pub mod soul_war;
 pub mod source_deaths;
 pub mod soul_war_source;
 mod step_in_reuse;
-mod storage;
+pub(super) mod storage;
 mod task_board_use;
 mod terrain_use;
 pub use terrain_use::TerrainUseObservation;

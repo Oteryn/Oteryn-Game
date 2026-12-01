@@ -968,7 +968,16 @@ class ForgottenProgramme(unittest.TestCase):
         import questpc7_forgotten_programme as f
 
         worlds, objectives, rewards = f.build(q.ROOT, q.donor_inputs(), q.PIN)
-        self.assertEqual(len(worlds), 11)
+        self.assertEqual(len(worlds), 15)
+        gate, = f.shared_deaths()
+        callbacks = {row["key"]: row for row in worlds}
+        self.assertTrue(all(callbacks[key]["lever"] for key in gate["mechanisms"]))
+        self.assertEqual(callbacks[gate["entry"]]["selector"]["position"], gate["portal"])
+        encounter = callbacks[f.PREFIX + "lloyd-lever"]["effects"]["encounter"]
+        phase = encounter["phase"]["rebirth"]
+        self.assertEqual(phase["boss"], encounter["monsters"][0]["creature"])
+        self.assertIsNone(callbacks[gate["entry"]]["requirements"])
+        self.assertEqual(len(phase["dormant_forms"]), len(encounter["monsters"]) - 1)
         self.assertEqual(
             [r["creature"] for r in objectives],
             [
@@ -1006,7 +1015,7 @@ class ForgottenProgramme(unittest.TestCase):
         self.assertTrue(
             all(
                 r["requirements"] == {"min_level": 0, "premium": True, "completed_quests": []}
-                for r in worlds + rewards
+                for r in worlds + rewards if r["key"] != gate["entry"]
             )
         )
 

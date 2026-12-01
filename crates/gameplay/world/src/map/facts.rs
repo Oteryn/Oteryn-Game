@@ -55,7 +55,8 @@ use quest_callbacks::CallbackStates;
 pub use quest_callbacks::{
     ArenaPillarProjection, CapturedMovementItem, ElementalArrivalReservation, PreparedSceneClose,
     PreparedTimedPlacement, PreparedTimedScene, QuestCallbackProjection, QuestMapItemMove,
-    QuestSceneMutation, QuestTimedPassage, RafzaneElevator, SourceBossLeverProjection,
+    QuestPortalStep, QuestSceneMutation, QuestTimedPassage, RafzaneElevator,
+    SourceBossLeverProjection, TemporaryQuestPortal,
 };
 
 type RotationStates = BTreeMap<u64, (u64, EntryFacts)>;
@@ -427,21 +428,23 @@ impl BundleFacts {
         // 4851 and 4996: Banuta monument and broken amphora after Snake Destroyer strikes.
         // 7252: painted baby seal (Crystal actions_paint.lua:27), absent from the base palette.
         // 7845: the lava created by Crystal Brotherhood lever 3047.
+        // 10840: Forgotten Knowledge portal after both Replica death counters fill.
         // 7872: the temporary Thieves Guild Cathedral wall note.
         // 9043: the seasonal Lightbringer's Basin.
         // 13842: W05b Thawing ice flower (Crystal thawing.lua:1).
         // 17678 and 17680: Rafzan's smashed trunk and sign, restored by timer.
+        // 50244: the lit mainland Monk shrine (Crystal actions_mainland_shrines.lua).
         let light_period_items =
             oteryn_gameplay_quests::quest::world_callbacks::light_period::shared_items()
                 .map_err(|error| LoadError::Bundle(oteryn_world_bundle::Error::Format(error)))?;
         let mut movement_solidities = BTreeMap::new();
-        let movement_definitions: BTreeMap<_, _> = [
+        let mut movement_definitions: BTreeMap<_, _> = [
             188, 430, 435, 1025, 1772, 1841, 1949, 2184, 3145, 3146, 3514, 3682, 4851, 4996, 5022,
             5658, 5687, 5858, 6389, 6473, 6474, 7181, 7252, 7845, 7872, 8524, 9043, 9125, 9126,
-            9929, 9933, 9934, 9935, 9936, 9937, 9938, 9939, 10186, 10187, 12187, 12189, 12369,
-            12506, 12511, 13842, 13843, 13976, 14018, 14020, 14053, 14055, 14064, 14074, 14076,
-            14077, 14163, 14164, 14255, 17678, 17680, 17939, 21804, 21805, 21812, 22059, 22074,
-            26077, 26087, 26100, 39949, 42075, 49362,
+            9929, 9933, 9934, 9935, 9936, 9937, 9938, 9939, 10186, 10187, 10840, 12187, 12189,
+            12369, 12506, 12511, 13842, 13843, 13976, 14018, 14020, 14053, 14055, 14064, 14074,
+            14076, 14077, 14163, 14164, 14255, 17678, 17680, 17939, 21804, 21805, 21812, 22059,
+            22074, 26077, 26087, 26100, 39949, 42075, 49362, 50244,
         ]
         .into_iter()
         .chain(6594..=6608)
@@ -465,10 +468,38 @@ impl BundleFacts {
             ))
         })
         .collect();
-        let movement_blocks = movement_definitions
+        let mut movement_blocks: BTreeMap<_, _> = movement_definitions
             .keys()
             .filter_map(|id| Some((*id, item(&format!("oteryn:item.tibia.i{id}"))?.solid?)))
             .collect();
+        // These source-backed appearances have no base placements or movable Item policy.
+        const CHYLLFROEST_APPEARANCES: &str = include_str!(
+            "../../../../../content/quests/world-callbacks/tinder-box-appearances.json"
+        );
+        if let Ok(replacements) =
+            serde_json::from_str::<Vec<(u16, bool, bool)>>(CHYLLFROEST_APPEARANCES)
+        {
+            for (appearance, solid, blocks_projectile) in replacements {
+                let Some(definition) = item(&format!("oteryn:item.tibia.i{appearance}")) else {
+                    continue;
+                };
+                movement_definitions.insert(
+                    appearance,
+                    EntryFacts {
+                        definition: MapDefinition::Item(definition.reference),
+                        terrain_kind: None,
+                        appearance_id: appearance,
+                        blocks_projectile,
+                        pickupable: false,
+                        bound: false,
+                        count: 1,
+                        sub_type: 0,
+                    },
+                );
+                movement_blocks.insert(appearance, solid);
+                movement_solidities.insert(appearance, solid);
+            }
+        }
         Ok(Self {
             palette,
             movement_definitions,
@@ -1082,10 +1113,14 @@ impl BundleFacts {
         self.placements.get(found)?.1.attrs.depot
     }
 
-    /// Current source action id of a named base placement, including a canonical
-    /// callback transform. The original value comes from the admitted bundle.
+    /// Current action id of authored scenery, including callback changes and
+    /// relocations. The original value comes from the admitted bundle.
     pub fn action_at(&self, key: u64) -> Option<u16> {
         let state = self.callbacks.lock().ok()?;
+        self.scenery_action(&state, key)
+    }
+
+    fn scenery_action(&self, state: &CallbackStates, key: u64) -> Option<u16> {
         if let Some(action) = state.actions.get(&key) {
             return *action;
         }

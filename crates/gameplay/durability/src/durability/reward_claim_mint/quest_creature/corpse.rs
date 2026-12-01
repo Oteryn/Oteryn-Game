@@ -65,6 +65,7 @@ impl<'runtime> QuestCreatureUseProof<'runtime> {
             key: Some(callback.creature_target.clone()?),
             self_target: None, target: Target::FreshCorpse,
             intent: intent.clone(),
+            corpse_outcome: Default::default(),
             corpse: Some(CorpseUse {
                 actor: CorpseActorSnapshot::read_current(runtime, actor, fence)?,
                 operand,

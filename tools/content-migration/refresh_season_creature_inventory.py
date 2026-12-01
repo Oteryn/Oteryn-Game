@@ -334,7 +334,8 @@ def generated(root):
     if outputs[raid_catalogue.INDEX] != (root / raid_catalogue.INDEX).read_bytes():
         raise ValueError("Regenerate the source-qualified raid index first")
     raids = json.loads(outputs[raid_catalogue.CATALOGUE])["records"]
-    active = sum(row["active"] for row in raids)
+    active_keys = {row["key"] for row in raids if row["active"]}
+    active = len(active_keys)
     held = raid_catalogue.GLOBAL_RAID_HOLDS.keys() | raid_catalogue.HALLOWEEN.keys()
     inactive = {row["key"] for row in raids if not row["active"]}
     backpack_raid = [row for row in raids if row["key"] == "raid:venore.orcsambackpack"]

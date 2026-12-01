@@ -1,7 +1,11 @@
 //! Reuse the quest writer's already locked authoritative progression sample.
 use oteryn_gameplay_quests::quest::{QuestStateCatalogue, QuestTransition};
 
-pub(super) fn permits_level(catalogue: &QuestStateCatalogue, quest: &str, level: i64) -> bool {
+pub(in super::super) fn permits_level(
+    catalogue: &QuestStateCatalogue,
+    quest: &str,
+    level: i64,
+) -> bool {
     catalogue
         .authored_bindings()
         .and_then(|bindings| {
@@ -14,7 +18,7 @@ pub(super) fn permits_level(catalogue: &QuestStateCatalogue, quest: &str, level:
         .is_none_or(|admission| level >= i64::from(admission.minimum_level))
 }
 
-pub(super) fn requires_premium(
+pub(in super::super) fn requires_premium(
     catalogue: &QuestStateCatalogue,
     transition: &QuestTransition,
     npc_reward: bool,
@@ -37,12 +41,18 @@ pub(super) fn requires_premium(
         .iter()
         .find(|binding| binding.quest == transition.quest)
         .and_then(|binding| binding.admission.as_ref())
-        .is_some_and(|admission| admission.premium)
+        .is_some_and(|admission| {
+            admission.premium
+                && admission
+                    .premium_at
+                    .as_deref()
+                    .is_none_or(|key| key == transition.key)
+        })
 }
 
 /// The Character root lock serializes prerequisite changes by the same owner.
 /// This reads completed state and never creates or modifies the other quest.
-pub(super) async fn prerequisites_hold(
+pub(in super::super) async fn prerequisites_hold(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     character: &[u8],
     catalogue: &QuestStateCatalogue,

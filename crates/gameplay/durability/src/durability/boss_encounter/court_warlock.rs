@@ -15,6 +15,7 @@ use sqlx::{Postgres, Transaction};
 #[derive(Clone, Copy)]
 pub enum SourceBossLever {
     CourtWarlock,
+    Drume,
     Cradle,
     Arbaziloth,
     FacelessBane,
@@ -42,6 +43,7 @@ impl SourceBossLever {
     pub fn boss_key(self) -> &'static str {
         match self {
             Self::CourtWarlock => source::BOSS,
+            Self::Drume => "oteryn:boss.drume",
             Self::Cradle => oteryn_gameplay_quests::quest::world_callbacks::cradle::BOSS,
             Self::Arbaziloth => "oteryn:boss.arbaziloth",
             Self::FacelessBane => "oteryn:boss.faceless_bane",
@@ -159,13 +161,24 @@ impl DurabilityRoot {
             }
 
             for fence in &party {
-                if matches!(lever, SourceBossLever::CourtWarlock) {
+                let quest_gate = match lever {
+                    SourceBossLever::CourtWarlock => Some((source::QUEST, source::TRACK, 11)),
+                    SourceBossLever::Drume => {
+                        use oteryn_gameplay_quests::quest::hero_of_bounac as lion;
+                        Some((lion::QUEST, lion::MISSION, 4))
+                    }
+                    SourceBossLever::Arbaziloth | SourceBossLever::Cradle
+                    | SourceBossLever::FacelessBane | SourceBossLever::NightmareBeast
+                    | SourceBossLever::DreadMaiden | SourceBossLever::FearFeaster
+                    | SourceBossLever::PaleWorm | SourceBossLever::Unwelcome => None,
+                };
+                if let Some((quest, track, minimum)) = quest_gate {
                     let stage: Option<i64> = sqlx::query_scalar(
                         "SELECT value FROM game_character_quest_tracks
                           WHERE character_id=encode($1,'hex')::uuid AND quest_key=$2 AND track_key=$3",
-                    ).bind(fence.character_id.as_bytes().as_slice()).bind(source::QUEST)
-                        .bind(source::TRACK).fetch_optional(&mut *tx).await?;
-                    if stage.is_none_or(|stage| stage < 11) {
+                    ).bind(fence.character_id.as_bytes().as_slice()).bind(quest)
+                        .bind(track).fetch_optional(&mut *tx).await?;
+                    if stage.is_none_or(|stage| stage < minimum) {
                         return Ok(false);
                     }
                 }

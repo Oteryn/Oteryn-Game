@@ -2172,6 +2172,7 @@ fn record_quest_encounter_kill(
         .map(|identity| identity.firing_id);
     let daily_boost = runtime.daily_boost().cloned();
     // Freeze the principal's Prey boost on the death turn, before any command can reroll it.
+    let first_projection = !runtime.retains_corpse_projection(target);
     if crate::combat::project_fixed_one_creature_death(&mut runtime.borrow_combat_death(), target)
         .is_err()
     {
@@ -2196,6 +2197,22 @@ fn record_quest_encounter_kill(
         refuse("no_loot_binding", "unknown");
         return;
     };
+    if wild
+        && first_projection
+        && let Some(states) = sink.prey
+    {
+        states
+            .quest_combat_gates
+            .record(runtime, target, &creature, now_ms);
+    }
+    if wild && let Some(states) = sink.prey {
+        states.encounter_phases.shared_deaths.note_death(
+            runtime,
+            target,
+            &creature,
+            now_ms.saturating_mul(1000),
+        );
+    }
     // Retain room victory independently of loot admission. If a personal reward
     // plan is admitted, its existing atomic settlement consumes the room death;
     // otherwise the nonreward descendant still needs this sealed occurrence.
@@ -3144,6 +3161,25 @@ fn accept_encounter_kill(
             room_source.as_deref(),
         );
         super::quest_kill_objectives::capture(runtime, queue, states, &mut entry);
+    }
+    if matches!(
+        entry.creature.as_str(),
+        "oteryn:creature.ghulosh"
+            | "oteryn:creature.gorzindel"
+            | "oteryn:creature.lokathmor"
+            | "oteryn:creature.mazzinor"
+            | "oteryn:creature.the_scourge_of_oblivion"
+            | "oteryn:creature.grand_master_oberon"
+    ) {
+        let roster = states.and_then(|states| {
+            states
+                .encounter_phases
+                .library_terminal_roster(runtime, entry.target)
+        });
+        super::grizzly_kills::retain_library_room_credit(
+            &mut entry,
+            roster.as_deref().unwrap_or_default(),
+        );
     }
     super::quest_death_loot::capture(&mut entry);
     if entry.creature == "oteryn:creature.the_corruptor" {

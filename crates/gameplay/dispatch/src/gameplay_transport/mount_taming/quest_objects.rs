@@ -10,6 +10,9 @@ pub(crate) const TOP_OF_THE_CITY_DIG: &str = "oteryn:quest-callback/authored-top
 pub(crate) fn accepts(callback: &Callback) -> bool {
     callback.item_on_target.is_some()
         && (callback.effects.pour_fluid.is_some()
+            || callback.effects.random_outcome.is_some()
+            || callback.effects.target_decay.is_some()
+            || callback.effects.actor_relative_spawn.is_some()
             || callback.effects.shared_ritual.is_some()
             || callback.effects.reward_draw.is_some()
             || callback.key == targuna_ram::KEY
@@ -71,12 +74,20 @@ pub(crate) fn accepts(callback: &Callback) -> bool {
                             | "oteryn:quest-callback/authored-threatened-dreams/book-table-2"
                             | "oteryn:quest-callback/explorer-society/collect-bells"
                             | "oteryn:quest-callback/explorer-society/cut-ice"
+                            | "oteryn:quest-callback/secret-library/scythe-entry"
                             | "oteryn:quest-callback/to-blind-the-enemy/mirror"
                             | "oteryn:quest-callback/postman-folda-mailbox"
                             | "oteryn:quest-callback/postman-letterbag-delivery"
                             | "oteryn:quest-callback/rafzan-swamp-gas-33026-32183"
                             | "oteryn:quest-callback/rafzan-swamp-gas-33067-32121"
                             | "oteryn:quest-callback/rafzan-swamp-gas-33092-32061"
+                            | "oteryn:quest-callback/hidden-threats/heat-first"
+                            | "oteryn:quest-callback/hidden-threats/heat-second"
+                            | "oteryn:quest-callback/hidden-threats/hammer"
+                            | "oteryn:quest-callback/hidden-threats/quench"
+                            | "oteryn:quest-callback/hidden-threats/works-door-1"
+                            | "oteryn:quest-callback/hidden-threats/works-door-2"
+                            | "oteryn:quest-callback/hidden-threats/works-door-3"
                             | "oteryn:quest-callback/roshamuul-gather-chalk"
                             | "oteryn:quest-callback/roshamuul-gather-gravel-1"
                             | "oteryn:quest-callback/roshamuul-gather-gravel-2"

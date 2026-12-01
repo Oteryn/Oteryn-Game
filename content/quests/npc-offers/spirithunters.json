@@ -1,0 +1,333 @@
+{
+  "schema": 1,
+  "offers": [
+    {
+      "npc": "oteryn:npc.spectulus",
+      "keywords": [
+        "research"
+      ],
+      "topic": 0,
+      "next_topic": 12,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_7/spirit_hunters/mission01",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "Are you ready to try out our new research equipment?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.spectulus",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 12,
+      "next_topic": 13,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_7/spirit_hunters/mission01",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "Can you keep your nerve around ghosts?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.spectulus",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 13,
+      "next_topic": 14,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_7/spirit_hunters/mission01",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "Have you encountered a ghost before?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.spectulus",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 14,
+      "next_topic": 15,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_7/spirit_hunters/mission01",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "What do you know about collective apparitions?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.spectulus",
+      "keywords": [
+        "collective apparitions"
+      ],
+      "topic": 15,
+      "next_topic": 16,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_7/spirit_hunters/mission01",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "Shall I explain the task?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.spectulus",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 16,
+      "next_topic": 17,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_7/spirit_hunters/mission01",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "Sinclair and I are studying ghosts. Ask me about our research when you're ready."
+      ]
+    },
+    {
+      "npc": "oteryn:npc.spectulus",
+      "keywords": [
+        "research"
+      ],
+      "topic": 17,
+      "next_topic": 18,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_7/spirit_hunters/mission01",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "Will you gather readings for our spirit cage?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.spectulus",
+      "keywords": [
+        "research"
+      ],
+      "topic": 0,
+      "next_topic": 19,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_7/spirit_hunters/mission01",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "Do you have the graveyard measurements?"
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_7/spirit_hunters/tomb_use",
+          "minimum": 3,
+          "maximum": 4
+        }
+      ]
+    },
+    {
+      "npc": "oteryn:npc.sinclair",
+      "keywords": [
+        "mission"
+      ],
+      "topic": 0,
+      "next_topic": 1,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_7/spirit_hunters/mission01",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 2,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "Spectulus sent you. Would you like to test the spirit cage?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.sinclair",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 1,
+      "next_topic": 2,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_7/spirit_hunters/mission01",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 2,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "Use the cage immediately after defeating a ghost. Are you ready?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.sinclair",
+      "keywords": [
+        "mission"
+      ],
+      "topic": 0,
+      "next_topic": 3,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_7/spirit_hunters/mission01",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 3,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "Did you capture a ghost?"
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_7/spirit_hunters/charm_use",
+          "minimum": 1,
+          "maximum": 1
+        }
+      ]
+    },
+    {
+      "npc": "oteryn:npc.sinclair",
+      "keywords": [
+        "research"
+      ],
+      "topic": 0,
+      "next_topic": 4,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_7/spirit_hunters/mission01",
+          "minimum": 4,
+          "maximum": 4,
+          "set": 4,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "Will you collect five more ghosts, five nightstalkers and five souleaters?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.sinclair",
+      "keywords": [
+        "research"
+      ],
+      "topic": 0,
+      "next_topic": 5,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_7/spirit_hunters/mission01",
+          "minimum": 5,
+          "maximum": 5,
+          "set": 5,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "Are you ready to hand in your specimens?"
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_7/spirit_hunters/ghost_use",
+          "minimum": 5,
+          "maximum": 2147483647
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_7/spirit_hunters/nightstalker_use",
+          "minimum": 5,
+          "maximum": 2147483647
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_7/spirit_hunters/souleater_use",
+          "minimum": 5,
+          "maximum": 2147483647
+        }
+      ]
+    },
+    {
+      "npc": "oteryn:npc.sinclair",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 5,
+      "next_topic": 6,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_7/spirit_hunters/mission01",
+          "minimum": 5,
+          "maximum": 5,
+          "set": 5,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "I can pay you for the samples. Shall we finish?"
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_7/spirit_hunters/ghost_use",
+          "minimum": 5,
+          "maximum": 2147483647
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_7/spirit_hunters/nightstalker_use",
+          "minimum": 5,
+          "maximum": 2147483647
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_7/spirit_hunters/souleater_use",
+          "minimum": 5,
+          "maximum": 2147483647
+        }
+      ]
+    }
+  ]
+}

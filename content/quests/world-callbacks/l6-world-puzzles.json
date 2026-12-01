@@ -853,6 +853,151 @@
       ]
     },
     {
+      "key": "oteryn:quest-callback/banshees-fourth-seal",
+      "quest": "oteryn:quest.the_queen_of_the_banshees_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32250,
+          "y": 31892,
+          "floor": -14
+        },
+        "unique": 35016,
+        "action": null,
+        "appearance": 1959,
+        "native": {
+          "position": {
+            "x": 32250,
+            "y": 31892,
+            "floor": -14
+          },
+          "ordinal": 1,
+          "appearance": 1959
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 32261,
+        "y": 31849,
+        "floor": -15
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u7_2/the_queen_of_the_banshees/fourth_seal",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_2/the_queen_of_the_banshees/fourth_seal_door",
+          "minimum": -1,
+          "maximum": 1,
+          "set": 1
+        }
+      ],
+      "offerings": [
+        {
+          "position": {
+            "x": 32243,
+            "y": 31892,
+            "floor": -14
+          },
+          "item": "oteryn:item.tibia.i2874",
+          "count": 1
+        }
+      ],
+      "return_on_failure": true,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/teleport.lua:575-579",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_queen_of_the_banshees/movement-4-fourth_seal_flame.lua:3-34"
+      ],
+      "requires_world_admission": true,
+      "effects": {
+        "offering_fluid_subtype": 5,
+        "offering_accepts_splash": true,
+        "magic": {
+          "position": {
+            "x": 32243,
+            "y": 31892,
+            "floor": -14
+          },
+          "effect": 14
+        },
+        "teleport_effect": 14
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/banshees-fourth-seal-sacrifice",
+      "quest": "oteryn:quest.the_queen_of_the_banshees_quest",
+      "trigger": "add_item",
+      "selector": {
+        "position": {
+          "x": 32243,
+          "y": 31892,
+          "floor": -14
+        },
+        "unique": null,
+        "action": null,
+        "appearance": 430
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/lib/quests/the_queen_of_the_banshees.lua",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_queen_of_the_banshees/movement-4-fourth_seal_sacrifice.lua:3-16"
+      ],
+      "effects": {
+        "add_item": {
+          "item": "oteryn:item.tibia.i2874",
+          "fluid_subtype": 5,
+          "accepts_splash": true,
+          "magic": [
+            {
+              "position": {
+                "x": 32242,
+                "y": 31891,
+                "floor": -14
+              },
+              "effect": 1
+            },
+            {
+              "position": {
+                "x": 32243,
+                "y": 31891,
+                "floor": -14
+              },
+              "effect": 1
+            },
+            {
+              "position": {
+                "x": 32242,
+                "y": 31893,
+                "floor": -14
+              },
+              "effect": 1
+            },
+            {
+              "position": {
+                "x": 32243,
+                "y": 31893,
+                "floor": -14
+              },
+              "effect": 1
+            }
+          ]
+        }
+      }
+    },
+    {
       "key": "oteryn:quest-callback/banshees-fifth-seal",
       "quest": "oteryn:quest.the_queen_of_the_banshees_quest",
       "trigger": "step_in",

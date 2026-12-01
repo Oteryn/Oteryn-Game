@@ -45,7 +45,8 @@ APPEARANCE_ONLY = {48227}
 
 
 def world_layers(root):
-    document = json.loads((root / WORLD_LAYERS).read_bytes())
+    raw = (root / WORLD_LAYERS).read_bytes()
+    document = json.loads(raw)
     layers = document.get('layers', [])
     reset_source = root / RESET_VARIANT_SOURCE.relative_to(ROOT)
     expected_reset = list(reset_variants(json.loads(reset_source.read_bytes())))
@@ -81,16 +82,21 @@ def world_layers(root):
     return donor
 
 
-def world_layers_digest(root):
+def world_layer_source(root):
+    layers = world_layers(root)
     # This witness covers the captured Crystal layers. Authored reset variants
     # use canonical World Project appearances and have independent ownership.
     captured = {
         'schema': 'OTERYN_WORLD_CHANGE_LAYERS/v1',
         'source_revision': WORLD_LAYER_REVISION,
-        'layers': world_layers(root),
+        'layers': layers,
     }
     retained = render_layers(captured)
-    return hashlib.sha256(retained.encode()).hexdigest()
+    return layers, hashlib.sha256(retained.encode()).hexdigest()
+
+
+def world_layers_digest(root):
+    return world_layer_source(root)[1]
 
 
 def world_layer_item_ids(root):
@@ -179,7 +185,7 @@ def capture(canary, crystal):
     xml = source.xml_index(xml_raw)
     secondary = source.xml_index(secondary_raw)
     objects = source.engine_items.load_appearance_objects(appearance_raw)
-    layers = world_layers(ROOT)
+    layers, layer_digest = world_layer_source(ROOT)
     layer_sources = []
     layer_donors = {}
     for layer in layers:
@@ -267,7 +273,7 @@ def capture(canary, crystal):
                                           ('canary-47dfd51f/data/items/items.xml', secondary_raw),
                                           ('crystal-201189f/data/items/items.xml', xml_raw),
                                           ('crystal-201189f/' + WORLD_DOOR_SOURCE, door_raw)]] + loader_sources + layer_sources,
-            'world_layers_sha256': world_layers_digest(ROOT),
+            'world_layers_sha256': layer_digest,
             'event_actions_sha256': hashlib.sha256((ROOT / ACTIONS).read_bytes()).hexdigest(),
             'novelty_actions_sha256': hashlib.sha256((ROOT / NOVELTY).read_bytes()).hexdigest(),
             'world_layer_item_ids': sorted(layer_donors),

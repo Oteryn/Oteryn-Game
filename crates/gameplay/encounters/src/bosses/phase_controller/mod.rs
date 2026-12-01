@@ -15,6 +15,10 @@ pub mod ferumbras;
 pub mod gates;
 pub mod interactions;
 pub mod king_zelos;
+mod library_finale;
+mod library_forms;
+mod library_oberon;
+pub mod secret_library;
 pub mod staged_damage;
 #[cfg(test)]
 mod tests;
@@ -333,4 +337,49 @@ impl NativePhaseOwner {
         }
         result
     }
+}
+
+impl NativePhaseOwner {
+    /// Replace one live incarnation on the same tile, retaining its current
+    /// health up to the new form's maximum. Placement, identity and the new
+    /// damage floor commit together or the old actor remains actionable.
+    fn replace_form(
+        &self,
+        runtime: &mut ChannelRuntimeV1,
+        actor: ExactActorRef,
+        creature: &str,
+        floor_percent: Option<u8>,
+        map_admits: impl Fn(&ChannelRuntimeV1, MovementLocalPosition) -> bool,
+    ) -> Result<ExactActorRef, CarrierError> {
+        self.current(runtime)?;
+        let at = runtime.read_actor_position(actor)?.position();
+        if !map_admits(runtime, at) {
+            return Err(CarrierError::PlanConflict);
+        }
+        let health = runtime
+            .live_creature_health(actor)
+            .ok_or(CarrierError::CreatureTargetMismatch)?;
+        let maximum = runtime.companion_policy(creature)?.maximum_health;
+        let health = i64::try_from(health).map_err(|_| CarrierError::InvalidCreatureHealth)?;
+        let before = runtime.encounter_parts().0.clone();
+        let result = (|| {
+            runtime.remove_encounter_actor(actor)?;
+            let replacements =
+                runtime.commit_quest_creature_spawn(&[(creature, health.min(maximum), at)])?;
+            let next = replacements[0];
+            runtime.set_encounter_damage_floor(
+                next,
+                floor_percent.map(|p| health_floor(maximum, p)),
+            )?;
+            Ok(next)
+        })();
+        if result.is_err() {
+            *runtime.encounter_parts_mut().0 = before;
+        }
+        result
+    }
+}
+
+fn health_floor(maximum: i64, percent: u8) -> i64 {
+    ((i128::from(maximum) * i128::from(percent)) / 100).max(1) as i64
 }

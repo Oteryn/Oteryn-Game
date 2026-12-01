@@ -484,7 +484,7 @@ pub(super) async fn exercise(
         sqlx::query_scalar("SELECT count(*) FROM game_elemental_arrival_receipts")
             .fetch_one(&h.pool)
             .await?;
-    let count = if let Some(receipt) = historical {
+    let count = if let Some(receipt) = &historical {
         let persisted: (Vec<u8>, Vec<u8>, i64) = sqlx::query_as(
             "SELECT uuid_send(transaction_id),uuid_send(event_id), \
              (SELECT count(*) FROM game_item_loop_move_receipts) \

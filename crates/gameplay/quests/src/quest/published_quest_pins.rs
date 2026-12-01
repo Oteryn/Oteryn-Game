@@ -460,6 +460,13 @@ const CHAKOYA_ICEBERG_PREDECESSORS: GameplayPredecessors = (
 // These definitions changed gameplay. Preserve their exact saved pins and keep the
 // new rules bound to the new hash. Existing absent-track defaults did not change.
 const GAMEPLAY_PREDECESSORS: &[GameplayPredecessors] = &[
+    (
+        "oteryn:quest.oramond_quest",
+        hash(b"2ce10b7b1e032998e034a19a1b352a487354a9d2f9a6c7fa4c546ac6fecfbb20"),
+        &[hash(
+            b"8ffb414209f642f1fe046e244768457c3d68225e289eb20720edb38c25c19ed6",
+        )],
+    ),
     CHAKOYA_ICEBERG_PREDECESSORS,
     // Captured by quest_definition_hashes on main 9295760b3 and the reviewed route definitions.
     (
@@ -610,10 +617,11 @@ const GAMEPLAY_PREDECESSORS: &[GameplayPredecessors] = &[
     ),
     (
         "oteryn:quest.the_first_dragon_quest",
-        hash(b"4b8694d760896a03fd774cac416fb65bc82f3277affb5a2c208b6742789d431f"),
-        &[hash(
-            b"2000974093d7ce811040df0d025f3e725f0a624e5bb6f8c8fdccbda8c1e3dd66",
-        )],
+        hash(b"3a2bed41e189d53d5eb195530401b20a51e0635e0ae35c7ce4825d3ec0403755"),
+        &[
+            hash(b"4b8694d760896a03fd774cac416fb65bc82f3277affb5a2c208b6742789d431f"),
+            hash(b"2000974093d7ce811040df0d025f3e725f0a624e5bb6f8c8fdccbda8c1e3dd66"),
+        ],
     ),
     // Saved definitions from main at 3e099164 precede the Simon and Demon reward additions.
     (
@@ -887,6 +895,26 @@ const TIBIA_TALES_WITH_ARITO_ENTRANCE: DefinitionHash =
 // hashes remain valid predecessors for their own quest.
 const CONTENT_TRAIN_SUCCESSORS: &[(&str, DefinitionHash, DefinitionHash)] = &[
     (
+        "oteryn:quest.grimvale_quest",
+        GRIMVALE_ANCIENT_FEUD,
+        hash(b"557c812404122582fbe088f7aa702be4045fdc4881e2082ed9449f1e8a6837aa"),
+    ),
+    (
+        "oteryn:quest.grimvale_quest",
+        GRIMVALE_INVESTIGATION_UNIT,
+        hash(b"557c812404122582fbe088f7aa702be4045fdc4881e2082ed9449f1e8a6837aa"),
+    ),
+    (
+        "oteryn:quest.hero_of_rathleton_quest",
+        hash(b"64adbc090f3a6fb5d23717f20df5a460637154420ef736f9c01d710d5f4a0867"),
+        hash(b"597bd6a906dd703151812e92e1654394ee04aafeb3c391de9ffdbcfce7fc696c"),
+    ),
+    (
+        "oteryn:quest.oramond_quest",
+        hash(b"2ce10b7b1e032998e034a19a1b352a487354a9d2f9a6c7fa4c546ac6fecfbb20"),
+        hash(b"2a82d55a3b257281bddb21646f6edafef57a0db34bd367dbe872926b28ecdbc1"),
+    ),
+    (
         "oteryn:quest.the_explorer_society_quest",
         hash(b"f51489994ea4f58e5ed3bd18de0a2120cb2852b8005a63eaee08ff86b4128fb1"),
         hash(b"8f1ce13eddc54f2daf4784a11892b7647d4367e4ce60a93a0a6897a514314aa9"),
@@ -956,6 +984,11 @@ const CONTENT_TRAIN_SUCCESSORS: &[(&str, DefinitionHash, DefinitionHash)] = &[
         "oteryn:quest.the_ape_city_quest",
         hash(b"3e8a82c701c48fb9e42db74edc6a0c3821b2f1e71dddf805b8d3553043dae44d"),
         hash(b"36a42b73db21b6e58303c3f613656d1c9d78f8bf741152d68dc14f9d71ecaa31"),
+    ),
+    (
+        "oteryn:quest.the_inquisition_quest",
+        hash(b"072963573a04f538f1746de44e9e5f812079490e7dfbaab32ada96ab9a5717d8"),
+        hash(b"4a94af602928fe9581150b4d1ace34719a0f5ba5f2ec7518d98c4dcdaad7513a"),
     ),
     (
         "oteryn:quest.the_new_frontier_quest",
@@ -1065,22 +1098,119 @@ pub(super) fn published_hash(quest: &str, current: DefinitionHash) -> Definition
         .map_or(current, |(_, _, published)| *published)
 }
 
+const TIBIA_TALES: &str = "oteryn:quest.tibia_tales";
+
+// Reconstructed from the composed catalogue by removing Hidden Threats.
+const TIBIA_TALES_BEFORE_HIDDEN_THREATS: DefinitionHash =
+    hash(b"030a182c134eefa56aacc15534814526a9c0b2f5c22b27db8189b1bedc6b380a");
+
+/// Reconstruct the published Tibia Tales definition by removing only q115's
+/// additive tracks and callbacks. Accept it only if it matches the known pin.
+fn before_hidden_threats(catalogue: &QuestStateCatalogue) -> Option<DefinitionHash> {
+    let prefix = "oteryn:quest-callback/hidden-threats/";
+    catalogue.transition("oteryn:quest-callback/hidden-threats/heat-first")?;
+    let prior_track = |key: &str| {
+        !key.strip_prefix("oteryn:quest-progress/quest/u11_50/hidden_threats/")
+            .is_some_and(|suffix| {
+                matches!(
+                    suffix,
+                    "forge_uses"
+                        | "corym_works_door01"
+                        | "corym_works_door02"
+                        | "corym_works_door03"
+                )
+            })
+    };
+    let tracks: Vec<_> = catalogue
+        .tracks
+        .values()
+        .filter(|track| track.quest == TIBIA_TALES)
+        .cloned()
+        .collect();
+    let transitions: Vec<_> = catalogue
+        .transitions
+        .values()
+        .filter(|transition| transition.quest == TIBIA_TALES)
+        .cloned()
+        .collect();
+    let rebuilt = QuestStateCatalogue::new(
+        catalogue.content_revision(),
+        tracks.clone(),
+        transitions.clone(),
+    )
+    .ok()?;
+    if rebuilt.definition_hash(TIBIA_TALES) != catalogue.definition_hash(TIBIA_TALES) {
+        return None;
+    }
+    let previous = QuestStateCatalogue::new(
+        catalogue.content_revision(),
+        tracks
+            .into_iter()
+            .filter(|track| prior_track(&track.key))
+            .collect(),
+        transitions
+            .into_iter()
+            .filter(|transition| !transition.key.starts_with(prefix))
+            .collect(),
+    )
+    .ok()?
+    .definition_hash(TIBIA_TALES)?;
+    matches!(
+        previous,
+        TIBIA_TALES_WITHOUT_ARITO_REFERRAL
+            | TIBIA_TALES_WITH_ARITO_ENTRANCE
+            | TIBIA_TALES_BEFORE_HIDDEN_THREATS
+    )
+    .then_some(previous)
+}
+
 pub(super) fn retain_predecessors(catalogue: &mut QuestStateCatalogue) {
+    let prior = before_hidden_threats(catalogue);
+    let composed = prior == Some(TIBIA_TALES_BEFORE_HIDDEN_THREATS);
     retain(
         catalogue,
         GAMEPLAY_PREDECESSORS
             .iter()
             .chain([&NEW_FRONTIER_NATIVE_PREDECESSORS]),
+        if composed {
+            Some(TIBIA_TALES_WITH_PHYSICAL_JOURNEYS)
+        } else {
+            prior
+        },
     );
+    if let Some(hash) = prior {
+        retain_tibia_tales_pin(catalogue, hash);
+        if composed {
+            retain_tibia_tales_pin(catalogue, TIBIA_TALES_WITH_PHYSICAL_JOURNEYS);
+            retain_tibia_tales_pin(catalogue, TIBIA_TALES_WITH_ARITO_ENTRANCE);
+        }
+    }
+}
+
+fn retain_tibia_tales_pin(catalogue: &mut QuestStateCatalogue, hash: DefinitionHash) {
+    let predecessors = catalogue
+        .predecessors
+        .entry(TIBIA_TALES.into())
+        .or_default();
+    if !predecessors
+        .iter()
+        .any(|predecessor| predecessor.hash == hash)
+    {
+        predecessors.push(NpcDefinitionPredecessor {
+            hash,
+            defaults: Default::default(),
+        });
+    }
 }
 
 pub(super) fn retain_authored_predecessors(catalogue: &mut QuestStateCatalogue) {
-    retain(catalogue, AUTHORED_GAMEPLAY_PREDECESSORS);
+    retain(catalogue, AUTHORED_GAMEPLAY_PREDECESSORS, None);
 }
 
 fn retain<'a>(
     catalogue: &mut QuestStateCatalogue,
     pins: impl IntoIterator<Item = &'a GameplayPredecessors>,
+    tibia_tales_prior: Option<DefinitionHash>,
 ) {
     let before_fountain = tibia_tales_before_fountain(catalogue);
     if let Some(hash) = before_fountain {
@@ -1102,7 +1232,10 @@ fn retain<'a>(
         } else {
             active
         };
-        if is_successor(quest, current, active) {
+        if is_successor(quest, current, active)
+            || (quest == TIBIA_TALES
+                && tibia_tales_prior.is_some_and(|prior| is_successor(quest, current, Some(prior))))
+        {
             let unit_pin = is_content_train_successor(quest, current, active).then_some(current);
             let grave_defaults = previous.contains(&GRAVE_DANGER_PRE_ZELOS).then(|| {
                 catalogue
@@ -1190,17 +1323,17 @@ mod tests {
         let quest = "oteryn:quest.tibia_tales";
         let main = hash(b"8d75517e41359a25abea653c8fd44fa5b4d2768c1470d9acaa9442b73f543065");
         assert_eq!(
-            catalogue.definition_hash(quest),
-            Some(TIBIA_TALES_WITH_PHYSICAL_JOURNEYS)
+            before_hidden_threats(&catalogue),
+            Some(TIBIA_TALES_BEFORE_HIDDEN_THREATS)
         );
-        assert_eq!(
-            tibia_tales_before_fountain(&catalogue),
-            Some(TIBIA_TALES_WITH_ARITO_ENTRANCE)
-        );
-        assert!(
-            npc_rules::legacy_defaults(&catalogue, quest, &TIBIA_TALES_WITHOUT_ARITO_REFERRAL)
-                .is_some()
-        );
+        for predecessor in [
+            TIBIA_TALES_BEFORE_HIDDEN_THREATS,
+            TIBIA_TALES_WITH_PHYSICAL_JOURNEYS,
+            TIBIA_TALES_WITH_ARITO_ENTRANCE,
+            TIBIA_TALES_WITHOUT_ARITO_REFERRAL,
+        ] {
+            assert!(npc_rules::legacy_defaults(&catalogue, quest, &predecessor).is_some());
+        }
         assert!(npc_rules::legacy_defaults(&catalogue, quest, &main).is_some());
         for (successor, accepted) in [
             (TIBIA_TALES_TRAIN_SUCCESSOR, true),

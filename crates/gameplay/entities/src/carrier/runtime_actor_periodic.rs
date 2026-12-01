@@ -36,6 +36,7 @@ pub struct PreparedCreaturePeriodicTurn {
     stamp: RuntimeWorkStamp,
     ticks: Vec<ConditionTick<ExactActorRef>>,
     next_ordinal: u64,
+    encounter_rebirth: Option<super::encounter_access::RebirthGuard>,
     lethal_committed: Option<Box<super::runtime_actor_conditions::CreatureCommitState>>,
     native_death: Option<super::native_source_death::SourceCreatureDeathNotice>,
 }
@@ -223,9 +224,10 @@ impl ChannelRuntimeV1 {
         if !self.accepts_source_derived_companion_policy(&before)? {
             return Err(oteryn_gameplay_domain::domain::carrier_values::CarrierError::PlanConflict);
         }
-        if self
-            .encounter_hooks()
-            .is_some_and(|hooks| hooks.contains(actor))
+        if self.carrier.linked_encounter_roster(actor).is_some()
+            || self
+                .encounter_hooks()
+                .is_some_and(|hooks| hooks.contains(actor))
         {
             return Err(
                 oteryn_gameplay_domain::domain::carrier_values::CarrierError::PositionContextMismatch,
@@ -253,6 +255,7 @@ impl ChannelRuntimeV1 {
         };
         let soulpit = spell_combat.soulpit;
         let mut activity_boss_forms = spell_combat.activity_boss_forms.clone();
+        let mut encounter_rebirth = spell_combat.encounter_rebirth.clone();
         let ordinal = committed.next_ordinal;
         let mut contributors_after = damage_contributors.clone();
         contributors_after
@@ -439,6 +442,19 @@ impl ChannelRuntimeV1 {
                     } else {
                         damage
                     };
+                    if let Some(rebirth) = &mut encounter_rebirth
+                        && let Some(healed) = rebirth.intercept(
+                            &self.carrier,
+                            &self.continuity,
+                            health_after,
+                            before.maximum_health,
+                            damage,
+                            now_us / 1000,
+                        )?
+                    {
+                        health_after = healed;
+                        continue;
+                    }
                     let damage = if minimum_health > 0 {
                         damage.min(health_after.saturating_sub(minimum_health).max(0))
                     } else {
@@ -518,6 +534,19 @@ impl ChannelRuntimeV1 {
                     } else {
                         damage
                     };
+                    if let Some(rebirth) = &mut encounter_rebirth
+                        && let Some(healed) = rebirth.intercept(
+                            &self.carrier,
+                            &self.continuity,
+                            health_after,
+                            before.maximum_health,
+                            damage,
+                            now_us / 1000,
+                        )?
+                    {
+                        health_after = healed;
+                        continue;
+                    }
                     let damage = if let Some(forms) = &mut activity_boss_forms {
                         forms.limit_damage(health_after, damage, now_us / 1_000)
                     } else {
@@ -740,6 +769,7 @@ impl ChannelRuntimeV1 {
             stamp,
             ticks,
             next_ordinal,
+            encounter_rebirth,
             lethal_committed,
             native_death,
         })
@@ -864,6 +894,7 @@ impl ChannelRuntimeV1 {
         committed.next_ordinal = prepared.next_ordinal;
         *damage_contributors = prepared.damage_contributors;
         *health = prepared.health_after;
+        spell_combat.encounter_rebirth = prepared.encounter_rebirth;
         spell_combat.activity_boss_forms = prepared.activity_boss_forms;
         committed.conditions = prepared.conditions_after;
         if prepared.health_after == 0 {

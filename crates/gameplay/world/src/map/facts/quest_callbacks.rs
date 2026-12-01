@@ -78,6 +78,37 @@ struct DynamicPortal {
     entry: Option<EntryId>,
     owner_revision: Option<u64>,
     expires: Option<u64>,
+    action: Option<u16>,
+    arrival_effect: Option<u16>,
+}
+
+/// The server-owned StepIn binding of a live dynamic portal.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct QuestPortalStep {
+    pub destination: TilePos,
+    pub arrival_effect: Option<u16>,
+    pub action: Option<u16>,
+    entry: Option<EntryId>,
+}
+
+/// A temporary world object with a StepIn destination, unique by appearance in its area.
+pub struct TemporaryQuestPortal {
+    pub min: TilePos,
+    pub max: TilePos,
+    pub appearance: u16,
+    pub action: u16,
+    pub destination: TilePos,
+    pub duration_us: u64,
+    pub arrival_effect: u16,
+}
+
+impl TemporaryQuestPortal {
+    pub fn contains(&self, pos: TilePos) -> bool {
+        pos.floor == self.min.floor
+            && pos.floor == self.max.floor
+            && (self.min.x..=self.max.x).contains(&pos.x)
+            && (self.min.y..=self.max.y).contains(&pos.y)
+    }
 }
 
 /// Already qualified facts for one atomic, Channel-local callback projection.
@@ -470,6 +501,8 @@ impl CallbackStates {
                         entry: None,
                         owner_revision: Some(revision),
                         expires: Some(*due),
+                        action: None,
+                        arrival_effect: None,
                     },
                 );
             }
@@ -668,6 +701,8 @@ impl CallbackStates {
                             entry: Some(entry),
                             owner_revision: None,
                             expires: *expires,
+                            action: None,
+                            arrival_effect: None,
                         },
                     );
                 }
@@ -1625,6 +1660,54 @@ impl BundleFacts {
         }
         changed
     }
+    /// A timed encounter portal shares the existing World projection and
+    /// expiration owner. A conflicting portal or reserved tile refuses both ends.
+    pub fn project_encounter_portal(
+        &self,
+        owner: u64,
+        endpoints: Option<(TilePos, TilePos, u16, u64)>,
+    ) -> bool {
+        let Ok(mut state) = self.callbacks.lock() else {
+            return false;
+        };
+        let Some((from, to, appearance, expires)) = endpoints else {
+            Arc::make_mut(&mut state).remove_portals(owner);
+            return true;
+        };
+        if state
+            .portals
+            .get(&from)
+            .is_some_and(|p| p.owner == owner && p.destination == to && p.expires == Some(expires))
+        {
+            return true;
+        }
+        let Some(entry) = self.movement_item_facts(appearance) else {
+            return false;
+        };
+        if from == to
+            || !state.has_capacity(4)
+            || [from, to]
+                .iter()
+                .any(|pos| self.house_tile(*pos) || state.position_reserved(*pos))
+        {
+            return false;
+        }
+        let mut next = (**state).clone();
+        next.remove_portals(owner);
+        if !next.project(
+            owner,
+            &QuestCallbackProjection::Portals {
+                endpoints: [(from, to, entry), (to, from, entry)],
+                expires: Some(expires),
+            },
+            false,
+        ) {
+            return false;
+        }
+        *state = Arc::new(next);
+        true
+    }
+
     /// Change one encounter-owned scene entry. Its matching removal never mutates
     /// a source tile or an identical item owned by a different lever.
     pub fn project_encounter_item(
@@ -1693,6 +1776,52 @@ impl BundleFacts {
             },
             close,
         )
+    }
+
+    /// Materialize a source-owned, attributed step marker. Its quest callback
+    /// owns admission; the marker has no unconditional map destination.
+    pub fn project_quest_death_portal(
+        &self,
+        owner: u64,
+        position: TilePos,
+        appearance: u16,
+        action: u16,
+        close: bool,
+    ) -> bool {
+        let Some(mut facts) = self.movement_item_facts(appearance) else {
+            return false;
+        };
+        facts.bound = true;
+        facts.pickupable = false;
+        let Ok(mut states) = self.callbacks.lock() else {
+            return false;
+        };
+        if self.house_tile(position)
+            || states.position_reserved(position)
+            || (!close && !states.has_capacity(3))
+        {
+            return false;
+        }
+        let states = Arc::make_mut(&mut states);
+        let previous = states.presences.get(&owner).map(|(_, id)| *id);
+        if !states.project(
+            owner,
+            &QuestCallbackProjection::ItemPresence {
+                position,
+                entry: facts,
+            },
+            close,
+        ) {
+            return false;
+        }
+        if close {
+            if let Some(id) = previous {
+                states.actions.remove(&id.get());
+            }
+        } else if let Some((_, id)) = states.presences.get(&owner) {
+            states.actions.insert(id.get(), Some(action));
+        }
+        true
     }
 
     /// A movement callback may use a served Item even if the bundle never places that state.
@@ -2396,8 +2525,80 @@ impl BundleFacts {
             .unwrap_or_default()
     }
 
-    /// Resolve a current timed or scene-owned portal.
+    /// Publish the object and its StepIn binding together in Channel callback state.
+    /// The caller holds the Channel runtime across the live tile proof and this write.
+    pub fn create_temporary_quest_portal(
+        &self,
+        rule: &TemporaryQuestPortal,
+        pos: TilePos,
+        mut facts: EntryFacts,
+        now: u64,
+    ) -> bool {
+        if !rule.contains(pos)
+            || rule.action == 0
+            || rule.duration_us == 0
+            || facts.appearance_id != rule.appearance
+            || self.house_tile(pos)
+        {
+            return false;
+        }
+        let Some(expires) = now.checked_add(rule.duration_us) else {
+            return false;
+        };
+        let Ok(mut states) = self.callbacks.lock() else {
+            return false;
+        };
+        if states.position_reserved(pos)
+            || states.portals.contains_key(&pos)
+            || states.movement_items.iter().any(|(&at, entries)| {
+                rule.contains(at)
+                    && entries
+                        .iter()
+                        .any(|entry| entry.facts.appearance_id == rule.appearance)
+            })
+            || !states.has_capacity(2)
+        {
+            return false;
+        }
+        let Some(sequence) = states.movement_sequence.checked_add(1) else {
+            return false;
+        };
+        let Some(entry) = EntryId::callback(sequence) else {
+            return false;
+        };
+        let states = Arc::make_mut(&mut states);
+        states.movement_sequence = sequence;
+        facts.bound = true;
+        facts.pickupable = false;
+        states
+            .movement_items
+            .entry(pos)
+            .or_default()
+            .push(view::ComposedEntry {
+                source: view::EntrySource::Added(entry),
+                facts,
+            });
+        states.portals.insert(
+            pos,
+            DynamicPortal {
+                owner: entry.get(),
+                destination: rule.destination,
+                entry: Some(entry),
+                owner_revision: None,
+                expires: Some(expires),
+                action: Some(rule.action),
+                arrival_effect: Some(rule.arrival_effect),
+            },
+        );
+        true
+    }
+
+    /// Only live, current portals resolve; the timer and explicit removal retire both ends.
     pub fn quest_portal_destination(&self, pos: TilePos, now: u64) -> Option<TilePos> {
+        Some(self.quest_portal_step(pos, now)?.destination)
+    }
+
+    pub fn quest_portal_step(&self, pos: TilePos, now: u64) -> Option<QuestPortalStep> {
         let states = self.callbacks.lock().ok()?;
         let portal = states.portals.get(&pos)?;
         if portal.owner_revision.is_some_and(|revision| {
@@ -2406,10 +2607,24 @@ impl BundleFacts {
         }) {
             return None;
         }
+        if let (Some(_), Some(id)) = (portal.action, portal.entry)
+            && !states.movement_items.get(&pos).is_some_and(|entries| {
+                entries
+                    .iter()
+                    .any(|entry| entry.source == view::EntrySource::Added(id))
+            })
+        {
+            return None;
+        }
         portal
             .expires
             .is_none_or(|due| due > now)
-            .then_some(portal.destination)
+            .then_some(QuestPortalStep {
+                destination: portal.destination,
+                arrival_effect: portal.arrival_effect,
+                action: portal.action,
+                entry: portal.entry,
+            })
     }
     /// Source selector validation against the original bound placement, never a client id.
     pub fn quest_callback_matches(
@@ -3623,6 +3838,8 @@ fn project_scene(
                             entry: Some(entry),
                             owner_revision: None,
                             expires: None,
+                            action: None,
+                            arrival_effect: None,
                         },
                     );
                 }
@@ -3883,6 +4100,54 @@ mod primal_pod_removal_tests {
         assert_eq!(states.movement_items.get(&tile).map(Vec::len), Some(1));
         assert!(states.solid_items.contains(&tile));
         assert_eq!(states.scene_reserved_capacity, 0);
+        Ok(())
+    }
+
+    #[test]
+    fn temporary_quest_portal_is_shared_and_expires_with_its_object() -> Result<(), String> {
+        let map = BundleFacts::default();
+        let min = TilePos {
+            x: 10,
+            y: 20,
+            floor: -7,
+        };
+        let max = TilePos { x: 11, ..min };
+        let rule = TemporaryQuestPortal {
+            min,
+            max,
+            appearance: 7804,
+            action: 35001,
+            destination: TilePos { floor: -8, ..min },
+            duration_us: 10,
+            arrival_effect: 11,
+        };
+        let facts = EntryFacts {
+            definition: MapDefinition::Item(NonZeroU32::MIN),
+            terrain_kind: None,
+            appearance_id: rule.appearance,
+            blocks_projectile: false,
+            pickupable: false,
+            bound: false,
+            count: 1,
+            sub_type: 0,
+        };
+        assert!(!map.create_temporary_quest_portal(&rule, rule.destination, facts, 1));
+        assert!(map.create_temporary_quest_portal(&rule, min, facts, 1));
+        assert!(!map.create_temporary_quest_portal(&rule, max, facts, 2));
+        let step = map.quest_portal_step(min, 10).ok_or("live portal")?;
+        assert_eq!(step.action, Some(rule.action));
+        assert_eq!(step.destination, rule.destination);
+        assert_eq!(step.arrival_effect, Some(rule.arrival_effect));
+        let items = map.movement_items(min);
+        assert_eq!(items.len(), 1);
+        assert!(items[0].facts.bound && !items[0].facts.pickupable);
+        assert_eq!(map.next_movement_decay_time(), Some(11));
+        assert_eq!(map.expire_movement_items(10), 0);
+        assert_eq!(map.quest_portal_step(min, 11), None);
+        assert_eq!(map.expire_movement_items(11), 1);
+        assert!(map.movement_items(min).is_empty());
+        assert!(map.create_temporary_quest_portal(&rule, max, facts, 12));
+        assert_ne!(map.quest_portal_step(max, 12), Some(step));
         Ok(())
     }
 

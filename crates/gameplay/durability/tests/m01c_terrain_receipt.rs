@@ -726,6 +726,7 @@ async fn level_admission_fixture(
         quest.admission = Some(ActorAdmission {
             minimum_level: minimum,
             premium: false,
+            premium_at: None,
             prerequisites: Vec::new(),
         });
         let bindings = Bindings {

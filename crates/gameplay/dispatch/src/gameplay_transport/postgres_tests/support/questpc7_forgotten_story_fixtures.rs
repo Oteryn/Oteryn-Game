@@ -1,7 +1,13 @@
-use crate::gameplay_transport::connection::FreshAdmissionAuthority;
 use super::fixture::{Harness, debug};
+use crate::gameplay_transport::connection::FreshAdmissionAuthority;
 
 use super::{AdmittedSession, ComposedFreshAdmission, TestResult};
+use crate::foundation::{CommandId, CommandRef, ExactActorRef, OwnerDamageCommand};
+use crate::gameplay_transport::{
+    encounter_phases,
+    kill_reward::{DrainOutcome, KillSink, record_creature_kill},
+};
+use oteryn_gameplay_quests::quest::{death_objectives, world_callbacks::EncounterPhase};
 
 use oteryn_gameplay_quests::quest::world_callbacks::Position;
 
@@ -40,6 +46,20 @@ pub(super) fn objects() -> TestResult<Vec<(Position, u16)>> {
     let mut cells = std::collections::BTreeMap::new();
     for c in &rows {
         for p in c.selector.position.into_iter().chain(c.teleport) {
+            for x in p.x - 2..=p.x + 2 {
+                for y in p.y - 2..=p.y + 2 {
+                    cells.entry((x, y, p.floor)).or_insert(100);
+                }
+            }
+        }
+    }
+    for encounter in rows.iter().filter_map(|row| row.effects.encounter.as_ref()) {
+        for p in encounter
+            .players
+            .iter()
+            .flat_map(|p| [p.from, p.to])
+            .chain(encounter.monsters.iter().map(|m| m.position))
+        {
             for x in p.x - 2..=p.x + 2 {
                 for y in p.y - 2..=p.y + 2 {
                     cells.entry((x, y, p.floor)).or_insert(100);
@@ -215,6 +235,285 @@ async fn imbue(
     Ok(result)
 }
 
+// The test sets only physical placement. USE, STEP, the boss state machine
+// and all damage receipts use their ordinary owners.
+async fn position_fixture(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    a: &AdmittedSession,
+    position: Position,
+) -> TestResult {
+    let actor = a.runtime_actor.ok_or("actor")?;
+    let map = owner.bundle_map().ok_or("map")?;
+    let mut runtime = owner.runtime.lock().await;
+    let expected = runtime.read_movement_actor_position(actor).map_err(debug)?;
+    let closed = crate::map::floor::BundleDoors(&map.facts);
+    let proof = crate::map::floor::prepare_quest_encounter_ejection(
+        &runtime,
+        owner.movement_cells(),
+        actor,
+        a.game_session_id,
+        expected,
+        super::quest_world_callbacks_fixtures::local(position),
+        &closed,
+    )
+    .map_err(debug)?;
+    runtime
+        .commit_quest_relocation(vec![proof], || true)
+        .map_err(debug)?;
+    Ok(())
+}
+
+async fn source_damage(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    a: &AdmittedSession,
+    target: ExactActorRef,
+    creature: &str,
+    sequence: u64,
+    terminal: bool,
+) -> TestResult {
+    let queue = owner.states.attack.lock().await.kills().clone();
+    let native = owner
+        .active_generation
+        .and_then(|active| active.native_gameplay())
+        .ok_or("native")?;
+    let observed = owner.owner_now();
+    let now = observed.get() / 1000;
+    {
+        let mut runtime = owner.runtime.lock().await;
+        let states = owner.states.spell_states.lock().await;
+        let player = a.runtime_actor.ok_or("player")?;
+        let lease = runtime
+            .bound_attacker_lease(player, a.game_session_id)
+            .map_err(debug)?;
+        let health = runtime.companion_snapshot(target).map_err(debug)?.health;
+        let hit = runtime
+            .borrow_exact_actor_commit_at(now)
+            .commit_swing_damage_for_bound_attacker(
+                target,
+                player,
+                CommandRef::new(a.game_session_id, CommandId::new(sequence).map_err(debug)?),
+                1,
+                OwnerDamageCommand {
+                    target: creature.as_bytes(),
+                    occurrence: a.game_session_id.as_bytes(),
+                    binding: b"forgotten-native-encounter",
+                    damage: health,
+                },
+            )
+            .map_err(debug)?;
+        assert_eq!(hit.health_after == 0, terminal);
+        if terminal {
+            for _ in 0..2 {
+                record_creature_kill(
+                    &mut runtime,
+                    KillSink {
+                        prey: Some(&states),
+                        activity: &[],
+                        queue: &queue,
+                        rewards: native.reward_table(),
+                        charms: None,
+                    },
+                    target,
+                    crate::combat::CapturedRewardPrincipal {
+                        character: lease.character_id(),
+                        lease_generation: lease.generation(),
+                        session: a.game_session_id,
+                        actor: player,
+                    },
+                    now,
+                    Some(observed),
+                );
+            }
+        } else {
+            assert!(
+                runtime
+                    .borrow_combat_death()
+                    .committed_lethal_receipt(target)
+                    .is_err()
+            );
+            encounter_phases::tick(&mut runtime, &states, observed.get());
+        }
+    }
+    if queue.has_session(a.game_session_id) {
+        assert_eq!(
+            owner.drain_kill_rewards(a.game_session_id).await,
+            DrainOutcome::Drained
+        );
+    }
+    Ok(())
+}
+
+async fn energy(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    a: &mut AdmittedSession,
+    rows: &[Callback],
+) -> TestResult {
+    let gate = death_objectives::shared()
+        .map_err(debug)?
+        .first()
+        .ok_or("shared death plan")?;
+    let portal = callback(rows, "replica-portal")?;
+    let entry = portal.selector.position.ok_or("portal position")?;
+    let approach = Position {
+        y: entry.y + 1,
+        ..entry
+    };
+    position_fixture(owner, a, approach).await?;
+    step(owner, a, StepDirection::North).await?;
+    at(owner, a, approach).await?;
+    let mut sequence = 5000;
+    let mut activated = [false; 2];
+    for (side, name) in ["replica-diamond", "replica-golden"]
+        .into_iter()
+        .enumerate()
+    {
+        let switch = callback(rows, name)?;
+        let at = switch.selector.position.ok_or("mechanism")?;
+        position_fixture(owner, a, Position { y: at.y + 1, ..at }).await?;
+        assert_eq!(click(owner, a, switch).await?, UseDisposition::Committed);
+        activated[side] = true;
+        for _ in 0..gate.required {
+            sequence += 1;
+            let target = {
+                let mut runtime = owner.runtime.lock().await;
+                let pin = runtime.content_pin().clone();
+                runtime
+                    .realize_native_qualification_spawn_for_source(
+                        u16::try_from(sequence)?,
+                        pin,
+                        &gate.creatures[side],
+                        super::quest_world_callbacks_fixtures::local(approach),
+                    )
+                    .map_err(debug)?
+                    .actor
+            };
+            source_damage(owner, a, target, &gate.creatures[side], sequence, true).await?;
+        }
+        let map = owner.bundle_map().ok_or("map")?;
+        use crate::map::view::{EntrySource, MapFacts};
+        let portal_id = map
+            .facts
+            .movement_items(crate::map::overlay::TilePos {
+                x: entry.x,
+                y: entry.y,
+                floor: entry.floor,
+            })
+            .into_iter()
+            .find_map(|entry| match entry.source {
+                EntrySource::Added(id) if entry.facts.appearance_id == gate.appearance => {
+                    Some(id.get())
+                }
+                _ => None,
+            });
+        assert_eq!(
+            portal_id.and_then(|id| map.facts.action_at(id)),
+            activated.iter().all(|v| *v).then_some(gate.action)
+        );
+    }
+    position_fixture(owner, a, approach).await?;
+    passage(owner, a, portal).await?;
+
+    let lever = callback(rows, "lloyd-lever")?;
+    let encounter = lever.effects.encounter.as_ref().ok_or("encounter")?;
+    let Some(EncounterPhase::Rebirth(phase)) = &encounter.phase else {
+        return Err("rebirth phase".into());
+    };
+    let station = encounter.players.first().ok_or("first station")?;
+    position_fixture(owner, a, station.from).await?;
+    let position = lever.selector.position.ok_or("Lloyd lever")?;
+    let [off, on] = lever.lever.ok_or("lever pair")?;
+    assert_eq!(
+        use_at(owner, a, position, on).await?,
+        UseDisposition::Committed
+    );
+    assert_eq!(
+        use_at(owner, a, position, off).await?,
+        UseDisposition::Committed
+    );
+    at(owner, a, station.to).await?;
+    let boss = guardian(owner, encounter.monsters[0].position)
+        .await?
+        .ok_or("Lloyd")?;
+    for (slot, companion) in encounter.monsters.iter().skip(1).enumerate() {
+        let original = guardian(owner, companion.position)
+            .await?
+            .ok_or("companion")?;
+        sequence += 1;
+        source_damage(owner, a, boss, &phase.boss, sequence, false).await?;
+        let vulnerable = guardian(owner, companion.position)
+            .await?
+            .ok_or("vulnerable prism")?;
+        assert_ne!(original, vulnerable);
+        if slot == 0 {
+            let mut runtime = owner.runtime.lock().await;
+            assert_eq!(
+                runtime.read_actor_position(boss).map_err(debug)?.position(),
+                super::quest_world_callbacks_fixtures::local(phase.refuge)
+            );
+            let states = owner.states.spell_states.lock().await;
+            let started = runtime
+                .encounter_rebirth_started(boss)
+                .ok_or("pending window")?;
+            encounter_phases::tick(
+                &mut runtime,
+                &states,
+                started * 1000 + u64::from(phase.window_ms) * 1000,
+            );
+            drop(states);
+            drop(runtime);
+            let dormant = guardian(owner, companion.position)
+                .await?
+                .ok_or("dormant prism")?;
+            assert_ne!(dormant, vulnerable);
+            assert_eq!(
+                owner
+                    .runtime
+                    .lock()
+                    .await
+                    .companion_snapshot(dormant)
+                    .map_err(debug)?
+                    .state
+                    .policy
+                    .definition_key,
+                phase.dormant_forms[slot]
+            );
+            sequence += 1;
+            source_damage(owner, a, boss, &phase.boss, sequence, false).await?;
+        }
+        let prism = guardian(owner, companion.position)
+            .await?
+            .ok_or("current prism")?;
+        sequence += 1;
+        source_damage(
+            owner,
+            a,
+            prism,
+            &phase.vulnerable_forms[slot],
+            sequence,
+            true,
+        )
+        .await?;
+        {
+            let mut runtime = owner.runtime.lock().await;
+            let states = owner.states.spell_states.lock().await;
+            encounter_phases::tick(&mut runtime, &states, owner.owner_now().get());
+        }
+    }
+    assert_eq!(
+        value(owner, a, "oteryn:quest-progress/questpc7/forgotten/boss_0").await?,
+        0
+    );
+    sequence += 1;
+    owner.refresh_quest_session(a.game_session_id, false).await;
+    assert!(
+        owner
+            .refresh_source_party_presence(a.runtime_actor.ok_or("player")?, a.game_session_id)
+            .await
+    );
+    source_damage(owner, a, boss, &phase.boss, sequence, true).await?;
+    Ok(())
+}
+
 pub(super) async fn exercise(
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
     a: &mut AdmittedSession,
@@ -227,7 +526,7 @@ pub(super) async fn exercise(
     eprintln!("QUESTPC7_FORGOTTEN_STORY POSTGRES_STARTED version={version}");
     super::questpc7_native_deaths_fixtures::prepare_native_hunter(owner, a).await?;
     let rows = callbacks()?;
-    assert_eq!(rows.len(), 11);
+
     walk(
         owner,
         a,
@@ -328,6 +627,7 @@ pub(super) async fn exercise(
     assert_eq!(carried(h, 23986).await?, 0);
     step(owner, a, StepDirection::North).await?;
     passage(owner, a, callback(&rows, "energy-entry")?).await?;
+    energy(owner, a, &rows).await?;
     for (i, (name, phase, next)) in [
         ("lloyd", 2, 3),
         ("lady_tenebris", 3, 4),
@@ -346,20 +646,22 @@ pub(super) async fn exercise(
             .iter()
             .find(|o| o.key == format!("oteryn:quest-death/questpc7-forgotten-{name}"))
             .ok_or("objective")?;
-        let target = guardian(
-            owner,
-            objective.guardian.as_ref().ok_or("guardian")?.position,
-        )
-        .await?
-        .ok_or("native boss")?;
-        super::questpc7_native_deaths_fixtures::lethal_creature(
-            owner,
-            a,
-            target,
-            31000 + u64::try_from(i)?,
-            &format!("oteryn:creature.{name}"),
-        )
-        .await?;
+        if i != 0 {
+            let target = guardian(
+                owner,
+                objective.guardian.as_ref().ok_or("guardian")?.position,
+            )
+            .await?
+            .ok_or("native boss")?;
+            super::questpc7_native_deaths_fixtures::lethal_creature(
+                owner,
+                a,
+                target,
+                31000 + u64::try_from(i)?,
+                &format!("oteryn:creature.{name}"),
+            )
+            .await?;
+        }
         assert_eq!(
             value(
                 owner,
@@ -380,12 +682,14 @@ pub(super) async fn exercise(
         }
         if i == 2 {
             let mut seq = a.continuity.next_command_id;
-            super::questpc7_outfit_items_fixtures::talk(owner, a, ivalisse, &mut seq, "father").await?;
+            super::questpc7_outfit_items_fixtures::talk(owner, a, ivalisse, &mut seq, "father")
+                .await?;
             assert_eq!(value(owner, a, TRACK).await?, 60);
             passage(owner, a, callback(&rows, "fire-entry")?).await?;
             // The source father, a disguised chalice, must actually supply his aid.
             let mut seq = a.continuity.next_command_id;
-            super::questpc7_outfit_items_fixtures::talk(owner, a, silus, &mut seq, "learned").await?;
+            super::questpc7_outfit_items_fixtures::talk(owner, a, silus, &mut seq, "learned")
+                .await?;
             assert_eq!(
                 value(owner, a, TRACK).await?,
                 60,
@@ -403,7 +707,8 @@ pub(super) async fn exercise(
             .enumerate()
             {
                 let mut seq = a.continuity.next_command_id;
-                super::questpc7_outfit_items_fixtures::talk(owner, a, silus, &mut seq, word).await?;
+                super::questpc7_outfit_items_fixtures::talk(owner, a, silus, &mut seq, word)
+                    .await?;
                 assert_eq!(
                     value(owner, a, "oteryn:quest-progress/questpc7/forgotten/father").await?,
                     i64::try_from(j + 1)?

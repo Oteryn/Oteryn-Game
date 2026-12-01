@@ -408,6 +408,13 @@ def convert(xml: bytes) -> dict[str, str]:
                 boss_keys.add(record["definition"]["identity"]["key"])
     held_bosses = []
     encounter_bound = encounter_bosses()
+    ward_spawns = []
+    ward_callbacks = ROOT / "content/quests/world-callbacks/inquisition-wards.json"
+    ward_bosses = {
+        (member["creature"], member["spawn"]["x"], member["spawn"]["y"], -member["spawn"]["floor"])
+        for callback in json.loads(ward_callbacks.read_text())["callbacks"]
+        for member in callback.get("effects", {}).get("combat_gate", {}).get("members", [])
+    }
     chances_bytes = BOSS_CHANCES.read_bytes()
     chances = json.loads(chances_bytes)["bosses"]
     scheduled_bosses = []
@@ -501,6 +508,17 @@ def convert(xml: bytes) -> dict[str, str]:
                     "identity": {"key": f"{key}.isle_boss", "revision": "definition-r1"},
                     "points": [scheduled],
                 }}
+            elif (ward := (point["creature"], point["cell"]["x"],
+                            point["cell"]["y"], point["cell"]["floor"])) in ward_bosses:
+                ward_bosses.remove(ward)
+                respawn = point["respawn_ms"] // 1000
+                scheduled = {k: v for k, v in point.items() if k != "respawn_ms"}
+                scheduled["boss_policy"] = {"respawn": {"min_s": respawn, "max_s": respawn}}
+                ward_spawns.append({"declaration": {
+                    "centre": {"floor": cz, "x": cx, "y": cy},
+                    "identity": {"key": f"{key}.ward.{slug(point['creature'])}", "revision": "definition-r1"},
+                    "points": [scheduled],
+                }})
             elif point["creature"] in boss_keys:
                 if point["creature"] in encounter_bound:
                     held_bosses.append(
@@ -608,6 +626,8 @@ def convert(xml: bytes) -> dict[str, str]:
                 sys.exit(
                     "boss spawn must bind an admitted creature and only a boss policy"
                 )
+    if ward_bosses:
+        raise ValueError(f"Inquisition ward boss spawn anchors missing: {sorted(ward_bosses)}")
     held_name = "held-bosses.json"
     files[held_name] = dump(
         {
@@ -642,7 +662,12 @@ def convert(xml: bytes) -> dict[str, str]:
     scum_name = "spawns-q115-spectral-scum.json"
     files[scum_name] = dump(scum)
     shards.append(f"content/world/spawns/{scum_name}")
-    all_records = retained_records + bosses["records"] + delta + scum["records"]
+    ward_name = "spawns-inquisition-wards.json"
+    files[ward_name] = dump(
+        {"family": "Spawn.Source", "coordinate_frame": FRAME, "records": ward_spawns}
+    )
+    shards.append(f"content/world/spawns/{ward_name}")
+    all_records = retained_records + bosses["records"] + delta + ward_spawns + scum["records"]
     files["index.json"] = dump(
         {
             "coordinate_frame": FRAME,

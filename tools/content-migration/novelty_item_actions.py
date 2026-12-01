@@ -93,6 +93,22 @@ def capture(crystal):
               'cues': ['appearance:effect/magic_red'],
               'achievement_progress': {'key': 'oteryn:achievement/masquerader', 'target': 100}}
              for item, values in costumes.items()]
+    kit_path = 'data-global/scripts/quests/secret_service/actions_amazon_disguise_kit.lua'
+    kit = read(kit_path)
+    ticks = re.search(r'condition:setTicks\((\d+) \* (\d+)\)', kit)
+    item = re.search(r'secretServiceKit:id\((\d+)\)', kit)
+    outfit = re.search(r'condition:setOutfit\(\{([^}]+)\}', kit)
+    speech = re.search(r'player:say\("([^"]+)", TALKTYPE_MONSTER_SAY\)', kit)
+    if not all((ticks, item, outfit, speech)) or 'item:remove()' not in kit:
+        raise ValueError('SECRET_SERVICE_DISGUISE_SOURCE_DRIFT')
+    fields = dict(re.findall(r'(look\w+) = (\d+)', outfit[1]))
+    rules.append({
+        'item_ids': [int(item[1])], 'donor': f'{kit_path}:1-14', 'kind': 'costume',
+        'costumes': [{'monster': 'amazon', 'look_type': int(fields['lookType']),
+                      'colours': [int(fields['look' + part]) for part in ('Head', 'Body', 'Legs', 'Feet')],
+                      'donor': f'{kit_path}:3'}],
+        'duration_ms': int(ticks[1]) * int(ticks[2]), 'cues': [], 'speech': speech[1],
+    })
     families = [
         ('die.lua', {'item_ids': list(range(5792, 5798)), 'kind': 'dice',
                      'dice_speech_range': dice_speech_range,

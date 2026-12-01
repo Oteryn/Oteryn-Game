@@ -102,6 +102,76 @@ fn elapsed_clock_can_own_a_repeatable_world_reward_epoch() -> Result<(), String>
 }
 
 #[test]
+fn first_dragon_source_finale_registers_claims_and_a_linked_wave() -> Result<(), String> {
+    let callbacks = load()?;
+    let callback = |name: &str| {
+        callbacks
+            .iter()
+            .find(|c| c.key == format!("oteryn:quest-callback/first-dragon-{name}"))
+            .ok_or_else(|| format!("missing First Dragon callback {name}"))
+    };
+    let encounter = callback("source-finale")?
+        .effects
+        .encounter
+        .as_ref()
+        .ok_or("source encounter")?;
+    let Some(EncounterPhase::WaveSequence(sequence)) = &encounter.phase else {
+        return Err("missing wave sequence".into());
+    };
+    assert!(sequence.waves.iter().any(|wave| wave.linked_health));
+    assert!(sequence.waves.iter().any(|wave| wave.morph.is_some()));
+    let loaded = crate::quest::loader::load_embedded_quest_state("content-1")
+        .map_err(|e| format!("{e:?}"))?;
+    let catalogue = loaded.catalogue();
+    assert!(
+        crate::quest::npc_rules::legacy_defaults(
+            catalogue,
+            "oteryn:quest.the_first_dragon_quest",
+            &crate::quest::published_quest_pins::hash(
+                b"4b8694d760896a03fd774cac416fb65bc82f3277affb5a2c208b6742789d431f",
+            ),
+        )
+        .is_some()
+    );
+    let victory =
+        crate::quest::source_deaths::rule("oteryn:quest-transition/first-dragon/source-victory")
+            .ok_or("source victory")?;
+    assert!(victory.reward_destination.is_some());
+    let eligibility = &victory.effects[0].track;
+    for name in ["mask", "backpack", "feathers"] {
+        let callback = callback(name)?;
+        let track = callback
+            .effects
+            .item_reward_cycle
+            .as_deref()
+            .ok_or("claim epoch")?;
+        assert!(callback.clock_reward_epoch(track));
+        let transition = primary_transition(callback)?;
+        let now = 1_768_348_800;
+        let stored = |stage| std::collections::BTreeMap::from([(eligibility.clone(), stage)]);
+        assert_eq!(
+            catalogue.evaluate(&transition, &stored(1), now),
+            Err(crate::quest::QuestRefusal::StageMismatch)
+        );
+        let changes = catalogue
+            .evaluate(&transition, &stored(2), now)
+            .map_err(|e| format!("{e:?}"))?;
+        assert!(
+            changes
+                .iter()
+                .any(|change| change.track == track && change.after == now)
+        );
+        let mut claimed = stored(2);
+        claimed.insert(track.into(), now);
+        assert_eq!(
+            catalogue.evaluate(&transition, &claimed, now + 30),
+            Err(crate::quest::QuestRefusal::StageMismatch)
+        );
+    }
+    Ok(())
+}
+
+#[test]
 fn lions_rock_fountain_lowers_to_tibia_tales_and_uses_a_personal_clock() -> Result<(), String> {
     let callback = load()?
         .into_iter()

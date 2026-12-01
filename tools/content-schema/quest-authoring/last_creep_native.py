@@ -76,6 +76,52 @@ def native_item_ids(root=ROOT):
 def map_item_ids(root=ROOT):
     return {form['appearance']for form in build(root=root)['forms']}
 
+def prize_dialogue():
+    npc = 'oteryn:npc.casper'
+    sources = ['https://www.tibiawiki.com.br/index.php?title=Last_Creep_Standing&oldid=443758',
+               'https://tibia.fandom.com/index.php?curid=50863&oldid=1050074',
+               f'crystal:{PIN}:data/items/items.xml']
+
+    def reward(item, count=1):
+        return {'item': f'oteryn:item.tibia.i{item}', 'count': count}
+
+    def track(stage, before, after):
+        return {'track': f'oteryn:quest-progress/authored/last_creep_standing/s{stage}',
+                'minimum': before, 'maximum': before, 'set': after}
+
+    def callback(key, keyword, storage, give, reply, **extra):
+        return {'key': f'oteryn:quest-reward/last-creep/{key}', 'quest': QUEST, 'npc': npc,
+                'keywords': [keyword], 'topic': 0, 'next_topic': 0, 'storage': storage,
+                'give': give, 'outfit': None, 'achievement': None, 'take': [],
+                'reply': [reply], 'sources': sources, **extra}
+
+    box = reward(12057)
+    callbacks = [
+        callback('intake', 'change', [track(1, 0, 1)], reward(12251),
+                 'Take this Shapechanger and use the challenge marker to enter the trial.'),
+        callback('report', 'reward', [{**track(10, 1, 1), 'preserve': True},
+                                      track(11, 0, 1), track(12, 0, 1)],
+                 box, 'Here is your prize box for winning the trial.',
+                 completes=True, achievement='oteryn:achievement/master_shapeshifter',
+                 failure_reply=['Claim the ring in the safe room before requesting your prize.']),
+        callback('open-box', 'open trial prize', [{**track(11, 1, 1), 'preserve': True}], reward(3178, 10),
+                 'You open the trial prize box.',
+                 **{'take': [box], 'carried_item': box['item'], 'carried_exchange': True,
+                    'repeatable': True, 'per_occurrence_mint': True, 'weighted_rewards': [
+                        {'chance': 33, 'reward': reward(3053)},
+                        {'chance': 33, 'reward': reward(3079)},
+                    ]}),
+    ]
+    return {
+        'content/quests/npc-callbacks/last-creep.json': {'schema': 1, 'callbacks': callbacks},
+        'content/dialogues/quests/last-creep-greetings.json': {
+            'schema': 1, 'npcs': [{'npc': npc, 'greet': 'Welcome to the trial. Ask me for a change or a reward.',
+                                    'farewell': 'Until next time.', 'walkaway': 'Good luck in the trial.',
+                                    'sources': sources}],
+        },
+    }
+
+
 def encoded(value): return (json.dumps(value,sort_keys=True,separators=(',',':'))+'\n').encode()
 
 if __name__=='__main__':
@@ -91,3 +137,10 @@ if __name__=='__main__':
     if args.check:
         if target.read_bytes()!=raw:raise ValueError('LAST_CREEP_DESCRIPTOR_STALE')
     else:target.parent.mkdir(parents=True,exist_ok=True);target.write_bytes(raw)
+    for path, data in prize_dialogue().items():
+        target = args.root / path
+        raw = encoded(data)
+        if args.check:
+            if target.read_bytes() != raw: raise ValueError('LAST_CREEP_DIALOGUE_STALE')
+        else:
+            target.write_bytes(raw)

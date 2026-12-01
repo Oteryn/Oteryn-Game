@@ -1,7 +1,7 @@
 //! The carried selection accompanies a World turn without changing legacy contexts.
 use super::{QuestWorldContext, paid_projection::PaidArrival};
-use oteryn_protocol_oteryn::world_object::UseTarget;
-use serde::Serialize;
+use oteryn_protocol_oteryn::world_object::{MapUseTarget, UseTarget};
+use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct QuestWorldToolContext {
@@ -13,16 +13,28 @@ pub struct QuestWorldToolContext {
     pub(super) paid_arrivals: Vec<PaidArrival>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) selected_tool: Option<SelectedQuestTool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) survey: Option<SurveyUse>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub(super) struct SelectedQuestTool {
     pub source: [u8; 16],
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub recipe_target: Option<[u8; 16]>,
     pub intent: Vec<u8>,
     #[serde(skip)]
     pub targetless: bool,
     #[serde(skip)]
     pub direct: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct SurveyUse {
+    pub source: [u8; 16],
+    pub position: super::Position,
+    pub intent: Vec<u8>,
 }
 
 impl From<QuestWorldContext> for QuestWorldToolContext {
@@ -31,10 +43,16 @@ impl From<QuestWorldContext> for QuestWorldToolContext {
             world,
             paid_arrivals: Vec::new(),
             selected_tool: None,
+            survey: None,
         }
     }
 }
 impl QuestWorldToolContext {
+    pub fn with_survey(mut self, survey: SurveyUse) -> Self {
+        self.survey = Some(survey);
+        self
+    }
+
     pub fn with_paid_arrivals(mut self, arrivals: Vec<PaidArrival>) -> Self {
         self.paid_arrivals = arrivals;
         self
@@ -73,7 +91,30 @@ impl QuestWorldContext {
         intent: Vec<u8>,
         direct: bool,
     ) -> Option<QuestWorldToolContext> {
-        if source == [0; 16] || intent.is_empty() || intent.len() > 4096 {
+        self.bind_selected_items(source, None, intent, direct)
+    }
+
+    pub fn with_selected_items(
+        self,
+        source: [u8; 16],
+        recipe_target: Option<[u8; 16]>,
+        intent: Vec<u8>,
+    ) -> Option<QuestWorldToolContext> {
+        self.bind_selected_items(source, recipe_target, intent, false)
+    }
+
+    fn bind_selected_items(
+        self,
+        source: [u8; 16],
+        recipe_target: Option<[u8; 16]>,
+        intent: Vec<u8>,
+        direct: bool,
+    ) -> Option<QuestWorldToolContext> {
+        if recipe_target.is_some_and(|target| target == source || target == [0; 16])
+            || source == [0; 16]
+            || intent.is_empty()
+            || intent.len() > 4096
+        {
             return None;
         }
         let decoded = oteryn_protocol_oteryn::world_object::decode_use_intent_target(
@@ -90,7 +131,19 @@ impl QuestWorldContext {
             || (targetless && !matches!(decoded.target, UseTarget::Item(_)))
             || decoded.use_with.is_some()
             || decoded.use_with_position.is_some()
-            || (direct && !targetless)
+            || match recipe_target {
+                Some(_) => {
+                    !matches!(decoded.target, UseTarget::Item(_))
+                        || !matches!(decoded.use_with_map_item, Some(MapUseTarget::Item(_)))
+                }
+                None => {
+                    (direct && !targetless)
+                        || !matches!(
+                            decoded.use_with_map_item,
+                            None | Some(MapUseTarget::Object(_))
+                        )
+                }
+            }
         {
             return None;
         }
@@ -99,10 +152,12 @@ impl QuestWorldContext {
             paid_arrivals: Vec::new(),
             selected_tool: Some(SelectedQuestTool {
                 source,
+                recipe_target,
                 intent,
                 direct,
                 targetless,
             }),
+            survey: None,
         })
     }
 }

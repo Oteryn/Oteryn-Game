@@ -478,17 +478,20 @@ def apply_bed_semantics(records, overlay):
 
 def apply_top_order(records, overlay):
     """Crystal items.cpp:203-208 source facts survive richer specialized profiles."""
+    from foolish_item_profiles import IDS as foolish_ids
     from qready1_reward_profiles import IDS as reward_ids
     from authored_static_item_constructors import SOURCE as authored_source
-    reward_ids = {str(value) for value in reward_ids}
+    exact_reward_ids = {str(value) for value in reward_ids | foolish_ids}
     for row in records:
         item = row['production_definition']['production_key'].removeprefix('oteryn:item.tibia.i')
         if item in overlay['always_on_top']:
             top = overlay['always_on_top'][item]
-            # QREADY1 owns these exact reward profiles. Crystal items.cpp:203-208's
-            # zero default adds no House behavior in either base or SRX enrichment.
-            if item in reward_ids:
+            # Crystal items.cpp:203-208's zero default adds no House behavior
+            # to the independently owned reward profiles.
+            if item in exact_reward_ids:
                 if top != 0:
+                    if int(item) in foolish_ids:
+                        raise ValueError('HOUSE_FOOLISH_TOP_ORDER_CONFLICT')
                     raise ValueError('HOUSE_QREADY1_TOP_ORDER_CONFLICT')
                 continue
             # First-party constructors bind their complete row independently.

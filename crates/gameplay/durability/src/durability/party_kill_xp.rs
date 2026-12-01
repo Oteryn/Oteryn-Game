@@ -317,6 +317,12 @@ pub async fn commit_in_transaction_at_rate<const N: usize>(
             input.died_at_unix_ms,
         )
         .await?;
+    let lullaby_bonus = super::consume_transform::carried_demand::experience_bonus(
+        tx,
+        scope.runtime_scope().world_id(),
+        input.died_at_unix_ms,
+    )
+    .await?;
     use super::world_event::competition::{colours_winner, colours_xp_percent};
     let colours = if input.died_at_unix_ms == 0 {
         None
@@ -428,7 +434,9 @@ pub async fn commit_in_transaction_at_rate<const N: usize>(
             i64::try_from(i128::from(neutral) * i128::from(percent) / 100)
                 .map_err(|_| CharacterProgressionError::InvalidInput)
         };
-        let cake = if cake_applied { neutral / 2 } else { 0 };
+        let cake = (neutral / 2)
+            .checked_mul(i64::from(cake_applied) + i64::from(lullaby_bonus))
+            .ok_or(CharacterProgressionError::InvalidInput)?;
         let bewitched = percent_bonus(bewitched_percent)?;
         let colours = percent_bonus(colours_percent)?;
         let world_bonus = cake
@@ -480,6 +488,7 @@ pub async fn commit_in_transaction_at_rate<const N: usize>(
                     member.shared,
                     (
                         cake_applied,
+                        lullaby_bonus,
                         event_xp_rate,
                         neutral,
                         bewitched_percent,
@@ -517,13 +526,14 @@ fn hunting_binding(
     party_id: Option<[u8; 16]>,
     party_revision: Option<u64>,
     shared: bool,
-    (cake_applied, event_xp_rate, event_neutral_share, bewitched_percent, colours_percent): (
-        bool,
-        u32,
-        i64,
-        i64,
-        i64,
-    ),
+    (
+        cake_applied,
+        lullaby_applied,
+        event_xp_rate,
+        event_neutral_share,
+        bewitched_percent,
+        colours_percent,
+    ): (bool, bool, u32, i64, i64, i64),
 ) -> [u8; 32] {
     let mut binding = Vec::new();
     binding.extend_from_slice(death);
@@ -543,6 +553,9 @@ fn hunting_binding(
     }
     if cake_applied {
         binding.extend_from_slice(b"cake-world-bonus");
+    }
+    if lullaby_applied {
+        binding.extend_from_slice(b"lullaby-world-bonus");
     }
     if bewitched_percent > 0 {
         binding.extend_from_slice(b"bewitched-world-bonus");

@@ -44,8 +44,8 @@ class CallbackOwnerInventoryTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, 'QUESTPC7_CALLBACK_'):
                     audit.check_callback_inventory(root)
             else:
-                self.assertEqual(audit.check_callback_inventory(root), (215, 2, 217, 200))
-                self.assertEqual(audit.check_callback_inventory(root), (215, 2, 217, 200))
+                self.assertEqual(audit.check_callback_inventory(root), (237, 2, 239, 222))
+                self.assertEqual(audit.check_callback_inventory(root), (237, 2, 239, 222))
             self.assertEqual({path: (root / path).read_bytes() for path in original}, original,
                              'validation and refusal must preserve both owners and the Rust guards')
 
@@ -108,7 +108,7 @@ class CallbackOwnerInventoryTests(unittest.TestCase):
         )
         for guard in guards:
             self.assertEqual(self.fixture.count(guard), 1)
-            for replacement in ('', '// ' + guard, 'assert_eq!(parse(source)?.len(), 215);'):
+            for replacement in ('', '// ' + guard, 'assert_eq!(parse(source)?.len(), 237);'):
                 with self.subTest(guard=guard, replacement=replacement):
                     self.check(fixture=self.fixture.replace(guard, replacement), refused=True)
 

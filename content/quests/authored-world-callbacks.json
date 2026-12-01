@@ -3822,11 +3822,12 @@
       "teleport": null,
       "offerings": [],
       "return_on_failure": false,
-      "failure_message": null,
+      "failure_message": "The pile of bones is empty.",
       "sources": [
         "oteryn-authored:chosen-recipe:tinder-box:quest-r1",
         "https://tibia.fandom.com/index.php?curid=76272&oldid=800663",
-        "Crystal9f5a72c6 tinder_box_quest_chyllfroest/actions_reward.lua: item20357 UID3263; native summit exact ordinal documented in CONTRACT-NOTES.md"
+        "Crystal9f5a72c6 tinder_box_quest_chyllfroest/actions_reward.lua: item20357 UID3263; native summit exact ordinal documented in CONTRACT-NOTES.md",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/tinder_box_quest_chyllfroest/actions_reward.lua:3-22"
       ],
       "key": "oteryn:quest-callback/authored-tinder-box-bones",
       "trigger": "use",
@@ -3845,7 +3846,7 @@
         {
           "track": "oteryn:quest-progress/chosen/tinder-box/stage",
           "minimum": 1,
-          "maximum": 1,
+          "maximum": 3,
           "set": 3
         }
       ],
@@ -3856,8 +3857,31 @@
           "item": "oteryn:item.tibia.i20357",
           "count": 1,
           "contents": []
+        },
+        "annual_window": {
+          "start": [
+            4,
+            1
+          ],
+          "end": [
+            5,
+            1
+          ]
+        },
+        "item_reward_cycle": "oteryn:quest-progress/chosen/tinder-box/claimed-at"
+      },
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/chosen/tinder-box/claimed-at",
+          "from": {
+            "kind": "elapsed_at_least",
+            "seconds": 72001
+          },
+          "effect": {
+            "kind": "set_now"
+          }
         }
-      }
+      ]
     },
     {
       "quest": "oteryn:quest.authored.torch_quest",

@@ -494,7 +494,7 @@
     },
     {
       "path": "content/quests/world-callbacks.json",
-      "sha256": "c12a32913ce48ea5a5f40589c03087ff0399b91a5f57d418176cc78b139423d1"
+      "sha256": "d62b15ceffc3985128d63ee1d92ef8370aba7567ce5d03d1c318fabf9cfa7d60"
     },
     {
       "path": "tools/content-schema/quest-authoring/samples/comment-write-fix/evidence.json",

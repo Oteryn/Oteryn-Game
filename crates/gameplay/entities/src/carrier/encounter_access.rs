@@ -114,6 +114,52 @@ impl PartialEq for dyn EncounterHooks {
 }
 impl Eq for dyn EncounterHooks {}
 
+impl ChannelRuntimeV1 {
+    /// Bind an exact roster to one health pool for the lifetime of those actors.
+    /// The caller stages this with the encounter spawn under the runtime lock.
+    pub fn link_encounter_health(&mut self, actors: &[ExactActorRef]) -> Result<(), CarrierError> {
+        self.owner_fence()?;
+        let health = actors
+            .first()
+            .and_then(|actor| self.live_creature_health(*actor));
+        if !(2..=16).contains(&actors.len())
+            || health.is_none()
+            || actors.iter().enumerate().any(|(index, actor)| {
+                actors[..index].contains(actor)
+                    || self.live_creature_health(*actor) != health
+                    || self.carrier.linked_encounter_roster(*actor).is_some()
+                    || self
+                        .encounter_hooks()
+                        .is_some_and(|hooks| hooks.contains(*actor))
+            })
+        {
+            return Err(CarrierError::PlanConflict);
+        }
+        let mut groups = std::mem::take(&mut self.carrier.linked_encounter_health);
+        groups.retain(|group| {
+            group
+                .iter()
+                .any(|actor| self.contains_live_creature(*actor))
+        });
+        if groups.len() >= 64 {
+            self.carrier.linked_encounter_health = groups;
+            return Err(CarrierError::CapacityExceeded);
+        }
+        groups.push(actors.to_vec());
+        self.carrier.linked_encounter_health = groups;
+        Ok(())
+    }
+}
+
+impl ChannelActorCarrier {
+    pub(super) fn linked_encounter_roster(&self, actor: ExactActorRef) -> Option<&[ExactActorRef]> {
+        self.linked_encounter_health
+            .iter()
+            .find(|group| group.contains(&actor))
+            .map(Vec::as_slice)
+    }
+}
+
 /// Multiple registered encounter rule owners can coexist on the same channel.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 struct EncounterHookSet(Vec<Box<dyn EncounterHooks>>);
@@ -312,6 +358,89 @@ impl ChannelActorCarrier {
 }
 
 impl ChannelRuntimeV1 {
+    /// Bind or release a phase threshold on the current live incarnation. A
+    /// value at maximum health protects the actor without changing its HP.
+    pub fn set_encounter_damage_floor(
+        &mut self,
+        actor: ExactActorRef,
+        floor: Option<i64>,
+    ) -> Result<(), CarrierError> {
+        self.owner_fence()?;
+        let index = self.encounter_actor_index(actor)?;
+        let Slot::CreatureOccupied {
+            health,
+            spell_combat,
+            ..
+        } = &mut self.carrier.slots[index]
+        else {
+            return Err(CarrierError::CreatureTargetMismatch);
+        };
+        if *health == 0
+            || floor.is_some_and(|floor| !(1..=spell_combat.maximum_health).contains(&floor))
+        {
+            return Err(CarrierError::InvalidCreatureHealth);
+        }
+        spell_combat.encounter_damage_floor = floor;
+        Ok(())
+    }
+
+    /// Bounded temporary reflection from a native encounter form.
+    pub fn set_encounter_reflection(
+        &mut self,
+        actor: ExactActorRef,
+        percent: u32,
+    ) -> Result<(), CarrierError> {
+        self.owner_fence()?;
+        let index = self.encounter_actor_index(actor)?;
+        let Slot::CreatureOccupied {
+            health,
+            spell_combat,
+            ..
+        } = &mut self.carrier.slots[index]
+        else {
+            return Err(CarrierError::CreatureTargetMismatch);
+        };
+        if *health == 0 || percent > 100 {
+            return Err(CarrierError::PlanConflict);
+        }
+        spell_combat.encounter_reflection_percent = percent;
+        Ok(())
+    }
+
+    pub fn encounter_reflection(&self, actor: ExactActorRef) -> u32 {
+        self.encounter_actor_index(actor)
+            .ok()
+            .and_then(|index| match self.encounter_slot(index) {
+                Slot::CreatureOccupied { spell_combat, .. } => {
+                    Some(spell_combat.encounter_reflection_percent)
+                }
+                _ => None,
+            })
+            .unwrap_or(0)
+    }
+
+    /// Restore the current live form without recycling damage contribution or identity.
+    pub fn restore_encounter_creature_health(
+        &mut self,
+        actor: ExactActorRef,
+    ) -> Result<(), CarrierError> {
+        self.owner_fence()?;
+        let index = self.encounter_actor_index(actor)?;
+        let Slot::CreatureOccupied {
+            health,
+            spell_combat,
+            ..
+        } = &mut self.carrier.slots[index]
+        else {
+            return Err(CarrierError::CreatureTargetMismatch);
+        };
+        if *health <= 0 {
+            return Err(CarrierError::CreatureNotActionable);
+        }
+        *health = spell_combat.maximum_health;
+        Ok(())
+    }
+
     /// Clear stale room creatures in the same carrier transaction as a new admission.
     pub fn with_cleared_encounter_room<T, E>(
         &mut self,
@@ -672,7 +801,18 @@ impl ChannelRuntimeV1 {
         monsters: &[(&str, i64, MovementLocalPosition)],
         project: impl FnOnce() -> bool,
     ) -> Result<Vec<ExactActorRef>, CarrierError> {
-        self.quest_creature_spawn(monsters, project, true)
+        self.commit_quest_creature_wave(monsters, None, false, project)
+    }
+
+    /// Commit a new phase roster and optional live actor replacement in one owner turn.
+    pub fn commit_quest_creature_wave(
+        &mut self,
+        monsters: &[(&str, i64, MovementLocalPosition)],
+        replace: Option<ExactActorRef>,
+        linked_health: bool,
+        project: impl FnOnce() -> bool,
+    ) -> Result<Vec<ExactActorRef>, CarrierError> {
+        self.quest_creature_spawn(monsters, replace, linked_health, project, true)
     }
 
     /// Check the same native spawn admission without retaining actors.
@@ -680,13 +820,15 @@ impl ChannelRuntimeV1 {
         &mut self,
         monsters: &[(&str, i64, MovementLocalPosition)],
     ) -> Result<(), CarrierError> {
-        self.quest_creature_spawn(monsters, || true, false)
+        self.quest_creature_spawn(monsters, None, false, || true, false)
             .map(|_| ())
     }
 
     fn quest_creature_spawn(
         &mut self,
         monsters: &[(&str, i64, MovementLocalPosition)],
+        replace: Option<ExactActorRef>,
+        linked_health: bool,
         project: impl FnOnce() -> bool,
         publish: bool,
     ) -> Result<Vec<ExactActorRef>, CarrierError> {
@@ -699,6 +841,12 @@ impl ChannelRuntimeV1 {
             .map_err(|_| CarrierError::AllocationFailed)?;
         let before = self.carrier.clone();
         let result = (|| {
+            if let Some(actor) = replace {
+                if !self.contains_live_creature(actor) {
+                    return Err(CarrierError::CreatureNotActionable);
+                }
+                self.remove_encounter_actor(actor)?;
+            }
             for (key, health, at) in monsters {
                 let maximum = self.companion_policy(key)?.maximum_health;
                 if *health <= 0 || *health > maximum {
@@ -715,6 +863,9 @@ impl ChannelRuntimeV1 {
                 };
                 *current = *health;
                 actors.push(actor);
+            }
+            if linked_health {
+                self.link_encounter_health(&actors)?;
             }
             if !project() {
                 return Err(CarrierError::PlanConflict);
@@ -1077,3 +1228,188 @@ impl CreatureSelfHealLedger {
 #[cfg(test)]
 #[path = "encounter_roster_tests.rs"]
 mod encounter_roster_tests;
+
+/// A lethal hit can queue one exact, authored successor in the same damage receipt.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct RebirthGuard {
+    pub anchor: ExactActorRef,
+    pub heal: i64,
+    pub started_ms: Option<u64>,
+}
+
+impl RebirthGuard {
+    /// Return the replacement HP for a canceled lethal hit, and stage its
+    /// one-shot clock in the caller's prepared receipt.
+    pub(super) fn intercept(
+        &mut self,
+        carrier: &ChannelActorCarrier,
+        continuity: &NamespaceContinuityGuard,
+        health: i64,
+        maximum: i64,
+        damage: i64,
+        now_ms: u64,
+    ) -> Result<Option<i64>, CarrierError> {
+        if damage < health {
+            return Ok(None);
+        }
+        if self.started_ms.is_some() {
+            return Ok(Some(health));
+        }
+        let anchor = carrier.validate_ref(continuity, self.anchor.0)?;
+        if !matches!(
+            carrier.slots[anchor],
+            Slot::CreatureOccupied { health: 1.., .. }
+        ) {
+            return Err(CarrierError::PlanConflict);
+        }
+        self.started_ms = Some(now_ms);
+        Ok(Some(self.heal.min(maximum)))
+    }
+}
+
+impl ChannelRuntimeV1 {
+    /// Arm the boss against an exact live companion, or disarm after the last companion.
+    pub fn arm_encounter_rebirth(
+        &mut self,
+        boss: ExactActorRef,
+        guard: Option<(ExactActorRef, i64)>,
+    ) -> Result<(), CarrierError> {
+        if guard.is_some_and(|(anchor, heal)| {
+            boss == anchor || heal <= 0 || !self.contains_live_creature(anchor)
+        }) {
+            return Err(CarrierError::PlanConflict);
+        }
+        let index = self.encounter_actor_index(boss)?;
+        let Slot::CreatureOccupied {
+            spell_combat,
+            health: 1..,
+            ..
+        } = &mut self.carrier.slots[index]
+        else {
+            return Err(CarrierError::CreatureNotActionable);
+        };
+        spell_combat.encounter_rebirth = guard.map(|(anchor, heal)| RebirthGuard {
+            anchor,
+            heal,
+            started_ms: None,
+        });
+        Ok(())
+    }
+
+    pub fn encounter_rebirth_started(&self, boss: ExactActorRef) -> Option<u64> {
+        let index = self.encounter_actor_index(boss).ok()?;
+        let Slot::CreatureOccupied {
+            spell_combat,
+            health: 1..,
+            ..
+        } = &self.carrier.slots[index]
+        else {
+            return None;
+        };
+        spell_combat.encounter_rebirth.as_ref()?.started_ms
+    }
+
+    /// Replace a companion and move its boss as one encounter owner operation.
+    pub fn commit_encounter_rebirth_step(
+        &mut self,
+        boss: ExactActorRef,
+        boss_destination: MovementLocalPosition,
+        retire: Option<ExactActorRef>,
+        replacement: Option<(&str, MovementLocalPosition)>,
+    ) -> Result<Option<ExactActorRef>, CarrierError> {
+        let before = self.carrier.clone();
+        let result = (|| {
+            let position = self.read_movement_actor_position(boss)?;
+            self.borrow_movement_position().commit_creature_relocation(
+                boss,
+                position,
+                boss_destination,
+            )?;
+            if let Some(retire) = retire {
+                self.remove_encounter_actor(retire)?;
+            }
+            replacement
+                .map(|(key, at)| {
+                    let health = self.companion_policy(key)?.maximum_health;
+                    let actor = self.admit_encounter_actor(key, health, at)?;
+                    self.install_creature_policy(actor, key)?;
+                    Ok(actor)
+                })
+                .transpose()
+        })();
+        if result.is_err() {
+            self.carrier = before;
+        }
+        result
+    }
+}
+
+#[cfg(test)]
+mod rebirth_tests {
+    use super::*;
+
+    #[test]
+    fn rebirth_lethal_commit_is_replay_safe_and_terminal_after_disarm() -> Result<(), CarrierError>
+    {
+        let id = |tag| [1, 0, 0, 0, 0, tag, 0x70, 0, 0x80, 0, 0, 0, 0, 0, 0, tag];
+        let world = WorldId::decode(&id(1)).map_err(|_| CarrierError::PlanConflict)?;
+        let mut runtime = ChannelRuntimeV1::from_committed_assignment(
+            world,
+            ChannelId::decode(&id(2)).map_err(|_| CarrierError::PlanConflict)?,
+            NodeId::decode(&id(3)).map_err(|_| CarrierError::PlanConflict)?,
+            1,
+            1,
+            1,
+            "runtime-scope-assignment:1",
+            8,
+            ChannelContentPin::test(world),
+        )?;
+        let at = MovementLocalPosition {
+            x: 100,
+            y: 100,
+            floor: 7,
+        };
+        let boss = runtime.admit_encounter_actor("fixture:rebirth-boss", 20, at)?;
+        let anchor = runtime.admit_encounter_actor(
+            "fixture:anchor",
+            10,
+            MovementLocalPosition { x: 101, ..at },
+        )?;
+        runtime.arm_encounter_rebirth(boss, Some((anchor, 15)))?;
+        let command = |occurrence, binding| OwnerDamageCommand {
+            target: b"fixture:rebirth-boss",
+            occurrence,
+            binding,
+            damage: 20,
+        };
+        let intercepted = runtime
+            .borrow_exact_actor_commit_at(100)
+            .commit_damage(boss, command(b"first", b"first\0rebirth"))?;
+        assert_eq!(intercepted.health_after, 15);
+        assert_eq!(runtime.encounter_rebirth_started(boss), Some(100));
+        assert!(
+            runtime
+                .borrow_combat_death()
+                .committed_lethal_receipt(boss)
+                .is_err()
+        );
+        let replay = runtime
+            .borrow_exact_actor_commit_at(101)
+            .commit_damage(boss, command(b"first", b"first\0rebirth"))?;
+        assert!(!replay.applied);
+        assert_eq!(runtime.encounter_rebirth_started(boss), Some(100));
+
+        runtime.arm_encounter_rebirth(boss, None)?;
+        let terminal = runtime
+            .borrow_exact_actor_commit_at(102)
+            .commit_damage(boss, command(b"terminal", b"terminal\0rebirth"))?;
+        assert_eq!(terminal.health_after, 0);
+        assert!(
+            runtime
+                .borrow_combat_death()
+                .committed_lethal_receipt(boss)
+                .is_ok()
+        );
+        Ok(())
+    }
+}

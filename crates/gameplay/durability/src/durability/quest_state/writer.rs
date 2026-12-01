@@ -856,6 +856,9 @@ impl DurabilityRoot {
         let reward_callback = reward_callbacks
             .into_iter()
             .find(|c| c.key == request.transition_key);
+        if reward_callback.as_ref().is_some_and(|c| c.blessing_purchase.is_some()) {
+            return Err(CharacterProgressionError::InvalidInput);
+        }
         if reward_callback
             .as_ref()
             .and_then(|c| c.map_mark.as_ref())
@@ -1281,7 +1284,8 @@ impl DurabilityRoot {
                     let mut binding = binding;
                     let character = fence.character_id;
                     let mut reward_tuple=None;
-                    let mut tx = if reward_admission.is_some() {
+                    let mut tx = if reward_admission.is_some()
+                        || callback.as_ref().is_some_and(|world| world.effects.floor_reward.is_some()) {
                         let typed=begin_type2_transaction(holder,deadline).await?;
                         reward_tuple=Some(typed.tuple());
                         typed.into_inner()
@@ -1715,11 +1719,14 @@ impl DurabilityRoot {
                         oteryn_gameplay_quests::quest::monk_shrines::NAMES.iter().map(|name|
                             format!("{}{name}", oteryn_gameplay_quests::quest::monk_shrines::FLAG_PREFIX)).collect()
                     } else { Vec::new() };
+                    let trial = super::competitive_trial::TrialAction::for_transition(&request.transition_key);
+                    let trial_reset_tracks = trial.as_ref().map(|action| action.reset_tracks()).unwrap_or_default();
                     let mut keys: Vec<&str> = transition
                         .effects
                         .iter()
                         .map(|effect| effect.track.as_str())
                         .collect();
+                    keys.extend(trial_reset_tracks.iter().map(String::as_str));
                     keys.extend(catalogue.completion_tracks(quest));
                     let tower_rank = oteryn_gameplay_quests::quest::world_callbacks::tower_nightmare_rank(&transition.key);
                     keys.extend(tower_rank);
@@ -1928,20 +1935,15 @@ impl DurabilityRoot {
                         && let super::soul_war_source::SoulWarSourceAction::Step(step)=input.as_ref() {
                         step.observe_spite_clock(stored.get(oteryn_gameplay_quests::quest::soul_war::source_items::SPITE_FIRE).copied().unwrap_or(0),now);
                     }
-                    // M47: historical receipts returned above. Draw only in this fenced
-                    // transaction; the resulting complete snapshot is persisted in its
-                    // existing Quest receipt, atomically with all four source tracks.
-                    let roll = if transition.effects.iter().any(|effect| matches!(
-                        effect.effect,
-                        oteryn_gameplay_quests::quest::QuestEffectKind::Native(
-                            oteryn_gameplay_quests::quest::native_rules::NativeRule::BarbarianMead
-                        )
-                    )) && oteryn_gameplay_quests::quest::barbarian_mead::needs_draw(
-                        stored.get(oteryn_gameplay_quests::quest::barbarian_mead::TRACKS[0]).copied().unwrap_or(-1),
-                        stored.get(oteryn_gameplay_quests::quest::barbarian_mead::TRACKS[3]).copied().unwrap_or(0),
-                    ) {
-                        let draw: i16 = sqlx::query_scalar("SELECT (1 + floor(random() * 5))::smallint")
-                            .fetch_one(&mut *tx).await?;
+                    // Historical receipts returned above. Every native rule draws at most once
+                    // from the locked state, and commits its outcome with the same receipt.
+                    let sides = transition.effects.iter().find_map(|effect| match effect.effect {
+                        oteryn_gameplay_quests::quest::QuestEffectKind::Native(rule) => Some(rule),
+                        _ => None,
+                    }).and_then(|rule| rule.roll_sides(&stored));
+                    let roll = if let Some(sides) = sides {
+                        let draw: i16 = sqlx::query_scalar("SELECT (1 + floor(random() * $1::smallint))::smallint")
+                            .bind(i16::from(sides)).fetch_one(&mut *tx).await?;
                         Some(u8::try_from(draw).map_err(|_| DurabilityError::InvalidStoredState)?)
                     } else { None };
                     let prepare_reward = if refusal.is_none()
@@ -2023,6 +2025,11 @@ impl DurabilityRoot {
                         }
                     };
 
+                    if let Some(trial) = &trial
+                        && !trial.apply(&mut tx, fence.runtime_scope.world_id(), id, now, &stored, &mut changes).await?
+                    {
+                        return Ok(Ok(QuestTransitionOutcome::Refused(QuestRefusal::StageMismatch)));
+                    }
                     if let Some(Death(death, _)) = &native
                         && !death.apply_outfit(&mut tx, fence, &request, &catalogue).await? {
                         return Ok(Ok(QuestTransitionOutcome::Refused(QuestRefusal::StageMismatch)));
@@ -2086,6 +2093,12 @@ impl DurabilityRoot {
                             return Ok(Ok(QuestTransitionOutcome::Refused(QuestRefusal::StageMismatch)));
                         }
                     }
+                    if let Some(transform) = callback.as_ref().and_then(|c| c.effects.carried_target_transform.as_ref())
+                        && !context.as_ref().and_then(|(_, _, native)| *native).is_some_and(|native|
+                            super::super::quest_world_callback::carried_replacement_is_admitted(native, &transform.from, &transform.to))
+                    {
+                        return Ok(Ok(QuestTransitionOutcome::Refused(QuestRefusal::StageMismatch)));
+                    }
                     if let Some(callback) = &callback {
                         use oteryn_gameplay_quests::quest::bewitched;
                         #[cfg(any(test, feature = "test-support"))]
@@ -2127,7 +2140,7 @@ impl DurabilityRoot {
                         _ => None,
                     };
                     if let (Some(callback), Some((permit, context, native))) = (&callback, &context)
-                        && !super::super::quest_world_callback::consume(&mut tx, permit, fence, &request, callback, &changes, context, now, *native, (&recovery, &node), reward_roll).await?
+                        && !super::super::quest_world_callback::consume(&mut tx, permit, fence, &request, callback, &mut changes, context, now, *native, (&recovery, &node), reward_roll).await?
                     {
                         tx.rollback().await?;
                         return Ok(Ok(QuestTransitionOutcome::Refused(QuestRefusal::StageMismatch)));
@@ -2529,6 +2542,19 @@ impl DurabilityRoot {
                     .await?;
                     if receipt.rows_affected() != 1 {
                         return Err(DurabilityError::InvalidStoredState);
+                    }
+                    if let Some(world) = callback.as_ref().filter(|world| world.effects.floor_reward.is_some()) {
+                        let Some((permit, context, Some(native))) = context.as_ref() else {
+                            return Err(DurabilityError::InvalidStoredState);
+                        };
+                        let tuple = reward_tuple.ok_or(DurabilityError::InvalidStoredState)?;
+                        if !super::super::quest_world_callback::floor_reward::write(
+                            &mut tx, permit, &recovery, &node, fence, &request, world,
+                            context, native, tuple,
+                        ).await? {
+                            tx.rollback().await?;
+                            return Ok(Ok(QuestTransitionOutcome::Refused(QuestRefusal::StageMismatch)));
+                        }
                     }
                     // The same native receipt that owns shared Hive/Deeplings credit
                     // also owns personal progress in this World occurrence. Historical

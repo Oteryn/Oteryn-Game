@@ -1,0 +1,389 @@
+{
+  "schema": 1,
+  "callbacks": [
+    {
+      "key": "oteryn:quest-reward/shadows-of-yalahar/m02-start",
+      "quest": "oteryn:quest.shadows_of_yalahar_quest",
+      "npc": "oteryn:npc.telas",
+      "keywords": [
+        "mission"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission01",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 2,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission02",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_5/shadows_of_yalahar/door_02",
+          "minimum": -1,
+          "maximum": -1,
+          "set": 1
+        }
+      ],
+      "requires": [],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Bring me the Mago Mechanic Core."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/telas.lua:158-177"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/shadows-of-yalahar/m02-finish",
+      "quest": "oteryn:quest.shadows_of_yalahar_quest",
+      "npc": "oteryn:npc.telas",
+      "keywords": [
+        "mission"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission02",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 2
+        }
+      ],
+      "requires": [],
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i9249",
+          "count": 1
+        }
+      ],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "I have the parts I need for this stage. Ask me about your next mission."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/telas.lua:178-189"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/shadows-of-yalahar/m03-start",
+      "quest": "oteryn:quest.shadows_of_yalahar_quest",
+      "npc": "oteryn:npc.telas",
+      "keywords": [
+        "mission"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission02",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 2,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission03",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "requires": [],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "I need ten Elemental Crystals."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/telas.lua:190-203"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/shadows-of-yalahar/m03-finish",
+      "quest": "oteryn:quest.shadows_of_yalahar_quest",
+      "npc": "oteryn:npc.telas",
+      "keywords": [
+        "mission"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission03",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 2
+        }
+      ],
+      "requires": [],
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i9251",
+          "count": 10
+        }
+      ],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "I have the parts I need for this stage. Ask me about your next mission."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/telas.lua:204-214"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/shadows-of-yalahar/m04-start",
+      "quest": "oteryn:quest.shadows_of_yalahar_quest",
+      "npc": "oteryn:npc.telas",
+      "keywords": [
+        "mission"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission03",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 2,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission04",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "requires": [],
+      "take": [],
+      "give": {
+        "item": "oteryn:item.tibia.i9235",
+        "count": 1
+      },
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Use this disassembler on worker golem remains. Bring me six golem parts."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/telas.lua:215-230"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/shadows-of-yalahar/m04-finish",
+      "quest": "oteryn:quest.shadows_of_yalahar_quest",
+      "npc": "oteryn:npc.telas",
+      "keywords": [
+        "mission"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission04",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 2
+        }
+      ],
+      "requires": [],
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i9233",
+          "count": 6
+        }
+      ],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "I have the parts I need for this stage. Ask me about your next mission."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/telas.lua:231-241"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/shadows-of-yalahar/m03-extract-crystal",
+      "quest": "oteryn:quest.shadows_of_yalahar_quest",
+      "npc": "oteryn:npc.telas",
+      "keywords": [
+        "m03-extract-crystal"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission03",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "requires": [],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "You work on the remains."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/lib/register_actions.lua:547-556"
+      ],
+      "carried_item": "oteryn:item.tibia.i3456",
+      "present": [
+        {
+          "item": "oteryn:item.tibia.i3456",
+          "count": 1
+        }
+      ],
+      "creature_target": "oteryn:creature.earth_elemental",
+      "corpse_target": {
+        "appearance": 8106,
+        "maximum_age_ms": 310000,
+        "transform": {
+          "replacement": 8107,
+          "alternate_races": [],
+          "magic_effect": 3,
+          "outcomes": [
+            {
+              "chance": 90,
+              "message": "You find no crystal in the remains.",
+              "effect": {
+                "kind": "none"
+              }
+            },
+            {
+              "chance": 10,
+              "message": "An elemental crystal comes loose.",
+              "effect": {
+                "kind": "item",
+                "reward": {
+                  "item": "oteryn:item.tibia.i9251",
+                  "count": 1
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-reward/shadows-of-yalahar/m04-disassemble",
+      "quest": "oteryn:quest.shadows_of_yalahar_quest",
+      "npc": "oteryn:npc.telas",
+      "keywords": [
+        "m04-disassemble"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission04",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "requires": [],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "You work on the remains."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/shadows_of_yalahar_quest/golem_disassembler.lua:1-67"
+      ],
+      "carried_item": "oteryn:item.tibia.i9235",
+      "present": [
+        {
+          "item": "oteryn:item.tibia.i9235",
+          "count": 1
+        }
+      ],
+      "creature_target": "oteryn:creature.worker_golem",
+      "corpse_target": {
+        "appearance": 8888,
+        "maximum_age_ms": 310000,
+        "transform": {
+          "replacement": 8889,
+          "alternate_races": [
+            "oteryn:creature.damaged_worker_golem"
+          ],
+          "magic_effect": 3,
+          "outcomes": [
+            {
+              "chance": 50,
+              "message": "The golem remains are ruined.",
+              "effect": {
+                "kind": "none"
+              }
+            },
+            {
+              "chance": 5,
+              "message": "A rat was hiding in the golem!",
+              "effect": {
+                "kind": "spawn",
+                "creature": "oteryn:creature.rat"
+              }
+            },
+            {
+              "chance": 10,
+              "message": "You salvage some scrap metal.",
+              "effect": {
+                "kind": "item",
+                "reward": {
+                  "item": "oteryn:item.tibia.i953",
+                  "count": 1
+                }
+              }
+            },
+            {
+              "chance": 5,
+              "message": "An electric shock catches you!",
+              "effect": {
+                "kind": "energy_damage",
+                "ticks": 5,
+                "damage": 25,
+                "interval_ms": 2000
+              }
+            },
+            {
+              "chance": 30,
+              "message": "You salvage a golem part.",
+              "effect": {
+                "kind": "item",
+                "reward": {
+                  "item": "oteryn:item.tibia.i9233",
+                  "count": 1
+                }
+              }
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

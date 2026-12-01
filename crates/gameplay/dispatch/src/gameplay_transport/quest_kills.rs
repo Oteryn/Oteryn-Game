@@ -199,6 +199,13 @@ pub(super) async fn settle(
                         .fetch_add(1, std::sync::atomic::Ordering::Release);
                 }
                 owner.refresh_quest_session(recipient.session, false).await;
+                if let Some(rule) =
+                    oteryn_gameplay_quests::quest::source_deaths::rule(&recipient.death.transition)
+                    && let Some(destination) = rule.reward_destination
+                    && !publish_reward_arrival(owner, recipient, rule, destination).await
+                {
+                    return false;
+                }
             }
             Ok(QuestTransitionOutcome::Refused(_) | QuestTransitionOutcome::ObligationClosed) => {}
             Err(
@@ -211,5 +218,68 @@ pub(super) async fn settle(
             Err(error) => super::operator_event(&format!("quest_kill_refused reason={error:?}")),
         }
     }
+    true
+}
+
+async fn publish_reward_arrival(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    recipient: &Recipient,
+    rule: &oteryn_gameplay_quests::quest::source_deaths::Rule,
+    destination: oteryn_gameplay_quests::quest::world_callbacks::Position,
+) -> bool {
+    let Some(map) = owner.bundle_map() else {
+        return false;
+    };
+    let mut runtime = owner.runtime.lock().await;
+    let mut states = owner.states.spell_states.lock().await;
+    let actor = recipient.actor;
+    let session = recipient.session;
+    if states.is_dead(actor)
+        || !runtime
+            .bound_attacker_lease(actor, session)
+            .is_ok_and(|lease| {
+                lease.character_id().as_bytes() == &recipient.character
+                    && lease.generation() == recipient.lease_generation
+            })
+    {
+        return true;
+    }
+    let Ok(expected) = runtime.read_actor_position(actor) else {
+        return false;
+    };
+    let from = expected.position();
+    if !rule.recipient([from.x, from.y, -i32::from(from.floor)], false) {
+        return true;
+    }
+    let to = crate::foundation::MovementLocalPosition {
+        x: i32::from(destination.x),
+        y: i32::from(destination.y),
+        floor: -i16::from(destination.floor),
+    };
+    let doors = crate::map::floor::BundleDoors(&map.facts);
+    let Ok(proof) = crate::map::floor::prepare_quest_encounter_ejection(
+        &runtime,
+        owner.movement_cells(),
+        actor,
+        session,
+        expected,
+        to,
+        &doors,
+    ) else {
+        return false;
+    };
+    let Ok(arrival) = runtime.commit_source_step(proof) else {
+        return false;
+    };
+    states.stage_special_movement_step(
+        &runtime,
+        map,
+        actor,
+        session,
+        owner.owner_now().get(),
+        Some(from),
+        arrival.position(),
+        None,
+    );
     true
 }

@@ -66,14 +66,14 @@ def check_callback_inventory(root=ROOT):
           for box in ('talon','hammer','gold') for suffix in ('','-last')),
     }
     if (not sign_keys <= present or not smith_keys <= present or len(pond_keys) != 1
-            or (len(main), len(phase), len(present)) != (215, 2, 217)):
+            or (len(main), len(phase), len(present)) != (237, 2, 239)):
         raise ValueError('QUESTPC7_CALLBACK_CLOSED_UNION')
     residual = present - sign_keys - pond_keys - trunk_keys - smith_keys
-    if len(residual) != 200:
+    if len(residual) != 222:
         raise ValueError('QUESTPC7_CALLBACK_CLOSED_RESIDUAL')
-    # Pin the exact union of the two accepted q115 callback inventories.
+    # Pin the exact union of the accepted q115 callback inventories.
     key_bytes = ('\n'.join(sorted(present)) + '\n').encode('utf-8')
-    if hashlib.sha256(key_bytes).hexdigest() != '9509c91562ae754a7a0e9740dc40ddecb9bca1a758a18402e22658804819cafa':
+    if hashlib.sha256(key_bytes).hexdigest() != '934e1b5389db129e5a29031e92eda07504519d6cd6410be5d72114b1b5d0f683':
         raise ValueError('QUESTPC7_CALLBACK_KEYSET')
 
     fixture = root / 'crates/gameplay/quests/src/quest/world_callbacks/outfit_tests.rs'

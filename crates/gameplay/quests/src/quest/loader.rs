@@ -262,6 +262,10 @@ fn admit_native_bindings(
         super::completion_sets::extend(lowered.catalogue).map_err(QuestLoadError::Json)?;
     lowered.catalogue =
         super::arena_completion::extend(lowered.catalogue).map_err(QuestLoadError::Json)?;
+    super::world_callbacks::retain_tinder_box_predecessor(&mut lowered.catalogue)
+        .map_err(QuestLoadError::Json)?;
+    super::reward_callbacks::retain_shadows_predecessor(&mut lowered.catalogue)
+        .map_err(QuestLoadError::Json)?;
     lowered.catalogue =
         super::autumn_vintage::extend(lowered.catalogue).map_err(QuestLoadError::Json)?;
     // An empty binding snapshot keeps the predecessor set from the legacy loader.
@@ -287,6 +291,8 @@ pub(super) fn lower_embedded_quest_state(
         super::lions_rock::extend(lowered.catalogue).map_err(QuestLoadError::Json)?;
     lowered.catalogue =
         super::world_change_journals::extend(lowered.catalogue).map_err(QuestLoadError::Json)?;
+    lowered.catalogue =
+        super::carried_demand::extend(lowered.catalogue).map_err(QuestLoadError::Json)?;
     lowered.catalogue =
         super::last_creep_native::extend(lowered.catalogue).map_err(QuestLoadError::Json)?;
     lowered.catalogue =
@@ -371,6 +377,8 @@ pub(super) fn lower_embedded_quest_state(
         super::reward_callbacks::extend(lowered.catalogue).map_err(QuestLoadError::Json)?;
     lowered.catalogue =
         super::death_objectives::extend(lowered.catalogue).map_err(QuestLoadError::Json)?;
+    super::last_creep_native::retain_predecessor(&mut lowered.catalogue)
+        .map_err(QuestLoadError::Json)?;
     super::reward_callbacks::retain_unnatural_selection_predecessor(&mut lowered.catalogue)
         .map_err(QuestLoadError::Json)?;
     super::reward_callbacks::retain_golden_reward_predecessor(&mut lowered.catalogue)
@@ -413,6 +421,8 @@ pub(super) fn lower_embedded_quest_state(
     // The additive death callback owns this predecessor independently of
     // whether native bindings are imported by the caller.
     super::source_deaths::retain_overlord_predecessor(&mut lowered.catalogue)
+        .map_err(QuestLoadError::Json)?;
+    super::source_deaths::retain_secret_library_predecessor(&mut lowered.catalogue)
         .map_err(QuestLoadError::Json)?;
     super::liquid_black::retain_predecessor(&mut lowered.catalogue)
         .map_err(QuestLoadError::Json)?;
@@ -663,6 +673,61 @@ mod tests {
         assert!(offered.iter().any(|row| row.npc == "oteryn:npc.lee_delle"
             && row.key == "oteryn:quest-reward/lee-delle-flower-first"
             && row.completes));
+        Ok(())
+    }
+
+    #[test]
+    fn spirithunters_journey_is_in_the_runtime_catalogue() -> Result<(), String> {
+        let loaded = load_embedded_quest_state("spirithunters-check")
+            .map_err(|error| format!("{error:?}"))?;
+        let catalogue = loaded.catalogue();
+        let quest = "oteryn:quest.spirithunters_quest";
+        let callbacks = super::super::world_callbacks::load_for(catalogue)?;
+        let measures: Vec<_> = callbacks.iter().filter(|row| row.quest == quest).collect();
+        assert!(
+            !measures.is_empty(),
+            "the graveyard needs admitted meter targets"
+        );
+        for measure in measures {
+            let spawn = measure
+                .effects
+                .actor_relative_spawn
+                .as_ref()
+                .ok_or("spawn")?;
+            let at = measure.selector.position.ok_or("grave")?;
+            let actor = super::super::world_callbacks::Position { x: at.x - 1, ..at };
+            assert_eq!(spawn.resolve(actor), Some(at));
+            let boundary = super::super::world_callbacks::Position {
+                x: u16::MAX,
+                ..actor
+            };
+            assert_eq!(spawn.resolve(boundary), None);
+            assert!(catalogue.transition(&measure.key).is_some());
+        }
+        let callbacks = super::super::reward_callbacks::load_for(catalogue)?;
+        for name in [
+            "issue-meter",
+            "report-measurements",
+            "issue-cage",
+            "first-ghost",
+            "report-ghost",
+            "accept-fieldwork",
+            "sample-ghost-5993",
+            "sample-nightstalker-9001",
+            "sample-nightstalker-9002",
+            "sample-souleater-11675",
+            "sample-souleater-11676",
+            "report-fieldwork",
+        ] {
+            let key = format!("oteryn:quest-reward/spirithunters/{name}");
+            assert!(
+                callbacks
+                    .iter()
+                    .any(|row| row.quest == quest && row.key == key),
+                "{name}"
+            );
+            assert!(catalogue.transition(&key).is_some(), "{name}");
+        }
         Ok(())
     }
 
@@ -1155,6 +1220,7 @@ mod tests {
         );
         let registries = [
             crate::quest::world_callbacks::EMBEDDED,
+            crate::quest::world_callbacks::INQUISITION_WARDS,
             // QMECH source cohorts retain their separate registration owners.
             include_str!("../../../../../content/quests/world-callbacks/cartography-101.json"),
             include_str!("../../../../../content/quests/world-callbacks/children-grease.json"),

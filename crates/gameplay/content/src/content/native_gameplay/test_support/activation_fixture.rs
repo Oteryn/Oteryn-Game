@@ -526,6 +526,7 @@ fn reward_boss_test_fixture_preserves_source_loot_and_production_unavailability(
         let expected_plain = PRIVATE_REWARD_PLAIN_CORPSES
             .iter()
             .chain(ISLE_PLAIN_CORPSES)
+            .chain([&("oteryn:creature.heoni", "oteryn:item.tibia.i11590")])
             .find(|(creature, _)| *creature == policy.definition_key)
             .map(|(_, body)| *body);
         if let Some(expected) = expected_plain {
@@ -591,8 +592,17 @@ fn reward_boss_test_fixture_preserves_source_loot_and_production_unavailability(
                 .iter()
                 .find(|binding| binding.creature.key == policy.definition_key)
                 .ok_or("source reward-boss loot binding")?;
-            if expected_plain.is_some() && policy.definition_key != "oteryn:creature.glitterscale" {
-                assert!(binding.loot.is_none(), "{}", policy.definition_key);
+            if expected_plain.is_some() {
+                let has_source_loot = matches!(
+                    policy.definition_key.as_str(),
+                    "oteryn:creature.glitterscale" | "oteryn:creature.heoni"
+                );
+                assert_eq!(
+                    binding.loot.is_some(),
+                    has_source_loot,
+                    "{}",
+                    policy.definition_key
+                );
             }
             if let Some(reference) = &binding.loot {
                 assert_eq!(
@@ -709,6 +719,7 @@ fn reward_boss_test_fixture_preserves_source_loot_and_production_unavailability(
     for (creature, _) in PRIVATE_REWARD_PLAIN_CORPSES
         .iter()
         .chain(ISLE_PLAIN_CORPSES)
+        .chain([&("oteryn:creature.heoni", "oteryn:item.tibia.i11590")])
     {
         assert!(admitted.binary_search(creature).is_ok(), "{creature}");
     }

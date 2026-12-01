@@ -12,14 +12,17 @@ mod m39_sample_tests;
 pub(super) mod published_markers;
 mod selector_partitions;
 
+pub(super) const INQUISITION_WARDS: &str =
+    include_str!("../../../../../content/quests/world-callbacks/inquisition-wards.json");
+
 mod wave;
 pub use wave::Wave;
 
 pub const EMBEDDED: &str = include_str!("../../../../../content/quests/world-callbacks.json");
 // Each source document retains its closed admission bound.
 pub const MAX_CALLBACKS: usize = 512;
-// The merged source cohorts and native callbacks share a separate boot bound.
-pub(crate) const MAX_RUNTIME_CALLBACKS: usize = 1_600;
+// The composed source, native, Deepling and Djinn routes share a boot bound.
+pub(crate) const MAX_RUNTIME_CALLBACKS: usize = 1_951;
 const MAX_COFFIN_RECOVERY_VARIANTS: usize = 2;
 pub(super) const MAX_EMBEDDED_CALLBACKS: usize =
     MAX_RUNTIME_CALLBACKS + MAX_COFFIN_RECOVERY_VARIANTS;
@@ -40,6 +43,8 @@ pub enum Trigger {
     Use,
     StepIn,
     StepOut,
+    RemoveItem,
+    AddItem,
 }
 
 #[cfg(test)]
@@ -52,9 +57,11 @@ mod clear_area;
 pub use clear_area::ClearArea;
 mod clock;
 mod completed_quests;
+mod corpse_transform;
 mod counter_initials;
 #[cfg(test)]
 mod counter_initials_tests;
+pub use corpse_transform::{CorpseOutcome, CorpseOutcomeEffect, CorpseTransform};
 mod counterparts;
 pub mod court_warlock;
 pub mod cradle;
@@ -85,6 +92,10 @@ mod per_use_reward;
 pub mod personal_trial;
 pub mod phase;
 mod questpc7_compat;
+mod random_outcome;
+pub use random_outcome::RandomOutcome;
+mod remove_item;
+pub use remove_item::remove_item_transform;
 #[cfg(test)]
 mod scripted_teleport_tests;
 #[cfg(test)]
@@ -99,16 +110,20 @@ pub use shared_trial::{SharedTrial, Trial, TrialWave};
 mod solid_repairs;
 pub mod stag_surface;
 mod state_operations;
+pub mod survey;
 mod treasure_source;
 #[cfg(test)]
 mod treasure_source_tests;
 pub use effects::{
-    CallbackEffectSet, CallbackEffects, ClearedEncounterWave, Encounter, EncounterDeployment,
+    ActorRelativeSpawn, AnnualWindow, CallbackEffectSet, CallbackEffects, CarriedTargetTransform,
+    ClearedEncounterWave, Encounter, EncounterCreatureMorph, EncounterDeployment,
     EncounterGroupLease, EncounterMonster, EncounterPhase, EncounterPlayer, EncounterRecovery,
-    EncounterSequence, EncounterSex, EncounterTiming, EncounterWave, Facing, ItemCycle,
-    ItemDisguiseRequirement, ItemPresence, MagicEffect, MountReward, PartyStation, PartyTransfer,
-    Portal, PortalPair, QuestCompletion, RewardDoor, StartupTransform, TargetTransform,
-    TimedInteraction, TimedItemPlacement, TimedMechanic, TimedObstruction, WardWaves,
+    EncounterSequence, EncounterSex, EncounterTiming, EncounterWave, EncounterWaveSequence, Facing,
+    ItemCycle, ItemDisguiseRequirement, ItemPresence, MagicEffect, MountReward, PairedTransform,
+    PartyStation, PartyTransfer, PhaseWave, Portal, PortalPair, QuestCompletion, RebirthPhase,
+    RewardDoor, SharedLatch, Skirmish, StartupTransform, TargetDecay, TargetTransform,
+    TimedInteraction, TimedItemPlacement, TimedMechanic, TimedObstruction, TransientSpawn,
+    WardWaves,
 };
 pub use ground_stack::{
     GroundStackEntry, GroundStackFact, ground_stack_matches, ground_stack_matches_at,
@@ -503,6 +518,68 @@ pub struct Admission {
     pub promotion: bool,
     #[serde(default)]
     pub premium: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub head_equipment: Option<HeadEquipment>,
+}
+
+/// Exact item identities accepted in the head slot for a fenced passage.
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct HeadEquipment {
+    pub items: Vec<String>,
+    pub failure_message: String,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct CombatGate {
+    pub window_ms: u32,
+    pub members: Vec<CombatGateMember>,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq, PartialOrd, Ord)]
+#[serde(deny_unknown_fields)]
+pub struct CombatGateMember {
+    pub creature: String,
+    pub spawn: Position,
+}
+
+impl CombatGate {
+    fn valid_for(&self, callback: &Callback) -> bool {
+        callback.trigger == Trigger::StepIn
+            && callback.actor_kind == ActorKind::Player
+            && callback.teleport.is_some()
+            && callback.return_on_failure
+            && callback.lever.is_none()
+            && (1..=3_600_000).contains(&self.window_ms)
+            && (1..=8).contains(&self.members.len())
+            && self.members.iter().collect::<BTreeSet<_>>().len() == self.members.len()
+            && self.members.iter().all(|member| {
+                member.creature.starts_with("oteryn:creature.")
+                    && (-15..=0).contains(&member.spawn.floor)
+            })
+    }
+}
+
+/// The lethal turn and StepIn consult the same embedded callback definitions.
+pub fn combat_gates() -> &'static [(&'static str, &'static CombatGate)] {
+    static GATES: OnceLock<Vec<(&str, &CombatGate)>> = OnceLock::new();
+    GATES.get_or_init(|| {
+        embedded_callbacks().map_or_else(
+            |_| Vec::new(),
+            |callbacks| {
+                callbacks
+                    .iter()
+                    .filter_map(|callback| {
+                        Some((
+                            callback.key.as_str(),
+                            callback.effects.combat_gate.as_ref()?,
+                        ))
+                    })
+                    .collect()
+            },
+        )
+    })
 }
 
 /// Predicates on the committed movement and the current character's equipment.
@@ -690,6 +767,10 @@ pub struct Callback {
 }
 
 impl Callback {
+    pub fn head_equipment(&self) -> Option<&HeadEquipment> {
+        self.admission.as_ref()?.head_equipment.as_ref()
+    }
+
     pub fn operations(&self) -> impl Iterator<Item = &super::reward_callbacks::StateOperation> {
         self.state_ops.iter().chain(&self.state_operations)
     }
@@ -798,10 +879,16 @@ impl Callback {
     /// A pure quest-state predicate, with no Quest mutation or receipt.
     #[must_use]
     pub fn is_read_only(&self) -> bool {
-        !self.storage.is_empty()
+        (!self.storage.is_empty() || self.has_equipped_head_requirement())
             && self.operation_count() == 0
             && (self.storage.iter().all(|storage| storage.read_only)
                 || self.legacy_phantom_army_passage())
+    }
+
+    pub fn has_equipped_head_requirement(&self) -> bool {
+        self.character_requirements
+            .as_ref()
+            .is_some_and(CharacterRequirements::has_equipped_head)
     }
 
     // Crystal movements_teleport.lua:8-25 only reads the access flag. Main-era
@@ -832,6 +919,24 @@ struct Document {
     callbacks: Vec<Callback>,
     #[serde(default)]
     light_period_items: Vec<light_period::Binding>,
+}
+
+const SECRET_LIBRARY_CALLBACKS: &str =
+    include_str!("../../../../../content/quests/world-callbacks/q115-secret-library.json");
+
+fn exact_library_phase(callback: &Callback) -> bool {
+    static LIBRARY: OnceLock<Vec<Callback>> = OnceLock::new();
+    callback.quest == "oteryn:quest.the_secret_library_quest"
+        && callback
+            .key
+            .starts_with("oteryn:quest-callback/secret-library/")
+        && LIBRARY
+            .get_or_init(|| {
+                serde_json::from_str::<Document>(SECRET_LIBRARY_CALLBACKS)
+                    .map(|document| document.callbacks)
+                    .unwrap_or_default()
+            })
+            .contains(callback)
 }
 
 /// Shared World prerequisites for exact native source callbacks. Ordinary quest
@@ -993,6 +1098,7 @@ fn exact_timed_encounter(callback: &Callback) -> bool {
 
 fn load_embedded_callbacks() -> Result<Vec<Callback>, String> {
     let mut callbacks = parse(EMBEDDED)?;
+    callbacks.extend(parse(INQUISITION_WARDS)?);
     callbacks.extend(parse(cradle::SOURCE)?);
     callbacks.extend(parse(
         &serde_json::json!({"schema":1,"callbacks":[court_warlock::callback()?]}).to_string(),
@@ -1000,6 +1106,7 @@ fn load_embedded_callbacks() -> Result<Vec<Callback>, String> {
     callbacks.extend(parse(include_str!(
         "../../../../../content/quests/world-callbacks/nomads-land.json"
     ))?);
+    callbacks.extend(parse(SECRET_LIBRARY_CALLBACKS)?);
     callbacks.extend(parse(include_str!(
         "../../../../../content/quests/world-callbacks/questpc5-nomads-cabinet.json"
     ))?);
@@ -1134,6 +1241,9 @@ fn load_embedded_callbacks() -> Result<Vec<Callback>, String> {
         "../../../../../content/quests/world-callbacks/oramond-native-roots.json"
     ))?);
     callbacks.extend(parse(include_str!(
+        "../../../../../content/quests/world-callbacks/oramond-survey.json"
+    ))?);
+    callbacks.extend(parse(include_str!(
         "../../../../../content/quests/world-callbacks/orcsoberfest.json"
     ))?);
     callbacks.extend(parse(include_str!(
@@ -1168,6 +1278,9 @@ fn load_embedded_callbacks() -> Result<Vec<Callback>, String> {
     callbacks.extend(parse(include_str!(
         "../../../../../content/quests/world-callbacks/feaster-phase-routes.json"
     ))?);
+    callbacks.extend(parse(include_str!(
+        "../../../../../content/quests/world-callbacks/what-a-foolish-quest.json"
+    ))?);
     let (coffin_variants, quest_contacts): (Vec<_>, Vec<_>) = parse(include_str!(
         "../../../../../content/quests/world-callbacks/quest-contacts.json"
     ))?
@@ -1176,6 +1289,9 @@ fn load_embedded_callbacks() -> Result<Vec<Callback>, String> {
     callbacks.extend(quest_contacts);
     callbacks.extend(parse(include_str!(
         "../../../../../content/quests/world-callbacks/rottin-wood.json"
+    ))?);
+    callbacks.extend(parse(include_str!(
+        "../../../../../content/quests/world-callbacks/shadows-of-yalahar.json"
     ))?);
     callbacks.extend(parse(include_str!(
         "../../../../../content/quests/world-callbacks/sea-of-light.json"
@@ -1187,13 +1303,25 @@ fn load_embedded_callbacks() -> Result<Vec<Callback>, String> {
         "../../../../../content/quests/world-callbacks/source-outfits.json"
     ))?);
     callbacks.extend(parse(include_str!(
+        "../../../../../content/quests/world-callbacks/the-first-dragon.json"
+    ))?);
+    callbacks.extend(parse(include_str!(
+        "../../../../../content/quests/world-callbacks/spirithunters.json"
+    ))?);
+    callbacks.extend(parse(include_str!(
         "../../../../../content/quests/world-callbacks/targuna-arrival.json"
     ))?);
     callbacks.extend(parse(include_str!(
         "../../../../../content/quests/world-callbacks/threatened-dreams-mosaic-treasure.json"
     ))?);
     callbacks.extend(parse(include_str!(
+        "../../../../../content/quests/world-callbacks/sea-serpent.json"
+    ))?);
+    callbacks.extend(parse(include_str!(
         "../../../../../content/quests/world-callbacks/tibia-tales.json"
+    ))?);
+    callbacks.extend(parse(include_str!(
+        "../../../../../content/quests/world-callbacks/tinder-box.json"
     ))?);
     callbacks.extend(parse(include_str!(
         "../../../../../content/quests/world-callbacks/too-hot-finale.json"
@@ -1246,8 +1374,9 @@ fn load_embedded_callbacks() -> Result<Vec<Callback>, String> {
     native_callbacks.extend(super::source_world_objects::lions_flowers());
     if callbacks.len() > MAX_RUNTIME_CALLBACKS.saturating_sub(native_callbacks.len()) {
         return Err(format!(
-            "callback bounds including native source callbacks: {}",
-            callbacks.len() + native_callbacks.len()
+            "callback bounds including native source callbacks: {} + {} exceeds {MAX_RUNTIME_CALLBACKS}",
+            callbacks.len(),
+            native_callbacks.len()
         ));
     }
     callbacks.extend(native_callbacks);
@@ -1304,6 +1433,9 @@ fn validate_registry(callbacks: &[Callback]) -> Result<(), String> {
     let mut selectors = BTreeMap::<Vec<u8>, Vec<&Callback>>::new();
     let mut startup_targets = BTreeSet::new();
     for callback in callbacks {
+        if !random_outcome::valid_pair(callback, callbacks) {
+            return Err("invalid random callback pair".into());
+        }
         if callback.effects.startup_transform.is_some()
             && !callback
                 .selector
@@ -1388,6 +1520,8 @@ fn validate_registry(callbacks: &[Callback]) -> Result<(), String> {
                     .zip(callback.effects.source_appearance)
                     .is_some_and(|(first, second)| first != second);
                 !coffin_pair
+                    && !random_outcome::paired(peer, callback)
+                    && !effects::disjoint_operands(peer, callback)
                     && !distinct_live_appearances
                     && !phase::exclusive(peer, callback)
                     && !civic_alternatives(peer, callback)
@@ -1530,7 +1664,9 @@ fn parse_with_provenance(text: &str, authored: bool) -> Result<Vec<Callback>, St
         {
             return Err("invalid startup transform".into());
         }
-        if !completed_quests::valid(callback)
+        if !effects::valid_ground_item_triggers(callback)
+            || (callback.trigger == Trigger::RemoveItem && (authored || !remove_item::admitted(callback)))
+            || !completed_quests::valid(callback)
             || (callback.key == super::dreamer_fire_bug::IGNITE
                 && !super::dreamer_fire_bug::callbacks().contains(callback))
             || (matches!(
@@ -1585,7 +1721,10 @@ fn parse_with_provenance(text: &str, authored: bool) -> Result<Vec<Callback>, St
                 && selector.action.is_none()
                 && selector.native.is_none()
                 && callback.effects.place_item.is_none()
+                && callback.effects.carried_target_transform.is_none()
                 && !callback.effects.loot_merchant
+                && callback.effects.survey.is_none()
+                && callback.trigger != Trigger::RemoveItem
                 && callback.effects.reward_draw.is_none())
             || selector.position.is_some_and(|p| !valid_pos(p))
             || selector
@@ -1600,7 +1739,7 @@ fn parse_with_provenance(text: &str, authored: bool) -> Result<Vec<Callback>, St
                 .any(|p| !valid_pos(*p) || Some(*p) == selector.position)
             || (!selector.position_aliases.is_empty()
                 && (selector.position.is_none()
-                    || callback.trigger == Trigger::Use
+                    || (callback.trigger == Trigger::Use && callback.effects.random_outcome.is_none())
                     || callback.native_rule.is_some()))
             || (selector.ordinal.is_some() && selector.position.is_none())
             || (callback.trigger != Trigger::Use
@@ -1614,15 +1753,23 @@ fn parse_with_provenance(text: &str, authored: bool) -> Result<Vec<Callback>, St
                 .iter()
                 .any(|r| r.ground.is_some())
                 && !callback.has_personal_state())
+            || callback.effects.combat_gate.as_ref().is_some_and(|gate| !gate.valid_for(callback))
             || !shared_offerings::valid(callback)
             || !effects::valid(callback)
+            || callback.effects.survey.as_ref().is_some_and(|tool| !survey::valid(callback, tool))
             || !state_operations::valid(callback)
             || callback.step_requirements.as_ref().is_some_and(|guard| !guard.valid(callback))
             || !solid_repairs::valid(callback)
             || callback
                 .effects
                 .teleport_effect
-                .is_some_and(|effect| effect == 0 || effect > 255 || (callback.teleport.is_none() && callback.step_any().is_none()))
+                .is_some_and(|effect| effect == 0 || effect > 255 || (callback.teleport.is_none() && !callback.effects.return_home && callback.step_any().is_none()))
+            || callback.effects.failure_teleport_effect.is_some_and(|effect| {
+                !(1..=255).contains(&effect)
+                    || callback.trigger != Trigger::StepIn
+                    || !callback.return_on_failure
+                    || callback.teleport.is_none()
+            })
             || (callback.actor_kind == ActorKind::Monster
                 && (callback.selector.position.is_none()
                     || callback.trigger == Trigger::Use
@@ -1656,7 +1803,9 @@ fn parse_with_provenance(text: &str, authored: bool) -> Result<Vec<Callback>, St
                     || callback.lever.is_none()
                     || !callback.reversible
                     || !callback.has_state()
-                    || callback.offerings.is_empty()
+                    || (callback.offerings.is_empty()
+                        && callback.effects.paired_transform.is_none()
+                        && !callback.effects.party_transfer.as_ref().is_some_and(|party| party.carried_admission.is_some()))
                     || callback.experience.is_some()
                     || callback.monk_reward.is_some()
                     || callback.item_on_target.is_some()
@@ -1664,7 +1813,7 @@ fn parse_with_provenance(text: &str, authored: bool) -> Result<Vec<Callback>, St
                     || callback.item_reward().is_some()
                     || callback.effects.outfit_reward.is_some()
                     || callback.effects.mount_reward.is_some()
-                    || callback.teleport.is_some()
+                    || (callback.teleport.is_some() && callback.effects.paired_transform.is_none())
                     || callback.effects.encounter.is_some()))
             || (callback.requires_premium && !callback.requires_durable_commit())
             || (callback.has_ground_stack_requirements()
@@ -1714,6 +1863,21 @@ fn parse_with_provenance(text: &str, authored: bool) -> Result<Vec<Callback>, St
                 .disguise
                 .as_ref()
                 .is_some_and(|rule| !rule.valid_for(callback))
+            || callback.head_equipment().is_some_and(|head| {
+                !callback.is_read_only()
+                    || callback.admission.as_ref().is_some_and(|a| a.regular_blessings || a.promotion || a.premium)
+                    || callback.trigger != Trigger::StepIn
+                    || callback.actor_kind != ActorKind::Player
+                    || head.items.is_empty()
+                    || head.items.len() > 8
+                    || head.items.iter().collect::<std::collections::BTreeSet<_>>().len() != head.items.len()
+                    || head.items.iter().any(|item| {
+                        !item.starts_with("oteryn:item.") || !super::valid_quest_key(item)
+                    })
+                    || head.failure_message.is_empty()
+                    || head.failure_message.len() > 256
+                    || head.failure_message.contains(['\n', '\r', '\0'])
+            })
             || callback.effects.native_teleport_from.is_some_and(|from| {
                 !valid_pos(from)
                     || !callback.is_read_only()
@@ -1766,7 +1930,8 @@ fn parse_with_provenance(text: &str, authored: bool) -> Result<Vec<Callback>, St
                         })
                 })
             })
-            || ((callback.legacy_phantom_army_passage()
+            || ((callback.has_equipped_head_requirement()
+                || callback.legacy_phantom_army_passage()
                 || callback.storage.iter().any(|storage| storage.read_only))
                 && (!callback.is_read_only()
                     || (callback.teleport.is_none()
@@ -1867,7 +2032,7 @@ fn parse_with_provenance(text: &str, authored: bool) -> Result<Vec<Callback>, St
                 .minimum_level
                 .is_some_and(|level| level == 0 || (!callback.has_personal_state() && callback.level_only_step().is_none()))
             || callback.admission.as_ref().is_some_and(|a| {
-                (!a.regular_blessings && !a.promotion && !a.premium)
+                (!a.regular_blessings && !a.promotion && !a.premium && a.head_equipment.is_none())
                     || callback.actor_kind != ActorKind::Player
                     || !callback.has_personal_state()
                     || callback.reversible
@@ -1878,10 +2043,11 @@ fn parse_with_provenance(text: &str, authored: bool) -> Result<Vec<Callback>, St
                 .as_ref()
                 .is_some_and(|requirements| {
                     !requirements.valid()
+                        || (requirements.has_equipped_head() && !requirements.admits(callback))
                         || if requirements.step_any.is_some() {
                             !character_requirements::step_any_admitted(callback)
                         } else {
-                            requirements.outfit_addon.is_none() && !callback.requires_world_admission
+                            requirements.outfit_addon.is_none() && !requirements.has_equipped_head() && !callback.requires_world_admission
                         }
                         || callback.actor_kind != ActorKind::Player
                         || (requirements.outfit_addon.is_some()
@@ -2133,7 +2299,11 @@ fn parse_with_provenance(text: &str, authored: bool) -> Result<Vec<Callback>, St
                     || (s.increment
                         && (s.preserve
                             || callback.native_rule.is_some()
-                            || s.set <= 0
+                            || (s.set <= 0 && !(s.set < 0
+                                && callback.effects.paired_transform.is_some()
+                                && callback.teleport.is_some()
+                                && callback.opening_only
+                                && s.minimum.checked_add(s.set).is_some_and(|value| value >= 0)))
                             || s.maximum.checked_add(s.set).is_none()))
             })
         {
@@ -2204,6 +2374,25 @@ fn extend_callbacks(
     let mut transitions: Vec<_> = catalogue.transitions.values().cloned().collect();
     let published = published_markers::keys()?;
     super::ice_islands_seals::catalogue::declare(&mut tracks, callbacks)?;
+    if callbacks
+        .iter()
+        .any(|callback| callback.native_rule == Some(NativeRule::SeaSerpentTelescope))
+    {
+        for (index, (key, (_, max))) in super::sea_serpent::TRACKS
+            .into_iter()
+            .zip(super::sea_serpent::RANGES)
+            .enumerate()
+        {
+            let initial = if index == 0 { -1 } else { 0 };
+            tracks.push(QuestTrack {
+                key: key.into(),
+                quest: super::sea_serpent::QUEST.into(),
+                initial,
+                min: initial,
+                max: if index == 0 { 2 } else { max },
+            });
+        }
+    }
     for callback in callbacks.iter().filter(|c| c.requires_durable_commit()) {
         for storage in &callback.storage {
             let maximum = if storage.increment {
@@ -2295,6 +2484,53 @@ fn extend_callbacks(
     }
     QuestStateCatalogue::new(catalogue.content_revision, tracks, transitions)
         .map_err(|e| format!("{e:?}"))
+}
+
+/// Admit the exact summit-only definition for players already on the western approach.
+pub(super) fn retain_tinder_box_predecessor(
+    catalogue: &mut QuestStateCatalogue,
+) -> Result<(), String> {
+    const QUEST: &str = "oteryn:quest.tinder_box_quest_chyllfroest";
+    const CLAIM: &str = "oteryn:quest-callback/authored-tinder-box-bones";
+    const COOLDOWN: &str = "oteryn:quest-progress/chosen/tinder-box/claimed-at";
+    const OBEDIENCE: &str = "oteryn:quest-progress/chosen/tinder-box/obedience";
+    let Some(mut claim) = load()?.into_iter().find(|row| row.key == CLAIM) else {
+        return Err("missing Tinder Box summit callback".into());
+    };
+    let current_marker = value_marker_key(&claim)?;
+    claim.storage[0].maximum = 1;
+    claim.state_ops.clear();
+    claim.effects.annual_window = None;
+    claim.effects.item_reward_cycle = None;
+    claim.failure_message = None;
+    claim
+        .sources
+        .retain(|source| !source.starts_with("crystal:201189f871d23597b82caf88fd611454a2ddefb8:"));
+    let mut transitions = catalogue.transitions.clone();
+    let mut tracks = catalogue.tracks.clone();
+    let mut marker = transitions
+        .remove(&current_marker)
+        .ok_or("missing summit marker")?;
+    marker.key = value_marker_key(&claim)?;
+    transitions.insert(marker.key.clone(), marker);
+    transitions.retain(|key, _| !key.starts_with("oteryn:quest-callback/tinder-box/"));
+    transitions.insert(CLAIM.into(), primary_transition(&claim)?);
+    tracks.remove(COOLDOWN);
+    tracks.remove(OBEDIENCE);
+    let hash = super::definition_hash(QUEST, &tracks, &transitions);
+    catalogue
+        .predecessors
+        .entry(QUEST.into())
+        .or_default()
+        .push(super::NpcDefinitionPredecessor {
+            hash,
+            defaults: BTreeMap::new(),
+        });
+    Ok(())
+}
+
+pub(super) fn value_marker_key(callback: &Callback) -> Result<String, String> {
+    published_markers::key(callback)
 }
 
 pub(super) const TOWER_BROTHERHOOD_RANK: &str =
@@ -2441,6 +2677,8 @@ pub fn gated_binding(callback: &Callback) -> Result<Option<[u8; 32]>, String> {
     Ok(Some(Sha256::digest(bytes).into()))
 }
 
+#[cfg(test)]
+mod ground_item_trigger_tests;
 #[cfg(test)]
 mod ground_requirement_tests;
 
@@ -4615,6 +4853,113 @@ fn ape_city_amphoras_and_dread_lord_benefits_are_admitted() -> Result<(), String
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod secret_library_tests {
+    use super::*;
+
+    #[test]
+    fn secret_library_production_callbacks_and_room_deaths_load() -> Result<(), String> {
+        let callbacks = load()?;
+        let deaths = super::super::source_deaths::rules()?;
+        for name in ["ghulosh", "gorzindel", "lokathmor", "mazzinor", "oberon"] {
+            let key = format!("oteryn:quest-callback/secret-library/{name}");
+            let row = callbacks.iter().find(|row| row.key == key).ok_or(key)?;
+            let encounter = row.effects.encounter.as_ref().ok_or("Library room")?;
+            assert_eq!(encounter.phase, Some(EncounterPhase::SecretLibrary));
+            assert!(
+                deaths
+                    .iter()
+                    .any(|rule| rule.matches_creature(&encounter.monsters[0].creature))
+            );
+        }
+        let finale = callbacks
+            .iter()
+            .find(|row| row.key == "oteryn:quest-callback/secret-library/finale")
+            .ok_or("Library finale")?;
+        let finale = finale.effects.encounter.as_ref().ok_or("finale room")?;
+        assert_eq!(finale.players.len(), 10);
+        assert!(finale.monsters.is_empty());
+        let loaded = super::super::loader::load_embedded_quest_state("q115-test")
+            .map_err(|e| format!("{e:?}"))?;
+        assert!(
+            loaded
+                .catalogue()
+                .transition("oteryn:quest-transition/secret-library/finale")
+                .is_some()
+        );
+        assert!(
+            loaded
+                .catalogue()
+                .transition("oteryn:quest-reward/secret-library/cerebrir-report")
+                .is_some()
+        );
+        let entry = callbacks
+            .iter()
+            .find(|row| row.key == "oteryn:quest-callback/secret-library/scythe-entry")
+            .ok_or("Library entry")?;
+        let tool = entry.item_on_target.as_ref().ok_or("entry tool")?;
+        assert!(tool.reusable && tool.selected_instance && tool.alternatives.is_empty());
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod inquisition_ward_tests {
+    use super::*;
+
+    #[test]
+    fn inquisition_ward_content_loads_with_fenced_progress_and_reward() -> Result<(), String> {
+        let catalogue = crate::quest::loader::load_embedded_quest_state("content-1")
+            .map_err(|error| format!("{error:?}"))?;
+        let prior = crate::quest::published_quest_pins::hash(
+            b"072963573a04f538f1746de44e9e5f812079490e7dfbaab32ada96ab9a5717d8",
+        );
+        assert!(
+            crate::quest::npc_rules::legacy_defaults(
+                catalogue.catalogue(),
+                "oteryn:quest.the_inquisition_quest",
+                &prior,
+            )
+            .is_some()
+        );
+        let active = load_for(catalogue.catalogue())?;
+        let ward = active
+            .iter()
+            .find(|callback| callback.selector.unique == Some(2168))
+            .ok_or("brothers' exit")?;
+        let gate = ward.effects.combat_gate.as_ref().ok_or("combat gate")?;
+        assert_eq!(
+            gate.members
+                .iter()
+                .map(|member| member.creature.as_str())
+                .collect::<Vec<_>>(),
+            ["oteryn:creature.latrivan", "oteryn:creature.golgordan"]
+        );
+        assert_eq!(gate.window_ms, 600_000);
+        assert_eq!(combat_gates().len(), 6);
+        let transition = catalogue
+            .catalogue()
+            .transition(&ward.key)
+            .ok_or("ward transition")?;
+        assert_eq!(transition.effects[0].track, ward.storage[0].track);
+        assert!(ward.storage[0].at_least);
+        let rewards = active
+            .iter()
+            .filter(|c| {
+                c.key
+                    .starts_with("oteryn:quest-callback/inquisition-reward-")
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(rewards.len(), 10);
+        assert!(
+            rewards
+                .iter()
+                .all(|c| c.completes && c.storage[0] == rewards[0].storage[0])
+        );
+        Ok(())
+    }
 }
 
 #[cfg(test)]

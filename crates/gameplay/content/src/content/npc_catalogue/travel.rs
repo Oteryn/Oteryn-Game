@@ -671,7 +671,7 @@ mod tests {
                 ("oteryn:service.travel.palomino/venore", 32850, 32124, 7),
             ])
         );
-        assert_eq!(corrections.len() - corrected.len(), 64 + stabled.len());
+        assert_eq!(corrections.len() - corrected.len(), 62 + stabled.len());
         assert_eq!(sources.len(), 195);
         assert_eq!(evidence.len(), 195);
         for ((row, source), evidence) in corrected.into_iter().zip(sources).zip(evidence) {

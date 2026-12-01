@@ -79,7 +79,7 @@
       "source_line": 148,
       "storage_line": 362,
       "map_path": "content/world/placements/region-z08-x125-y126.b3",
-      "map_sha256": "6c981b532b4ee2451ca37490e19dd1ff8a5dbb0a817e9a6a5f3edb650f2ae25e"
+      "map_sha256": "bcbb152d99a34317b560a8d47305ec790db1af1ad408f4b941246cdd032dae5b"
     },
     {
       "position": [
@@ -289,7 +289,7 @@
       "source_path": "data-global/startup/tables/tile_pick.lua",
       "source_line": 6,
       "map_path": "content/world/placements/region-z11-x129-y123.b3",
-      "map_sha256": "bacc5232de80a6b14714aeef1bd98e7b4ee77735a6eeb19f2100aa10c91b782e"
+      "map_sha256": "4a8d920c0119170e0b37cf2d70961444061610c10b3921568f7d57a823c31081"
     },
     {
       "position": [

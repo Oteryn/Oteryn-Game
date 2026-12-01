@@ -20,13 +20,6 @@ use oteryn_simulation_determinism::{
 };
 use sha2::{Digest, Sha256};
 
-fn outcome(disposition: UseDisposition) -> UseOutcome {
-    UseOutcome {
-        disposition,
-        ..UseOutcome::rejected()
-    }
-}
-
 /// Resolve a bare-ground click only for an exact authored fluid-pour selector.
 fn fluid_pour_target(
     map: &crate::map::boot::BundleMap,
@@ -66,6 +59,13 @@ fn fluid_pour_target(
         placement,
         expected_revision: map.facts.object_revision(key),
     })
+}
+
+fn outcome(disposition: UseDisposition) -> UseOutcome {
+    UseOutcome {
+        disposition,
+        ..UseOutcome::rejected()
+    }
 }
 
 // Once a DB commit can be ambiguous, cancellation must not leave a possibly removed creature

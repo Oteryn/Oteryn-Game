@@ -27,6 +27,7 @@ import qmech_m39
 import q115_dream_warden
 import questl2_ready
 import questpc7_smith_programme
+import sea_serpent
 import taming_cosmetics
 import wizard_cosmetics
 from jsonschema import Draft202012Validator
@@ -737,6 +738,18 @@ def build():
             "compatible_provenance": [PROVENANCE],
         }
     )
+    ursagrodon = next(row for row in ET.fromstring(inputs["data/XML/mounts.xml"])
+                     if row.get("id") == "38")
+    if ursagrodon.get("name") != "Ursagrodon":
+        raise ValueError("Chyllfroest mount source identity drift")
+    mount = "oteryn:content.mount.ursagrodon"
+    if not any(row["key"] == mount for row in doc["mounts"]):
+        raise ValueError("Chyllfroest mount absent from native catalogue")
+    mappings.append({
+        "grant_key": mount + "/quest-grant",
+        "target": {"kind": "Mount", "mount_key": mount},
+        "compatible_provenance": [PROVENANCE],
+    })
     grant_keys = {row["grant_key"] for row in mappings}
     for row in nx5_doc["grant_mappings"]:
         if row["grant_key"] not in grant_keys:
@@ -4079,6 +4092,7 @@ def build():
                   'offers': [row | {'requirements': [requirement]} for row in retained],
                   'sources': ['crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/dorian.lua:211-219',
                               f'crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/black_bert.lua:23-154:sha256:{sha(bert_source)}']})
+    quest_shops.append(sea_serpent.shop())
     quest_shops.sort(key=lambda shop: shop["npc"])
     generated["content/quests/shared-quest-shops.json"] = encoded({"schema": 1, "shops": quest_shops})
     generated["content/quests/questl2-djinn-world.json"] = encoded(

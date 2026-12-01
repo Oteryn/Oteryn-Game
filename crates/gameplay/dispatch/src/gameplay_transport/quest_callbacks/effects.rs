@@ -21,6 +21,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         close: bool,
         after: &mut EntryFacts,
     ) -> Result<Option<QuestCallbackProjection>, UseDisposition> {
+        if let Some(pair) = callback.effects.paired_transform {
+            return super::source_transforms::prepare_pair(map, pair, close).map(Some);
+        }
         if let Some(target) = &callback.effects.target_transform {
             return super::source_transforms::prepare(map, target).map(Some);
         }
@@ -150,16 +153,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         let zelos_gate = entered.position()
             == oteryn_gameplay_encounters::bosses::phase_controller::king_zelos::GATE;
-        let dynamic_to = map
-            .facts
-            .quest_portal_destination(pos, self.owner_now().get());
+        let dynamic_to = map.facts.quest_portal_step(pos, self.owner_now().get());
         let zelos_legacy_exit = entered.position()
             == oteryn_gameplay_encounters::bosses::phase_controller::king_zelos::LEGACY_EXIT;
         if !zelos_gate && !zelos_legacy_exit && dynamic_to.is_none() {
             return entered;
         }
         self.commit_portal_destination(permit, actor, session, entered, pos, |runtime, states| {
-            Some(if zelos_gate {
+            if zelos_gate {
                 let destination = states.encounter_phases.zelos_gate_destination(
                     runtime,
                     actor,
@@ -173,7 +174,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         "Defeat all four Lich Knights to break the ritual.",
                     );
                 }
-                destination.unwrap_or(origin.position())
+                Some((destination.unwrap_or(origin.position()), None))
             } else if zelos_legacy_exit
                 && !states.encounter_phases.zelos_active(runtime)
                 && self.zelos_eligible(session)
@@ -189,21 +190,21 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 else {
                     return None;
                 };
-                local(staging)
+                Some((local(staging), None))
             } else {
-                let Some(to) = dynamic_to.filter(|to| {
-                    map.facts
-                        .quest_portal_destination(pos, self.owner_now().get())
-                        == Some(*to)
-                }) else {
-                    return None;
-                };
-                local(Position {
-                    x: to.x,
-                    y: to.y,
-                    floor: to.floor,
-                })
-            })
+                let portal = dynamic_to.filter(|portal| {
+                    map.facts.quest_portal_step(pos, self.owner_now().get()) == Some(*portal)
+                })?;
+                let to = portal.destination;
+                Some((
+                    local(Position {
+                        x: to.x,
+                        y: to.y,
+                        floor: to.floor,
+                    }),
+                    portal.arrival_effect,
+                ))
+            }
         })
         .await
     }
@@ -219,11 +220,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     ) -> MovementPositionSnapshot {
         self.commit_portal_destination(permit, actor, session, entered, pos, |_, _| {
             still_admitted().then(|| {
-                local(Position {
-                    x: to.x,
-                    y: to.y,
-                    floor: to.floor,
-                })
+                (
+                    local(Position {
+                        x: to.x,
+                        y: to.y,
+                        floor: to.floor,
+                    }),
+                    None,
+                )
             })
         })
         .await
@@ -239,7 +243,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         destination: impl FnOnce(
             &ChannelRuntimeV1,
             &ChannelSpellStates,
-        ) -> Option<MovementLocalPosition>
+        ) -> Option<(MovementLocalPosition, Option<u16>)>
         + Send,
     ) -> MovementPositionSnapshot {
         let Some(map) = self.bundle_map() else {
@@ -269,7 +273,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return entered;
         }
-        let Some(to) = destination(&runtime, &states) else {
+        let Some((to, arrival_effect)) = destination(&runtime, &states) else {
             return entered;
         };
         let closed = crate::map::floor::BundleDoors(&map.facts);
@@ -289,7 +293,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Ok(snapshot) = runtime.commit_source_step(proof) else {
             return entered;
         };
-        if pos == tile(oteryn_gameplay_quests::quest::dreamer_fire_bug::SOURCE)
+        if let Some(effect) = arrival_effect
+            && let Some(destination) = native(to)
+        {
+            map.facts.emit_movement_effect(destination, effect);
+        } else if pos == tile(oteryn_gameplay_quests::quest::dreamer_fire_bug::SOURCE)
             && let Some(destination) = native(to)
             && destination == tile(oteryn_gameplay_quests::quest::dreamer_fire_bug::DESTINATION)
         {

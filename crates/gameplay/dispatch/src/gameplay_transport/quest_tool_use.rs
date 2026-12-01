@@ -8,6 +8,9 @@ use super::{
 use crate::foundation::{ChannelRuntimeV1, CommandId, CommandRef, ExactActorRef};
 use oteryn_protocol_oteryn::world_object::{UseDisposition, UseIntent};
 use std::sync::atomic::{AtomicBool, Ordering};
+mod carried_demand;
+
+pub(super) mod corpse_transform;
 
 // A possibly committed capture cannot leave the target available to another
 // action. Cancellation and an unknown acknowledgement retire this owner turn.
@@ -93,8 +96,22 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .chain(inventory.nested.iter().map(|(_, entry)| &entry.item))
             .find(|item| item.item_instance_id == source)
         else {
-            return Ok(None);
+            return self
+                .use_survey_tool(actor, command, intent, source, None)
+                .await;
         };
+        if let Some(outcome) = self
+            .use_survey_tool(
+                actor,
+                command,
+                intent,
+                source,
+                Some(&item.definition.production_key),
+            )
+            .await?
+        {
+            return Ok(Some(outcome));
+        }
         if intent.use_with.is_none()
             && intent.use_with_map_item.is_none()
             && intent.use_with_position.is_none()
@@ -124,6 +141,25 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if bound.is_empty() {
             return Ok(None);
         }
+        let target_appearance = if let Some(corpse) = corpse
+            && bound.iter().any(|callback| {
+                callback
+                    .corpse_target
+                    .as_ref()
+                    .is_some_and(|target| target.advance_decay)
+            }) {
+            let map = self.bundle_map().ok_or(())?;
+            let index = {
+                let runtime = self.runtime.lock().await;
+                super::item_ref_admission::pinned_index(&runtime, self.active_generation)
+                    .ok_or(())?
+            };
+            super::loop_move::loop_ground(self, map.overlay.base(), Some(index))
+                .await
+                .and_then(|ground| ground.appearance(corpse))
+        } else {
+            None
+        };
         if (corpse.is_none() && intent.use_with_map_item.is_some())
             || (corpse.is_some()
                 && (!matches!(
@@ -167,8 +203,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     })
                 };
             let mut selected = bound.into_iter().filter(|c| {
-                (if c.corpse_target.is_some() {
+                (if let Some(target) = &c.corpse_target {
                     corpse.is_some()
+                        && (!target.advance_decay || target_appearance == Some(target.appearance))
                 } else {
                     (c.peer_requires.is_some()
                         || c.creature_target.is_some()
@@ -314,7 +351,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .filter(|_| callback.capture_creature)
             .and_then(|proof| proof.target_actor());
         let capture_key = callback.creature_target.clone();
-        if callback.capture_creature
+        let advances_decay = callback
+            .corpse_target
+            .as_ref()
+            .is_some_and(|target| target.advance_decay);
+        let transform = callback.corpse_transform().cloned();
+        let ground_change =
+            super::loop_move::GroundChange(transform.as_ref().map(|_| &self.states.loop_ground));
+        if (callback.capture_creature || transform.is_some())
             && let Some(turn) = &creature_runtime
         {
             turn.uncertain.store(true, Ordering::Relaxed);
@@ -343,6 +387,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             )
             .await
             .map_err(|_| ())?;
+        let transformed = creature
+            .as_ref()
+            .and_then(|proof| proof.staged_corpse_outcome());
+        drop(creature);
         if let Some(turn) = &mut creature_runtime {
             if matches!(result, QuestTransitionOutcome::Committed(_))
                 && let Some(target) = capture_target
@@ -351,15 +399,33 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .remove_mount_taming_subject(target, capture_key.as_deref().ok_or(())?)
                     .map_err(|_| ())?;
             }
+            if matches!(result, QuestTransitionOutcome::Committed(_))
+                && let Some(rule) = &transform
+            {
+                let (draw, cell) = transformed.ok_or(())?;
+                self.project_corpse_outcome(
+                    &mut turn.runtime,
+                    actor,
+                    command_ref,
+                    rule,
+                    draw,
+                    cell,
+                )
+                .await?;
+            }
             turn.uncertain.store(false, Ordering::Relaxed);
         }
         drop(creature_runtime);
+        drop(ground_change);
         drop(revision);
         drop(permit);
         let disposition = if matches!(
             result,
             QuestTransitionOutcome::Committed(_) | QuestTransitionOutcome::AlreadyCommitted(_)
         ) {
+            if advances_decay {
+                self.states.loop_ground.invalidate();
+            }
             self.refresh_quest_session(command.game_session_id, false)
                 .await;
             UseDisposition::Committed

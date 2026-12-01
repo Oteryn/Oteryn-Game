@@ -389,7 +389,7 @@ def admit_portable_quest_items(root: Path, items: dict) -> None:
     # Crystal king_tibianus.lua:78,89 consumes the flask through dialogue.
     # Crystal 201189f8 items.xml:29876-29879 agrees with the retained XML
     # and client identity for bunches of winterberries.
-    ids = {10009, 12252, 29991, 30009}
+    ids = {10009, 12057, 12252, 29991, 30009}
     xml = (root / "imports/canary/items-xml/items.xml").read_bytes()
     client = (root / CLIENT).read_bytes()
     if (
@@ -1475,6 +1475,16 @@ def _outputs(root: Path = ROOT, *, include_prey: bool = True) -> dict[str, bytes
     import engnpc_m05_item_profiles
 
     engnpc_m05_item_profiles.admit(
+        root,
+        generated,
+        spell_import.PROVIDER_DESTINATIONS["item_profiles"],
+        NATIVE_MANIFEST,
+        provider_order,
+        spell_import.canonical_bytes,
+    )
+    import spirithunters_item_profiles
+
+    spirithunters_item_profiles.admit(
         root,
         generated,
         spell_import.PROVIDER_DESTINATIONS["item_profiles"],

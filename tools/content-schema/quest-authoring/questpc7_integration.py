@@ -22,6 +22,11 @@ def extend(root, callbacks, offers, inputs, pin, load_module):
     selected.append_eligibility_starts(root, lane_callbacks, offers, inputs, pin)
     programmes.append(root, lane_callbacks, inputs, pin)
     formal_worlds = programmes.append_formal(root, lane_callbacks, inputs, pin)
+    hidden = load_module(
+        "questpc7_hidden_threats",
+        "tools/content-schema/quest-authoring/questpc7_hidden_threats.py",
+    )
+    formal_worlds.extend(hidden.build(root))
     signs = load_module(
         "questpc7_goblin_signs",
         "tools/content-schema/quest-authoring/questpc7_goblin_signs.py",
@@ -157,6 +162,7 @@ def outputs(root, inputs, pin, load_module, lane):
 
     from questpc7_feaster_programme import PHASE_ROUTE_KEYS
     from questpc7_feaster_encounters import outputs as feaster_outputs
+    from questpc7_forgotten_programme import shared_deaths
 
     encoded = lambda value: (json.dumps(value, ensure_ascii=False, indent=2) + "\n").encode()
     worlds, objectives, bindings, _ = lane
@@ -192,7 +198,7 @@ def outputs(root, inputs, pin, load_module, lane):
             {"schema": 1, "callbacks": phase_routes}
         ),
         "content/quests/questpc7-death-objectives.json": encoded(
-            {"schema": 1, "objectives": objectives}
+            {"schema": 1, "objectives": objectives, "shared": shared_deaths()}
         ),
         "content/quests/native-world-callback-bindings.json": encoded(
             {"schema": 1, "bindings": bindings}

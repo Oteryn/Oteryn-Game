@@ -850,7 +850,9 @@
     "oteryn:npc.gustavo_the_guard",
     "oteryn:npc.kesar_the_younger_day",
     "oteryn:npc.kesar_the_younger_night",
-    "oteryn:npc.gnomevisor"
+    "oteryn:npc.gnomevisor",
+    "oteryn:npc.casper",
+    "oteryn:npc.demon_mother"
   ],
   "position_conflicts": [],
   "placement_cells": {
@@ -1006,6 +1008,7 @@
   "native_contacts": [
     "oteryn:npc.brodraem_orcbeard",
     "oteryn:npc.chip",
+    "oteryn:npc.demon_mother",
     "oteryn:npc.friedolin",
     "oteryn:npc.gnomevisor",
     "oteryn:npc.gnomystery",
@@ -1442,6 +1445,22 @@
             "z": 7
           },
           "direction": "WEST"
+        }
+      ]
+    },
+    "oteryn:npc.casper": {
+      "basis": "CHOSEN_OTERYN_APPROXIMATION",
+      "recipe_path": "tools/content-schema/quest-authoring/samples/authored68/recipes.json",
+      "recipe_sha256": "7927f67d7680f6801c5cb2a9ab0fd7fee8bc1db0260d8a4aaf03f0d91f57e3fc",
+      "recipe_title": "Last Creep Standing",
+      "placements": [
+        {
+          "position": {
+            "x": 33265,
+            "y": 32365,
+            "z": 7
+          },
+          "direction": "SOUTH"
         }
       ]
     }

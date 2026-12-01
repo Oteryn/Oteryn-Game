@@ -817,6 +817,11 @@ const SOURCE_PLAIN_CORPSES: &[(&str, &str)] = &[
     ("oteryn:creature.weeping_soul", "oteryn:item.tibia.i33876"),
 ];
 
+const PRIVATE_PLAIN_CORPSES: &[(&str, &str)] = &[
+    ("oteryn:creature.glitterscale", "oteryn:item.tibia.i11589"),
+    ("oteryn:creature.heoni", "oteryn:item.tibia.i11590"),
+];
+
 // These reward bosses mint a verified plain Ground body. Their loot is separate.
 pub(super) const PRIVATE_REWARD_PLAIN_CORPSES: &[(&str, &str)] = &[
     ("oteryn:creature.glitterscale", "oteryn:item.tibia.i11589"),
@@ -839,6 +844,7 @@ fn source_plain_corpse_pair(creature: &str, corpse: &SectionRef, private_reward:
         && if private_reward {
             PRIVATE_REWARD_PLAIN_CORPSES.contains(&(creature, corpse.key.as_str()))
                 || ISLE_PLAIN_CORPSES.contains(&(creature, corpse.key.as_str()))
+                || PRIVATE_PLAIN_CORPSES.contains(&(creature, corpse.key.as_str()))
         } else {
             SOURCE_PLAIN_CORPSES.contains(&(creature, corpse.key.as_str()))
         }
@@ -875,7 +881,7 @@ fn verified_source_corpses(
             && matches!(&record.semantics.physical, F::Known(value)
                 if value.weight == F::Known(0) && value.movable == F::Known(false) && value.pickupable == F::Known(false))
             && matches!(&record.semantics.container, F::Known(value) if value.capacity == F::Known(48));
-        let source_plain = SOURCE_PLAIN_CORPSES.iter().chain(PRIVATE_REWARD_PLAIN_CORPSES).chain(ISLE_PLAIN_CORPSES)
+        let source_plain = SOURCE_PLAIN_CORPSES.iter().chain(PRIVATE_REWARD_PLAIN_CORPSES).chain(ISLE_PLAIN_CORPSES).chain(PRIVATE_PLAIN_CORPSES)
             .any(|(_, key)| *key == definition.production_key)
             && matches!(&record.semantics.classification, F::Known(value) if value.item_type == F::NotApplicable)
             && record.semantics.container == F::NotApplicable;

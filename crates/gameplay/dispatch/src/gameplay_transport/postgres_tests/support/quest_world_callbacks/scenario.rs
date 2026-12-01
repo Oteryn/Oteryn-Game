@@ -60,6 +60,7 @@ fn scenario_case(
     lever_fixture: bool,
     stateless_destination: Option<Position>,
 ) -> TestResult {
+    let spirithunters = name == super::super::spirithunters_fixtures::NAME;
     let yakchal = name == super::super::ice_islands_ritual_fixtures::NAME;
     let beregar = name.starts_with("the_hidden_city_of_beregar/");
     let beregar_foundation = beregar && name.ends_with("/bridge-foundation");
@@ -69,6 +70,7 @@ fn scenario_case(
     let demon_access = demon_helmet::matches(name);
     let explorer = name == super::super::explorer_society_journey_fixtures::NAME;
     let (name, variant) = name.split_once('#').unwrap_or((name, ""));
+    let tinder_ice = name == "tinder-box/ice-3-20358-crack";
     let (name, grave_report_case) = match name.strip_prefix("questpc7-grave/") {
         Some(case) => ("questpc7-grave", Some(case)),
         None => (name, None),
@@ -93,6 +95,7 @@ fn scenario_case(
             | new_frontier_journey_fixtures::POLISHER_RETRY
     );
     let sarina_vine = name.starts_with("thieves-guild-sarina-vine-");
+    let inquisition_ward = name == "inquisition-portal-2168";
     let vampire_coffin = super::super::inquisition_coffin_recovery_fixtures::matches(name);
     let dread_lord_retirement = name == "dreamer-dread-lord-scroll/retirement";
     let dread_lord_rebuild = name == "dreamer-dread-lord-scroll/rebuild";
@@ -101,6 +104,7 @@ fn scenario_case(
     } else {
         name
     };
+    let foolish_basket = name == super::super::what_a_foolish_quest::BASKET;
     let classic_access = super::super::classic_quest_parity_fixtures::access(name);
     let classic_ice = classic_access.is_some_and(|access|
         super::super::classic_quest_parity_fixtures::ICE_DELIVERY.contains(&access.name)
@@ -134,6 +138,7 @@ fn scenario_case(
     use super::super::gravedigger_amphora_fixtures as drefia;
     let gravedigger = name == drefia::NAME;
     let qm47 = name == "barbarian-test-mead-native";
+    let sea_serpent_telescope = name == "sea-serpent-telescope";
     use super::super::q115_druid_griffinclaw_fixtures as q115_druid_griffinclaw;
     let griffinclaw = name == q115_druid_griffinclaw::NAME;
     let m44_flower = name.starts_with("m44-lions-flower-0/");
@@ -182,7 +187,7 @@ fn scenario_case(
     let native_room = name.starts_with("l6-native-room-");
     let native_altar = name.starts_with("l6-floor-assembly-native");
     let native_gate = name.starts_with("l6-tomb-gate-native-");
-    let last_creep = name == "qengine-rewards-m23-last-creep";
+    let last_creep = name.starts_with("qengine-rewards-m23-last-creep");
     let pinned_qc_world = classic_access.is_some() || name.starts_with("m09-treasure-")
         || super::super::qc_lizard_sanctuary_fixtures::matches_world(name);
     let tibia_tales_hallowed = name == "qengine-rewards-tibia-tales-hallowed";
@@ -190,6 +195,7 @@ fn scenario_case(
         name, "qengine-rewards-tibia-tales-spider-cult" | "qengine-rewards-tibia-tales-jack"
     );
     let ghost_cliff = name == "waterfall-cliff" && variant == "ghost";
+    let cursed_crystal_vortex = name == "cursed-crystal-vortex";
     let cursed_crystal_stairs = name.starts_with("crystal-stairs-");
     let eroth_mirror = matches!(name, "qengine-rewards-eroth-start" | "qengine-rewards-eroth-legacy");
     use super::super::liquid_black_seashell_fixtures as seashell;
@@ -201,14 +207,17 @@ fn scenario_case(
     let kroazur = name == "threatened-dreams-kroazur-entry";
     let native_crop = hot_cuisine_books || liquid_black || pinned_qc_world
         || kroazur
+        || sea_serpent_telescope
         || katana_lever
         || hunter_hymn
         || eroth_mirror
         || sarina_vine
         || cursed_crystal_stairs
+        || cursed_crystal_vortex
         || tibia_tales_hallowed
         || tibia_tales_physical
         || explorer
+        || spirithunters
         || koshei
         || frontier
         || m03_use
@@ -267,13 +276,21 @@ fn scenario_case(
         Position { y: trigger.y - 1, ..trigger }
     } else if cartography {
         trigger
-    } else if erayo {
+    } else if cursed_crystal_vortex {
+        trigger
+    } else if erayo || tinder_ice {
         Position { x: trigger.x + 1, ..trigger }
+    } else if inquisition_ward {
+        Position {
+            y: trigger.y - 1,
+            ..trigger
+        }
     } else if yakchal {
         Position { y: trigger.y - 1, ..trigger }
     } else if orcsoberfest {
         Position { y: trigger.y - 1, ..trigger }
     } else if vampire_coffin {
+
         super::super::inquisition_coffin_recovery_fixtures::staging(name)?
     } else if sarina_vine {
         let reverse = if name.ends_with("-climb") {
@@ -405,7 +422,7 @@ fn scenario_case(
         Position { x, y, floor }
     } else if m49 {
         super::super::m49_elemental_arrival_fixtures::start(name)?
-    } else if qm03 || qm47 || gravedigger || m44_children {
+    } else if qm03 || qm47 || gravedigger || m44_children || sea_serpent_telescope {
         Position {
             x: trigger.x + 1,
             ..trigger
@@ -571,6 +588,8 @@ fn scenario_case(
         callback("orcsoberfest/ferry")?
     } else if name == "authored-voodoo-south-first" {
         callback("authored-voodoo")?
+    } else if cursed_crystal_vortex {
+        callback("crystal-stairs-29")?
     } else if alawars_vault {
         callback("alawars-vault-entrance")?
     } else if explorer {
@@ -651,6 +670,8 @@ fn scenario_case(
         callback(name)?
     } else if name == super::super::qengine_rewards_fixtures::cq29_quest_contacts::THIEVES {
         callback("thieves-guild-sarina-vase")?
+    } else if name.starts_with("banshees-fourth-seal") {
+        callback("banshees-fourth-seal")?
     } else if classic_npc || classic_access.is_some() {
         callback("behemoth")?
     } else if rotten_purchase {
@@ -1187,6 +1208,9 @@ fn scenario_case(
             )],
             &[],
         )?
+    } else if foolish_basket {
+        let source = callback.selector.native.as_ref().ok_or("basket placement")?;
+        world_ordinal(&callback, trigger, source.appearance, source.ordinal)?
     } else if name == super::super::qengine_rewards_fixtures::cq29_quest_contacts::THIEVES {
         world_ordinal(&callback, trigger, 7892, 1)?
     } else if name == "questpc7-outfits-formal" {
@@ -1212,7 +1236,7 @@ fn scenario_case(
         world(&callback, trigger)?
     };
     run(async |admin| {
-        let h = if blood_brothers
+        let h = if (foolish_basket && variant == "bozo") || blood_brothers
             || lions_fountain
             || shared_rewards
             || name.starts_with("spring_into_life/")
@@ -1323,7 +1347,37 @@ fn scenario_case(
                 "content-1",
             )?;
         let generation = controller.active().ok_or("generation")?;
-        let world = if kroazur {
+        let world = if inquisition_ward {
+            use crate::map::overlay::TilePos;
+            let landing = callback.teleport.ok_or("ward landing")?;
+            let retreat = callback.failure_teleport.ok_or("ward retreat")?;
+            super::super::source_world_crop::compiled_regions(
+                TilePos {
+                    x: landing.x.min(retreat.x),
+                    y: start.y.min(retreat.y),
+                    floor: landing.floor.min(retreat.floor),
+                },
+                TilePos { x: trigger.x, y: trigger.y.max(retreat.y), floor: trigger.floor },
+                TilePos { x: start.x, y: start.y, floor: start.floor },
+                generation.native_gameplay().ok_or("ward native policies")?,
+            )?
+        } else if tinder_ice {
+            use crate::map::overlay::TilePos;
+            super::super::source_world_crop::compiled_region(
+                TilePos { x: trigger.x - 1, y: trigger.y - 1, floor: trigger.floor },
+                TilePos { x: trigger.x + 1, y: trigger.y + 1, floor: trigger.floor },
+                TilePos { x: start.x, y: start.y, floor: start.floor },
+                generation.native_gameplay().ok_or("Chyllfroest native content")?,
+            )?
+
+        } else if name.starts_with("banshees-fourth-seal") {
+            let [offering] = callback.offerings.as_slice() else { return Err("fourth-seal offering".into()) };
+            super::super::qc_pinned_world::crop(
+                generation.native_gameplay().ok_or("native fourth-seal policies")?,
+                start,
+                &[trigger, offering.position, callback.teleport.ok_or("fourth-seal landing")?],
+            )?
+        } else if kroazur {
             use crate::map::overlay::TilePos;
             let room = callback.effects.encounter.as_ref().ok_or("Kroazur encounter")?;
             let exit = room.visit_timeout.ok_or("Kroazur timeout")?.exit;
@@ -1375,6 +1429,10 @@ fn scenario_case(
             super::super::alawars_vault_journey_fixtures::world(generation.native_gameplay().ok_or("Alawar native content")?)?
         } else if koshei {
             super::super::koshei_the_deathless_journey_fixtures::world(generation.native_gameplay().ok_or("Koshei native content")?)?
+        } else if spirithunters {
+            super::super::spirithunters_fixtures::world(
+                generation.native_gameplay().ok_or("Spirithunters native policies")?, &callback,
+            )?
         } else if explorer {
             super::super::explorer_society_journey_fixtures::world(
                 generation.native_gameplay().ok_or("Explorer native policies")?,
@@ -1473,6 +1531,13 @@ fn scenario_case(
             super::super::qm03_world_admission_fixtures::world(
                 name,
                 generation.native_gameplay().ok_or("M03 native policies")?,
+            )?
+        } else if sea_serpent_telescope {
+            use crate::map::overlay::TilePos;
+            let source = TilePos { x: trigger.x, y: trigger.y, floor: trigger.floor };
+            let lookout = TilePos { x: start.x, y: start.y, floor: start.floor };
+            super::super::source_world_crop::world(
+                source, lookout, lookout, generation.native_gameplay().ok_or("telescope policies")?,
             )?
         } else if gravedigger {
             drefia::world(generation.native_gameplay().ok_or("Drefia policies")?, &callback)?
@@ -1933,6 +1998,14 @@ fn scenario_case(
                 },
                 generation.native_gameplay().ok_or("Elvenbane policies")?,
             )?
+        } else if cursed_crystal_vortex {
+            use crate::map::overlay::TilePos;
+            let at = TilePos { x: start.x, y: start.y, floor: start.floor };
+            let landing = crate::gameplay_transport::quest_callbacks::temporary_portal::CARRIED_PORTALS[0].portal.destination;
+            super::super::source_world_crop::compiled_step_passage(
+                [at, TilePos { x: at.x - 1, ..at }, landing],
+                generation.native_gameplay().ok_or("Cursed Crystal policies")?,
+            )?
         } else if erayo {
             let landing = callback.teleport.ok_or("Erayo stair landing")?;
             let refusal = callback.failure_teleport.ok_or("Erayo refusal destination")?;
@@ -1991,7 +2064,7 @@ fn scenario_case(
         let cells = world
             .movement_cells(activated.qualified_room().movement_cells())
             .map_err(debug)?;
-        let frame_binding = if native_crop || elemental_pin {
+        let frame_binding = if native_crop || elemental_pin || inquisition_ward {
             world.frame_binding_digest(deps.admitted.world_id)
         } else {
             activated.frame_binding().digest()
@@ -2032,7 +2105,9 @@ fn scenario_case(
             1,
             1,
             "runtime-scope-assignment:1",
-            if explorer || demon_oak {
+            if spirithunters {
+                16
+            } else if explorer || demon_oak {
                 8 // Player and the source contacts or arena defenders.
             } else if m07_realm || name == "qengine-rewards-questpc4-native-tower-third" {
                 4_104 // Quest callbacks must tolerate >4096 unrelated live creatures.
@@ -2091,7 +2166,7 @@ fn scenario_case(
                 4
             } else if let Some(ritual) = &callback.effects.shared_ritual {
                 2 + ritual.waves.iter().map(|wave| usize::from(wave.attempts)).sum::<usize>()
-            } else if callback.effects.encounter.is_some() {
+            } else if callback.effects.encounter.is_some() || inquisition_ward {
                 16
             } else {
                 2
@@ -2110,7 +2185,7 @@ fn scenario_case(
             .initialize_pinned_test_position(deps.actor, origin)
             .map_err(debug)?;
         deps.runtime = tokio::sync::Mutex::new(runtime);
-        let premium = if cartography || koshei || name.starts_with("authored-")
+        let premium = if foolish_basket || cartography || koshei || name.starts_with("authored-")
             || name.starts_with("qengine-rewards-q115-")
             || paradox_source_probe
             || name == "nx6-wayfarer"
@@ -2551,8 +2626,15 @@ fn scenario_case(
                 opened.then_some(false),
             );
             return Ok(());
+        } else if cursed_crystal_vortex {
+            Box::pin(super::vortex::exercise(
+                &owner, &mut admitted, &h, trigger,
+            )).await?;
         } else if koshei {
+
             Box::pin(super::super::koshei_the_deathless_journey_fixtures::exercise(&mut owner, &mut admitted, &h)).await?;
+        } else if spirithunters {
+            Box::pin(super::super::spirithunters_fixtures::exercise(&mut owner, &mut admitted, &h, &callback)).await?;
         } else if explorer {
             Box::pin(super::super::explorer_society_journey_fixtures::exercise(&mut owner, &mut admitted, &h)).await?;
         } else if m03_use {
@@ -2656,6 +2738,8 @@ fn scenario_case(
                 &callback,
             ))
             .await?;
+        } else if matches!(name, "sea-serpent-dive-north" | "sea-serpent-telescope") {
+            Box::pin(super::super::sea_serpent_fixtures::exercise(&owner, &mut admitted, &h, &callback)).await?;
         } else if gravedigger {
             Box::pin(drefia::exercise(&mut owner, &mut admitted, &h, &callback)).await?;
         } else if qm47 {
@@ -3481,6 +3565,10 @@ fn scenario_case(
         } else if name.starts_with("questpc7-outfits-") {
             super::super::questpc7_outfit_items_fixtures::exercise(&mut owner, &mut admitted, &h, name)
                 .await?;
+        } else if foolish_basket && variant == "bozo" {
+            super::super::what_a_foolish_quest::exercise_bozo(&mut owner, &mut admitted, &h).await?;
+        } else if foolish_basket {
+            super::super::what_a_foolish_quest::exercise(&mut owner, &mut admitted, &h, &callback).await?;
         } else if name == "l1-warmaster-wardrobe" {
             super::super::questpc7_world_outfit_fixtures::exercise(
                 &mut owner,
@@ -3733,12 +3821,18 @@ fn scenario_case(
                 &h,
             ))
             .await?;
+        } else if tinder_ice {
+            Box::pin(super::super::questpc8_authored_programmes_fixtures::exercise_tinder_ice(
+                &mut owner, &mut admitted, &h, &callback,
+            ))
+            .await?;
         } else if name == "authored-tinder-box" {
             Box::pin(
                 super::super::questpc8_authored_programmes_fixtures::exercise_tinder_box(
                     &mut owner,
                     &mut admitted,
                     &h,
+                    variant == "repeat",
                 ),
             )
             .await?;
@@ -3806,6 +3900,11 @@ fn scenario_case(
                     destination,
                 );
             }
+        } else if inquisition_ward {
+            Box::pin(super::super::inquisition_ward_fixtures::exercise(
+                &owner, deps.actor, admitted.game_session_id, &callback, variant,
+            ))
+            .await?;
         } else if vampire_coffin {
             Box::pin(super::super::inquisition_coffin_recovery_fixtures::exercise(
                 &mut owner,
@@ -4140,6 +4239,10 @@ fn scenario_case(
                 &authority,
             ))
             .await?;
+        } else if name.starts_with("banshees-fourth-seal") {
+            Box::pin(super::super::banshees_fourth_seal::exercise(
+                &owner, &mut admitted, &h, &callback, origin, name.ends_with("-splash"),
+            )).await?;
         } else if matches!(
             name,
             "outlaw-camp-entrance"
@@ -4165,8 +4268,7 @@ fn scenario_case(
                 &h,
                 &authority,
                 &world,
-                name.ends_with("full-backpack"),
-                name.ends_with("capacity"),
+                name,
             ))
             .await?;
         } else if callback.key == oteryn_gameplay_quests::quest::rotten_blood::SACRIFICE {

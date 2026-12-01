@@ -164,6 +164,8 @@ pub const GRAVE_NICTROS: &str = "oteryn:creature.sir_nictros";
 struct Document {
     schema: u32,
     objectives: Vec<DeathObjective>,
+    #[serde(default)]
+    shared: Vec<SharedDeathObjective>,
 }
 
 /// Static objective descriptions; independent from the native live actor budget.
@@ -270,6 +272,14 @@ pub fn load() -> Result<&'static [DeathObjective], String> {
     .map_err(Clone::clone)
 }
 
+fn plan_key(objective: &DeathObjective) -> Result<String, String> {
+    let digest: String = Sha256::digest(serde_json::to_vec(objective).map_err(|e| e.to_string())?)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    Ok(format!("oteryn:quest-death-plan/{digest}"))
+}
+
 pub fn extend(catalogue: QuestStateCatalogue) -> Result<QuestStateCatalogue, String> {
     let mut tracks: Vec<_> = catalogue.tracks.values().cloned().collect();
     let mut transitions: Vec<_> = catalogue.transitions.values().cloned().collect();
@@ -301,13 +311,9 @@ pub fn extend(catalogue: QuestStateCatalogue) -> Result<QuestStateCatalogue, Str
         if let Some(guardian) = &mut durable_plan.guardian {
             guardian.phase = None;
         }
-        let digest: String =
-            Sha256::digest(serde_json::to_vec(&durable_plan).map_err(|e| e.to_string())?)
-                .iter()
-                .map(|byte| format!("{byte:02x}"))
-                .collect();
+        let plan_key = plan_key(&durable_plan)?;
         transitions.push(QuestTransition {
-            key: format!("oteryn:quest-death-plan/{digest}"),
+            key: plan_key,
             quest: objective.quest.clone(),
             effects: vec![QuestEffect {
                 track: objective.stage.clone(),
@@ -360,6 +366,73 @@ pub fn extend(catalogue: QuestStateCatalogue) -> Result<QuestStateCatalogue, Str
         .push(super::NpcDefinitionPredecessor {
             hash,
             defaults: previous
+                .declared_tracks()
+                .map(|track| (track.key.clone(), track.initial))
+                .collect(),
+        });
+    // The old Energy callback only initialized a fresh attempt. An existing
+    // character with Lloyd still uncleared can now return via the Replica gate.
+    let forgotten = "oteryn:quest.forgotten_knowledge_quest";
+    let lloyd = load()?
+        .iter()
+        .find(|objective| objective.key == "oteryn:quest-death/questpc7-forgotten-lloyd")
+        .ok_or("Lloyd objective")?;
+    let current_lloyd_plan = plan_key(lloyd)?;
+    let mut previous_lloyd = lloyd.clone();
+    let centre = lloyd
+        .guardian
+        .as_ref()
+        .ok_or("Lloyd predecessor centre")?
+        .position;
+    previous_lloyd.minimum = Position {
+        x: centre.x - 8,
+        y: centre.y - 8,
+        ..centre
+    };
+    previous_lloyd.maximum = Position {
+        x: centre.x + 8,
+        y: centre.y + 8,
+        ..centre
+    };
+    let previous_lloyd_plan = plan_key(&previous_lloyd)?;
+    let old_forgotten = QuestStateCatalogue::new(
+        &extended.content_revision,
+        extended
+            .tracks
+            .values()
+            .filter(|track| track.quest == forgotten)
+            .cloned()
+            .collect(),
+        extended
+            .transitions
+            .values()
+            .filter(|transition| transition.quest == forgotten)
+            .cloned()
+            .map(|mut transition| {
+                if transition.key == current_lloyd_plan {
+                    transition.key.clone_from(&previous_lloyd_plan);
+                }
+                if transition.key == "oteryn:quest-callback/questpc7-forgotten-energy-entry"
+                    && let Some(effect) = transition.effects.iter_mut().find(|effect| {
+                        effect.track == "oteryn:quest-progress/questpc7/forgotten/boss_0"
+                    })
+                {
+                    effect.from = QuestComparison::Between(-1, -1);
+                }
+                transition
+            })
+            .collect(),
+    )
+    .map_err(|e| format!("{e:?}"))?;
+    extended
+        .predecessors
+        .entry(forgotten.into())
+        .or_default()
+        .push(super::NpcDefinitionPredecessor {
+            hash: old_forgotten
+                .definition_hash(forgotten)
+                .ok_or("Forgotten Knowledge predecessor")?,
+            defaults: old_forgotten
                 .declared_tracks()
                 .map(|track| (track.key.clone(), track.initial))
                 .collect(),
@@ -509,6 +582,118 @@ mod guardian_tests {
                 .is_none(),
             "old single-guardian definition hashes remain stable"
         );
+        Ok(())
+    }
+}
+
+/// A pair of channel-wide death counters opened by separate source mechanisms.
+/// The portal additionally requires the same two tallies from the entering character.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SharedDeathObjective {
+    pub mechanisms: [String; 2],
+    pub creatures: [String; 2],
+    pub entry: String,
+    pub portal: Position,
+    pub appearance: u16,
+    pub action: u16,
+    pub minimum: Position,
+    pub maximum: Position,
+    pub window_ms: u32,
+    pub required: u16,
+}
+
+pub fn shared() -> Result<&'static [SharedDeathObjective], String> {
+    static DATA: OnceLock<Result<Vec<SharedDeathObjective>, String>> = OnceLock::new();
+    DATA.get_or_init(|| {
+        let document: Document = serde_json::from_str(include_str!(
+            "../../../../../content/quests/questpc7-death-objectives.json"
+        ))
+        .map_err(|error| error.to_string())?;
+        let mut callbacks = BTreeSet::new();
+        let mut portals = BTreeSet::new();
+        if document.shared.len() > 16
+            || document.shared.iter().any(|rule| {
+                rule.mechanisms.iter().chain([&rule.entry]).any(|key| {
+                    !key.starts_with("oteryn:quest-callback/")
+                        || !super::valid_quest_key(key)
+                        || !callbacks.insert(key)
+                }) || rule.creatures[0] == rule.creatures[1]
+                    || rule.creatures.iter().any(|key| {
+                        !key.starts_with("oteryn:creature.") || !super::valid_quest_key(key)
+                    })
+                    || !(1..=3_600_000).contains(&rule.window_ms)
+                    || !(1..=32).contains(&rule.required)
+                    || rule.appearance == 0
+                    || rule.action == 0
+                    || !portals.insert(rule.portal)
+                    || !(-15..=0).contains(&rule.minimum.floor)
+                    || rule.minimum.floor != rule.maximum.floor
+                    || !rule.contains(
+                        i32::from(rule.portal.x),
+                        i32::from(rule.portal.y),
+                        -i16::from(rule.portal.floor),
+                    )
+            })
+        {
+            return Err("invalid shared death objectives".into());
+        }
+        Ok(document.shared)
+    })
+    .as_ref()
+    .map(Vec::as_slice)
+    .map_err(Clone::clone)
+}
+
+impl SharedDeathObjective {
+    pub fn contains(&self, x: i32, y: i32, floor: i16) -> bool {
+        floor == -i16::from(self.minimum.floor)
+            && (i32::from(self.minimum.x)..=i32::from(self.maximum.x)).contains(&x)
+            && (i32::from(self.minimum.y)..=i32::from(self.maximum.y)).contains(&y)
+    }
+}
+
+#[cfg(test)]
+mod shared_death_tests {
+    use super::*;
+    use crate::quest::world_callbacks::{self, EncounterPhase, Trigger};
+
+    #[test]
+    fn forgotten_shared_death_gate_and_rebirth_bind_existing_quest_callers() -> Result<(), String> {
+        let callbacks = world_callbacks::load()?;
+        let rule = shared()?
+            .iter()
+            .find(|gate| gate.action == 26665)
+            .ok_or("Replica gate")?;
+        for mechanism in &rule.mechanisms {
+            assert!(
+                callbacks
+                    .iter()
+                    .any(|row| row.key == *mechanism && row.trigger == Trigger::Use)
+            );
+        }
+        assert!(callbacks.iter().any(|row| row.key == rule.entry
+            && row.trigger == Trigger::StepIn
+            && row.selector.position == Some(rule.portal)));
+        let encounter = callbacks
+            .iter()
+            .find_map(|row| {
+                let encounter = row.effects.encounter.as_ref()?;
+                matches!(&encounter.phase, Some(EncounterPhase::Rebirth(_))).then_some(encounter)
+            })
+            .ok_or("rebirth encounter")?;
+        let Some(EncounterPhase::Rebirth(phase)) = &encounter.phase else {
+            return Err("rebirth phase".into());
+        };
+        assert!(load()?.iter().any(|objective| {
+            objective.matches(
+                &phase.boss,
+                i32::from(phase.return_to.x),
+                i32::from(phase.return_to.y),
+                -i16::from(phase.return_to.floor),
+            )
+        }));
+        assert_eq!(encounter.monsters.len(), 1 + phase.vulnerable_forms.len());
         Ok(())
     }
 }

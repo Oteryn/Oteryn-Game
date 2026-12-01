@@ -42,6 +42,7 @@ mod bank_robbery;
 #[path = "benevola.rs"]
 mod benevola;
 mod cake_brutus;
+mod carried_demand;
 pub(super) mod catalogue;
 mod catalogue_track_mutation;
 mod classic_quests;
@@ -122,6 +123,7 @@ struct SessionNpc {
     viola: Option<viola::Pending>,
     seasonal: Option<seasonal::Pending>,
     world_contribution: Option<world_contributions::Pending>,
+    carried_demand: Option<carried_demand::Pending>,
     quest_dialogue: quest_dialogue::State,
     catalogue: Option<catalogue::Pending>,
     delayed_end: Option<catalogue::DelayedEnd>,
@@ -425,6 +427,7 @@ impl NpcConversations {
             && let Some(state) = sessions.get_mut(&session)
         {
             state.quest_dialogue.restart_topic();
+            state.carried_demand = None;
         }
         let opened = (outcome.disposition == NpcIntentDisposition::Ok
             && talking_to.is_some_and(|npc| npc.placement_identity() == intent.npc_actor.identity))
@@ -1068,51 +1071,69 @@ pub(super) async fn npc_bank_talk(
                 &intent.text.trim().to_ascii_lowercase(),
             )
         });
-    let (inventory, skip_opening) = if needs_inventory || alternate_opening.is_some() {
-        drop(runtime);
-        let inventory = if needs_inventory {
-            let Some(facts) = reward_facts::read(admission, command).await else {
-                return rejected();
+    let needs_quest_quote = context.as_ref().is_some_and(|context| {
+        premium_purchase::quest_callback(admission, &context.2, &intent.text).is_some()
+    });
+    let (inventory, skip_opening, quest_level) =
+        if needs_inventory || alternate_opening.is_some() || needs_quest_quote {
+            drop(runtime);
+            let inventory = if needs_inventory {
+                let Some(facts) = reward_facts::read(admission, command).await else {
+                    return rejected();
+                };
+                Some(facts)
+            } else {
+                None
             };
-            Some(facts)
+            let quest_level = if needs_quest_quote {
+                let Some(fence) = command.item_fence else {
+                    return rejected();
+                };
+                admission
+                    .root
+                    .read_character_progression(admission.character, fence.character_id)
+                    .await
+                    .ok()
+                    .flatten()
+                    .map(|state| state.level)
+            } else {
+                None
+            };
+            // The Premium shortcuts and Crystal's confirmation sequences share
+            // their opening keywords. The chosen callback still proves its gate in the writer.
+            let skip_opening = if alternate_opening.is_some()
+                && reward_callbacks::prefer_source_start(admission, session).await
+            {
+                alternate_opening
+            } else {
+                None
+            };
+            runtime = admission.runtime.lock().await;
+            if !runtime
+                .player_control_facts(actor, session)
+                .is_ok_and(|facts| facts.control_loss.is_none())
+                || admission
+                    .states
+                    .spell_states
+                    .try_lock()
+                    .map_or(true, |states| states.is_dead(actor))
+            {
+                return rejected();
+            }
+            if admission.states.npc_conversations.current_npc(
+                &admission.states.chat,
+                &runtime,
+                actor,
+                session,
+                &intent,
+            ) != context
+            {
+                return rejected();
+            }
+            (inventory, skip_opening, quest_level)
         } else {
-            None
+            (None, None, None)
         };
-        // The Premium shortcuts and Crystal's confirmation sequences share
-        // their opening keywords. The chosen callback still proves its gate in the writer.
-        let skip_opening = if alternate_opening.is_some()
-            && reward_callbacks::prefer_source_start(admission, session).await
-        {
-            alternate_opening
-        } else {
-            None
-        };
-        runtime = admission.runtime.lock().await;
-        if !runtime
-            .player_control_facts(actor, session)
-            .is_ok_and(|facts| facts.control_loss.is_none())
-            || admission
-                .states
-                .spell_states
-                .try_lock()
-                .map_or(true, |states| states.is_dead(actor))
-        {
-            return rejected();
-        }
-        if admission.states.npc_conversations.current_npc(
-            &admission.states.chat,
-            &runtime,
-            actor,
-            session,
-            &intent,
-        ) != context
-        {
-            return rejected();
-        }
-        (inventory, skip_opening)
-    } else {
-        (None, None)
-    };
     if let Some(step) = reward_callbacks::prepare(
         admission,
         actor,
@@ -1230,6 +1251,11 @@ pub(super) async fn npc_bank_talk(
         )
         .await;
     }
+    if let Some(contact) = carried_demand::prepare(admission, actor, command, &intent, &runtime) {
+        drop(runtime);
+        drop(_trade_permit);
+        return carried_demand::apply(admission, actor, command, intent, contact).await;
+    }
     if let Some(context) = cake_brutus::prepare(admission, actor, command, &intent, &runtime) {
         drop(runtime);
         drop(_trade_permit);
@@ -1321,7 +1347,9 @@ pub(super) async fn npc_bank_talk(
         drop(_trade_permit);
         return planegazer_finale::apply(admission, actor, command, intent, step).await;
     }
-    if let Some(step) = premium_purchase::prepare(admission, actor, command, &intent, &runtime) {
+    if let Some(step) =
+        premium_purchase::prepare(admission, actor, command, &intent, &runtime, quest_level)
+    {
         drop(runtime);
         return premium_purchase::apply(admission, actor, command, intent, step).await;
     }

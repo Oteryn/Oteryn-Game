@@ -762,7 +762,7 @@ pub(super) fn world_cells(
     if callback.key == "oteryn:quest-callback/monk-guidance" {
         for shrine in oteryn_gameplay_quests::quest::world_callbacks::load()?
             .into_iter()
-            .filter(|c| c.quest == callback.quest && c.key != callback.key)
+            .filter(|c| c.monk_reward.is_some() && c.key != callback.key)
         {
             let p = shrine.selector.position.ok_or("shrine position")?;
             for x in p.x - 2..=p.x + 1 {
@@ -1256,6 +1256,9 @@ pub(super) mod stateless;
 
 #[path = "quest_world_callbacks/unnatural_selection.rs"]
 pub(super) mod unnatural_selection;
+
+#[path = "quest_world_callbacks/vortex.rs"]
+mod vortex;
 
 pub(super) fn world_with_objects(
     callback: &Callback,

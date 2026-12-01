@@ -504,6 +504,20 @@ pub(super) fn scenario(case: Case) -> TestResult {
                     state.conditions.outfit_at(owner.owner_now().get()),
                     Some(costume.look_type)
                 );
+                if let Some(colours) = costume.colours {
+                    let now = owner.owner_now().get();
+                    let selection = state.conditions.appearance_at(now).ok_or("coloured disguise")?;
+                    assert_eq!(selection.colours, colours);
+                    assert!(crate::gameplay_transport::quest_disguise::qualified_carried_disguise(
+                        native, costume.look_type, selection,
+                    ));
+                    let condition = state.conditions
+                        .active_at(crate::domain::condition::ConflictKey::Outfit, now)
+                        .ok_or("active disguise")?;
+                    let expires = condition.started_at() + u64::from(costume.duration_ms) * 1000;
+                    assert_eq!(state.conditions.appearance_at(expires - 1), Some(selection));
+                    assert!(state.conditions.appearance_at(expires).is_none());
+                }
             }
             let vitals = state.vitals();
             let cues = match states.presentations.as_mut() {

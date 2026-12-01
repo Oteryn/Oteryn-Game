@@ -6,11 +6,15 @@ import json
 
 PATH = "content/items/definitions/srx1-item-updates.json"
 MAX_ITEM_PROFILES = 16 * 1024 * 1024  # native_gameplay::MAX_ITEM_PROFILES
+MAX_ITEM_UPDATES = 140  # native_gameplay::item_profile_updates::MAX_ITEM_UPDATES
+MAX_ITEM_UPDATE_BYTES = 225_000  # native_gameplay::item_profile_updates::MAX_ITEM_UPDATE_BYTES
 
 
 def compact_item_record(row):
     """Omit only facts that the native decoder defaults to the same value."""
     attributes = row["attributes"]
+    if attributes.get("spell_augments") == []:
+        attributes.pop("spell_augments")
     for field in ("field_condition", "field_replaceable", "rune_consumption"):
         if attributes.get(field) is None:
             attributes.pop(field, None)
@@ -85,6 +89,7 @@ def coalesce_dispenser_top_order(document, source_records, house_overlay):
 def generate(root, generated, profile_path, manifest_path, order, canonical):
     import dispenser_item_profiles
     import equipment_eligibility
+    import foolish_item_profiles
     import house_decoration_actions
     import qengine_reward_item_profiles
     import srx1_potion_variants
@@ -111,6 +116,8 @@ def generate(root, generated, profile_path, manifest_path, order, canonical):
         json.loads((root / house_decoration_actions.PROFILES).read_bytes()),
     )
     original_document = json.loads(base)
+    for provider in (original_document, enriched):
+        foolish_item_profiles.admit(root, provider, order)
     # Qualify both provider versions after the source owners' exact comparisons
     # so updated records cannot restore unknown eligibility.
     eligibility = equipment_eligibility.load_facts(root)
@@ -135,7 +142,7 @@ def generate(root, generated, profile_path, manifest_path, order, canonical):
         for row in enriched["records"]
         if original.get(row["production_definition"]["production_key"]) != row
     ]
-    if not updates or len(updates) > 128:
+    if not updates or len(updates) > MAX_ITEM_UPDATES:
         raise ValueError("SRX1_ITEM_UPDATE_BOUNDS")
     # Ground-only decoration records can omit unknown field conditions.
     # Keep the separate source records used by exact policy witnesses intact.
@@ -168,7 +175,7 @@ def generate(root, generated, profile_path, manifest_path, order, canonical):
     if len(base) > MAX_ITEM_PROFILES:
         base = compact_item_provider(original_document, canonical, exact_keys)
     if len(base) > MAX_ITEM_PROFILES:
-        raise ValueError("SRX1_ITEM_PROVIDER_SIZE")
+        raise ValueError(f"SRX1_ITEM_PROVIDER_SIZE:{len(base)}>{MAX_ITEM_PROFILES}")
     generated[profile_path] = base
     document = {
         "schema": "OTERYN_NATIVE_ITEM_UPDATES/v1",
@@ -183,7 +190,7 @@ def generate(root, generated, profile_path, manifest_path, order, canonical):
         ).encode()
 
     data = encode_updates()
-    if len(data) > 200_000:
+    if len(data) > MAX_ITEM_UPDATE_BYTES:
         # The provider and its supplements use the same native Item decoder.
         # Omit decode-equivalent defaults and keep only rows that still change
         # the base provider after that normalization.
@@ -199,7 +206,7 @@ def generate(root, generated, profile_path, manifest_path, order, canonical):
                 records.append(row)
         document["records"] = records
         data = encode_updates()
-    if len(data) > 200_000:
+    if len(data) > MAX_ITEM_UPDATE_BYTES:
         raise ValueError("SRX1_ITEM_UPDATE_SIZE")
     manifest = json.loads(generated[manifest_path])
     manifest["item_profiles"]["sha256"] = hashlib.sha256(base).hexdigest()

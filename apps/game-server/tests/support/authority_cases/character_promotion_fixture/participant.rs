@@ -32,6 +32,7 @@ pub(crate) async fn prepare(h: &Harness) -> TestResult<NpcPurchaseRequest> {
         npc_key: "oteryn:npc.eremo".into(),
         npc_identity: id(203),
         npc_generation: 1,
+        quest_stage: None,
         service: PurchaseService::Promotion("oteryn:service.promotion.eremo".into()),
         coins: request(1, 20_000)?.change,
         expected_backpack: Some(id(210)),

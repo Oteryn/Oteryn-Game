@@ -50,8 +50,8 @@ def render_layers(document):
     return "\n".join([*lines, "  ]", "}", ""])
 
 
-def project(document):
-    source = json.loads(SOURCE.read_text())
+def project(document, root=ROOT):
+    source = json.loads((root / SOURCE.relative_to(ROOT)).read_text())
     document["layers"] = sorted([
         *(layer for layer in document["layers"] if not layer["key"].startswith("down_the_drain/")),
         *variants(source),
