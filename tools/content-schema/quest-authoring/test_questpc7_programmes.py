@@ -1257,7 +1257,7 @@ class FeasterRouteOwnership(unittest.TestCase):
                 new["sources"] = old["sources"]
                 self.assertEqual(new, old)
 
-    def test_integration_preserves_120_callbacks_under_two_disjoint_owners(self):
+    def test_integration_preserves_callbacks_under_two_disjoint_owners(self):
         from types import SimpleNamespace
         from unittest.mock import Mock, patch
 
@@ -1268,7 +1268,7 @@ class FeasterRouteOwnership(unittest.TestCase):
             (q.ROOT / "content/quests/questpc7-world-callbacks.json").read_bytes()
         )["callbacks"]
         unrelated = [row for row in original if row["quest"] != feaster.QUEST]
-        self.assertEqual(len(unrelated), 126)
+        self.assertEqual(len(unrelated), 226)
         worlds, _, _ = feaster.build(q.ROOT)
         worlds = unrelated + worlds
         unchanged = copy.deepcopy(worlds)
@@ -1286,14 +1286,14 @@ class FeasterRouteOwnership(unittest.TestCase):
         rebind.assert_called_once_with(q.ROOT, worlds, planned_props)
         main = json.loads(result["content/quests/questpc7-world-callbacks.json"])["callbacks"]
         phase = json.loads(result[self.PHASE_OUTPUT])["callbacks"]
-        self.assertEqual((len(main), len(phase)), (137, 2))
+        self.assertEqual((len(main), len(phase)), (237, 2))
         self.assertEqual(main, [row for row in unchanged if row["key"] not in self.KEYS])
         self.assertEqual(phase, [row for row in unchanged if row["key"] in self.KEYS])
         main_keys = {row["key"] for row in main}
         phase_keys = {row["key"] for row in phase}
         self.assertEqual(phase_keys, self.KEYS)
         self.assertTrue(main_keys.isdisjoint(phase_keys))
-        self.assertEqual(len(main_keys | phase_keys), 139)
+        self.assertEqual(len(main_keys | phase_keys), 239)
         self.assertEqual(worlds, unchanged)
         self.assertEqual(result["content/world/placements/index.json"], b"fixture index")
 

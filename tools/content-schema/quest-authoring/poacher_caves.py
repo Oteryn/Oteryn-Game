@@ -79,7 +79,8 @@ def generate(root, goal, *, check):
         "key": KEY, "kind": KEY, "requires_spawn_cohort": True,
         "sources": [], "source_refs": row["source_refs"],
     }
-    data["definitions"] = [d for d in data["definitions"] if d["key"] != KEY] + [definition]
+    data["definitions"] = sorted([d for d in data["definitions"] if d["key"] != KEY] + [definition],
+                                 key=lambda row: row["key"])
     data["spawn_rules"] = [rule for rule in data["spawn_rules"] if rule["kind"] != KEY]
     for index, (line, x, y, z, creature) in enumerate(HOMES):
         base = key(creature)

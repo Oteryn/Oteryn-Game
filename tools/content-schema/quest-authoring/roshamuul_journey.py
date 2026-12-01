@@ -131,9 +131,9 @@ def generated():
     yield CALLBACKS, callbacks()
     path = CHANGES / "credited-kills.json"
     data = json.loads(path.read_bytes())
-    data["definitions"] = [d for d in data["definitions"] if d["key"] != "roshamuul"] + [
+    data["definitions"] = sorted([d for d in data["definitions"] if d["key"] != "roshamuul"] + [
         dict(key="roshamuul", kind="roshamuul", sources=[]),
-    ]
+    ], key=lambda row: row["key"])
     yield path, data
     path = CHANGES / "owner-catalogue.json"
     data = json.loads(path.read_bytes())

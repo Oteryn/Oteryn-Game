@@ -36,6 +36,7 @@ DELTA = IMPORT.parent / "spawn-delta-201189f8.json"
 DELTA_REMOVALS = DELTA.with_name("spawn-removals-201189f8.json")
 DELTA_SHARD = "spawns-crystal-201189f8.json"
 BOSSES = Path(__file__).with_name("boss-spawns.json")
+WARD_CALLBACKS = ROOT / "content/quests/world-callbacks/inquisition-wards.json"
 PIRATE_SCUM = Path(__file__).with_name("q115-spectral-scum-spawns.json")
 BOSS_CHANCES = Path(__file__).with_name("held-boss-chances.json")
 FIRST_RECONCILIATION = Path(__file__).with_name("spawn-reconciliation-1.json")
@@ -85,6 +86,13 @@ ISLE_BOSSES = {
 }
 
 
+# Crystal 201189f8 world-monster.xml:2533–2535,56164–56167.
+LIBRARY_BOSSES = {
+    "oteryn:creature.the_flaming_orchid": (32955, 32679, 2),
+    "oteryn:creature.dazed_leaf_golem": (33307, 31288, 8),
+}
+
+
 def encounter_bosses() -> set[str]:
     """Keep quest-owned creatures and explicit encounter/room actors out of world clocks."""
     bindings = json.loads((ROOT / "imports/canary/bindings/creatures.json").read_text())
@@ -110,11 +118,9 @@ def encounter_bosses() -> set[str]:
             "black_knight",
             "koshei_the_deathless",
             "energized_raging_mage",
-            "the_flaming_orchid",
             "bibby_bloodbath",
             "renegade_orc",
             "thawing_dragon_lord",
-            "dazed_leaf_golem",
         )
     )
     for path in CREATURES.glob("creatures-*.json"):
@@ -387,6 +393,46 @@ def reconcile_cells(records, evidence):
         raise ValueError(f"unmatched spawn reconciliation: {next(iter(moves))}")
 
 
+def inquisition_anchors(raw):
+    # Independently verify the exact seven reset homes against the admitted
+    # ward callback recipe before converting the pinned spawn XML.
+    sys.path.insert(0, str(ROOT / "tools/content-schema/quest-authoring"))
+    from inquisition_wards import WARDS
+
+    expected = {
+        (uid, f"oteryn:creature.{name}", x, y, 11)
+        for uid, _, _, members in WARDS for name, x, y in members
+    }
+    observed = [
+        (callback["selector"]["unique"], member["creature"], member["spawn"]["x"],
+         member["spawn"]["y"], -member["spawn"]["floor"])
+        for callback in json.loads(raw)["callbacks"]
+        for member in callback.get("effects", {}).get("combat_gate", {}).get("members", [])
+    ]
+    if len(observed) != len(expected) or set(observed) != expected:
+        raise ValueError("Inquisition ward callback anchors differ from the ward recipe")
+    return {entry[1:] for entry in observed}
+
+
+def spectral_scum(raw, known):
+    document = json.loads(raw)
+    records = document["records"]
+    key = "oteryn:spawn-source/pirate-lighthouse-spectral-scum"
+    creature = "oteryn:creature.spectral_scum"
+    homes = {(32225, 32295), (32227, 32295), (32225, 32297), (32226, 32298), (32229, 32299)}
+    if document["family"] != "Spawn.Source" or document["coordinate_frame"] != FRAME or len(records) != 1:
+        raise ValueError("invalid authored Spectral Scum spawn inventory")
+    declaration = records[0]["declaration"]
+    points = declaration["points"]
+    if (declaration["identity"]["key"] != key or creature not in known
+            or len(points) != len(homes)
+            or {(point["cell"]["x"], point["cell"]["y"]) for point in points} != homes
+            or any(point["cell"]["floor"] != 7 or point["creature"] != creature
+                   or point["respawn_ms"] != 7_200_000 for point in points)):
+        raise ValueError("invalid authored Spectral Scum spawn homes")
+    return document
+
+
 def convert(xml: bytes) -> dict[str, str]:
     if hashlib.sha256(xml).hexdigest() != SOURCE["files"][0]["sha256"]:
         sys.exit("the spawn XML is not the pinned file")
@@ -409,12 +455,8 @@ def convert(xml: bytes) -> dict[str, str]:
     held_bosses = []
     encounter_bound = encounter_bosses()
     ward_spawns = []
-    ward_callbacks = ROOT / "content/quests/world-callbacks/inquisition-wards.json"
-    ward_bosses = {
-        (member["creature"], member["spawn"]["x"], member["spawn"]["y"], -member["spawn"]["floor"])
-        for callback in json.loads(ward_callbacks.read_text())["callbacks"]
-        for member in callback.get("effects", {}).get("combat_gate", {}).get("members", [])
-    }
+    ward_bytes = WARD_CALLBACKS.read_bytes()
+    ward_bosses = inquisition_anchors(ward_bytes)
     chances_bytes = BOSS_CHANCES.read_bytes()
     chances = json.loads(chances_bytes)["bosses"]
     scheduled_bosses = []
@@ -429,7 +471,7 @@ def convert(xml: bytes) -> dict[str, str]:
                 raise ValueError(f"duplicate scoped spawn reconciliation: {key}")
             corrections[key] = tuple(row["destination"])
     mine_leader = None
-    isle_bosses = {}
+    public_quest_bosses = {}
     for ordinal, element in enumerate(ET.fromstring(xml)):
         cx, cy, cz = (int(element.get(k)) for k in ("centerx", "centery", "centerz"))
         base = f"oteryn:spawn.x{cx}_y{cy}_z{cz}"
@@ -497,15 +539,19 @@ def convert(xml: bytes) -> dict[str, str]:
                     "identity": {"key": f"{key}.mine_leader", "revision": "definition-r1"},
                     "points": [scheduled],
                 }}
-            elif point["creature"] in ISLE_BOSSES:
+            elif point["creature"] in ISLE_BOSSES or point["creature"] in LIBRARY_BOSSES:
                 creature = point["creature"]
-                if creature in isle_bosses or point["respawn_ms"] != 90_000:
-                    sys.exit(f"{key}: Isle of Evil boss placement differs from its source")
+                home = LIBRARY_BOSSES.get(creature)
+                respawn = 60 if home else 90
+                if (creature in public_quest_bosses or point["respawn_ms"] != respawn * 1000
+                        or (home is not None and home != (point["cell"]["x"], point["cell"]["y"], point["cell"]["floor"]))):
+                    sys.exit(f"{key}: {creature} placement differs from its source")
                 scheduled = {k: v for k, v in point.items() if k != "respawn_ms"}
-                scheduled["boss_policy"] = {"respawn": {"min_s": 90, "max_s": 90}}
-                isle_bosses[creature] = {"declaration": {
+                scheduled["boss_policy"] = {"respawn": {"min_s": respawn, "max_s": respawn}}
+                suffix = "library_boss" if home else "isle_boss"
+                public_quest_bosses[creature] = {"declaration": {
                     "centre": {"floor": cz, "x": cx, "y": cy},
-                    "identity": {"key": f"{key}.isle_boss", "revision": "definition-r1"},
+                    "identity": {"key": f"{key}.{suffix}", "revision": "definition-r1"},
                     "points": [scheduled],
                 }}
             elif (ward := (point["creature"], point["cell"]["x"],
@@ -582,9 +628,9 @@ def convert(xml: bytes) -> dict[str, str]:
     if mine_leader is None:
         sys.exit("Farmine mine leader placement is missing")
     records.append(mine_leader)
-    if isle_bosses.keys() != ISLE_BOSSES:
-        sys.exit("Isle of Evil source spawns are incomplete")
-    records.extend(isle_bosses[key] for key in sorted(isle_bosses))
+    if public_quest_bosses.keys() != (ISLE_BOSSES | LIBRARY_BOSSES.keys()):
+        sys.exit("public quest boss source spawns are incomplete")
+    records.extend(public_quest_bosses[key] for key in sorted(ISLE_BOSSES))
     files, shards, retained_records = {}, [], []
     for start in range(0, len(records), SHARD_SIZE):
         part = records[start : start + SHARD_SIZE]
@@ -653,12 +699,7 @@ def convert(xml: bytes) -> dict[str, str]:
         }
     )
     scum_bytes = PIRATE_SCUM.read_bytes()
-    scum = json.loads(scum_bytes)
-    if scum["family"] != "Spawn.Source" or scum["coordinate_frame"] != FRAME or any(
-        point["creature"] not in known or point["respawn_ms"] <= 0
-        for record in scum["records"] for point in record["declaration"]["points"]
-    ):
-        sys.exit("invalid authored spectral scum spawn")
+    scum = spectral_scum(scum_bytes, known)
     scum_name = "spawns-q115-spectral-scum.json"
     files[scum_name] = dump(scum)
     shards.append(f"content/world/spawns/{scum_name}")
@@ -667,7 +708,13 @@ def convert(xml: bytes) -> dict[str, str]:
         {"family": "Spawn.Source", "coordinate_frame": FRAME, "records": ward_spawns}
     )
     shards.append(f"content/world/spawns/{ward_name}")
-    all_records = retained_records + bosses["records"] + delta + ward_spawns + scum["records"]
+    library_name = "spawns-q115-library-bosses.json"
+    library_bosses = [public_quest_bosses[key] for key in sorted(LIBRARY_BOSSES)]
+    files[library_name] = dump(
+        {"family": "Spawn.Source", "coordinate_frame": FRAME, "records": library_bosses}
+    )
+    shards.append(f"content/world/spawns/{library_name}")
+    all_records = retained_records + bosses["records"] + delta + ward_spawns + scum["records"] + library_bosses
     files["index.json"] = dump(
         {
             "coordinate_frame": FRAME,
@@ -726,6 +773,11 @@ def convert(xml: bytes) -> dict[str, str]:
                     "record_count": len(scoped_anchors),
                 },
                 delta_source,
+                {
+                    "path": WARD_CALLBACKS.relative_to(ROOT).as_posix(),
+                    "sha256": hashlib.sha256(ward_bytes).hexdigest(),
+                    "record_count": len(ward_spawns),
+                },
                 {
                     "path": PIRATE_SCUM.relative_to(ROOT).as_posix(),
                     "sha256": hashlib.sha256(scum_bytes).hexdigest(),

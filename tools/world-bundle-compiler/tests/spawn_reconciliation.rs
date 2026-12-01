@@ -68,8 +68,8 @@ fn slice_one_reconciled_points_realize_from_world_sources() -> Result<(), Box<dy
     );
 
     // Includes Crystal 201189f8 Shard of Corruption from world-monster.xml:190614–190616.
-    assert_eq!((report.sources, report.points), (55_082, 88_484));
-    assert_eq!(report.realized_points, 86_402);
+    assert_eq!((report.sources, report.points), (55_091, 88_497));
+    assert_eq!(report.realized_points, 86_422);
     assert_eq!(report.dropped.len(), 2_075);
     for (reason, expected) in [
         (SpawnReason::NoGround, 2),

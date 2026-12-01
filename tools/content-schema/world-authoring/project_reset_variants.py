@@ -2,6 +2,8 @@
 import json
 from pathlib import Path
 
+from world_change_layers import merge_rows, render_layers
+
 ROOT = Path(__file__).resolve().parents[3]
 DIRECTORY = ROOT / "content/encounters/world-changes"
 SOURCE = DIRECTORY / "down-the-drain-source.json"
@@ -31,37 +33,13 @@ def variants(source):
         }
 
 
-def render_layers(document):
-    lines = ["{", '  "schema": ' + json.dumps(document["schema"]) + ",",
-             '  "source_revision": ' + json.dumps(document["source_revision"]) + ","]
-    if "spawn_gates" in document:
-        lines.append('  "spawn_gates": ' + json.dumps(document["spawn_gates"], separators=(",", ":")) + ",")
-    lines.append('  "layers": [')
-    for index, layer in enumerate(document["layers"]):
-        lines.append("    {" + ", ".join(
-            json.dumps(key) + ": " + json.dumps(layer[key])
-            for key in ("key", "source", "blob", "successor_appearances") if key in layer
-        ) + ', "tiles": [')
-        lines.extend(
-            "      " + json.dumps(tile, separators=(",", ":")) + ("," if i + 1 < len(layer["tiles"]) else "")
-            for i, tile in enumerate(layer["tiles"])
-        )
-        lines.append("    ]}" + ("," if index + 1 < len(document["layers"]) else ""))
-    return "\n".join([*lines, "  ]", "}", ""])
-
-
 def project(document, root=ROOT):
     source = json.loads((root / SOURCE.relative_to(ROOT)).read_text())
-    document["layers"] = sorted([
-        *(layer for layer in document["layers"] if not layer["key"].startswith("down_the_drain/")),
-        *variants(source),
-    ], key=lambda layer: layer["key"])
-    document["spawn_gates"] = [
-        *(gate for gate in document.get("spawn_gates", []) if gate["layer"] != "down_the_drain/drained"),
+    merge_rows(document, "layers", variants(source), owns=lambda key: key.startswith("down_the_drain/"))
+    return merge_rows(document, "spawn_gates", [
         {"layer": "down_the_drain/drained", "creature": "oteryn:creature." + source["creature"],
          "homes": source["homes"], "additional_homes": source["additional_homes"]},
-    ]
-    return document
+    ], "layer")
 
 
 def catalogue():
@@ -82,11 +60,5 @@ def catalogue():
 
 
 if __name__ == "__main__":
-    from build_spider_nest import append_layers, donor_bytes, recipe
-
-    raw = LAYERS.read_bytes()
-    spider = recipe(ROOT)
-    donor = donor_bytes(raw, spider)
-    generated = render_layers(project(json.loads(donor))).encode()
-    LAYERS.write_bytes(append_layers(generated, spider) if donor != raw else generated)
+    LAYERS.write_text(render_layers(project(json.loads(LAYERS.read_bytes()))))
     catalogue()

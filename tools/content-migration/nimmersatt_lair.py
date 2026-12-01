@@ -62,6 +62,7 @@ def main():
     credits = json.loads(credit_path.read_text())
     credits["definitions"] = [row for row in credits["definitions"] if row["key"] != WORLD]
     credits["definitions"].append(dict(key=WORLD, kind="nimmersatt", sources=[]))
+    credits["definitions"].sort(key=lambda row: row["key"])
     emit(credit_path.relative_to(ROOT), credits)
 
     owner_path = CATALOGUES / "owner-catalogue.json"

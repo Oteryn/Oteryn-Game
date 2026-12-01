@@ -228,13 +228,19 @@ def world_content():
     callback('brain-heater', 4631, 'actions_brain', progress(8, 9),
              requires_world_admission=True,
              effects=dict(carried_inputs=[amount(9659, 2)], item_reward=amount(19078)),
-             failure_message='No brains', success_message='<brzzl> <frzzp> <fsssh>')
+             failure_message='No brains', success_message='<brzzl> <frzzp> <fsssh>',
+             sources=[source(scene('actions_brain'), '3-13'),
+                      'CHOSEN_OTERYN_APPROXIMATION: consume two carried brains and deliver the processed '
+                      'brain in the same fenced inventory transaction; Crystal uses three fixed ground cells.'])
     callback('hallow-bone', 4633, 'actions_bones', progress(17, 19),
              requires_world_admission=True, item_on_target=tool(19090, replacement=19089))
     callback('blood-tincture', 4635, 'actions_tincture', progress(23, 24),
              requires_world_admission=True, item_on_target=tool(18928))
     callback('burn-chalk', 4637, 'actions_chalk', progress(27, 28),
-             requires_world_admission=True, item_on_target=tool(18930, replacement=19129))
+             requires_world_admission=True, item_on_target=tool(18930, replacement=19129),
+             sources=[source(scene('actions_chalk'), '7-11'),
+                      'CHOSEN_OTERYN_APPROXIMATION: replace the selected chalk with ashes in the same '
+                      'fenced inventory transaction; Crystal creates ashes at the used target.'])
     callback('read-candle-parchment', 4640, 'actions_candles', progress(31, 32),
              requires_world_admission=True, item_on_target=tool(19132),
              effects=dict(item_reward=amount(18931, 3)))

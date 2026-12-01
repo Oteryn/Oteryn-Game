@@ -36,8 +36,11 @@ def main():
         raise ValueError('canonical loader returned invalid quest hashes')
     refreshed = pattern.sub(lambda m: m[1] + hashes[m[2]] + m[3], baseline)
     updated = source[:start] + refreshed + source[end:]
+    live = re.findall(r'assert_eq!\(\*pre_citizen_pin, ([A-Z0-9_]+)\);', baseline)
+    if len(live) != 1:
+        raise ValueError('missing or ambiguous Citizen predecessor assertion')
     predecessor = re.compile(
-        r'(const OUTFIT_PAIR_REWARDS_BEFORE_CITIZEN: [^\n]+\n\s*b")[0-9a-f]{64}(")'
+        rf'(const {re.escape(live[0])}: [^\n]+\n\s*b")[0-9a-f]{{64}}(")'
     )
     updated, count = predecessor.subn(lambda m: m[1] + outfit + m[2], updated)
     if count != 1:

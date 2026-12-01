@@ -9,6 +9,40 @@ from jsonschema import Draft202012Validator, ValidationError
 
 
 class QuestRewards(unittest.TestCase):
+    def test_authored_corpse_npc_tool_and_blessing_shapes_match_runtime(self):
+        path = q.ROOT / "content/quests"
+        documents = [json.loads((path / f"npc-callbacks/{name}.json").read_bytes())
+                     for name in ("shadows-of-yalahar", "spirithunters")]
+        journals = json.loads((path / "world-change-journals.json").read_bytes())
+        noodles = next(program for program in journals["programs"] if program["key"] == "noodles_is_gone")
+        tool = next(row for row in noodles["npc_callbacks"] if row.get("creature_target"))
+        pilgrimage = json.loads((path / "authored-bindings/qmech-m01c-pilgrimage.json").read_bytes())
+        blessings = [stage["trigger"]["callback"] for stage in pilgrimage["quests"][0]["stages"]
+                     if "callback" in stage["trigger"]]
+        blessings = [row for row in blessings if row.get("blessing_purchase") or row.get("blessing_turn_in")]
+        self.assertEqual(len(blessings), 7)
+        for document in [*documents, {"schema": 1, "callbacks": [tool, *blessings]}]:
+            q.validate_callbacks(document)
+        purchase = next(row for row in blessings if row.get("blessing_purchase"))
+        turn_in = next(row for row in blessings if row.get("blessing_turn_in"))
+        transform = next(row for row in documents[0]["callbacks"] if row.get("corpse_target"))
+        corruptions = (
+            (tool, lambda row: row.update(creature_target=row["creature_target"] + "\n")),
+            (tool, lambda row: row.update(npc="oteryn:npc.ottokar")),
+            (transform, lambda row: row["corpse_target"]["transform"]["outcomes"][0].update(chance=1)),
+            (purchase, lambda row: row["blessing_purchase"].update(service="oteryn:service.blessing.foo\n")),
+            (purchase, lambda row: row["blessing_purchase"].update(service="oteryn:service.blessing." + "a" * 128)),
+            (purchase, lambda row: row["storage"][0].update(set=row["storage"][0]["minimum"])),
+            (turn_in, lambda row: row["blessing_turn_in"]["required"].append("oteryn:blessing.foo\n")),
+            (turn_in, lambda row: row.update(completes=False)),
+            (transform, lambda row: row.update(requires_raid_reset={"raid_key": "raid:foo\n"})),
+        )
+        for original, corrupt in corruptions:
+            row = copy.deepcopy(original)
+            corrupt(row)
+            with self.subTest(key=row["key"]), self.assertRaises((ValueError, ValidationError)):
+                q.validate_callbacks({"schema": 1, "callbacks": [row]})
+
     def test_between_the_lines_phillip_start(self):
         row = next(
             c
@@ -717,10 +751,12 @@ class QuestRewards(unittest.TestCase):
                 {"item": "oteryn:item.tibia.i5890", "count": 100},
             ],
         )
-        declaration = next(t for t in self.callbacks["tracks"] if t.get("writable"))
+        counter_key = start["participants"][0]["state_ops"][0]["track"]
+        declaration = next(t for t in self.callbacks["tracks"] if t["key"] == counter_key)
+        self.assertTrue(declaration["writable"])
         self.assertEqual(declaration["quest"], "oteryn:quest.outfit_and_addon_quests")
         altered = copy.deepcopy(self.callbacks)
-        next(t for t in altered["tracks"] if t.get("writable"))["quest"] = (
+        next(t for t in altered["tracks"] if t["key"] == counter_key)["quest"] = (
             "oteryn:quest.citizen_outfits_quest_on_rook"
         )
         with self.assertRaises(ValueError):
@@ -1067,6 +1103,7 @@ class QuestRewards(unittest.TestCase):
                 "outfox-helmet",
                 "sam-backpack",
                 "between-the-lines-phillip-accept",
+                "swamp-fever-donation",
             },
         )
         completion_variants = {
@@ -1078,11 +1115,12 @@ class QuestRewards(unittest.TestCase):
         outfit_keys = {c["key"].rsplit("/", 1)[-1] for c in callbacks if c["outfit"] is not None}
         self.assertLessEqual(completion_variants, outfit_keys)
         self.assertEqual(sum(c["outfit"] is not None for c in callbacks), 109)
-        self.assertEqual(sum(c["outfit"] is None for c in callbacks), 159)
+        self.assertEqual(sum(c["outfit"] is None for c in callbacks), 160)
         self.assertTrue(
             any(len(c["take"]) > 1 and any(i["count"] == 100 for i in c["take"]) for c in callbacks)
         )
         additional_sources = {
+            "oteryn:quest-reward/swamp-fever-donation": "docs/reference/WPKG-CONTRACT-NOTES.md#integrated-wcontrib-source-contract-notes",
             "oteryn:quest-reward/between-the-lines-phillip-accept": "tibia_fandom:108521:1206800:Pen and Sword/Inkwing",
             "oteryn:quest-reward/l10-brotherhood-dread-lord": "crystal:201189f871d23597b82caf88fd611454a2ddefb8:"
             "data-global/npc/the_bone_master.lua:78-80,123-128:sha256:"

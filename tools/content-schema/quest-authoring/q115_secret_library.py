@@ -42,6 +42,8 @@ ROOMS = {
         ("bone_jaw", 32755, 32721),
         ("the_book_of_death", 32755, 32716),
     ]),
+    # Crystal's specPos omits several of its own knowledge actors. The bounded
+    # visit includes those source cells so reset and phase cleanup own them.
     "gorzindel": ((32746, 32749, 10), (32686, 32721, 10), (32675, 32706, 32699, 32731, 10), [
         ("gorzindel", 32687, 32715),
         ("mean_minion", 32687, 32717),
@@ -124,14 +126,28 @@ def documents():
         "grand_canon_dominus", "dazed_leaf_golem", "grand_master_oberon",
     ]):
         effects = [{"track": falcon + "killing_bosses", "default": -1,
-                    "from": {"kind": "lt" if index == 0 else "eq", "value": 1 if index == 0 else index},
+                    "from": {"kind": "lt", "value": index + 1},
                     "set": index + 1}]
         if index == 5:
             effects.append({"track": falcon + "questline", "default": -1,
-                            "from": {"kind": "eq", "value": 1}, "set": 2})
+                            "from": {"kind": "lt", "value": 2}, "set": 2})
         rules.append(dict(creature="oteryn:creature." + name,
                           transition=f"oteryn:quest-transition/secret-library/{name}",
                           room=None, define_transition=True, effects=effects, sources=[falcon_source, WIKI]))
+    tracks.append(dict(key=TRACK + "asuras/flamming_orchid", initial=-1, min=-1, max=1))
+    for name, track, target in (
+        ("brokul", TRACK + "liquid_death/questline", 7),
+        ("the_flaming_orchid", TRACK + "asuras/flamming_orchid", 1),
+    ):
+        rules.append(dict(
+            creature="oteryn:creature." + name,
+            transition=f"oteryn:quest-transition/secret-library/{name}",
+            room=None, define_transition=True,
+            effects=[{"track": track, "default": -1,
+                      "from": {"kind": "lt", "value": target}, "set": target}],
+            sources=[falcon_source],
+        ))
+
     oberon = callback("oberon", 33364, 31343, 9, 2772, [
         CRYSTAL + "scripts/quests/the_secret_library_quest/the_order_of_the_falcon/actions_oberonLever.lua", WIKI,
     ])

@@ -132,6 +132,8 @@ def outlaw_camp():
             "sources": [
                 crystal + f"scripts/quests/the_outlaw_camp/{source}.lua:1-18",
                 crystal + "startup/tables/lever.lua:1011-1020",
+                "CHOSEN_OTERYN_APPROXIMATION: the switch remains spent after the one-way Ground "
+                "conversion. Crystal toggles the lever appearance independently of those edits.",
             ],
         }
 

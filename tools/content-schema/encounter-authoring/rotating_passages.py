@@ -1,23 +1,25 @@
 """Project retained rotating passage recipes into compiler layer inputs."""
 import argparse
 import json
+import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
 OWNER = ROOT / "content/encounters/world-changes"
 SOURCE = OWNER / "rotating-passages.json"
 LAYERS = OWNER / "layers.json"
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "world-authoring"))
+from world_change_layers import merge_rows, render_layers
 
 
 def tile(position, flags, entries):
     return {"position": position, "flags": flags, "entries": entries}
 
 
-def project():
-    recipes = json.loads(SOURCE.read_text())["passages"]
-    document = json.loads(LAYERS.read_text())
-    prior = [layer for layer in document["layers"]
-             if not any(layer["key"].startswith(r["key"] + "/") for r in recipes)]
+def project(document, root=ROOT):
+    recipes = json.loads((root / SOURCE.relative_to(ROOT)).read_text())["passages"]
+    prefixes = tuple(recipe["key"] + "/" for recipe in recipes)
+    layers = []
     for recipe in recipes:
         common = [
             tile(room["position"], room["flags"], room["entries"] +
@@ -31,29 +33,18 @@ def project():
                 for other in recipe["gates"]
             ]
             layer = gate["layer"] if gate else recipe["closed_layer"]
-            prior.append({"key": layer, "tiles": common + surfaces + [
+            layers.append({"key": layer, "tiles": common + surfaces + [
                 tile(other["return_to"], 0, [[recipe["ground"], None, None]])
                 for other in recipe["gates"]
             ]})
-    document["layers"] = sorted(prior, key=lambda layer: layer["key"])
-    lines = ["{", f'  "schema": {json.dumps(document["schema"])},',
-             f'  "source_revision": {json.dumps(document["source_revision"])},', '  "layers": [']
-    for index, layer in enumerate(document["layers"]):
-        header = ", ".join(f"{json.dumps(key)}: {json.dumps(value)}"
-                           for key, value in layer.items() if key != "tiles")
-        lines.append('    {' + header + ', "tiles": [')
-        lines.extend("      " + json.dumps(tile, separators=(",", ":")) +
-                     ("," if index + 1 < len(layer["tiles"]) else "")
-                     for index, tile in enumerate(layer["tiles"]))
-        lines.append("    ]}" + ("," if index + 1 < len(document["layers"]) else ""))
-    return "\n".join([*lines, "  ]", "}", ""])
+    return merge_rows(document, "layers", layers, owns=lambda key: key.startswith(prefixes))
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check", action="store_true")
     args = parser.parse_args()
-    output = project()
+    output = render_layers(project(json.loads(LAYERS.read_bytes())))
     if args.check:
         if LAYERS.read_text() != output:
             raise SystemExit(f"{LAYERS} is stale")
