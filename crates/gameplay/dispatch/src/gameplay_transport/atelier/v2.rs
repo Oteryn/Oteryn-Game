@@ -102,11 +102,8 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
         let Some(item_fence) = self.wheel_change_gate(admitted, true).await else {
             return FencedWheelChange::Rejected;
         };
-        if usize::from(request.slot) >= vessels::GEM_VESSEL_SLOTS {
-            return FencedWheelChange::Rejected;
-        }
-        // The Wheel writer binds the slot and gem as sent and places them against the stored
-        // slots after its receipt lookup, keeping the stored allocation.
+        // The wire still decodes retired slots for receipt replay. The Wheel writer binds
+        // the request as sent and checks the current slot range only for a fresh placement.
         let outcome = self
             .wheel_fenced_change(
                 admitted,
