@@ -295,7 +295,7 @@ pub(super) async fn items<A: FreshAdmissionAuthority>(
                 selected_capabilities
                     .contains(oteryn_protocol_oteryn::actor_motion::CAPABILITY_ACTOR_MOTION_V1),
             );
-        let Some(encoded) = appearances
+        let encoded = match appearances
             .initial(
                 authority,
                 actor,
@@ -305,11 +305,15 @@ pub(super) async fn items<A: FreshAdmissionAuthority>(
                 item_view.as_mut(),
             )
             .await
-        else {
-            return Err(super::setup::failed(
-                "event=join_prepare_failed phase=appearances",
-                ServeEnd::Disconnected,
-            ));
+        {
+            Ok(encoded) => encoded,
+            Err(error) => {
+                operator_event(&format!("event=join_appearance_refused outcome={error:?}"));
+                return Err(super::setup::failed(
+                    "event=join_prepare_failed phase=appearances",
+                    ServeEnd::Disconnected,
+                ));
+            }
         };
         if let Some(item_view) = &item_view {
             admitted.continuity.item_view = item_view.continuity();

@@ -72,13 +72,15 @@ async fn inspect_with_retry<'r>(
     budget: impl FnOnce() -> super::AdmissionRetryBudget<'r>,
     mut attempt: impl AsyncFnMut(&mut InspectionRetry) -> Option<Reply>,
 ) -> Option<Reply> {
-    if matches!(request, Request::Item(_) | Request::Player(_)) {
+    if matches!(
+        request,
+        Request::Item(_) | Request::Player(_) | Request::Trade { .. }
+    ) {
         let budget = budget();
-        crate::durability::with_holder_deadline(
-            budget.deadline,
-            retry_inspection(&budget, attempt),
-        )
-        .await
+        super::within_operation(budget.deadline, retry_inspection(&budget, attempt))
+            .await
+            .ok()
+            .flatten()
     } else {
         attempt(&mut InspectionRetry::None).await
     }
@@ -222,9 +224,8 @@ async fn inspect_once(
         Request::Trade { counter, index } => {
             // The trade authority only admits Channel assignments.
             owner.spell_lane.runtime_scope().channel_id()?;
-            let permit = owner.spell_lane_permit().await?;
             let (instance, definition, count) = owner
-                .inspection_trade_item(&permit, admitted, id, counter, index)
+                .inspection_trade_item(admitted, id, counter, index)
                 .await?;
             let metadata = metadata(
                 owner,
@@ -235,7 +236,7 @@ async fn inspect_once(
             )
             .await??;
             let after = owner
-                .inspection_trade_item(&permit, admitted, id, counter, index)
+                .inspection_trade_item(admitted, id, counter, index)
                 .await?;
             if after != (instance, definition.clone(), count) {
                 return None;

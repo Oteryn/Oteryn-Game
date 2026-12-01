@@ -1,5 +1,6 @@
 //! Live combat locks and their fenced readmission refresh.
 use super::*;
+use crate::gameplay_transport::{COMMAND_HOLDER_WINDOW, operation_deadline, within_operation};
 
 pub(in crate::gameplay_transport) fn lock_mut(
     states: &mut ChannelSpellStates,
@@ -80,18 +81,35 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         session: crate::foundation::GameSessionId,
         generation: Option<u64>,
     ) -> Result<(), crate::durability::DurabilityError> {
+        let deadline = operation_deadline(COMMAND_HOLDER_WINDOW);
+        within_operation(
+            deadline,
+            self.refresh_pvp_locks_until(actor, session, generation),
+        )
+        .await
+        .map_err(|_| crate::durability::DurabilityError::RootPassDeadlineExceeded)?
+    }
+
+    async fn refresh_pvp_locks_until(
+        &self,
+        actor: ExactActorRef,
+        session: crate::foundation::GameSessionId,
+        generation: Option<u64>,
+    ) -> Result<(), crate::durability::DurabilityError> {
         use crate::durability::{
             DurabilityError, character_progression::CharacterProgressionError,
         };
         // Activities also use Instance scopes. Only a native House actor may
         // select the named-House custody reader. Never hold its runtime lock
         // while waiting for the durability holder.
-        let house_scope = self
-            .runtime
-            .lock()
-            .await
-            .house_actor_state(actor, session)
-            .is_ok();
+        let (house_scope, predecessor_generation) = {
+            let runtime = self.runtime.lock().await;
+            let states = self.states.spell_states.lock().await;
+            (
+                runtime.house_actor_state(actor, session).is_ok(),
+                states.cooldown_transport_generation(actor, session),
+            )
+        };
         let budget =
             crate::gameplay_transport::AdmissionRetryBudget::for_foreground_command(self.root)?;
         let (fence, stored) = budget
@@ -125,14 +143,25 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             {
                 return Err(DurabilityError::CommitRejected);
             }
-        } else if runtime.player_control_facts(actor, session).is_err() {
-            return Err(DurabilityError::CommitRejected);
+        } else {
+            let lease = runtime
+                .bound_attacker_lease(actor, session)
+                .map_err(|_| DurabilityError::CommitRejected)?;
+            let binding = runtime.binding();
+            if runtime.player_control_facts(actor, session).is_err()
+                || binding.runtime_scope() != fence.runtime_scope
+                || binding.scope_generation() != fence.scope_ownership_generation
+                || lease.character_id().as_bytes() != fence.character_id.as_bytes()
+                || lease.generation() != fence.character_lease_generation
+            {
+                return Err(DurabilityError::CommitRejected);
+            }
         }
         let mut states = self.states.spell_states.lock().await;
-        if generation.is_some_and(|generation| {
-            generation != fence.connection_generation.get()
-                || !states.current_cooldown_transport(actor, session, generation)
-        }) {
+        if generation.is_some_and(|generation| generation != predecessor_generation)
+            || predecessor_generation != fence.connection_generation.get()
+            || !states.current_cooldown_transport(actor, session, predecessor_generation)
+        {
             return Err(DurabilityError::CommitRejected);
         }
         states.pvp_locks.retain(|(a, s, _)| {

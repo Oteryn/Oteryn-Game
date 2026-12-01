@@ -114,7 +114,7 @@ fn appearance_projection_skips_a_peer_whose_respawn_is_pending_postgres() -> Tes
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
-    super::item_look_fixtures::large_stack(|| peer_scenario(false))
+    super::item_look_fixtures::large_stack(|| peer_scenario(PeerChange::Respawn))
 }
 
 #[test]
@@ -122,10 +122,25 @@ fn appearance_projection_skips_a_peer_hidden_during_durable_read_postgres() -> T
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
-    super::item_look_fixtures::large_stack(|| peer_scenario(true))
+    super::item_look_fixtures::large_stack(|| peer_scenario(PeerChange::Hide))
 }
 
-fn peer_scenario(hide_during_read: bool) -> TestResult {
+#[test]
+fn detached_appearance_rejects_a_peer_revision_changed_before_publication_postgres() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    super::item_look_fixtures::large_stack(|| peer_scenario(PeerChange::Revision))
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum PeerChange {
+    Respawn,
+    Hide,
+    Revision,
+}
+
+fn peer_scenario(change: PeerChange) -> TestResult {
     use super::appearance_change_postgres_fixtures::observer_visibility_tests;
     run(async move |admin| {
         let harness = Harness::create_appearance(admin, "appearance_peer_respawn").await?;
@@ -197,7 +212,49 @@ fn peer_scenario(hide_during_read: bool) -> TestResult {
             .map_err(|error| format!("peer appearance: {error:?}"))?;
         assert!(before.bindings.iter().any(|binding| binding.entity == dead));
 
-        if hide_during_read {
+        if change == PeerChange::Revision {
+            use crate::gameplay_transport::appearance_change::observation::APPEARANCE_PEER_READ;
+            let barrier =
+                std::sync::Arc::new((tokio::sync::Notify::new(), tokio::sync::Notify::new()));
+            {
+                let projected = APPEARANCE_PEER_READ.scope(
+                    (dead, std::sync::Arc::clone(&barrier)),
+                    observe_result(
+                        &owner,
+                        observer,
+                        observer_session,
+                        false,
+                        players.clone(),
+                        true,
+                    ),
+                );
+                tokio::pin!(projected);
+                tokio::select! {
+                    result = &mut projected => return Err(format!("projection finished before peer revision advanced: {:?}", result.err()).into()),
+                    () = barrier.0.notified() => {}
+                }
+                let mut tx = harness.pool.begin().await?;
+                sqlx::query("SET LOCAL session_replication_role = replica")
+                    .execute(&mut *tx)
+                    .await?;
+                let revision: i64 = sqlx::query_scalar(
+                "UPDATE game_character_roots SET character_revision=character_revision+1 WHERE character_id=encode($1,'hex')::uuid RETURNING character_revision::bigint"
+            ).bind(id(41).as_slice()).fetch_one(&mut *tx).await?;
+                tx.commit().await?;
+                barrier.1.notify_one();
+                assert_eq!(
+                    projected.await.err(),
+                    Some(ObservationError::Changed {
+                        current_revision: Some(u64::try_from(revision)?)
+                    })
+                );
+            }
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            return harness.cleanup().await;
+        }
+        if change == PeerChange::Hide {
             use crate::gameplay_transport::appearance_change::observation::APPEARANCE_PEER_READ;
             let barrier = std::sync::Arc::new((tokio::sync::Notify::new(), tokio::sync::Notify::new()));
             {

@@ -141,6 +141,22 @@ pub(super) async fn tick<S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissionAut
     authority: &A,
     session: &mut ServeState,
 ) -> Result<(), ServeEnd> {
+    let deadline = crate::gameplay_transport::operation_deadline(
+        crate::gameplay_transport::COMMAND_HOLDER_WINDOW,
+    );
+    crate::gameplay_transport::within_operation(
+        deadline,
+        tick_with_deadline(stream, authority, session),
+    )
+    .await
+    .map_err(|_| ServeEnd::Disconnected)?
+}
+
+async fn tick_with_deadline<S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissionAuthority>(
+    stream: &mut S,
+    authority: &A,
+    session: &mut ServeState,
+) -> Result<(), ServeEnd> {
     session.chase_yielded = false;
     let Some(mut walk) = session.target_walk.take() else {
         return Ok(());

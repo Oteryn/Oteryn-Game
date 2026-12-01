@@ -5,8 +5,14 @@
 fn house_acl_contention_retries_the_required_appearance_read() {
     let observation = include_str!("appearance_change/observation.rs");
     let house = include_str!("connection/serve/house_hireling/mod.rs");
+    let house_read = include_str!("appearance_change/observation/house.rs");
+    assert!(observation.contains("retry.retries_changed_snapshot().await"));
+    assert!(house_read.contains("AppearanceWriteError::HouseAccessChanged"));
     assert!(
-        observation.contains("Ok(Err(ObservationError::HolderBusy | ObservationError::Changed))")
+        house_read
+            .split_whitespace()
+            .collect::<String>()
+            .contains("super::ReadFailure::Changed{current_revision:None,}")
     );
     assert!(house.contains("(moved_to.is_some(), periodic)"));
 }
@@ -61,21 +67,57 @@ fn movement_preflight_refusals_have_closed_operator_evidence() {
 #[test]
 fn retired_pass_schedules_bounded_root_recovery() {
     let db = include_str!("../../../durability/src/durability/db.rs");
-    let (_, closed) = db.split_once("reason=closed").unwrap_or_default();
-    let (closed, _) = closed
-        .split_once("PoolConnectionReturnDisposition::NoEvidence")
+    let (_, cleanup) = db
+        .split_once("impl Drop for HolderCheckout")
         .unwrap_or_default();
-    assert!(closed.contains("self.root.recover_retired_holder()"));
-    let (_, recovery) = db
-        .split_once("fn recover_retired_holder(")
-        .unwrap_or_default();
-    assert!(recovery.contains("root.maintain_ready_once_inner().await"));
+    let (cleanup, _) = cleanup.split_once("type Site").unwrap_or_default();
+    assert!(cleanup.contains("root.pool.size() == 0"));
+    assert!(cleanup.contains("root.recover_retired_holder()"));
+    assert!(db.contains("outside_holder_deadline(root.maintain_ready_once_inner()).await"));
+    assert!(db.contains("self.retired_demand.compare_exchange("));
 }
 
 #[test]
 fn initial_join_appearance_uses_bounded_required_observation() {
     let initial = include_str!("connection/appearance_change.rs");
-    assert!(initial.contains("with_holder_deadline(appearance_deadline, projected)"));
+    assert!(initial.contains("within_operation(deadline, projected)"));
     assert!(initial.contains("JOIN_APPEARANCE_WINDOW"));
     assert!(!initial.contains("crate::durability::holder_deadline().is_some(),"));
+}
+
+#[tokio::test(start_paused = true)]
+async fn live_waits_share_the_ingress_deadline_and_keep_retained_acknowledgement() {
+    use std::time::Duration;
+    use tokio::sync::{Mutex, Notify};
+    let lock = Mutex::new(());
+    let locked = lock.lock().await;
+    let entered = Notify::new();
+    let publication = Notify::new();
+    let acknowledged = std::cell::Cell::new(None);
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(1);
+    let operation = super::within_operation(deadline, async {
+        assert_eq!(crate::durability::holder_deadline(), Some(deadline));
+        entered.notify_one();
+        let _lock = lock.lock().await;
+        // A completed local translation keeps its acknowledgement when its
+        // publication wait is cancelled.
+        acknowledged.set(Some(7));
+        publication.notified().await;
+    });
+    let release = async {
+        entered.notified().await;
+        tokio::time::advance(Duration::from_millis(800)).await;
+        drop(locked);
+    };
+    let (result, ()) = tokio::join!(operation, release);
+    assert!(result.is_err());
+    assert!(tokio::time::Instant::now() >= deadline);
+    assert!(tokio::time::Instant::now() <= deadline + Duration::from_millis(1));
+    assert_eq!(acknowledged.get(), Some(7));
+}
+
+#[tokio::test(start_paused = true)]
+async fn cancelled_logout_hands_its_fence_to_control_loss() -> Result<(), Box<dyn std::error::Error>>
+{
+    super::logout::cancelled_logout_hands_its_fence_to_control_loss().await
 }

@@ -58,7 +58,7 @@ impl DurabilityRoot {
                 Err(DurabilityError::RootUnavailable) => {}
                 Err(error) => return Err(error),
             }
-            let _ = waiter.get_or_insert_with(|| self.holder_waiter());
+            let _ = waiter.get_or_insert_with(|| self.holder_waiter_by(deadline));
             // A live holder, busy or kept for an older owner: wait for this owner's turn.
             let now = tokio::time::Instant::now();
             if self

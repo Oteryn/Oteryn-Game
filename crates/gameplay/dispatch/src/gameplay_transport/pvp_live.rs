@@ -60,70 +60,10 @@ pub(super) async fn legal_player(
     .map_err(|_| SpellCastDisposition::TargetIllegal)
 }
 
-#[allow(clippy::too_many_arguments)]
-pub(super) async fn legal_player_field(
-    tx: &mut Transaction<'_, Postgres>,
-    root: &crate::durability::DurabilityRoot,
-    authority: &item_tx::SpellItemAuthority,
-    runtime: &ChannelRuntimeV1,
-    states: &ChannelSpellStates,
-    room: &QualifiedNativeEntryRoom,
-    objects: &LocalObjectRuntime,
-    actor: ExactActorRef,
-    target: ExactActorRef,
-    destination: crate::foundation::MovementLocalPosition,
-) -> Result<storage::LivePvpFacts, SpellCastDisposition> {
-    // Fields bypass secure mode, but retain current World, protection, relation,
-    // skull, tile, equipment and identity qualification on every application.
-    let policy = crate::durability::spell_field_policy::read_world_field_policy_in_transaction(
-        tx,
-        root,
-        authority.runtime_scope(),
-        authority.scope_generation(),
-    )
-    .await
-    .map_err(|_| SpellCastDisposition::TargetIllegal)?
-    .ok_or(SpellCastDisposition::TargetIllegal)?;
-    let level = policy.bind(tx).protection_level();
-    if states
-        .get(runtime, actor, authority.game_session_id())
-        .is_none_or(|state| state.character_facts().level < level)
-        || states
-            .actors
-            .iter()
-            .find(|(candidate, _, _)| *candidate == target)
-            .is_none_or(|(_, _, state)| state.character_facts().level < level)
-    {
-        return Err(SpellCastDisposition::TargetIllegal);
-    }
-    legal_player_at(
-        tx,
-        root,
-        authority,
-        runtime,
-        states,
-        room,
-        objects,
-        actor,
-        target,
-        oteryn_protocol_oteryn::pvp_expert::ExpertFightModes {
-            modes: oteryn_protocol_oteryn::attack::FightModes {
-                secure: false,
-                ..oteryn_protocol_oteryn::attack::FightModes::DEFAULT
-            },
-            expert: oteryn_protocol_oteryn::pvp_expert::ExpertMode::RedFist,
-        },
-        PvpDamage::Field(destination),
-    )
-    .await
-    .map_err(|_| SpellCastDisposition::TargetIllegal)
-}
-
 #[derive(Clone, Copy)]
 enum PvpDamage {
     Spell,
     Swing,
-    Field(crate::foundation::MovementLocalPosition),
 }
 
 #[derive(Debug)]
@@ -173,10 +113,6 @@ async fn legal_player_at(
     modes: oteryn_protocol_oteryn::pvp_expert::ExpertFightModes,
     damage: PvpDamage,
 ) -> Result<storage::LivePvpFacts, PvpRefusal> {
-    let field_destination = match damage {
-        PvpDamage::Field(position) => Some(position),
-        _ => None,
-    };
     let reject = || PvpRefusal::Illegal;
     if runtime.actor_staff_visibility(actor).is_ok_and(|f| f.0)
         || runtime.actor_staff_visibility(target).is_ok_and(|f| f.0)
@@ -205,13 +141,11 @@ async fn legal_player_at(
         .read_actor_position(actor)
         .map_err(|_| reject())?
         .position();
-    let to = field_destination.unwrap_or(
-        runtime
-            .read_actor_position(target)
-            .map_err(|_| reject())?
-            .position(),
-    );
-    if field_destination.is_none() && !super::attack::sees(from, to) {
+    let to = runtime
+        .read_actor_position(target)
+        .map_err(|_| reject())?
+        .position();
+    if !super::attack::sees(from, to) {
         return Err(reject());
     }
     let source_tile = crate::spell::world_execution::qualified_combat_tile_in_transaction(
@@ -235,14 +169,8 @@ async fn legal_player_at(
         post_login_immune: facts.post_login_immune,
         black_skull: facts.actor_black,
         secure_mode: modes.modes.secure,
-        // Field contact is incidental damage, independent of the caster's fight modes.
-        // The common legality check still enforces black-skull and relation rules.
-        expert_mode: if field_destination.is_some() {
-            oteryn_gameplay_combat_rules::pvp::ExpertMode::RedFist
-        } else {
-            // A newly committed black skull removes Red Fist before its state refresh.
-            super::pvp_expert::effective_mode(modes.expert, facts.actor_black)
-        },
+        // A newly committed black skull removes Red Fist before its state refresh.
+        expert_mode: super::pvp_expert::effective_mode(modes.expert, facts.actor_black),
     };
     let t = PvpTarget {
         level: state.character_facts().level,

@@ -62,7 +62,7 @@ where
         // SPEED-1: the buffered step is due; its frame runs now, before any frame held
         // behind it.
         Next::StepDue => match session.buffered.take() {
-            Some(step) => (step.frame, false, tokio::time::Instant::now()),
+            Some(step) => (step.frame, false, step.received_at),
             None => return Ok(None),
         },
         Next::Held(frame, behind_step, received_at) => (frame, behind_step, received_at),

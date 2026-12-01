@@ -815,26 +815,30 @@ pub(super) async fn reconcile_cask_collision(
         }
         pin
     };
-    let retired = projection_read(
-        || {
-            admission.root.read_retired_map_cask_placements(
-                world_id,
-                channel_id,
-                pin.bundle,
-                pin.reset_epoch,
-                base.entry_count(),
-            )
-        },
-        |error| {
-            matches!(
-                error,
-                crate::durability::map_item_mint::MapItemMintError::Unavailable(
-                    crate::durability::DurabilityError::RootUnavailable
+    let budget = super::AdmissionRetryBudget::for_command(admission.root);
+    let retired = super::within_operation(
+        budget.deadline,
+        budget.retry_durability("cask_collision", || async {
+            admission
+                .root
+                .read_retired_map_cask_placements(
+                    world_id,
+                    channel_id,
+                    pin.bundle,
+                    pin.reset_epoch,
+                    base.entry_count(),
                 )
-            )
-        },
+                .await
+                .map_err(|error| match error {
+                    crate::durability::map_item_mint::MapItemMintError::Unavailable(error) => error,
+                    _ => crate::durability::DurabilityError::CommitRejected,
+                })
+        }),
     )
-    .await?;
+    .await
+    .ok()?
+    .ok()?;
+    drop(budget);
     let runtime = admission.runtime.lock().await;
     if runtime.owner_fence().is_err()
         || runtime.binding().runtime_scope() != scope

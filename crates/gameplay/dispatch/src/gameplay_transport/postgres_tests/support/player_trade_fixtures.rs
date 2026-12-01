@@ -1071,7 +1071,6 @@ async fn scenario(h: &Harness, params: ScenarioParams) -> TestResult {
             }
             {
                 use crate::gameplay_transport::player_trade::{CheckError, preflight::read_retry};
-                let permit = owner.spell_lane_permit().await.ok_or("inspection lane")?;
                 let held = read_retry(&h.root, async || {
                     h.root.try_acquire_ready().map_err(CheckError::from)
                 })
@@ -1085,9 +1084,8 @@ async fn scenario(h: &Harness, params: ScenarioParams) -> TestResult {
                     drop(states);
                     drop(runtime);
                 }
-                let mut read = std::pin::pin!(
-                    owner.inspection_trade_item(&permit, a_admitted, a.next, true, 0,)
-                );
+                let mut read =
+                    std::pin::pin!(owner.inspection_trade_item(a_admitted, a.next, true, 0));
                 let first = std::future::poll_fn(|cx| {
                     std::task::Poll::Ready(std::future::Future::poll(read.as_mut(), cx))
                 })
@@ -1095,6 +1093,10 @@ async fn scenario(h: &Harness, params: ScenarioParams) -> TestResult {
                 assert!(
                     first.is_pending(),
                     "busy holder must wait, not hide the current offer: {first:?}"
+                );
+                assert!(
+                    owner.spell_lane.try_observe_read_fence().is_some(),
+                    "the trade reader must release its live turn before waiting for the holder"
                 );
                 drop(held);
                 let (instance, definition, count) = read

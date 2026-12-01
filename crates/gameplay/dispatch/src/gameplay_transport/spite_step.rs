@@ -191,6 +191,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     }
 
     pub(super) async fn resolve_spite_steps(&self, permit: &SpellLanePermit) -> bool {
+        #[cfg(test)]
+        if super::paced_movement::STEP_SPITE_RESOLUTION_FAULT.try_with(|(actor, session, fired)| {
+            if !fired.get() && self.states.step_publications.contains(*actor, *session) {
+                fired.set(true);
+                true
+            } else {
+                false
+            }
+        }) == Ok(true)
+        {
+            return false;
+        }
         // A preceding field COMMIT must install or prove rollback first. The
         // retained source reservation already protects this exact translation.
         if permit.has_unresolved() {

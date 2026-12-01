@@ -13,6 +13,8 @@ pub(super) mod underwater_drown;
 #[cfg(test)]
 tokio::task_local! {
     pub(in crate::gameplay_transport) static FIELD_STEP_DOOR_WAIT: std::sync::Arc<tokio::sync::Notify>;
+    pub(in crate::gameplay_transport) static STEP_SPITE_RESOLUTION_FAULT:
+        (ExactActorRef, GameSessionId, std::cell::Cell<bool>);
 }
 
 pub(super) struct PlayerBundleDoors<'a> {
@@ -65,6 +67,213 @@ fn snowbunny_progress_operation(
     })
 }
 
+use crate::foundation::MovementPositionSnapshot;
+
+#[derive(Default)]
+pub(super) struct StepPublications(std::sync::Mutex<Vec<PendingStepPublication>>);
+
+impl StepPublications {
+    pub(super) fn forget_session(&self, session: GameSessionId) {
+        if let Ok(mut pending) = self.0.lock() {
+            pending.retain(|step| step.session != session);
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+struct PendingStepPublication {
+    actor: ExactActorRef,
+    session: GameSessionId,
+    generation: u64,
+    origin: Option<MovementPositionSnapshot>,
+    translated: MovementPositionSnapshot,
+    at: MovementPositionSnapshot,
+    direction: StepDirection,
+    now: u64,
+    optional_pvp: Option<bool>,
+    snow_origin: bool,
+    phase: StepCallback,
+}
+
+#[derive(Clone, Copy, Eq, PartialEq)]
+enum StepCallback {
+    Local,
+    RottenMovement,
+    SourceWorld,
+    Primal,
+    Rotten,
+    Echo,
+    Snow,
+    Door,
+    Citizen,
+    Soulpit,
+    Quest,
+    Grizzly,
+    Dawnport,
+    Cake,
+    Cyclopedia,
+    Speed,
+    Done,
+}
+
+/// Output is written at the physical translation, before an acknowledgement,
+/// cancellation or intervening turn can prevent resuming its original guards.
+pub(super) struct StepPublication<'a> {
+    moved: &'a mut Option<(StepOutcome, Option<Duration>)>,
+    actor: ExactActorRef,
+    session: GameSessionId,
+    origin: Option<MovementPositionSnapshot>,
+    direction: StepDirection,
+    now: u64,
+    optional_pvp: Option<bool>,
+    snow_origin: bool,
+    hicks: bool,
+}
+
+impl StepPublication<'_> {
+    pub(super) fn reserve(
+        &self,
+        owner: &ComposedFreshAdmission<'_, '_, '_>,
+        runtime: &ChannelRuntimeV1,
+        states: &ChannelSpellStates,
+    ) -> Result<(), crate::movement::MovementError> {
+        use crate::movement::MovementError;
+        let mut pending = owner
+            .states
+            .step_publications
+            .0
+            .lock()
+            .map_err(|_| MovementError::NotQualified)?;
+        pending.retain(|step| {
+            step.actor.runtime_scope() != runtime.binding().runtime_scope()
+                || (runtime
+                    .player_control_facts(step.actor, step.session)
+                    .is_ok()
+                    && states.current_cooldown_transport(step.actor, step.session, step.generation))
+        });
+        if pending
+            .iter()
+            .any(|step| step.actor == self.actor && step.session == self.session)
+        {
+            return Err(MovementError::CapacityExceeded);
+        }
+        pending
+            .try_reserve(1)
+            .map_err(|_| MovementError::CapacityExceeded)
+    }
+
+    pub(super) fn stage(
+        &mut self,
+        owner: &ComposedFreshAdmission<'_, '_, '_>,
+        runtime: &mut ChannelRuntimeV1,
+        states: &mut ChannelSpellStates,
+        translated: MovementPositionSnapshot,
+        duration: Duration,
+        field_receipt_pending: bool,
+    ) {
+        let mut step = PendingStepPublication {
+            actor: self.actor,
+            session: self.session,
+            generation: states.cooldown_transport_generation(self.actor, self.session),
+            origin: self.origin,
+            translated,
+            at: translated,
+            direction: self.direction,
+            now: self.now,
+            optional_pvp: self.optional_pvp,
+            snow_origin: self.snow_origin,
+            phase: StepCallback::Local,
+        };
+        if self.hicks {
+            drunk::speech(owner, runtime, self.actor, self.session, self.origin);
+        }
+        owner.states.quest_callbacks.retire_koshei_visit(
+            runtime,
+            self.actor,
+            self.session,
+            Some(translated.position()),
+        );
+        owner.states.chat.close_out_of_range(runtime, self.session);
+        if !field_receipt_pending {
+            step.apply_local(owner, runtime, states);
+        }
+        *self.moved = Some((
+            StepOutcome {
+                disposition: StepDisposition::Moved,
+                moved_to: owner.wire_observation(runtime, translated.position()),
+            },
+            Some(duration),
+        ));
+        // The slot was reserved under this same runtime turn before translation.
+        owner
+            .states
+            .step_publications
+            .0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .push(step);
+        states.owner_wake.notify_one();
+    }
+}
+
+#[cfg(test)]
+impl StepPublications {
+    pub(super) fn contains(&self, actor: ExactActorRef, session: GameSessionId) -> bool {
+        self.0.lock().is_ok_and(|pending| {
+            pending
+                .iter()
+                .any(|step| step.actor == actor && step.session == session)
+        })
+    }
+}
+
+impl PendingStepPublication {
+    fn same_step(&self, other: &Self) -> bool {
+        self.actor == other.actor
+            && self.session == other.session
+            && self.generation == other.generation
+            && self.translated == other.translated
+    }
+
+    fn apply_local(
+        &mut self,
+        owner: &ComposedFreshAdmission<'_, '_, '_>,
+        runtime: &mut ChannelRuntimeV1,
+        states: &mut ChannelSpellStates,
+    ) {
+        super::primal_pods::step(
+            owner,
+            runtime,
+            states,
+            self.actor,
+            self.session,
+            self.now / 1000,
+        );
+        if let Some(map) = owner.bundle_map() {
+            states.stage_special_movement_step(
+                runtime,
+                map,
+                self.actor,
+                self.session,
+                self.now,
+                self.origin.map(|origin| origin.position()),
+                self.at.position(),
+                self.optional_pvp,
+            );
+            states.stage_underwater_step(
+                runtime,
+                self.actor,
+                self.session,
+                self.now,
+                self.origin
+                    .is_some_and(|origin| underwater_drown::underwater(map, origin.position())),
+                underwater_drown::underwater(map, self.at.position()),
+            );
+        }
+        self.phase = StepCallback::RottenMovement;
+    }
+}
+
 impl ComposedFreshAdmission<'_, '_, '_> {
     pub(super) async fn ordinary_paced_step(
         &self,
@@ -74,6 +283,38 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         expected: Option<crate::foundation::MovementPositionSnapshot>,
         follow: Option<(ExactActorRef, crate::foundation::MovementPositionSnapshot)>,
     ) -> (StepOutcome, Option<Duration>) {
+        let deadline = operation_deadline(COMMAND_HOLDER_WINDOW);
+        let mut moved = None;
+        let result = within_operation(
+            deadline,
+            self.ordinary_paced_step_at(actor, session, direction, expected, follow, &mut moved),
+        )
+        .await;
+        result.unwrap_or_else(|_| {
+            moved.unwrap_or_else(|| {
+                operator_event("event=step_rejected_operation_deadline");
+                (StepOutcome::rejected(), None)
+            })
+        })
+    }
+
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "the movement command and committed acknowledgement have distinct inputs"
+    )]
+    async fn ordinary_paced_step_at(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        direction: StepDirection,
+        expected: Option<MovementPositionSnapshot>,
+        follow: Option<(ExactActorRef, MovementPositionSnapshot)>,
+        moved: &mut Option<(StepOutcome, Option<Duration>)>,
+    ) -> (StepOutcome, Option<Duration>) {
+        if self.drain_step_publication(actor, session).await.is_none() {
+            operator_event("event=step_rejected_pending_publication");
+            return (StepOutcome::rejected(), None);
+        }
         if !self.resume_dawnport_departure(actor, session).await {
             #[cfg(test)]
             eprintln!("M25 movement preflight rejected at {}", line!());
@@ -170,12 +411,20 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
             let Ok(runtime) = self.runtime.try_lock() else {
                 drop(permit);
-                drop(self.runtime.lock().await);
+                drop(
+                    self.root
+                        .without_holder_reservation(self.runtime.lock())
+                        .await,
+                );
                 continue;
             };
             let Ok(states) = self.states.spell_states.try_lock() else {
                 drop((runtime, permit));
-                drop(self.states.spell_states.lock().await);
+                drop(
+                    self.root
+                        .without_holder_reservation(self.states.spell_states.lock())
+                        .await,
+                );
                 continue;
             };
             let objects = if needs_objects {
@@ -187,7 +436,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         let _ = FIELD_STEP_DOOR_WAIT.try_with(|waiting| waiting.notify_one());
                         // Wait for the preceding door owner without retaining
                         // any other guard or issuing a durability pass.
-                        drop(self.door.lock().await);
+                        drop(self.root.without_holder_reservation(self.door.lock()).await);
                         continue;
                     }
                 }
@@ -382,7 +631,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             )
             .is_ok_and(|step| special_movement::swimming_at(map, step.destination()))
         {
-            drop((states, runtime));
+            drop((states, runtime, objects, permit));
             let _ = Self::return_unused_field_step_pass(field_pass).await;
             return (
                 StepOutcome {
@@ -429,18 +678,64 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             states,
             objects,
         });
+        let mut publication = StepPublication {
+            moved,
+            actor,
+            session,
+            origin,
+            direction,
+            now,
+            optional_pvp,
+            snow_origin,
+            hicks,
+        };
         let outcome = if ordinary_step {
-            if Self::return_unused_field_step_pass(field_pass)
-                .await
-                .is_err()
-            {
-                operator_event("event=step_rejected_field_pass_return");
-                return (StepOutcome::rejected(), None);
+            if field_pass.is_ok() {
+                let Some(previous) = turn.take() else {
+                    operator_event("event=step_rejected_movement kind=NotQualified");
+                    return (StepOutcome::rejected(), None);
+                };
+                let predecessor = previous.permit.read_fence();
+                let object_revision = previous.objects.as_ref().map(|objects| objects.revision());
+                let expected_state = previous
+                    .states
+                    .get(&previous.runtime, actor, session)
+                    .cloned();
+                let generation = previous
+                    .states
+                    .cooldown_transport_generation(actor, session);
+                drop(previous);
+                if Self::return_unused_field_step_pass(field_pass)
+                    .await
+                    .is_err()
+                {
+                    operator_event("event=step_rejected_field_pass_return");
+                    return (StepOutcome::rejected(), None);
+                }
+                let Ok(current) = FieldStepTurn::try_resume(self, &predecessor, object_revision)
+                else {
+                    operator_event("event=step_rejected_stale_position");
+                    return (StepOutcome::rejected(), None);
+                };
+                if current.runtime.read_actor_position(actor).ok() != origin
+                    || !current
+                        .states
+                        .current_cooldown_transport(actor, session, generation)
+                    || current.states.get(&current.runtime, actor, session)
+                        != expected_state.as_ref()
+                {
+                    operator_event("event=step_rejected_stale_position");
+                    return (StepOutcome::rejected(), None);
+                }
+                turn = Some(current);
             }
             let Some(current) = turn.as_mut() else {
                 unreachable!("ordinary step retains the physical turn");
             };
-            current.states.step_with_non_player_field_contact(
+            if let Err(error) = publication.reserve(self, &current.runtime, &current.states) {
+                return movement_failure(error);
+            }
+            let result = current.states.step_with_non_player_field_contact(
                 &mut current.runtime,
                 self.movement_cells(),
                 actor,
@@ -452,9 +747,28 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 None,
                 None,
                 &|| self.owner_now().get(),
-            )
+            );
+            if let Ok((step, duration)) = result {
+                publication.stage(
+                    self,
+                    &mut current.runtime,
+                    &mut current.states,
+                    step,
+                    duration,
+                    false,
+                );
+                let _ = super::spite_step::stage(
+                    self,
+                    &mut current.runtime,
+                    &mut current.states,
+                    actor,
+                    session,
+                    step,
+                );
+            }
+            result
         } else {
-            self.step_with_field_ingress(
+            self.step_with_field_publication(
                 &mut turn,
                 field_pass,
                 actor,
@@ -464,175 +778,220 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 blocking,
                 equipped_speed_delta,
                 follow,
+                Some(&mut publication),
             )
             .await
         };
-        let Some(FieldStepTurn {
-            permit,
-            mut runtime,
-            mut states,
-            objects,
-        }) = turn
-        else {
-            return match outcome {
-                Ok((snapshot, duration)) => {
-                    // Receipt reconciliation may still be pending. Keep the
-                    // physical STEP result if its previous turn cannot resume.
-                    let runtime = self.runtime.lock().await;
-                    (
-                        StepOutcome {
-                            disposition: StepDisposition::Moved,
-                            moved_to: self.wire_observation(&runtime, snapshot.position()),
-                        },
-                        Some(duration),
-                    )
-                }
-                Err(error) => movement_failure(error),
-            };
-        };
-        drop(objects);
-        if hicks
-            && matches!(
-                &outcome,
-                Ok(_)
-                    | Err(MovementError::Blocked
+        if let Err(error) = outcome {
+            if hicks
+                && matches!(
+                    error,
+                    MovementError::Blocked
                         | MovementError::Cell(
-                            crate::content::static_cell_engine::StaticCellEngineError::Absent,
-                        ))
-            )
+                            crate::content::static_cell_engine::StaticCellEngineError::Absent
+                        )
+                )
+                && let Some(current) = turn.as_ref()
+            {
+                drunk::speech(self, &current.runtime, actor, session, origin);
+            }
+            return movement_failure(error);
+        }
+        drop(turn);
+        if let Some(Some(at)) = self.drain_step_publication(actor, session).await {
+            let runtime = self.runtime.lock().await;
+            if runtime.read_actor_position(actor) == Ok(at)
+                && let Some((outcome, _)) = moved.as_mut()
+            {
+                outcome.moved_to = self.wire_observation(&runtime, at.position());
+            }
+        }
+        moved.take().unwrap_or_else(|| {
+            operator_event("event=step_rejected_movement kind=NotQualified");
+            (StepOutcome::rejected(), None)
+        })
+    }
+
+    /// Drain only this actor's exact committed translation. Short owner turns
+    /// publish each completed phase before another await can cancel the drain.
+    pub(super) async fn drain_step_publication(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+    ) -> Option<Option<MovementPositionSnapshot>> {
+        let Some(mut step) = self
+            .states
+            .step_publications
+            .0
+            .lock()
+            .ok()?
+            .iter()
+            .find(|step| step.actor == actor && step.session == session)
+            .copied()
+        else {
+            return Some(None);
+        };
+        // Normal lane entry resolves the field/spite/cloak receipts first.
+        let permit = self.spell_lane_permit().await?;
         {
-            drunk::speech(self, &runtime, actor, session, origin);
+            let mut runtime = self.runtime.lock().await;
+            let mut states = self.states.spell_states.lock().await;
+            let mut pending = self.states.step_publications.0.lock().ok()?;
+            let Some(current) = pending.iter_mut().find(|current| current.same_step(&step)) else {
+                return Some(None);
+            };
+            if !states.current_cooldown_transport(actor, session, step.generation)
+                || !runtime
+                    .player_control_facts(actor, session)
+                    .is_ok_and(|facts| facts.control_loss.is_none())
+            {
+                pending.retain(|other| !other.same_step(&step));
+                return Some(None);
+            }
+            if runtime.read_actor_position(actor) != Ok(current.at) {
+                // A receipt owner can relocate this actor during resolution.
+                // The committed origin still owns its close/quest callbacks.
+                current.at = runtime.read_actor_position(actor).ok()?;
+            }
+            if current.phase == StepCallback::Local {
+                current.apply_local(self, &mut runtime, &mut states);
+            }
+            step = *current;
         }
-        #[cfg(test)]
-        if let Err(error) = &outcome {
-            eprintln!("M25 movement commit error={error:?}");
-        }
-        match outcome {
-            Ok((snapshot, duration)) => {
-                self.states.quest_callbacks.retire_koshei_visit(
-                    &runtime,
-                    actor,
-                    session,
-                    Some(snapshot.position()),
-                );
-                // Crystal hazard_primal.lua:23-55: actual accepted STEP consumes
-                // the exact physical pod, with HP owned by this same player turn.
-                super::primal_pods::step(
-                    self,
-                    &mut runtime,
-                    &mut states,
-                    actor,
-                    session,
-                    now / 1000,
-                );
-                // PAR-M10: underwater ground drowns on entry and stops on exit, in the same
-                // owner turn as the committed step.
-                if let Some(map) = self.bundle_map() {
-                    states.stage_special_movement_step(
-                        &runtime,
-                        map,
+        loop {
+            if crate::durability::holder_deadline()
+                .is_some_and(|deadline| tokio::time::Instant::now() >= deadline)
+            {
+                return None;
+            }
+            step.phase = match step.phase {
+                StepCallback::Local => return None,
+                StepCallback::RottenMovement => {
+                    self.resolve_rotten_movement_callbacks(&permit).await;
+                    StepCallback::SourceWorld
+                }
+                StepCallback::SourceWorld => {
+                    super::soul_war_world::committed_step(
+                        self,
                         actor,
                         session,
-                        now,
-                        origin.map(|origin| origin.position()),
-                        snapshot.position(),
-                        optional_pvp,
-                    );
-                    states.stage_underwater_step(
-                        &runtime,
-                        actor,
-                        session,
-                        now,
-                        origin.is_some_and(|origin| {
-                            underwater_drown::underwater(map, origin.position())
-                        }),
-                        underwater_drown::underwater(map, snapshot.position()),
-                    );
-                }
-                let spite_staged = super::spite_step::stage(
-                    self,
-                    &mut runtime,
-                    &mut states,
-                    actor,
-                    session,
-                    snapshot,
-                )
-                .is_ok();
-                drop(states);
-                drop(runtime);
-                if !spite_staged || !self.resolve_spite_steps(&permit).await {
-                    let runtime = self.runtime.lock().await;
-                    return (
-                        StepOutcome {
-                            disposition: StepDisposition::Moved,
-                            moved_to: self.wire_observation(&runtime, snapshot.position()),
-                        },
-                        Some(duration),
-                    );
-                }
-                let _ = self.resolve_cloak_blood_steps(&permit).await;
-                self.resolve_rotten_movement_callbacks(&permit).await;
-                super::soul_war_world::committed_step(self, actor, session, origin, snapshot, now)
-                    .await;
-                super::primal_callbacks::step_in(self, &permit, actor, session, snapshot, now)
-                    .await;
-                super::rotten_blood_callbacks::step_in(
-                    self, &permit, actor, session, snapshot, now,
-                )
-                .await;
-                super::echo_warden::step_in(self, actor, session, now / 1000).await;
-                if let Some(event) = snowbunny_progress_operation(
-                    snow_origin,
-                    actor.placement_identity(),
-                    session,
-                    now,
-                ) && !self.add_snowbunny_progress(&permit, session, event).await
-                {
-                    super::operator_event("snowbunny_step_transaction_rolled_back");
-                }
-                if let Some(origin) = origin {
-                    self.close_departed_door(
-                        &permit,
-                        actor,
-                        session,
-                        origin.position(),
-                        snapshot.revision(),
+                        step.origin,
+                        step.at,
+                        step.now,
                     )
                     .await;
+                    StepCallback::Primal
                 }
-                let snapshot = match origin {
-                    Some(origin) => {
-                        let snapshot = self
-                            .citizen_step(actor, session, direction, origin, snapshot)
-                            .await;
-                        let snapshot = self
-                            .soulpit_lobby_step(&permit, actor, session, snapshot)
-                            .await;
-                        let snapshot = self
-                            .step_quest_callback(&permit, actor, session, origin, snapshot)
-                            .await;
-                        let snapshot = self
-                            .step_grizzly_boss(&permit, actor, session, origin, snapshot)
-                            .await;
-                        self.dawnport_trial_step(actor, session, snapshot).await;
-                        self.cake_errand_step(&permit, actor, session, snapshot)
-                            .await;
-                        snapshot
+                StepCallback::Primal => {
+                    super::primal_callbacks::step_in(
+                        self, &permit, actor, session, step.at, step.now,
+                    )
+                    .await;
+                    StepCallback::Rotten
+                }
+                StepCallback::Rotten => {
+                    super::rotten_blood_callbacks::step_in(
+                        self, &permit, actor, session, step.at, step.now,
+                    )
+                    .await;
+                    StepCallback::Echo
+                }
+                StepCallback::Echo => {
+                    super::echo_warden::step_in(self, actor, session, step.now / 1000).await;
+                    StepCallback::Snow
+                }
+                StepCallback::Snow => {
+                    if let Some(event) = snowbunny_progress_operation(
+                        step.snow_origin,
+                        actor.placement_identity(),
+                        session,
+                        step.now,
+                    ) && !self.add_snowbunny_progress(&permit, session, event).await
+                    {
+                        operator_event("snowbunny_step_transaction_rolled_back");
                     }
-                    None => snapshot,
-                };
-                self.cyclopedia_step(actor, session, snapshot).await;
-                self.refresh_cyclopedia_speed(actor, session).await;
-                let runtime = self.runtime.lock().await;
-                // NPC-TALK-2: a customer who stepped out of talk range ends its conversation now.
-                self.states.chat.close_out_of_range(&runtime, session);
-                let outcome = StepOutcome {
-                    disposition: StepDisposition::Moved,
-                    moved_to: self.wire_observation(&runtime, snapshot.position()),
-                };
-                (outcome, Some(duration))
-            }
-            Err(error) => movement_failure(error),
+                    StepCallback::Door
+                }
+                StepCallback::Door => {
+                    if let Some(origin) = step.origin {
+                        self.close_departed_door(
+                            &permit,
+                            actor,
+                            session,
+                            origin.position(),
+                            step.translated.revision(),
+                        )
+                        .await;
+                    }
+                    StepCallback::Citizen
+                }
+                StepCallback::Citizen => {
+                    if let Some(origin) = step.origin {
+                        step.at = self
+                            .citizen_step(actor, session, step.direction, origin, step.at)
+                            .await;
+                    }
+                    StepCallback::Soulpit
+                }
+                StepCallback::Soulpit => {
+                    if step.origin.is_some() {
+                        step.at = self
+                            .soulpit_lobby_step(&permit, actor, session, step.at)
+                            .await;
+                    }
+                    StepCallback::Quest
+                }
+                StepCallback::Quest => {
+                    if let Some(origin) = step.origin {
+                        step.at = self
+                            .step_quest_callback(&permit, actor, session, origin, step.at)
+                            .await;
+                    }
+                    StepCallback::Grizzly
+                }
+                StepCallback::Grizzly => {
+                    if let Some(origin) = step.origin {
+                        step.at = self
+                            .step_grizzly_boss(&permit, actor, session, origin, step.at)
+                            .await;
+                    }
+                    StepCallback::Dawnport
+                }
+                StepCallback::Dawnport => {
+                    if step.origin.is_some() {
+                        self.dawnport_trial_step(actor, session, step.at).await;
+                    }
+                    StepCallback::Cake
+                }
+                StepCallback::Cake => {
+                    if step.origin.is_some() {
+                        self.cake_errand_step(&permit, actor, session, step.at)
+                            .await;
+                    }
+                    StepCallback::Cyclopedia
+                }
+                StepCallback::Cyclopedia => {
+                    self.cyclopedia_step(actor, session, step.at).await;
+                    StepCallback::Speed
+                }
+                StepCallback::Speed => {
+                    self.refresh_cyclopedia_speed(actor, session).await;
+                    StepCallback::Done
+                }
+                StepCallback::Done => {
+                    let runtime = self.runtime.lock().await;
+                    self.states.chat.close_out_of_range(&runtime, session);
+                    self.states
+                        .step_publications
+                        .0
+                        .lock()
+                        .ok()?
+                        .retain(|other| !other.same_step(&step));
+                    return Some(Some(step.at));
+                }
+            };
+            let mut pending = self.states.step_publications.0.lock().ok()?;
+            *pending.iter_mut().find(|other| other.same_step(&step))? = step;
         }
     }
 }
@@ -718,6 +1077,8 @@ fn nbroute_step_rejections_have_closed_schema_operator_evidence() -> Result<(), 
         "drome",
         "field_pass_return",
         "movement",
+        "operation_deadline",
+        "pending_publication",
     ] {
         assert!(
             body.contains(&format!("event=step_rejected_{branch}")),
@@ -742,13 +1103,13 @@ fn nbroute_step_rejections_have_closed_schema_operator_evidence() -> Result<(), 
             .count(),
         2
     );
-    assert_eq!(body.matches("StepOutcome::rejected()").count(), 15);
+    assert_eq!(body.matches("StepOutcome::rejected()").count(), 21);
     assert_eq!(
         body.matches("operator_event(").count()
             - body
                 .matches("operator_event(\"snowbunny_step_transaction_rolled_back\")")
                 .count(),
-        15
+        21
     );
     Ok(())
 }

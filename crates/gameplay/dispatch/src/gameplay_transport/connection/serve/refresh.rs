@@ -513,6 +513,26 @@ where
     S: AsyncRead + AsyncWrite + Unpin,
     A: FreshAdmissionAuthority,
 {
+    let deadline = crate::gameplay_transport::operation_deadline(
+        crate::gameplay_transport::COMMAND_HOLDER_WINDOW,
+    );
+    crate::gameplay_transport::within_operation(
+        deadline,
+        chase_with_deadline(stream, authority, session),
+    )
+    .await
+    .map_err(|_| ServeEnd::Disconnected)?
+}
+
+async fn chase_with_deadline<S, A>(
+    stream: &mut S,
+    authority: &A,
+    session: &mut ServeState,
+) -> Result<(), ServeEnd>
+where
+    S: AsyncRead + AsyncWrite + Unpin,
+    A: FreshAdmissionAuthority,
+{
     // CHASE-1: a client step waiting in the buffer wins over the chase.
     session.chase_due = None;
     session.chase_yielded = false;
@@ -604,11 +624,17 @@ where
     A: FreshAdmissionAuthority,
 {
     let mut step = "sounds";
-    let result =
+    let deadline = crate::gameplay_transport::operation_deadline(
+        crate::gameplay_transport::COMMAND_HOLDER_WINDOW,
+    );
+    let result = crate::gameplay_transport::within_operation(
+        deadline,
         crate::durability::DurabilityRoot::with_background_holder(authority.background_operation(
             Box::pin(visibility_inner(stream, authority, session, &mut step)),
-        ))
-        .await;
+        )),
+    )
+    .await
+    .unwrap_or(Err(ServeEnd::Disconnected));
     // A return can retire the source during its map read. Release the
     // background grant before settling that handoff and let the serve loop
     // write the barrier for the exact pending successor.
@@ -788,7 +814,7 @@ where
         // placement; the next refresh observes it again.
         Err(
             ObservationError::HolderBusy
-            | ObservationError::Changed
+            | ObservationError::Changed { .. }
             | ObservationError::RespawnPending,
         ) => {}
         Err(ObservationError::Unavailable) => return Err(ServeEnd::Disconnected),

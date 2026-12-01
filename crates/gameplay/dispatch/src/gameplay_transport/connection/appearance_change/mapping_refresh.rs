@@ -67,7 +67,7 @@ impl SessionAppearance {
             )
             .await;
         let observation = match observation {
-            Err(HolderBusy | ObservationError::Changed) if moved => {
+            Err(HolderBusy | ObservationError::Changed { .. }) if moved => {
                 // The movement already committed. Publish the new position using the
                 // exact incarnations the client knows. A later refresh will bind entrants.
                 let mut bindings = Vec::new();

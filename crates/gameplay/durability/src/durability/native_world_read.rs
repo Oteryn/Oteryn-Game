@@ -202,6 +202,67 @@ async fn initialized_tile_in_transaction<'owner, E>(
     .await
 }
 
+/// Capture geometry ownership outside SQL. A later field transaction still
+/// checks any mutable authored placements against its initialization receipts.
+#[derive(Clone)]
+pub struct PreparedStandingGeometry {
+    scope: crate::foundation::RuntimeScopeRefV1,
+    generation: u64,
+    pin: crate::content::channel_content_pin::ChannelContentPin,
+    position: MovementLocalPosition,
+}
+
+impl PreparedStandingGeometry {
+    pub fn capture<O: NativeWorldObjectRead + ?Sized>(
+        room: &crate::content::QualifiedNativeEntryRoom,
+        runtime: &ChannelRuntimeV1,
+        objects: &O,
+        position: MovementLocalPosition,
+    ) -> Result<Self, NativeWorldReadError<O::Error>> {
+        let owner = qualified_static_owner(room, runtime, objects)?;
+        if matches!(owner, WorldStaticOwnerBorrow::Entry(_)) && owner.blocks_movement(position) {
+            return Err(NativeWorldReadError::MissingDynamicProjectileFlags);
+        }
+        Ok(Self {
+            scope: runtime.binding().runtime_scope(),
+            generation: runtime.binding().scope_generation().get(),
+            pin: runtime.content_pin().clone(),
+            position,
+        })
+    }
+
+    pub async fn read<'room>(
+        &self,
+        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+        standing: &crate::durability::spell_item_transaction::StandingTileRead,
+        room: &'room crate::content::QualifiedNativeEntryRoom,
+    ) -> Result<
+        std::borrow::Cow<'room, crate::content::QualifiedSpellTile>,
+        NativeWorldReadError<std::convert::Infallible>,
+    > {
+        standing
+            .check_transaction(tx)
+            .await
+            .map_err(NativeWorldReadError::Items)?;
+        if standing.fence().runtime_scope != self.scope
+            || standing.fence().scope_ownership_generation.get() != self.generation
+            || standing.content_digest() != self.pin.server_artifact_digest()
+        {
+            return Err(NativeWorldReadError::AuthorityMismatch);
+        }
+        initialized_tile_for_scope(
+            tx,
+            room,
+            self.scope,
+            self.generation,
+            &self.pin,
+            self.position,
+        )
+        .await?
+        .ok_or(NativeWorldReadError::MissingTileMetadata)
+    }
+}
+
 pub(super) async fn initialized_tile_for_scope<'room, E>(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     room: &'room crate::content::QualifiedNativeEntryRoom,
@@ -422,6 +483,105 @@ pub async fn qualified_combat_tile_in_transaction<'owner, O: NativeWorldObjectRe
         _runtime: runtime,
         _objects: owner,
     })
+}
+
+/// Owned sight inputs from a short Channel/door turn. The transaction only
+/// returns a boolean; it cannot hand a live Item write authority to inspection.
+pub struct TradeSightRead {
+    scope: crate::foundation::RuntimeScopeRefV1,
+    generation: u64,
+    pin: crate::content::channel_content_pin::ChannelContentPin,
+    probes: Vec<(MovementLocalPosition, bool)>,
+}
+
+impl TradeSightRead {
+    pub fn prepare<O: NativeWorldObjectRead + ?Sized>(
+        room: &crate::content::QualifiedNativeEntryRoom,
+        runtime: &ChannelRuntimeV1,
+        objects: &O,
+        from: MovementLocalPosition,
+        to: MovementLocalPosition,
+    ) -> Result<Self, NativeWorldReadError<O::Error>> {
+        let owner = qualified_static_owner(room, runtime, objects)?;
+        let mut probes = vec![(from, true), (to, true)];
+        probes.extend(
+            source_sight_steps(from, to).map_err(|_| NativeWorldReadError::MissingTileMetadata)?,
+        );
+        if matches!(owner, WorldStaticOwnerBorrow::Entry(_))
+            && probes
+                .iter()
+                .any(|(position, _)| owner.blocks_movement(*position))
+        {
+            return Err(NativeWorldReadError::MissingDynamicProjectileFlags);
+        }
+        Ok(Self {
+            scope: runtime.binding().runtime_scope(),
+            generation: runtime.binding().scope_generation().get(),
+            pin: runtime.content_pin().clone(),
+            probes,
+        })
+    }
+
+    pub async fn read(
+        &self,
+        root: &crate::durability::DurabilityRoot,
+        recovery: &crate::durability::character_authority::ReconciledCharacterAuthority<'_, '_>,
+        node: &crate::durability::runtime_scope_assignment::NodeIncarnationProof,
+        room: &crate::content::QualifiedNativeEntryRoom,
+        fence: &crate::durability::item_transfer::CurrentCharacterItemFence,
+        command: crate::foundation::CommandRef,
+    ) -> Result<bool, crate::durability::DurabilityError> {
+        use crate::durability::{DurabilityError, spell_item_transaction as storage};
+        if fence.runtime_scope != self.scope
+            || fence.scope_ownership_generation.get() != self.generation
+        {
+            return Err(DurabilityError::CommitRejected);
+        }
+        let record = recovery
+            .record_for(root)
+            .map_err(|_| DurabilityError::CommitRejected)?;
+        let mut context = (self, root, node, room, fence);
+        root.try_issue_semantic_pass()?.run_with_context(&mut context, move |holder, deadline, context| {
+            Box::pin(async move {
+                let (sight, root, node, room, fence) = context;
+                let mut tx = storage::begin_spell_owner_transaction(holder, deadline).await?;
+                let authority = storage::assert_locked_spell_item_authority(
+                    &mut tx, root, &record, node, fence, command, sight.pin.server_artifact_digest(),
+                ).await.map_err(trade_sight_storage_error)?;
+                for &(position, exempt) in &sight.probes {
+                    let tile = initialized_tile_for_scope::<std::convert::Infallible>(
+                        &mut tx, room, sight.scope, sight.generation, &sight.pin, position,
+                    ).await.map_err(|error| match error {
+                        NativeWorldReadError::Items(error) => trade_sight_storage_error(error),
+                        _ => DurabilityError::CommitRejected,
+                    })?;
+                    let Some(tile) = tile.filter(|tile| tile.ground_present()) else {
+                        return Ok(false);
+                    };
+                    let target = crate::durability::native_world_items::SpellGroundTarget::for_pinned_tile_read(room, &sight.pin, position)
+                        .map_err(|_| DurabilityError::CommitRejected)?;
+                    let actual = storage::read_spell_tile_in_transaction(&mut tx, &authority, &target)
+                        .await.map_err(trade_sight_storage_error)?;
+                    if !exempt && (tile.flags().block_projectile || actual.items.iter().any(|item| item.blocks_projectile)) {
+                        return Ok(false);
+                    }
+                }
+                super::db::commit_semantic_read(tx, deadline).await?;
+                Ok(true)
+            })
+        }).await
+    }
+}
+
+fn trade_sight_storage_error(
+    error: crate::durability::spell_item_transaction::SpellItemError,
+) -> crate::durability::DurabilityError {
+    use crate::durability::{DurabilityError, spell_item_transaction::SpellItemError};
+    match error {
+        SpellItemError::Durability(error) => error,
+        SpellItemError::Database(error) => error.into(),
+        _ => DurabilityError::CommitRejected,
+    }
 }
 
 fn offset<E>(

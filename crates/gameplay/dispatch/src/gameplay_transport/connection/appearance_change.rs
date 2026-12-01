@@ -156,7 +156,9 @@ impl SessionAppearance {
         view: &mut SessionVisibility,
         channel: &ChannelEntities,
         item_view: Option<&mut SessionItemView>,
-    ) -> Option<(u32, Vec<u8>)> {
+    ) -> Result<(u32, Vec<u8>), super::super::appearance_change::observation::ObservationError>
+    {
+        use super::super::appearance_change::observation::ObservationError;
         let mut item_view = item_view;
         let mut snapshot = note_none(
             view.snapshot(channel, &mut |entities| {
@@ -164,11 +166,11 @@ impl SessionAppearance {
             })
             .ok(),
             "mappings",
-        )?;
+        )
+        .ok_or(ObservationError::Unavailable)?;
         if self.selected {
             self.select_hirelings(channel);
             let mut players = self.players(&snapshot.entities);
-            use super::super::appearance_change::observation::ObservationError;
             let projected = authority.appearance_observation_projected_result(
                 actor,
                 admitted.game_session_id,
@@ -176,24 +178,17 @@ impl SessionAppearance {
                 players.clone(),
                 false,
             );
-            let projected = match crate::durability::holder_deadline() {
-                Some(deadline) => {
-                    let appearance_deadline =
-                        deadline.min(tokio::time::Instant::now() + JOIN_APPEARANCE_WINDOW);
-                    crate::durability::with_holder_deadline(appearance_deadline, projected).await
-                }
-                None => projected.await,
+            let deadline = tokio::time::Instant::now() + JOIN_APPEARANCE_WINDOW;
+            let projected = super::super::within_operation(deadline, projected)
+                .await
+                .unwrap_or(Err(ObservationError::Unavailable));
+            let observation = match projected {
+                Ok(observation) => observation,
+                Err(ObservationError::HolderBusy) => authority
+                    .deferred_appearance(self.empty_outfit, &players)
+                    .ok_or(ObservationError::HolderBusy)?,
+                Err(error) => return Err(error),
             };
-            let observation = note_none(
-                match projected {
-                    Ok(observation) => Some(observation),
-                    Err(ObservationError::HolderBusy) => {
-                        authority.deferred_appearance(self.empty_outfit, &players)
-                    }
-                    Err(_) => None,
-                },
-                "observation",
-            )?;
             players.retain(|entity| !observation.skipped.contains(entity));
             if !observation.skipped.is_empty() {
                 let mut channel = channel.clone();
@@ -209,20 +204,25 @@ impl SessionAppearance {
                     })
                     .ok(),
                     "mappings",
-                )?;
+                )
+                .ok_or(ObservationError::Unavailable)?;
             }
-            note_none(self.upserts(observation, &players), "mappings")?;
-            note_none(self.attach(&mut snapshot.entities), "attach")?;
+            note_none(self.upserts(observation, &players), "mappings")
+                .ok_or(ObservationError::Unavailable)?;
+            note_none(self.attach(&mut snapshot.entities), "attach")
+                .ok_or(ObservationError::Unavailable)?;
             let payload = note_none(
                 wire::Snapshot {
-                    catalogue: note_none(self.catalogue.clone(), "encode")?,
+                    catalogue: note_none(self.catalogue.clone(), "encode")
+                        .ok_or(ObservationError::Unavailable)?,
                     bindings: self.bindings.values().cloned().collect(),
                     high_water: self.high_water,
                 }
                 .encode()
                 .ok(),
                 "encode",
-            )?;
+            )
+            .ok_or(ObservationError::Unavailable)?;
             self.snapshot = Some(payload.into());
             self.revision = 1;
         }
@@ -235,6 +235,7 @@ impl SessionAppearance {
             .ok(),
             "encode",
         )
+        .ok_or(ObservationError::Unavailable)
     }
     pub(super) fn domain<'a>(&'a self, domains: &mut Vec<DomainSnapshot<'a>>) {
         if let Some(payload) = &self.snapshot {
@@ -294,7 +295,8 @@ impl RegressionAppearanceWire {
         let (kind, spatial) = state
             .appearances
             .initial(authority, actor, &admitted, &mut state.view, &channel, None)
-            .await?;
+            .await
+            .ok()?;
         if kind != SNAPSHOT_TYPE_WORLD_SPATIAL_ENTITIES_V2 {
             return None;
         }

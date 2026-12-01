@@ -26,6 +26,41 @@ where
     S: AsyncRead + AsyncWrite + Unpin,
     A: FreshAdmissionAuthority,
 {
+    let budget = decode_wire_envelope(&input.frame)
+        .ok()
+        .and_then(|envelope| envelope.client_command(session.generation).ok())
+        .and_then(|command| match command.command_type {
+            COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT
+            | oteryn_protocol_oteryn::logout::COMMAND_TYPE_LOGOUT_INTENT => {
+                Some(crate::durability::ROOT_RECOVERY_WINDOW)
+            }
+            oteryn_protocol_oteryn::inspection::COMMAND_TYPE_INSPECTION => {
+                Some(crate::gameplay_transport::COMMAND_HOLDER_WINDOW)
+            }
+            _ => None,
+        });
+    if let Some(budget) = budget {
+        let deadline = input.received_at + budget;
+        return crate::gameplay_transport::within_operation(
+            deadline,
+            execute_inner(stream, authority, session, input),
+        )
+        .await
+        .map_err(|_| ServeEnd::Disconnected)?;
+    }
+    execute_inner(stream, authority, session, input).await
+}
+
+async fn execute_inner<S, A>(
+    stream: &mut S,
+    authority: &A,
+    session: &mut ServeState,
+    input: inbound::Input,
+) -> Result<(), ServeEnd>
+where
+    S: AsyncRead + AsyncWrite + Unpin,
+    A: FreshAdmissionAuthority,
+{
     let inbound::Input {
         frame,
         arrived_while_buffered,
@@ -357,7 +392,11 @@ where
                         .gameplay_idle
                         .activity(activity_at);
                 }
-                session.buffered = Some(BufferedStep { frame, due });
+                session.buffered = Some(BufferedStep {
+                    frame,
+                    due,
+                    received_at,
+                });
                 authority.observe_gameplay_idle(session.admitted);
                 return Ok(());
             }

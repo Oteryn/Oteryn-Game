@@ -29,25 +29,46 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     pub(in crate::gameplay_transport) async fn lock_training_turn(
         &self,
         character: crate::domain::CharacterId,
-    ) -> (
-        RevisionSlot,
-        tokio::sync::MutexGuard<'_, ChannelRuntimeV1>,
-        tokio::sync::MutexGuard<'_, super::ChannelSpellStates>,
-    ) {
-        loop {
-            let slot = self.revision_sequencer.acquire(character).await;
-            let Ok(runtime) = self.runtime.try_lock() else {
-                drop(slot);
-                drop(self.runtime.lock().await);
-                continue;
-            };
-            let Ok(states) = self.states.spell_states.try_lock() else {
-                drop((runtime, slot));
-                drop(self.states.spell_states.lock().await);
-                continue;
-            };
-            return (slot, runtime, states);
-        }
+    ) -> Result<
+        (
+            RevisionSlot,
+            tokio::sync::MutexGuard<'_, ChannelRuntimeV1>,
+            tokio::sync::MutexGuard<'_, super::ChannelSpellStates>,
+        ),
+        DurabilityError,
+    > {
+        let deadline = crate::gameplay_transport::operation_deadline(
+            crate::gameplay_transport::COMMAND_HOLDER_WINDOW,
+        );
+        crate::gameplay_transport::within_operation(deadline, async {
+            loop {
+                let slot = self
+                    .root
+                    .without_holder_reservation(self.revision_sequencer.acquire(character))
+                    .await;
+                let Ok(runtime) = self.runtime.try_lock() else {
+                    drop(slot);
+                    drop(
+                        self.root
+                            .without_holder_reservation(self.runtime.lock())
+                            .await,
+                    );
+                    continue;
+                };
+                let Ok(states) = self.states.spell_states.try_lock() else {
+                    drop((runtime, slot));
+                    drop(
+                        self.root
+                            .without_holder_reservation(self.states.spell_states.lock())
+                            .await,
+                    );
+                    continue;
+                };
+                return (slot, runtime, states);
+            }
+        })
+        .await
+        .map_err(|_| DurabilityError::RootPassDeadlineExceeded)
     }
 
     pub(in crate::gameplay_transport) async fn save_spell_training(
@@ -56,15 +77,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         session: GameSessionId,
         force: bool,
     ) -> TrainingSave {
-        let Ok(_foreground) = self.root.foreground_demand() else {
-            return TrainingSave::Unknown;
-        };
-        // Let an already running profile finish under its existing locks before
-        // starting the unchanged command read deadline.
-        {
-            let _runtime = self.runtime.lock().await;
-            let _states = self.states.spell_states.lock().await;
-        }
         let budget = AdmissionRetryBudget::for_command(self.root);
         self.save_spell_training_with_budget(actor, session, force, &budget)
             .await
@@ -84,6 +96,21 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     }
 
     pub(in crate::gameplay_transport) async fn save_spell_training_with_budget(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        force: bool,
+        budget: &AdmissionRetryBudget<'_>,
+    ) -> TrainingSave {
+        crate::gameplay_transport::within_operation(
+            budget.deadline,
+            self.save_spell_training_until(actor, session, force, budget),
+        )
+        .await
+        .unwrap_or(TrainingSave::Unknown)
+    }
+
+    async fn save_spell_training_until(
         &self,
         actor: ExactActorRef,
         session: GameSessionId,
@@ -231,7 +258,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         // Keep the existing reservation order. The writer independently verifies
         // the readback's generation and root revision when this slot is acquired.
-        let (slot, runtime, mut states) = self.lock_training_turn(character).await;
+        let Ok((slot, runtime, mut states)) = self.lock_training_turn(character).await else {
+            return TrainingSave::Unknown;
+        };
         let binding = runtime.binding();
         if current_fence.runtime_scope != binding.runtime_scope()
             || current_fence.scope_ownership_generation != binding.scope_generation()
@@ -359,7 +388,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             None
         };
         let (_slot, runtime, mut states) =
-            self.lock_training_turn(expected.fence.character_id).await;
+            self.lock_training_turn(expected.fence.character_id).await?;
         if runtime.owner_fence().is_err() || runtime.player_control_facts(actor, session).is_err() {
             return Ok(TrainingSave::FencedOut);
         }

@@ -567,7 +567,8 @@ fn scenario_inner(inspection: Option<bool>, goblets: bool, overlap: bool) -> Tes
                 .map_err(debug)?;
         }
         if overlap {
-            super::inspection_holder_retry::channel_overlap(&harness, &owner, admitted, index).await?;
+            super::inspection_holder_fixtures::channel_overlap(&harness, &owner, admitted, index)
+                .await?;
         } else if let Some(enabled) = inspection {
             super::inspection_fixtures::serve_inspections(&owner, admitted, own, enabled).await?;
         } else {

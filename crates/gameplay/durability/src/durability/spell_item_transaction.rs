@@ -181,18 +181,28 @@ impl DurabilityRoot {
         content_digest: [u8; 32],
         target: SpellGroundTarget,
     ) -> Result<StandingTileRead> {
+        permit.check_scope(fence.runtime_scope)?;
+        self.observe_standing_player_tile(recovery, node, fence, content_digest, target)
+            .await
+    }
+
+    pub async fn observe_standing_player_tile(
+        &self,
+        recovery: &ReconciledCharacterAuthority<'_, '_>,
+        node: &NodeIncarnationProof,
+        fence: CurrentCharacterItemFence,
+        content_digest: [u8; 32],
+        target: SpellGroundTarget,
+    ) -> Result<StandingTileRead> {
         let record = recovery
             .record_for(self)
             .map_err(|_| SpellItemError::Rejected("standing read recovery authority"))?;
         let root = self.clone();
         let node = node.clone();
-        let mut context = permit;
         self.try_issue_semantic_pass()?
-            .run_with_context(&mut context, move |holder, deadline, permit| {
+            .run(move |holder, deadline| {
                 Box::pin(async move {
-                    let permit: &SpellLanePermit = permit;
                     let mut tx = begin_spell_owner_transaction(holder, deadline).await?;
-                    permit.check_scope(fence.runtime_scope)?;
                     let result = match read_standing_player_tile_with_recovery(
                         &mut tx,
                         &root,
@@ -927,10 +937,23 @@ pub async fn read_standing_player_tile_in_transaction(
     content_digest: [u8; 32],
     target: &SpellGroundTarget,
 ) -> Result<StandingTileRead> {
+    permit.check_scope(fence.runtime_scope)?;
+    read_detached_standing_player_tile(tx, root, recovery, node, fence, content_digest, target)
+        .await
+}
+
+pub async fn read_detached_standing_player_tile(
+    tx: &mut Transaction<'_, Postgres>,
+    root: &DurabilityRoot,
+    recovery: &ReconciledCharacterAuthority<'_, '_>,
+    node: &NodeIncarnationProof,
+    fence: &CurrentCharacterItemFence,
+    content_digest: [u8; 32],
+    target: &SpellGroundTarget,
+) -> Result<StandingTileRead> {
     let record = recovery
         .record_for(root)
         .map_err(|_| SpellItemError::Rejected("standing read recovery authority"))?;
-    permit.check_scope(fence.runtime_scope)?;
     read_standing_player_tile_with_recovery(
         tx,
         root,
@@ -1389,8 +1412,43 @@ pub async fn assert_standing_field_source(
     assert_locked_spell_item_authority(tx, root, &record, node, fence, command, standing.content_digest()).await
 }
 
-#[allow(clippy::too_many_arguments, reason = "the shared transaction ingress checks the complete item fence")]
-async fn assert_locked_spell_item_authority(
+/// Delayed condition lineage already has a fenced victim standing read. The
+/// source still needs its independent current SQL authority in that scope.
+pub async fn assert_delayed_condition_source(
+    tx: &mut Transaction<'_, Postgres>,
+    standing: &StandingTileRead,
+    root: &DurabilityRoot,
+    recovery: &ReconciledCharacterAuthority<'_, '_>,
+    node: &NodeIncarnationProof,
+    fence: &CurrentCharacterItemFence,
+    command: CommandRef,
+) -> Result<SpellItemAuthority> {
+    standing.check_transaction(tx).await?;
+    if fence.runtime_scope != standing.fence.runtime_scope
+        || fence.scope_ownership_generation != standing.fence.scope_ownership_generation
+    {
+        return Err(SpellItemError::Rejected("delayed condition source scope"));
+    }
+    let record = recovery
+        .record_for(root)
+        .map_err(|_| SpellItemError::Rejected("recovery authority"))?;
+    assert_locked_spell_item_authority(
+        tx,
+        root,
+        &record,
+        node,
+        fence,
+        command,
+        standing.content_digest(),
+    )
+    .await
+}
+
+#[allow(
+    clippy::too_many_arguments,
+    reason = "the shared transaction ingress checks the complete item fence"
+)]
+pub(super) async fn assert_locked_spell_item_authority(
     tx: &mut Transaction<'_, Postgres>,
     root: &DurabilityRoot,
     record: &crate::character_recovery_fence::CharacterRecoveryFenceV1,

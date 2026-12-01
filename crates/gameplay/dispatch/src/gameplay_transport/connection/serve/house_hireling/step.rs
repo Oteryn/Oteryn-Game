@@ -120,7 +120,7 @@ mod tests {
                 let mut queue = Queue::default();
                 let due = tokio::time::Instant::now() + std::time::Duration::from_millis(50);
                 let original = frame(1)?;
-                queue.buffer(original.clone(), due);
+                queue.buffer(original.clone(), due, tokio::time::Instant::now());
                 for id in 2..=65 {
                     write_frame(&mut client, &frame(id)?).await?;
                 }
@@ -166,7 +166,7 @@ pub(in crate::gameplay_transport::connection::serve) struct Queue {
     frames: FrameReader,
     buffered: Option<BufferedStep>,
     podium_due: Option<tokio::time::Instant>,
-    held: std::collections::VecDeque<(Vec<u8>, bool)>,
+    held: std::collections::VecDeque<(Vec<u8>, bool, tokio::time::Instant)>,
 }
 
 impl Queue {
@@ -190,8 +190,13 @@ impl Queue {
         &mut self,
         frame: Vec<u8>,
         due: tokio::time::Instant,
+        received_at: tokio::time::Instant,
     ) {
-        self.buffered = Some(BufferedStep { frame, due });
+        self.buffered = Some(BufferedStep {
+            frame,
+            due,
+            received_at,
+        });
     }
 
     pub(in crate::gameplay_transport::connection::serve) async fn next<S: AsyncRead + Unpin>(
@@ -252,7 +257,7 @@ impl Queue {
                 })
                 .await
             };
-            let (frame, arrived_while_buffered, buffered_original) = match ready {
+            let (frame, arrived_while_buffered, buffered_original, received_at) = match ready {
                 Ready::Probe => return Ok(Event::Probe),
                 Ready::Services => return Ok(Event::Services),
                 Ready::PodiumWalk => {
@@ -261,11 +266,12 @@ impl Queue {
                 }
                 Ready::Due => {
                     let step = self.buffered.take().ok_or(ServeEnd::Disconnected)?;
-                    (step.frame, false, true)
+                    (step.frame, false, true, step.received_at)
                 }
                 Ready::Held => {
-                    let (frame, behind) = self.held.pop_front().ok_or(ServeEnd::Disconnected)?;
-                    (frame, behind, false)
+                    let (frame, behind, received_at) =
+                        self.held.pop_front().ok_or(ServeEnd::Disconnected)?;
+                    (frame, behind, false, received_at)
                 }
                 Ready::Frame(frame) => {
                     let frame = frame?;
@@ -274,17 +280,18 @@ impl Queue {
                         Ok(envelope) if envelope.connection_generation() == generation
                             && envelope.message_type() == MessageType::LivenessAck)
                     {
-                        self.held.push_back((frame, true));
+                        self.held
+                            .push_back((frame, true, tokio::time::Instant::now()));
                         continue;
                     }
-                    (frame, false, false)
+                    (frame, false, false, tokio::time::Instant::now())
                 }
             };
             return Ok(Event::Input(inbound::Input {
                 frame,
                 arrived_while_buffered,
                 buffered_original,
-                received_at: tokio::time::Instant::now(),
+                received_at,
             }));
         }
     }

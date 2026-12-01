@@ -117,7 +117,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return false;
         }
         // Use the same revision-writer order as the training save for installation.
-        let (_slot, runtime, mut states) = self.lock_training_turn(character).await;
+        let Ok((_slot, runtime, mut states)) = self.lock_training_turn(character).await else {
+            return false;
+        };
         let binding = runtime.binding();
         if fresh.current_runtime_scope() != binding.runtime_scope()
             || fresh.current_scope_generation() != binding.scope_generation()

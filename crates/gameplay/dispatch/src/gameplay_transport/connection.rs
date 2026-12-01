@@ -636,6 +636,7 @@ impl StepOutcome {
 struct BufferedStep {
     frame: Vec<u8>,
     due: tokio::time::Instant,
+    received_at: tokio::time::Instant,
 }
 
 /// SPEED-1: frames read while a step waits in the buffer are held, in order, until its result;

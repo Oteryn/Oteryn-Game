@@ -25,31 +25,116 @@ fn postgres_transaction_timeout_reestablishes_the_single_holder() -> TestResult 
     run_postgres_test(async {
         let (database, url) = migrated_database("holder_transaction_timeout").await?;
         let root = ready_root(&url).await?;
-        let result = root.try_issue_semantic_pass()?.run(|holder, deadline| {
-            Box::pin(async move {
-                let mut tx = super::begin_semantic_transaction(holder, deadline).await?;
-                sqlx::query("SET LOCAL transaction_timeout = '100ms'")
-                    .execute(&mut *tx).await?;
-                sqlx::query("SELECT pg_sleep(1)").execute(&mut *tx).await?;
-                Ok(())
-            })
-        }).await;
-        assert!(matches!(
-            result,
-            Err(crate::durability::DurabilityError::Database(
-                crate::durability::SqlxFailureClass::RetryableStatement
-            ))
-        ), "expected PostgreSQL transaction termination, got {result:?}");
+        let mut killer = PgConnection::connect(&url).await?;
+        let mut killed_pid = None;
+        let result = root
+            .try_issue_semantic_pass()?
+            .run_with_context(
+                &mut (&mut killer, &mut killed_pid),
+                |holder, deadline, (killer, killed_pid)| {
+                    Box::pin(async move {
+                        let mut tx = super::begin_semantic_transaction(holder, deadline).await?;
+                        let pid: i32 = sqlx::query_scalar("SELECT pg_backend_pid()")
+                            .fetch_one(&mut *tx)
+                            .await?;
+                        let killed: bool =
+                            sqlx::query_scalar("SELECT pg_terminate_backend($1, 1000)")
+                                .bind(pid)
+                                .fetch_one(&mut **killer)
+                                .await?;
+                        assert!(
+                            killed,
+                            "the second connection must terminate the holder backend"
+                        );
+                        **killed_pid = Some(pid);
+                        sqlx::query("SELECT 1").execute(&mut *tx).await?;
+                        Ok(())
+                    })
+                },
+            )
+            .await;
+        let killed_pid = killed_pid.ok_or("test never terminated the checked-out backend")?;
+        assert!(
+            matches!(
+                result,
+                Err(crate::durability::DurabilityError::Database(
+                    crate::durability::SqlxFailureClass::Transport
+                        | crate::durability::SqlxFailureClass::Database(None)
+                ))
+            ),
+            "expected an issued SQL failure after backend termination, got {result:?}"
+        );
         // Observe autonomous recovery without another checkout or readiness demand.
         tokio::time::timeout(super::ROOT_RECOVERY_WINDOW, async {
-            while !root.is_ready() {
-                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+            loop {
+                let returned = root.holder_return_notification();
+                if root.is_ready() {
+                    break;
+                }
+                returned.await;
             }
-        }).await?;
-        let value: i32 = root.try_issue_semantic_pass()?.run(|holder, _| {
-            Box::pin(async move { Ok(sqlx::query_scalar("SELECT 1").fetch_one(&mut **holder).await?) })
-        }).await?;
+        })
+        .await?;
+        let new_pid: i32 = root
+            .try_issue_semantic_pass()?
+            .run(|holder, _| {
+                Box::pin(async move {
+                    Ok(sqlx::query_scalar("SELECT pg_backend_pid()")
+                        .fetch_one(&mut **holder)
+                        .await?)
+                })
+            })
+            .await?;
+        assert_ne!(new_pid, killed_pid);
+        drop(killer);
+        let value: i32 = root
+            .try_issue_semantic_pass()?
+            .run(|holder, _| {
+                Box::pin(async move {
+                    Ok(sqlx::query_scalar("SELECT 1")
+                        .fetch_one(&mut **holder)
+                        .await?)
+                })
+            })
+            .await?;
         assert_eq!(value, 1);
+        database.cleanup().await
+    })
+}
+
+#[test]
+fn issued_read_commit_failure_is_preserved_and_recovers_postgres() -> TestResult {
+    run_postgres_test(async {
+        let (database, url) = migrated_database("holder_read_commit").await?;
+        let root = ready_root(&url).await?;
+        let armed = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
+        let result = super::with_commit_transport_loss(std::sync::Arc::clone(&armed), async {
+            root.try_issue_semantic_pass()?
+                .run(|holder, deadline| {
+                    Box::pin(async move {
+                        let mut tx = super::begin_observation_transaction(holder, deadline).await?;
+                        sqlx::query("SELECT 1").execute(&mut *tx).await?;
+                        super::commit_semantic_read(tx, deadline).await
+                    })
+                })
+                .await
+        })
+        .await;
+        assert!(!armed.load(std::sync::atomic::Ordering::Acquire));
+        assert!(matches!(
+            result,
+            Err(crate::durability::DurabilityError::CommitOutcomeUnknown)
+        ));
+        tokio::time::timeout(super::ROOT_RECOVERY_WINDOW, async {
+            loop {
+                let returned = root.holder_return_notification();
+                if root.is_ready() {
+                    break;
+                }
+                returned.await;
+            }
+        })
+        .await?;
         database.cleanup().await
     })
 }
@@ -304,7 +389,7 @@ fn background_fairness_window_serves_idle_holder_despite_a_waiting_ticket() -> T
             root.holder_queue
                 .lock()
                 .map_err(|_| "holder queue poisoned")?
-                .refused(owner, now);
+                .refused(owner, now.into());
             if now >= until {
                 break;
             }

@@ -319,16 +319,21 @@ fn scenario(committed: bool, finish: Finish) -> TestResult {
 
         match finish {
             Finish::ContendedLoss => {
-                use std::{future::{Future, poll_fn}, task::Poll};
                 let holder = h.root.try_issue_semantic_pass()?;
-                let finishing = crate::durability::DurabilityRoot::with_holder_owner(
-                    owner.lose_control(admitted, Duration::ZERO, None),
+                let registered = std::sync::Arc::new(tokio::sync::Notify::new());
+                let finishing = crate::gameplay_transport::HOLDER_TICKET_REGISTERED.scope(
+                    std::sync::Arc::clone(&registered),
+                    crate::durability::DurabilityRoot::with_holder_owner(owner.lose_control(
+                        admitted,
+                        Duration::ZERO,
+                        None,
+                    )),
                 );
                 tokio::pin!(finishing);
-                poll_fn(|cx| {
-                    assert!(finishing.as_mut().poll(cx).is_pending(), "kept logout must queue");
-                    Poll::Ready(())
-                }).await;
+                tokio::select! {
+                    registered = tokio::time::timeout(Duration::from_secs(1), registered.notified()) => registered?,
+                    result = &mut finishing => return Err(format!("kept logout ended before ticket registration: {result:?}").into()),
+                }
                 holder.run(|_, _| Box::pin(async { Ok(()) })).await?;
                 assert!(h.root.holder_contended(), "returned holder must be reserved for logout");
                 assert!(matches!(h.root.try_issue_semantic_pass(),

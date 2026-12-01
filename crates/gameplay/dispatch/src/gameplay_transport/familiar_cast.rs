@@ -992,12 +992,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 },
                 before: before.clone(),
             };
-            if states.pending_familiar_logouts.try_reserve(1).is_err() {
+            if states
+                .pending_familiar_logouts
+                .iter()
+                .any(|pending| pending.actor == actor && pending.session == session)
+                || states.pending_familiar_logouts.try_reserve(1).is_err()
+            {
                 return FamiliarLogoutSave::Unknown;
             }
             states.pending_familiar_logouts.push(prepared.clone());
             prepared
         };
+        drop((states, runtime, _measurement));
         // Both actor ends are clean ends (FAMILIARS0 §5): the transaction re-proves the logout's
         // ACTIVE exact transport, or the grace expiry's RECONNECTABLE control-loss epoch past
         // its deadline, before it writes the clean-end marker.
@@ -1054,9 +1060,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 | CharacterProgressionError::RespawnPending,
             ) => {
                 // A definite refusal wrote no clean end. Login reconciles the familiar.
-                states
+                self.states
+                    .spell_states
+                    .lock()
+                    .await
                     .pending_familiar_logouts
-                    .retain(|v| v.actor != actor || v.session != session || v.end != end);
+                    .retain(|v| v != &prepared);
                 return FamiliarLogoutSave::FencedOut;
             }
             Err(CharacterProgressionError::Unavailable(
@@ -1070,17 +1079,19 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Ok(fresh) = self.familiar_logout_fence(session, end).await.into_save() else {
             return FamiliarLogoutSave::Unknown;
         };
+        let runtime = self.runtime.lock().await;
+        let mut states = self.states.spell_states.lock().await;
         let mut expected = prepared.fence;
         expected.expected_character_revision = committed.committed_character_revision();
         if fresh != expected
             || !logout_owner(&runtime, &fresh, actor, session, end)
+            || !states.current_cooldown_transport(actor, session, fresh.connection_generation.get())
             || states.get(&runtime, actor, session) != Some(&prepared.before)
+            || !states.pending_familiar_logouts.contains(&prepared)
         {
             return FamiliarLogoutSave::Unknown;
         }
-        states
-            .pending_familiar_logouts
-            .retain(|v| v.actor != actor || v.session != session || v.end != end);
+        states.pending_familiar_logouts.retain(|v| v != &prepared);
         FamiliarLogoutSave::Saved
     }
 
@@ -1145,6 +1156,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let runtime = self.runtime.lock().await;
         let mut states = self.states.spell_states.lock().await;
         if !logout_owner(&runtime, &fresh, actor, session, end)
+            || !states.current_cooldown_transport(actor, session, fresh.connection_generation.get())
             || runtime.content_pin().server_artifact_digest() != original.request.policy_digest
             || states.get(&runtime, actor, session).is_none()
         {

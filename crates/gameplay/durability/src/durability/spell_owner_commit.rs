@@ -382,6 +382,14 @@ pub struct DetachedSpellReceipt<T: Send + 'static> {
 }
 
 impl<T: Send + 'static> DetachedSpellReceipt<T> {
+    pub fn attempt(&self) -> &T {
+        held(self.attempt.as_ref())
+    }
+
+    pub fn attempt_mut(&mut self) -> &mut T {
+        held(self.attempt.as_mut())
+    }
+
     pub async fn commit(
         &mut self,
         tx: Transaction<'_, Postgres>,
@@ -393,8 +401,24 @@ impl<T: Send + 'static> DetachedSpellReceipt<T> {
     /// A replacement or reload invalidates this marker. Keep the attempt in a
     /// regular commit window until its new live owner has re-proved publication.
     pub async fn resume(mut self) -> Option<(SpellLanePermit, T)> {
-        let mut guard = Arc::clone(&self.lane.state).lock_owned().await;
-        if !guard.detached.as_ref().is_some_and(|current| Arc::ptr_eq(current, &self.marker)) {
+        let guard = Arc::clone(&self.lane.state).lock_owned().await;
+        self.resume_with(guard)
+    }
+
+    pub fn try_resume(mut self) -> Option<(SpellLanePermit, T)> {
+        let guard = Arc::clone(&self.lane.state).try_lock_owned().ok()?;
+        self.resume_with(guard)
+    }
+
+    fn resume_with(
+        &mut self,
+        mut guard: tokio::sync::OwnedMutexGuard<SpellLaneState>,
+    ) -> Option<(SpellLanePermit, T)> {
+        if !guard
+            .detached
+            .as_ref()
+            .is_some_and(|current| Arc::ptr_eq(current, &self.marker))
+        {
             return None;
         }
         guard.detached = None;

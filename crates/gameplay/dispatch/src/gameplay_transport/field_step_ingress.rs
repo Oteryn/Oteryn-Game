@@ -5,6 +5,8 @@ use super::ChannelSpellStates;
 
 #[cfg(test)]
 tokio::task_local! {
+    pub(in crate::gameplay_transport) static FIELD_STEP_BEFORE_RESUME:
+        std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>;
     pub(in crate::gameplay_transport) static FIELD_STEP_READ:
         std::cell::Cell<Option<(std::sync::Arc<tokio::sync::Notify>, std::sync::Arc<tokio::sync::Notify>)>>;
 }
@@ -359,7 +361,7 @@ pub(in crate::gameplay_transport) struct FieldStepTurn<'owner> {
 }
 
 impl FieldStepTurn<'_> {
-    fn try_resume<'owner>(
+    pub(in crate::gameplay_transport) fn try_resume<'owner>(
         owner: &'owner ComposedFreshAdmission<'_, '_, '_>,
         lane: &crate::durability::spell_owner_commit::SpellLaneReadFence,
         object_revision: Option<u64>,
@@ -436,9 +438,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .await
     }
 
-    /// Capture the physical predecessor, return the Channel guards during the
-    /// SQL read, and resume only if the same lane and actor still qualify.
-    #[allow(clippy::too_many_arguments)]
+    #[cfg(test)]
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "preserves the field-only test entry point"
+    )]
     pub(in crate::gameplay_transport) async fn step_with_field_ingress<'owner>(
         &'owner self,
         turn: &mut Option<FieldStepTurn<'owner>>,
@@ -453,6 +457,42 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         blocking: &dyn crate::map::floor::CellBlocker,
         equipment_delta: Option<i32>,
         follow: Option<(ExactActorRef, MovementPositionSnapshot)>,
+    ) -> super::actor_movement::StepInChannel {
+        self.step_with_field_publication(
+            turn,
+            pass,
+            actor,
+            session,
+            now_us,
+            direction,
+            blocking,
+            equipment_delta,
+            follow,
+            None,
+        )
+        .await
+    }
+
+    /// Capture the physical predecessor, return the Channel guards during the
+    /// SQL read, and resume only if the same lane and actor still qualify.
+    #[allow(clippy::too_many_arguments)]
+    pub(in crate::gameplay_transport) async fn step_with_field_publication<'owner>(
+        &'owner self,
+        turn: &mut Option<FieldStepTurn<'owner>>,
+        pass: Result<
+            crate::durability::IssuedSemanticPass,
+            crate::gameplay_transport::connection::AdmissionRefusal,
+        >,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        now_us: u64,
+        direction: CardinalStep,
+        blocking: &dyn crate::map::floor::CellBlocker,
+        equipment_delta: Option<i32>,
+        follow: Option<(ExactActorRef, MovementPositionSnapshot)>,
+        mut step_publication: Option<
+            &mut crate::gameplay_transport::paced_movement::StepPublication<'_>,
+        >,
     ) -> super::actor_movement::StepInChannel {
         use super::actor_movement::step_in_channel_with_source_step;
         let fail = || Err(MovementError::NotQualified);
@@ -486,6 +526,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     Err(crate::content::SpellTileLookupError::Unknown)
                 ))
         {
+            if let Some(publication) = step_publication.as_ref() {
+                publication.reserve(self, runtime, states)?;
+            }
             let result = step_in_channel_with_source_step(
                 runtime,
                 states,
@@ -499,6 +542,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 None,
                 &|| self.owner_now().get(),
             );
+            if let Some(publication) = step_publication.as_mut()
+                && let Ok((step, duration)) = result
+            {
+                publication.stage(self, runtime, states, step, duration, false);
+                let _ =
+                    super::super::spite_step::stage(self, runtime, states, actor, session, step);
+            }
             // A bypassed pass has issued no SQL. Its drop returns the holder.
             drop(pass);
             return result;
@@ -548,10 +598,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         drop(previous);
         // A movement already committed locally stays committed even if
         // pool-return or an associated receipt's acknowledgement fails.
-        let mut context = (self, blocking, None, None);
+        let mut context = (self, blocking, None, None, step_publication);
         let _ = pass.run_with_context(&mut context, move |holder, deadline, ctx| Box::pin(async move {
             use crate::durability::DurabilityError;
-            let (owner, blocking, outcome, publication) = ctx;
+            let (owner, blocking, outcome, publication, step_publication) = ctx;
             let mut tx = crate::durability::spell_item_transaction::begin_field_owner_transaction(holder, deadline).await?;
             let store = FreshAdmissionStore::from_root(owner.root.clone());
             let current = store.current_session_in_transaction(&mut tx, session).await?;
@@ -719,8 +769,19 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         if !source.qualifies_soul_war_callbacks(source.source_digest()) || states.cloak_blood_steps.len()>=32 {return Err(crate::durability::DurabilityError::Unavailable)}
                         states.cloak_blood_steps.try_reserve(1).map_err(|_|crate::durability::DurabilityError::Unavailable)?;
                     }
+                    if let Some(publication) = step_publication.as_ref() {
+                        publication.reserve(owner, runtime, states).map_err(|error| {
+                            *outcome = Some(Err(error));
+                            DurabilityError::Unavailable
+                        })?;
+                    }
                     let proof = step_tx.take_proof(runtime).map_err(|_| DurabilityError::Unavailable)?;
                     *outcome=Some(states.step_with_non_player_field_contact(runtime,owner.movement_cells(),actor,session,now_us,direction,*blocking,equipment_delta,proof,contact,&|| owner.owner_now().get()));
+                    if let Some(publication) = step_publication.as_mut()
+                        && let Some(Ok((committed, duration))) = outcome.as_ref()
+                    {
+                        publication.stage(owner, runtime, states, *committed, *duration, player.is_some());
+                    }
                     if let Some(Ok((committed,_)))=outcome.as_ref() {
                         // Retain the actual translation and its actor reservation
                         // before COMMIT, rollback or pool-return can be cancelled.
@@ -748,7 +809,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         if super::super::field_removal::faults::take(super::super::field_removal::faults::PLAYER,true) {
                             return Err(DurabilityError::Unavailable);
                         }
-                        let (mut permit, pending) = receipt.resume().await.ok_or(DurabilityError::Unavailable)?;
+                        let (mut permit, pending) = receipt.try_resume().ok_or(DurabilityError::Unavailable)?;
                         let window = permit.open_commit_window(pending, super::player_field::park);
                         let mut runtime = owner.runtime.try_lock().map_err(|_| DurabilityError::Unavailable)?;
                         let mut states = owner.states.spell_states.try_lock().map_err(|_| DurabilityError::Unavailable)?;
@@ -773,7 +834,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         if super::super::field_removal::faults::take(super::super::field_removal::faults::REMOVAL,true) {
                             return Err(DurabilityError::Unavailable);
                         }
-                        let (permit, _pending) = receipt.resume().await.ok_or(DurabilityError::Unavailable)?;
+                        let (permit, _pending) = receipt.try_resume().ok_or(DurabilityError::Unavailable)?;
                         owner.states.loop_ground.invalidate();
                         *publication = Some(permit.read_fence());
                         return Ok(());
@@ -789,8 +850,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             tx.into_inner().rollback().await?;
             Ok(())
         })).await;
-        let (_, _, outcome, publication) = context;
+        let (_, _, outcome, publication, _) = context;
         if let Some(lane) = publication {
+            #[cfg(test)]
+            if let Ok(barrier) = FIELD_STEP_BEFORE_RESUME.try_with(std::sync::Arc::clone) {
+                barrier.0.notify_one();
+                barrier.1.notified().await;
+            }
             *turn = FieldStepTurn::try_resume(self, &lane, None).ok();
         }
         outcome.unwrap_or_else(fail)

@@ -491,12 +491,13 @@ pub(super) async fn control_loss_lifecycle<A: FreshAdmissionAuthority>(
     lost: LostControl,
     shutdown: &CancellationToken,
 ) {
+    let deadline =
+        tokio::time::Instant::now() + lost.wait + crate::durability::ROOT_RECOVERY_WINDOW;
     // Cancellation may fall between durable handoff and barrier publication.
     // Resolve retained owner work before losing control of an exact successor.
     let settle = async {
         let mut backoff = RECONCILE_BACKOFF;
         loop {
-            let deadline = tokio::time::Instant::now() + crate::durability::ROOT_RECOVERY_WINDOW;
             let settled = connection::join_stage(
                 Some(deadline),
                 Box::pin(async {
@@ -522,7 +523,11 @@ pub(super) async fn control_loss_lifecycle<A: FreshAdmissionAuthority>(
             match settled {
                 Ok(session) => break session,
                 Err(()) => {
-                    tokio::time::sleep(backoff).await;
+                    if tokio::time::Instant::now() >= deadline {
+                        break None;
+                    }
+                    tokio::time::sleep_until((tokio::time::Instant::now() + backoff).min(deadline))
+                        .await;
                     backoff = backoff.saturating_mul(2).min(EXPIRY_MAX_BACKOFF);
                 }
             }
@@ -532,19 +537,26 @@ pub(super) async fn control_loss_lifecycle<A: FreshAdmissionAuthority>(
         return;
     };
     let lost = LostControl { session, ..lost };
-    let scoped = match authority.resolve_native_scope(lost.session).await {
-        Ok(value) => value,
-        Err(()) => return,
-    };
+    let scoped =
+        match super::within_operation(deadline, authority.resolve_native_scope(lost.session)).await
+        {
+            Ok(Ok(value)) => value,
+            Ok(Err(())) | Err(_) => return,
+        };
     let authority = scoped.as_ref().unwrap_or(authority);
     let lifecycle = async {
         let mut wait = lost.wait;
+        // Waiting out the transport grace and reconciling its release share
+        // this deadline. Reconciliation leaves retained owner proofs in place.
         let mut backoff = RECONCILE_BACKOFF;
         let mut previous_result = None;
         loop {
-            let result = authority
-                .lose_control(lost.session, wait, lost.reset.as_ref())
-                .await;
+            let result = super::within_operation(
+                deadline,
+                authority.lose_control(lost.session, wait, lost.reset.as_ref()),
+            )
+            .await
+            .unwrap_or(ControlLossResult::Unknown);
             if previous_result != Some(result) {
                 operator_event(match result {
                     ControlLossResult::Recorded => "event=control_loss_result kind=recorded",
@@ -583,19 +595,39 @@ pub(super) async fn control_loss_lifecycle<A: FreshAdmissionAuthority>(
                 // LOGOUT-WIRE-1 (§1.6): a release committed without its acknowledgement retires
                 // the actor; an unreadable row keeps the fence and runs again behind the backoff.
                 ControlLossResult::Terminal => {
-                    while authority.reconcile_terminal(lost.session).await
-                        == GraceExpiryResult::Unknown
-                    {
-                        tokio::time::sleep(backoff).await;
-                        backoff = backoff.saturating_mul(2).min(EXPIRY_MAX_BACKOFF);
+                    loop {
+                        match super::within_operation(
+                            deadline,
+                            authority.reconcile_terminal(lost.session),
+                        )
+                        .await
+                        {
+                            Ok(GraceExpiryResult::Unknown)
+                                if tokio::time::Instant::now() < deadline =>
+                            {
+                                tokio::time::sleep_until(
+                                    (tokio::time::Instant::now() + backoff).min(deadline),
+                                )
+                                .await;
+                                backoff = backoff.saturating_mul(2).min(EXPIRY_MAX_BACKOFF);
+                            }
+                            Ok(GraceExpiryResult::Unknown) | Err(_) => break,
+                            Ok(_) => {
+                                authority.finish_activity_connection_lineage(lost.session);
+                                break;
+                            }
+                        }
                     }
-                    authority.finish_activity_connection_lineage(lost.session);
                     break;
                 }
                 ControlLossResult::Unknown => {
-                    // Retained uncertain owner work remains the same operation.
-                    // The independently current session ends a superseded loop.
-                    tokio::time::sleep(backoff).await;
+                    // Do not clear the retained fence or lineage for an
+                    // unresolved acknowledgement when this listener stops.
+                    if tokio::time::Instant::now() >= deadline {
+                        break;
+                    }
+                    tokio::time::sleep_until((tokio::time::Instant::now() + backoff).min(deadline))
+                        .await;
                     backoff = backoff.saturating_mul(2).min(EXPIRY_MAX_BACKOFF);
                     wait = Duration::ZERO;
                 }

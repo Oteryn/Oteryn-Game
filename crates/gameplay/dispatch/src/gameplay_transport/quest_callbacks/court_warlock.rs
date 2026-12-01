@@ -175,15 +175,22 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         session: GameSessionId,
     ) -> bool {
         let parties = &self.states.quest_callbacks.source_boss_parties;
-        loop {
-            // Register before inspecting the reservation so a concurrent release wakes us.
-            let finished = parties.finished.notified();
-            match parties.contains(session) {
-                Some(true) => finished.await,
-                Some(false) => return true,
-                None => return false,
+        let deadline = crate::gameplay_transport::operation_deadline(
+            crate::gameplay_transport::COMMAND_HOLDER_WINDOW,
+        );
+        crate::gameplay_transport::within_operation(deadline, async {
+            loop {
+                // Subscribe before inspecting the reservation to observe a concurrent release.
+                let finished = parties.finished.notified();
+                match parties.contains(session) {
+                    Some(true) => finished.await,
+                    Some(false) => return true,
+                    None => return false,
+                }
             }
-        }
+        })
+        .await
+        .unwrap_or(false)
     }
 
     pub(super) async fn source_boss_fence(

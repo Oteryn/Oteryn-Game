@@ -232,8 +232,8 @@ fn deferred_loot_replays_interleaved_races() -> Result<(), Box<dyn std::error::E
 }
 
 #[test]
-fn deferred_loot_keeps_duplicate_items_in_a_receipt() -> Result<(), Box<dyn std::error::Error>> {
-    assert_deferred_loot_replay([(50, 1, &[3035, 3035][..])], 0, 1, &[(3035, 1), (3035, 1)])
+fn deferred_loot_emits_one_alert_per_item_in_a_receipt() -> Result<(), Box<dyn std::error::Error>> {
+    assert_deferred_loot_replay([(50, 1, &[3035, 3031, 3035][..])], 0, 1, &[(3035, 1)])
 }
 
 #[test]

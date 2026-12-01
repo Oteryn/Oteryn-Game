@@ -173,9 +173,8 @@ fn scenario(scenario: Scenario) -> TestResult {
         }
 
         // Reproduce the real monster-owner order: runtime, spell state, then holder.
-        // Its existing pass can outlast COMMAND_HOLDER_WINDOW. Demand must already
-        // be retained while waiting for those guards; the one-second DB retry
-        // budget starts only after that owner releases them.
+        // The join's absolute deadline covers this existing owner turn and
+        // the subsequent SQL. Its foreground demand starts before either wait.
         let runtime = owner.runtime.lock().await;
         let states = owner.states.spell_states.lock().await;
         let holder = owner
@@ -184,7 +183,10 @@ fn scenario(scenario: Scenario) -> TestResult {
             .map_err(debug)?;
         let started = tokio::time::Instant::now();
         let (projected, released) = fixture::join_two(
-            owner.appearance_observation(actor, session, vec![entity]),
+            crate::durability::with_holder_deadline(
+                started + Duration::from_secs(3),
+                owner.appearance_observation(actor, session, vec![entity]),
+            ),
             async {
                 tokio::time::sleep(
                     crate::gameplay_transport::COMMAND_HOLDER_WINDOW + Duration::from_millis(200),

@@ -56,6 +56,55 @@ pub(super) fn in_fight_logout_retry(
     }
     pve_in_fight_until_micros.map(|until| in_fight_retry_after_ms(until, now_micros))
 }
+/// Own a logout fence until its result or compensation is classified. A
+/// cancelled request leaves its exact token with the lost-transport owner.
+struct LogoutAcknowledgement<'a> {
+    owners: &'a super::FenceHolders,
+    hold: FenceHold,
+    finished: bool,
+}
+
+impl Drop for LogoutAcknowledgement<'_> {
+    fn drop(&mut self) {
+        if !self.finished && self.hold.held {
+            self.hold.finish_logout = true;
+            self.owners.keep(self.hold.clone());
+        }
+    }
+}
+
+#[cfg(test)]
+pub(super) async fn cancelled_logout_hands_its_fence_to_control_loss()
+-> Result<(), Box<dyn std::error::Error>> {
+    let session = GameSessionId::decode(&[0, 0, 0, 0, 0, 1, 0x70, 0, 0x80, 0, 0, 0, 0, 0, 0, 1])?;
+    let owners = super::FenceHolders::default();
+    let token = super::TransitionFence::Transition(7);
+    let mut hold = FenceHold::new(session, token);
+    hold.held = true;
+    hold.channel_switch = true;
+    let staged = tokio::sync::Notify::new();
+    let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(1);
+    let request = super::within_operation(deadline, async {
+        let _acknowledgement = LogoutAcknowledgement {
+            owners: &owners,
+            hold,
+            finished: false,
+        };
+        staged.notify_one();
+        std::future::pending::<()>().await;
+    });
+    let (result, ()) = tokio::join!(request, async {
+        staged.notified().await;
+        assert!(owners.finishing_logout(session).is_none());
+        tokio::time::advance(std::time::Duration::from_secs(1)).await;
+    });
+    assert!(result.is_err());
+    let retained = owners.finishing_logout(session).ok_or("retained logout")?;
+    assert!(retained.token == token);
+    assert!(retained.channel_switch);
+    Ok(())
+}
+
 impl ComposedFreshAdmission<'_, '_, '_> {
     /// Retained NOLOGOUT bit 3 at the current runtime position. Entry-room fixtures have
     /// no authored NOLOGOUT tiles; production bundle facts are read without spell gating.
@@ -105,6 +154,20 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     /// `channel_switch`: the release is the safe exit of a voluntary Channel switch (chsw) and
     /// keeps the Party membership for the fresh admission into the target Channel.
     pub(super) async fn logout_session_as(
+        &self,
+        admitted: AdmittedSession,
+        channel_switch: bool,
+    ) -> Result<LogoutReply, oteryn_protocol_oteryn::channel_switch::SwitchLock> {
+        let deadline = super::operation_deadline(crate::durability::ROOT_RECOVERY_WINDOW);
+        super::within_operation(
+            deadline,
+            self.logout_session_until(admitted, channel_switch),
+        )
+        .await
+        .unwrap_or(Ok(LogoutReply::Unknown))
+    }
+
+    async fn logout_session_until(
         &self,
         admitted: AdmittedSession,
         channel_switch: bool,
@@ -341,8 +404,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             };
             token
         };
-        let mut hold = FenceHold::new(session, token);
-        hold.channel_switch = channel_switch;
+        let mut acknowledgement = LogoutAcknowledgement {
+            owners: &self.states.fence_holders,
+            hold: FenceHold::new(session, token),
+            finished: false,
+        };
+        acknowledgement.hold.channel_switch = channel_switch;
         let mut settled_death = None;
         let mut kills = None;
         let step = self
@@ -350,12 +417,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 &admitted,
                 &store,
                 release,
-                &mut hold,
+                &mut acknowledgement.hold,
                 &mut settled_death,
                 &mut kills,
             )
             .await;
-        Ok(match step {
+        let reply = match step {
             ReleaseAttempt::Done(GraceExpiryResult::Released) => {
                 LogoutReply::Result(LogoutResult::Accepted)
             }
@@ -370,7 +437,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 operator_event("event=logout_unknown stage=release_attempt kind=unknown");
                 LogoutReply::Unknown
             }
-            ReleaseAttempt::Retry => match self.settle_unended(&store, actor, &mut hold).await {
+            ReleaseAttempt::Retry => match self
+                .settle_unended(&store, actor, &mut acknowledgement.hold)
+                .await
+            {
                 UnendedSettle::Lifted => {
                     operator_event("event=logout_busy stage=release_retry_lifted");
                     LogoutReply::Result(LogoutResult::Busy)
@@ -388,17 +458,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     }
                 }
                 UnendedSettle::Unknown => {
-                    self.states.fence_holders.keep(hold);
                     operator_event("event=logout_unknown stage=logout_settle kind=unknown");
                     LogoutReply::Unknown
                 }
             },
             ReleaseAttempt::Unknown => {
-                self.states.fence_holders.keep(hold);
                 operator_event("event=logout_unknown stage=release_attempt kind=unknown");
                 LogoutReply::Unknown
             }
-        })
+        };
+        acknowledgement.finished = !matches!(reply, LogoutReply::Unknown);
+        Ok(reply)
     }
     /// Drive the original controller's terminal release before allowing
     /// its lost transport to enter ordinary reconnect recovery.
@@ -569,18 +639,16 @@ impl AdmissionRetryBudget<'_> {
         Fut: std::future::Future<Output = Result<T, crate::durability::DurabilityError>>,
     {
         use crate::durability::{DurabilityError, SqlxFailureClass};
-        self.retry_durability(stage, || {
-            let attempt = step();
-            async move {
-                match attempt.await {
-                    Err(DurabilityError::Database(SqlxFailureClass::RetryableStatement)) => {
-                        Err(DurabilityError::RootUnavailable)
+        loop {
+            match self.retry_durability(stage, &mut step).await {
+                Err(error @ DurabilityError::Database(SqlxFailureClass::RetryableStatement)) => {
+                    if !self.retry_holder || !self.retries_changed_snapshot().await {
+                        return Err(error);
                     }
-                    result => result,
                 }
+                result => return result,
             }
-        })
-        .await
+        }
     }
 
     /// Retry only a holder acquisition failure. Storage and ambiguous commit failures

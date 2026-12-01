@@ -62,7 +62,7 @@ impl DurabilityRoot {
                 Ok(pass) => return Ok(pass),
                 Err(DurabilityError::RootUnavailable) if Instant::now() < until => {
                     if waiter.is_none() {
-                        waiter = self.holder_waiter();
+                        waiter = self.holder_waiter_by(deadline);
                     }
                     let now = tokio::time::Instant::now();
                     let latest = (now + Duration::from_millis(50))

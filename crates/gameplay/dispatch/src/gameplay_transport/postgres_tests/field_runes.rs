@@ -103,6 +103,37 @@ fn nbroute_field_step_busy_holder_postgres() -> TestResult {
 }
 
 #[test]
+fn committed_field_step_retains_callbacks_after_lane_resume_failure_postgres() -> TestResult {
+    retained_step_case::<false>()
+}
+
+#[test]
+fn committed_field_step_retains_callbacks_after_spite_resolution_failure_postgres() -> TestResult {
+    retained_step_case::<true>()
+}
+
+fn retained_step_case<const SPITE_FAULT: bool>() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    large_stack(|| {
+        run(async |admin| {
+            field_scenario(
+                admin,
+                3188,
+                1,
+                2118,
+                true,
+                false,
+                false,
+                Scenario::RetainedStep(SPITE_FAULT),
+            )
+            .await
+        })
+    })
+}
+
+#[test]
 fn field_runes_postgres_player_contact_ticks_and_incidental_skull() -> TestResult {
     large_stack(|| {
         run(async |admin| {
@@ -332,6 +363,7 @@ fn destroy_scenario(scenario: Scenario) -> bool {
 enum Scenario {
     Ordinary,
     HolderBusy,
+    RetainedStep(bool),
     DestroyField,
     DestroyFar,
     DestroyBlocked,
@@ -3089,6 +3121,52 @@ async fn drive_player_field(
         assert!(result.is_ok(), "released holder must move: {result:?}");
         assert_ne!(turn.as_ref().ok_or("resumed step turn")?.runtime.read_actor_position(target).map_err(debug)?, origin);
         eprintln!("NBROUTE-3 executed persistent rejection and released-holder field STEP");
+        return Ok(());
+    }
+    if let Scenario::RetainedStep(spite_fault) = scenario {
+        use crate::gameplay_transport::{
+            actor_spell::field_step_ingress::FIELD_STEP_BEFORE_RESUME,
+            paced_movement::STEP_SPITE_RESOLUTION_FAULT,
+        };
+        use std::sync::Arc;
+        use tokio::sync::Notify;
+        let step = || owner.ordinary_paced_step(target, session, StepDirection::West, None, None);
+        let (outcome, _) = if spite_fault {
+            STEP_SPITE_RESOLUTION_FAULT
+                .scope((target, session, std::cell::Cell::new(false)), async {
+                    let result = step().await;
+                    assert!(STEP_SPITE_RESOLUTION_FAULT.with(|(_, _, fired)| fired.get()));
+                    result
+                })
+                .await
+        } else {
+            let barrier = Arc::new((Notify::new(), Notify::new()));
+            let moved = FIELD_STEP_BEFORE_RESUME.scope(Arc::clone(&barrier), step());
+            tokio::pin!(moved);
+            tokio::select! {
+                () = barrier.0.notified() => {}
+                result = &mut moved => return Err(format!("STEP finished before lane resumption: {result:?}").into()),
+            }
+            let intervening = owner
+                .spell_lane
+                .acquire()
+                .await
+                .map_err(|_| "intervening lane")?;
+            barrier.1.notify_one();
+            let result = moved.await;
+            drop(intervening);
+            result
+        };
+        assert_eq!(outcome.disposition, StepDisposition::Moved);
+        assert!(owner.states.step_publications.contains(target, session));
+        assert!(
+            owner
+                .drain_step_publication(target, session)
+                .await
+                .flatten()
+                .is_some()
+        );
+        assert!(!owner.states.step_publications.contains(target, session));
         return Ok(());
     }
     let original = player_health(owner, target, session).await?;

@@ -1203,7 +1203,11 @@ impl FenceHolders {
         if hold.held {
             let mut kept = self.kept();
             let holds = kept.entry(hold.session).or_default();
-            if !hold.finish_logout || !holds.iter().any(|old| old.token == hold.token) {
+            if hold.finish_logout
+                && let Some(old) = holds.iter_mut().find(|old| old.token == hold.token)
+            {
+                *old = hold;
+            } else {
                 holds.push(hold);
             }
         }
@@ -1553,6 +1557,25 @@ const HOLDER_RETRY_FLOOR: Duration = Duration::from_millis(50);
 /// The longest an ordinary command's gating reads wait for a busy holder (NODEBOOT-1).
 const COMMAND_HOLDER_WINDOW: Duration = Duration::from_secs(1);
 
+fn operation_deadline(window: Duration) -> tokio::time::Instant {
+    crate::durability::holder_deadline().unwrap_or_else(|| tokio::time::Instant::now() + window)
+}
+
+async fn within_operation<F: std::future::Future>(
+    deadline: tokio::time::Instant,
+    operation: F,
+) -> Result<F::Output, tokio::time::error::Elapsed> {
+    let deadline =
+        crate::durability::holder_deadline().map_or(deadline, |outer| deadline.min(outer));
+    crate::durability::with_holder_deadline(deadline, tokio::time::timeout_at(deadline, operation))
+        .await
+}
+
+#[cfg(test)]
+tokio::task_local! {
+    static HOLDER_TICKET_REGISTERED: std::sync::Arc<tokio::sync::Notify>;
+}
+
 impl<'r> AdmissionRetryBudget<'r> {
     fn new(game_session_id: &GameSessionId) -> Self {
         Self {
@@ -1571,10 +1594,7 @@ impl<'r> AdmissionRetryBudget<'r> {
     /// [`COMMAND_HOLDER_WINDOW`], then the command fails closed as before.
     fn for_command(root: &'r DurabilityRoot) -> Self {
         Self {
-            deadline: {
-                let ordinary = tokio::time::Instant::now() + COMMAND_HOLDER_WINDOW;
-                crate::durability::holder_deadline().unwrap_or(ordinary)
-            },
+            deadline: operation_deadline(COMMAND_HOLDER_WINDOW),
             backoff: RECONCILE_BACKOFF,
             retry_holder: true,
             stale_rounds: FRESH_ADMISSION_ROUNDS,
@@ -1587,7 +1607,7 @@ impl<'r> AdmissionRetryBudget<'r> {
     /// Optional cadence work can leave a retained checkpoint for its next turn.
     fn for_optional_read(root: &'r DurabilityRoot) -> Self {
         Self {
-            deadline: tokio::time::Instant::now() + COMMAND_HOLDER_WINDOW,
+            deadline: operation_deadline(COMMAND_HOLDER_WINDOW),
             backoff: RECONCILE_BACKOFF,
             retry_holder: false,
             stale_rounds: 1,
@@ -1675,10 +1695,14 @@ impl<'r> AdmissionRetryBudget<'r> {
         }
         match self.root {
             Some(root) => {
-                let waiter = self.waiter.get_or_init(|| root.holder_waiter());
+                let waiter = self
+                    .waiter
+                    .get_or_init(|| root.holder_waiter_by(self.deadline));
                 if waiter.is_none() && !root.has_holder_waiter() {
                     return false;
                 }
+                #[cfg(test)]
+                let _ = HOLDER_TICKET_REGISTERED.try_with(|registered| registered.notify_one());
                 let earliest = now + HOLDER_RETRY_FLOOR;
                 let latest = (now + self.backoff).min(self.deadline);
                 if !root.wait_holder_turn(earliest, latest).await {
@@ -1746,10 +1770,14 @@ impl<'r> AdmissionRetryBudget<'r> {
                     error @ (crate::durability::DurabilityError::RootUnavailable
                     | crate::durability::DurabilityError::RootPassDeadlineExceeded),
                 ) => {
-                    if !self
-                        .retries_unavailable(AdmissionRefusal::Unavailable)
-                        .await
-                    {
+                    let retry =
+                        if matches!(error, crate::durability::DurabilityError::RootUnavailable) {
+                            self.retries_unavailable(AdmissionRefusal::Unavailable)
+                                .await
+                        } else {
+                            self.retries_changed_snapshot().await
+                        };
+                    if !retry {
                         return Err(error);
                     }
                     first_error.get_or_insert(error);
