@@ -1,6 +1,7 @@
 """Tests for convert_spawns.py: the canonical spawn family is the pinned CrystalServer file minus
 the held groups (SPAWN-ADMIT-1)."""
 
+import hashlib
 import json
 import sys
 import tempfile
@@ -30,9 +31,9 @@ class ConvertSpawnsTest(unittest.TestCase):
         # Includes Crystal 201189f8 Koshei from world-monster.xml:155927–155929.
         weighted = json.loads(self.files[cs.WEIGHTED_SHARD])["records"]
         ordinary = [record for record in self.records if record not in weighted]
-        self.assertEqual(len(ordinary), 55085)
+        self.assertEqual(len(ordinary), 55109)
         self.assertEqual(
-            sum(len(r["declaration"]["points"]) for r in ordinary), 88487
+            sum(len(r["declaration"]["points"]) for r in ordinary), 88808
         )
         self.assertEqual(self.index["record_count"], len(self.records))
         self.assertEqual(
@@ -100,11 +101,15 @@ class ConvertSpawnsTest(unittest.TestCase):
         )
         self.assertEqual(self.index["coordinate_frame"], "global-target-2026-09-27")
 
-    def test_held_groups_are_absent(self):
+    def test_only_audited_fixed_groups_are_released(self):
         self.assertEqual(len(self.held), 25)
         self.assertEqual(sum(h["point_count"] for h in self.held), 417)
+        released = json.loads(self.files[cs.HELD_FIXED_SHARD])["records"]
+        released_keys = {r["declaration"]["identity"]["key"] for r in released}
+        self.assertEqual(len(released_keys), 24)
+        self.assertEqual(sum(len(r["declaration"]["points"]) for r in released), 321)
         keys = {r["declaration"]["identity"]["key"] for r in self.records}
-        self.assertFalse(keys & {h["key"] for h in self.held})
+        self.assertEqual(keys & {h["key"] for h in self.held}, released_keys)
 
     def test_weighted_shard_releases_only_audited_alternatives(self):
         weighted = json.loads(self.files[cs.WEIGHTED_SHARD])["records"]
@@ -113,12 +118,19 @@ class ConvertSpawnsTest(unittest.TestCase):
             for group in self.held
             if "SAME_CELL_SELECTION_REQUIRES_OWNING_CONTRACT" in group["reasons"]
         }
+        self.assertEqual(len(weighted), 21)
+        self.assertEqual(sum(len(r["declaration"]["points"]) for r in weighted), 77)
         self.assertEqual({r["declaration"]["identity"]["key"] for r in weighted}, expected.keys())
+        remaining = {
+            group["key"]: group["raw_points"]
+            for group in json.loads(self.files["held-groups.json"])["records"]
+        }
         weighted_cells = set()
         for record in weighted:
             declaration = record["declaration"]
             held = expected[declaration["identity"]["key"]]
             rows = cs.weighted_rows(held["raw_points"])
+            self.assertTrue(all(row not in remaining.get(held["key"], []) for row in rows))
             self.assertEqual(len(declaration["points"]), len(rows))
             centre = held["raw_attributes"]
             choices = Counter()
@@ -146,9 +158,21 @@ class ConvertSpawnsTest(unittest.TestCase):
                 self.assertNotIn((cell["x"], cell["y"], cell["floor"]), weighted_cells)
 
     def test_held_input_is_pinned_and_recorded(self):
-        self.assertEqual(self.index["held_groups"]["sha256"], cs.HELD_SHA256)
-        self.assertEqual(self.index["held_groups"]["group_count"], 25)
-        self.assertEqual(self.index["held_groups"]["point_count"], 417)
+        donor_path = cs.HELD.relative_to(cs.ROOT).as_posix()
+        (donor,) = (
+            source for source in self.index["additional_sources"]
+            if source["path"] == donor_path
+        )
+        self.assertEqual(donor["sha256"], cs.HELD_SHA256)
+        self.assertEqual(donor["record_count"], 25)
+        hold_index = self.index["held_groups"]
+        hold_text = self.files[Path(hold_index["path"]).name]
+        remaining = json.loads(hold_text)["records"]
+        self.assertEqual(hold_index["sha256"], hashlib.sha256(hold_text.encode()).hexdigest())
+        self.assertEqual(hold_index["group_count"], 9)
+        self.assertEqual(hold_index["point_count"], 19)
+        self.assertEqual(len(remaining), 9)
+        self.assertEqual(sum(len(group["raw_points"]) for group in remaining), 19)
 
     def test_canonical_tree_is_the_conversion(self):
         have = {p.name: p.read_text() for p in cs.OUT.glob("*.json")}

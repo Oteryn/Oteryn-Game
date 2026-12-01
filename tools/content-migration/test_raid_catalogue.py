@@ -203,6 +203,7 @@ class RaidCatalogueTest(unittest.TestCase):
         self.assertEqual(spider["amount"], {"min": 10, "max": 10})
         self.assertEqual(widow["creature"], "oteryn:creature.the_old_widow")
         self.assertEqual(widow["area"]["from"], {"x": 32776, "y": 32296, "floor": 7})
+        self.assertEqual(raid["end"], {"kind": "despawn_after", "despawn_after_ms": 86400000})
 
     def test_flower_month_admits_owner_selected_donor_cycle_and_shared_budget(self):
         rows = json.loads(raids.outputs(raids.ROOT, register=False)[raids.CATALOGUE])["records"]

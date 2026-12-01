@@ -479,10 +479,17 @@ def release_held_groups(held_records, review, known, boss_keys, encounter_bound)
             for point in group["raw_points"]
         ]
         counts = Counter(positions)
+        released_weighted = (
+            weighted_rows(group["raw_points"])
+            if "SAME_CELL_SELECTION_REQUIRES_OWNING_CONTRACT" in group["reasons"]
+            else []
+        )
         fixed = ET.Element("monster", attrs)
         held_points, reasons = [], set()
         real_count = 0
         for point, cell in zip(group["raw_points"], positions, strict=True):
+            if point in released_weighted:
+                continue
             if point["name"] == "Knight familiar":
                 reason = "PLAYER_SUMMON"
             elif counts[cell] > 1 or "weight" in point:

@@ -829,6 +829,14 @@ def old_widow_schedule(record: dict) -> None:
         "target_chance_per_day_milli_percent": 20,
         "max_chance_per_check_milli_percent": 800,
     }
+    record["end"] = {
+        "kind": "despawn_after",
+        "despawn_after_ms": 24 * 60 * 60 * 1000,
+    }
+    record["end_source"] = (
+        "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:"
+        "data-otservbr-global/scripts/raids/bosses/the_old_widow.lua:28-36"
+    )
 
 
 def build_records(

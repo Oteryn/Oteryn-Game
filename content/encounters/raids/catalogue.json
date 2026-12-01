@@ -48868,9 +48868,10 @@
       "boss_names": [],
       "compatibility_decision": "Retain Crystal XML events for this firing recipe; reviewed global_broadcast_time_unit_unresolved:oteryn:raid.venore_raids.giant_spider_raid_on_plains_of_havoc",
       "end": {
-        "despawn_after_ms": null,
-        "kind": "until_reset"
+        "despawn_after_ms": 86400000,
+        "kind": "despawn_after"
       },
+      "end_source": "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/scripts/raids/bosses/the_old_widow.lua:28-36",
       "global_observations": [
         {
           "facts": {
