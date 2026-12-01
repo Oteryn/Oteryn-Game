@@ -691,8 +691,9 @@ async fn check_familiar_regression(
         sqlx::query("SET LOCAL session_replication_role=replica").execute(&mut *tx).await?;
         sqlx::query("INSERT INTO game_item_instances(item_instance_id,world_id,definition_family,definition_production_key,definition_revision_ref,quantity,lifecycle,minted_transaction_id) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,'Item','oteryn:item.tibia.i3554','definition-r1',1,1,encode($1,'hex')::uuid)")
             .bind(id(112).as_slice()).bind(id(42).as_slice()).execute(&mut *tx).await?;
-        sqlx::query("INSERT INTO game_character_equipment_slots(character_id,world_id,slot,item_instance_id,placed_transaction_id) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,4,encode($3,'hex')::uuid,encode($3,'hex')::uuid)")
+        let replaced = sqlx::query("UPDATE game_character_equipment_slots SET item_instance_id=encode($3,'hex')::uuid,placed_transaction_id=encode($3,'hex')::uuid WHERE character_id=encode($1,'hex')::uuid AND world_id=encode($2,'hex')::uuid AND slot=4")
             .bind(fence.character_id.as_bytes().as_slice()).bind(id(42).as_slice()).bind(id(112).as_slice()).execute(&mut *tx).await?;
+        assert_eq!(replaced.rows_affected(), 1, "replace the equipped starter boots");
         sqlx::query("INSERT INTO game_item_imbuements(item_instance_id,slot,category,imbuement_key,imbuement_revision,tier,remaining_ms,applying_occurrence_id,applying_transaction_id) VALUES(encode($1,'hex')::uuid,0,9,'oteryn:imbuement.swiftness','r1',3,72000000,game_character_uuid_v7(),game_character_uuid_v7())")
             .bind(id(112).as_slice()).execute(&mut *tx).await?;
         tx.commit().await?;
