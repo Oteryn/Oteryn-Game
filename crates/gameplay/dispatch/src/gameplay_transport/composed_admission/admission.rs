@@ -1,6 +1,7 @@
 use super::super::capabilities::SelectedCapabilities;
 use super::*;
 use crate::gameplay_transport::spell_character_facts::{CastFactsLoad, load_character_cast_facts};
+use oteryn_gameplay_dispatch_composedadm::runtime_admission;
 use oteryn_protocol_oteryn::channel_switch::{SwitchLock, SwitchStatus};
 
 impl ComposedFreshAdmission<'_, '_, '_> {
@@ -732,68 +733,34 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             )
     }
 
-    /// The current assignment still names this node incarnation and matches
-    /// the exact committed assignment this runtime was composed from.
     pub(in crate::gameplay_transport) async fn reserve_precondition(
         &self,
     ) -> Result<(), AdmissionRefusal> {
-        use AdmissionRefusal::{Rejected, Unavailable};
-        let scope = RuntimeScopeRefV1::channel(self.world_id, self.channel_id);
-        let assignment = self
-            .root
-            .read_runtime_scope_assignment(scope)
-            .await
-            .map_err(|_| Unavailable)?
-            .ok_or(Rejected)?;
-        let fact = self.holder.fact();
-        let binding = self.runtime.lock().await.binding();
-        if assignment.state != AssignmentState::Assigned
-            || assignment.holder != Some(fact)
-            || !binding.matches_committed_assignment(
-                self.world_id,
-                self.channel_id,
-                fact.node_id(),
-                fact.registration_revision(),
-                assignment.ownership_generation,
-                assignment.source_revision,
-                &assignment.decision_identity,
-            )
-        {
-            return Err(Rejected);
-        }
-        Ok(())
+        runtime_admission::reserve_precondition(
+            self.root,
+            self.holder,
+            &self.runtime,
+            self.world_id,
+            self.channel_id,
+        )
+        .await
     }
 
-    /// Commit the reserved actor of a fresh admission. S15a: the commit starts Crystal's login
-    /// protection on the owner clock (`protocolgame.cpp:834` sets `lastLoad` on login), so
-    /// monsters skip the new player for `loginProtectionPeriod` (10 s, `config.lua.dist:61`).
     pub(in crate::gameplay_transport) async fn commit_runtime_player(
         &self,
         reservation: PlayerActorReservation,
     ) -> Result<ExactActorRef, AdmissionRefusal> {
-        let now = self.owner_now().get();
-        self.runtime
-            .lock()
+        runtime_admission::commit_runtime_player(&self.runtime, self.owner_now().get(), reservation)
             .await
-            .commit_fresh_session_at(reservation, now)
-            .map_err(|_| AdmissionRefusal::Unavailable)
     }
 
     pub(in crate::gameplay_transport) async fn rollback_runtime_player(
         &self,
         reservation: PlayerActorReservation,
     ) -> Result<(), AdmissionRefusal> {
-        self.runtime
-            .lock()
-            .await
-            .rollback_definitely_uncommitted(reservation)
-            .map_err(|_| AdmissionRefusal::Unavailable)
+        runtime_admission::rollback_runtime_player(&self.runtime, reservation).await
     }
 
-    /// Committed proves the exact current session belongs to this socket.
-    /// Only absent/conflict prove noncommit and allow reservation rollback. A
-    /// committed receipt whose session this socket no longer owns is durable,
-    /// so its reservation is kept. Repeated read failures remain unknown.
     pub(in crate::gameplay_transport) async fn reconcile(
         &self,
         request: &FreshAdmissionCommitRequestV1,
@@ -802,50 +769,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     ) -> ReconciliationDisposition {
         let store = FreshAdmissionStore::from_root(self.root.clone());
         let budget = AdmissionRetryBudget::for_root(&game_session_id, self.root);
-        let mut storage_failures = 0;
-        loop {
-            match store.reconcile(request.operation()).await {
-                Ok(FreshReconciliation::Committed(snapshot)) => {
-                    return if owns_fresh_session(
-                        snapshot.current_session,
-                        game_session_id,
-                        transport,
-                    ) {
-                        ReconciliationDisposition::Committed
-                    } else {
-                        ReconciliationDisposition::DurableNotOwned
-                    };
-                }
-                Ok(FreshReconciliation::Absent) => {
-                    return ReconciliationDisposition::DefinitelyNotCurrent(
-                        AdmissionRefusal::Unavailable,
-                    );
-                }
-                Ok(FreshReconciliation::Conflict) => {
-                    return ReconciliationDisposition::DefinitelyNotCurrent(
-                        AdmissionRefusal::Rejected,
-                    );
-                }
-                // A busy holder has not read the receipt. In particular, a pass that
-                // outlasts the old five-read/800 ms window cannot turn a committed
-                // winner into Unknown (and a silent admission refusal). Wait for the
-                // holder within the same bounded recovery window as fresh entry.
-                Err(crate::durability::DurabilityError::RootUnavailable) => {
-                    if !budget
-                        .retries_unavailable(AdmissionRefusal::Unavailable)
-                        .await
-                    {
-                        return ReconciliationDisposition::Unknown;
-                    }
-                }
-                Err(_) => {
-                    storage_failures += 1;
-                    if storage_failures >= RECONCILE_ATTEMPTS {
-                        return ReconciliationDisposition::Unknown;
-                    }
-                    tokio::time::sleep(RECONCILE_BACKOFF).await;
-                }
-            }
-        }
+        runtime_admission::reconcile(
+            &store,
+            &budget,
+            request,
+            game_session_id,
+            transport,
+            RECONCILE_ATTEMPTS,
+            RECONCILE_BACKOFF,
+        )
+        .await
     }
 }

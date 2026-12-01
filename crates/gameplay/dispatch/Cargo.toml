@@ -17,6 +17,7 @@ qualification-clock = ["oteryn-gameplay-world/qualification-clock"]
 test-support = ["dep:ed25519-dalek", "oteryn-gameplay-encounters/test-support", "oteryn-gameplay-entities/test-support"]
 
 [dependencies]
+oteryn-gameplay-dispatch-composedadm = { version = "=0.1.0", path = "../dispatch-composedadm" }
 oteryn-gameplay-dispatch-attack = { version = "=0.1.0", path = "../dispatch-attack" }
 oteryn-gameplay-dispatch-connection = { version = "=0.1.0", path = "../dispatch-connection" }
 oteryn-gameplay-dispatch-core = { version = "=0.1.0", path = "../dispatch-core" }

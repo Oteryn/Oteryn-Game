@@ -4,6 +4,7 @@ pub mod attack_seam;
 pub mod authority;
 pub mod capabilities;
 pub mod combat_continuity;
+pub mod composedadm_seam;
 pub mod connection;
 pub mod connection_seam;
 pub mod gameplay_drain;

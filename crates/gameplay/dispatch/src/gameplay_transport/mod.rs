@@ -298,11 +298,11 @@ use crate::durability::character_authority::{
     CharacterAuthorityError, ReconciledCharacterAuthority,
 };
 use crate::durability::fresh_admission::{
-    ExpiredLossReleaseV1, FreshAdmissionStore, FreshLossReconciliation, FreshReconciliation,
+    ExpiredLossReleaseV1, FreshAdmissionStore, FreshLossReconciliation,
 };
 use crate::durability::fresh_admission_composition::FreshAdmissionSubject;
 use crate::durability::item_transfer::CurrentCharacterItemFence;
-use crate::durability::runtime_scope_assignment::{AssignmentState, NodeIncarnationProof};
+use crate::durability::runtime_scope_assignment::NodeIncarnationProof;
 use crate::foundation::FoundationProtocolError;
 use crate::foundation::admission_authority_publication::{
     AdmissionAuthorityGuardKeyV1, AdmissionAuthorityGuardStateV1, FreshAdmissionClaimTransitionV1,
@@ -330,6 +330,12 @@ use connection::{
 pub use fresh_evidence::{EvidenceUnavailable, FreshEvidenceSource};
 use kill_reward::{KillRelease, KillReleaseMark, ReleaseEnd};
 use oteryn_foundation::CancellationToken;
+#[cfg(test)]
+use oteryn_gameplay_dispatch_composedadm::achievements::account_achievements_reply;
+use oteryn_gameplay_dispatch_composedadm::{
+    achievements::achievement_watermark,
+    runtime_admission::{ReconciliationDisposition, owns_fresh_session},
+};
 use oteryn_gameplay_dispatch_core::input_gate;
 use oteryn_protocol_oteryn::item_look::ItemLookResult;
 use oteryn_protocol_oteryn::item_view::ItemHandle;
@@ -1238,53 +1244,6 @@ enum UnendedSettle {
     Unknown,
 }
 
-/// Display contract §3.3, §4: the page of `facts`, encoded. A fact under a key the catalogue
-/// lacks is an integrity fault: one operator event through `log` and `ACCOUNT_DATA_INTEGRITY`
-/// (owner decision 2026-09-30). A malformed row or an overflow is a server fault (`REJECTED`, no
-/// rows, no code); a row over its byte bounds fails closed with `PAYLOAD_LIMIT_EXCEEDED`. Nothing
-/// is truncated.
-fn account_achievements_reply(
-    catalogue: &crate::achievement_catalogue::AchievementCatalogue,
-    facts: &[crate::durability::account_achievement::EarnedAchievement],
-    request: &AccountAchievementsRequest,
-    log: &mut dyn FnMut(&str),
-) -> AccountAchievementsReply {
-    use oteryn_protocol_oteryn::account_achievements::{
-        AccountAchievementsError, encode_account_achievements_result,
-    };
-    let result = match catalogue.answer_account_achievements(facts, request, log) {
-        Ok(result) => result,
-        Err(error) => {
-            return error.protocol_error().map_or(
-                AccountAchievementsReply::Rejected,
-                AccountAchievementsReply::Terminal,
-            );
-        }
-    };
-    match encode_account_achievements_result(&result) {
-        Ok(payload) => AccountAchievementsReply::Page(payload),
-        Err(AccountAchievementsError::LimitExceeded) => {
-            AccountAchievementsReply::Terminal(FoundationProtocolError::PayloadLimitExceeded)
-        }
-        Err(AccountAchievementsError::Malformed) => AccountAchievementsReply::Rejected,
-    }
-}
-
-/// ACHIEVEMENT-0 §5: the watermark of the account's facts (the display contract's `fact_count`
-/// and `total_points`); `None` for a key the catalogue lacks.
-fn achievement_watermark(
-    catalogue: &crate::achievement_catalogue::AchievementCatalogue,
-    facts: &[crate::durability::account_achievement::EarnedAchievement],
-) -> Option<oteryn_protocol_oteryn::achievement_notices::AchievementWatermark> {
-    let page = catalogue.account_achievements_page(facts, 0).ok()?;
-    Some(
-        oteryn_protocol_oteryn::achievement_notices::AchievementWatermark {
-            fact_count: page.fact_count,
-            total_points: page.total_points,
-        },
-    )
-}
-
 /// ACH-NOTIFY-1: the earned delta of a committed `Granted` grant, its name from the catalogue
 /// and its watermark from the fact keys read in the granting transaction.
 fn achievement_earned(
@@ -1811,16 +1770,6 @@ fn fresh_grant_refusal(error: Fnd04ConsumerError) -> AdmissionRefusal {
     })
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum ReconciliationDisposition {
-    Committed,
-    /// Proven noncommit: the reservation may be rolled back.
-    DefinitelyNotCurrent(AdmissionRefusal),
-    /// Committed, but this socket no longer owns the session.
-    DurableNotOwned,
-    Unknown,
-}
-
 /// The values a first-entry write expects; each is compared with a current read.
 #[derive(Clone, Copy)]
 struct FirstEntryExpectation<'a> {
@@ -1894,21 +1843,6 @@ pub(super) fn item_fence_of<T: Copy + Eq>(
 
 /// The reconciled current session is still the untouched fresh admission bound
 /// to this transport: active, at its admitted generation, never lost or replaced.
-fn owns_fresh_session<T: Copy + Eq>(
-    current: GameSessionAuthoritySnapshot<T>,
-    game_session_id: GameSessionId,
-    transport: T,
-) -> bool {
-    let commit = current.commit();
-    commit.game_session_id() == game_session_id
-        && commit.initial_transport() == transport
-        && current.current_game_session_id() == game_session_id
-        && current.session_state() == GameSessionState::Active
-        && current.current_connection_generation() == commit.connection_generation()
-        && current.current_transport() == Some(transport)
-        && current.current_control_loss_epoch().is_none()
-}
-
 /// Captures the flow's prepared request; the durable commit is the composed
 /// owner-revalidating route, never this port.
 struct PreparedRequest(Option<FreshAdmissionCommitRequestV1>);

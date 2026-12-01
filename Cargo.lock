@@ -5222,6 +5222,7 @@ dependencies = [
  "oteryn-gameplay-combat-rules",
  "oteryn-gameplay-content",
  "oteryn-gameplay-dispatch-attack",
+ "oteryn-gameplay-dispatch-composedadm",
  "oteryn-gameplay-dispatch-connection",
  "oteryn-gameplay-dispatch-core",
  "oteryn-gameplay-dispatch-monsterprof",
@@ -5287,6 +5288,24 @@ dependencies = [
  "oteryn-gameplay-world",
  "oteryn-protocol-oteryn",
  "oteryn-simulation-determinism",
+]
+
+[[package]]
+name = "oteryn-gameplay-dispatch-composedadm"
+version = "0.1.0"
+dependencies = [
+ "oteryn-error-codes",
+ "oteryn-gameplay-combat",
+ "oteryn-gameplay-content",
+ "oteryn-gameplay-dispatch-core",
+ "oteryn-gameplay-durability",
+ "oteryn-gameplay-entities",
+ "oteryn-gameplay-items",
+ "oteryn-gameplay-progression",
+ "oteryn-gameplay-social",
+ "oteryn-gameplay-world",
+ "oteryn-protocol-oteryn",
+ "tokio",
 ]
 
 [[package]]
