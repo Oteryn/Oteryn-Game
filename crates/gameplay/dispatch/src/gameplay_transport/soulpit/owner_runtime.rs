@@ -106,8 +106,7 @@ struct VisibleSurvivor {
 
 fn durable(error: crate::durability::soulpit::SoulpitWriteError) -> SoulpitRuntimeError {
     match error {
-        crate::durability::soulpit::SoulpitWriteError::Unavailable(_)
-        | crate::durability::soulpit::SoulpitWriteError::StaleState => {
+        crate::durability::soulpit::SoulpitWriteError::StaleState => {
             SoulpitRuntimeError::AdapterUnavailable
         }
         error => SoulpitRuntimeError::Durable(error),
@@ -152,7 +151,7 @@ impl Owner<'_, '_, '_, '_> {
             let (current, now) = store
                 .current_session_at(member.session)
                 .await
-                .map_err(|_| SoulpitRuntimeError::AdapterUnavailable)?;
+                .map_err(|error| durable(error.into()).at("current_session_at"))?;
             let lease = current.current_character_lease();
             if current.current_game_session_id() != member.session
                 || lease.character_id().as_bytes() != member.character.as_bytes()
@@ -165,7 +164,10 @@ impl Owner<'_, '_, '_, '_> {
             if current.current_runtime_scope() != self.binding.scope
                 || current.current_scope_generation() != self.binding.generation
             {
-                return Err(SoulpitRuntimeError::InvalidScope);
+                return Err(SoulpitRuntimeError::OwnerMismatch {
+                    actual_generation: current.current_scope_generation().get(),
+                }
+                .at("current_session_at"));
             }
             let runtime = self
                 .admission
@@ -367,8 +369,8 @@ impl<'a, 'o, 'f, 's> ActivityHandoffOwnerRuntime for Owner<'a, 'o, 'f, 's> {
                     self.binding.generation,
                 )
                 .await
-                .map_err(durable)?
-                .ok_or(SoulpitRuntimeError::InvalidState)?;
+                .map_err(|error| durable(error).at("read_soulpit_encounter"))?
+                .ok_or_else(|| SoulpitRuntimeError::FenceNotVisible.at("read_soulpit_encounter"))?;
             self.species = Some(stored.species.clone());
             Ok(stored)
         })
@@ -380,9 +382,9 @@ impl<'a, 'o, 'f, 's> ActivityHandoffOwnerRuntime for Owner<'a, 'o, 'f, 's> {
         Box::pin(async move {
             let _permit = self
                 .admission
-                .spell_lane_permit()
+                .try_spell_lane_permit()
                 .await
-                .ok_or(SoulpitRuntimeError::AdapterUnavailable)?;
+                .map_err(|error| durable(error.into()).at("try_spell_lane_permit"))?;
             self.refresh_survivors().await?;
             let current = self.survivors()?;
             if request.survivors.iter().any(|expected| {
@@ -406,7 +408,14 @@ impl<'a, 'o, 'f, 's> ActivityHandoffOwnerRuntime for Owner<'a, 'o, 'f, 's> {
                 member.expected_character_revision = slot
                     .cursor(self.admission.root, self.admission.character)
                     .await
-                    .map_err(|_| SoulpitRuntimeError::AdapterUnavailable)?;
+                    .map_err(|error| {
+                        use crate::durability::character_authority::CharacterAuthorityError;
+                        match error {
+                            CharacterAuthorityError::Unavailable(error) => durable(error.into()),
+                            _ => SoulpitRuntimeError::InvalidState,
+                        }
+                        .at("revision_cursor")
+                    })?;
                 slots.push(slot);
             }
             let species = self
@@ -423,7 +432,7 @@ impl<'a, 'o, 'f, 's> ActivityHandoffOwnerRuntime for Owner<'a, 'o, 'f, 's> {
                 slot.observe_endgame_progression();
             }
             drop(slots);
-            outcome.map_err(durable)
+            outcome.map_err(|error| durable(error).at("commit_soulpit_progress"))
         })
     }
     fn register_creatures(
@@ -474,7 +483,9 @@ impl<'a, 'o, 'f, 's> ActivityHandoffOwnerRuntime for Owner<'a, 'o, 'f, 's> {
             self.admission
                 .settle_soulpit_boss_rewards(&reward)
                 .await
-                .map_err(|_| SoulpitRuntimeError::AdapterUnavailable)
+                .map_err(|_| {
+                    SoulpitRuntimeError::AdapterUnavailable.at("settle_soulpit_boss_rewards")
+                })
         })
     }
     fn return_participants(
@@ -496,13 +507,15 @@ async fn return_members<'a, 'f, 's>(
         let result = admission
             .return_due_activity(admitted, ActivityReturnReason::SoulpitTerminal)
             .await
-            .map_err(|_| SoulpitRuntimeError::AdapterUnavailable)?;
+            .map_err(|_| SoulpitRuntimeError::AdapterUnavailable.at("return_due_activity"))?;
         match result {
-            NativeActivityOutcome::Committed(commit) => admission
-                .publish_activity_commit(&commit)
-                .map_err(|_| SoulpitRuntimeError::AdapterUnavailable)?,
+            NativeActivityOutcome::Committed(commit) => {
+                admission.publish_activity_commit(&commit).map_err(|_| {
+                    SoulpitRuntimeError::AdapterUnavailable.at("publish_activity_commit")
+                })?
+            }
             NativeActivityOutcome::Refused(_) => {
-                return Err(SoulpitRuntimeError::AdapterUnavailable);
+                return Err(SoulpitRuntimeError::AdapterUnavailable.at("return_due_activity"));
             }
         }
     }
@@ -528,7 +541,10 @@ pub(super) async fn drive_registered<'a, 'f, 's>(
     };
     let mut stored = owner.read_encounter().await?;
     if !stored.encounter.snapshot().phase.is_terminal() {
-        owner.refresh_survivors().await?;
+        owner
+            .refresh_survivors()
+            .await
+            .map_err(|error| error.at("refresh_survivors"))?;
         let survivors = owner.survivors()?;
         let alive: Vec<_> = members
             .iter()
@@ -593,15 +609,15 @@ pub(super) async fn cleanup_terminal<'a, 'f, 's>(
             generation,
         )
         .await
-        .map_err(durable)?
+        .map_err(|error| durable(error).at("read_soulpit_terminal_cleanup"))?
     else {
         return Ok(());
     };
     let view = admission.runtime_view(registered);
     let _permit = view
-        .spell_lane_permit()
+        .try_spell_lane_permit()
         .await
-        .ok_or(SoulpitRuntimeError::AdapterUnavailable)?;
+        .map_err(|error| durable(error.into()).at("try_spell_lane_permit"))?;
     {
         let mut runtime = registered.runtime.lock().await;
         runtime.owner_fence()?;
@@ -619,7 +635,7 @@ pub(super) async fn cleanup_terminal<'a, 'f, 's>(
     }
     view.reset_soulpit_obelisk()
         .await
-        .map_err(|_| SoulpitRuntimeError::AdapterUnavailable)
+        .map_err(|_| SoulpitRuntimeError::AdapterUnavailable.at("reset_soulpit_obelisk"))
 }
 
 pub(super) async fn leave_registered<'a, 'f, 's>(

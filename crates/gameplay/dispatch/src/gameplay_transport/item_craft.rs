@@ -226,7 +226,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return disposition(UseDisposition::Rejected);
         };
         let retry = AdmissionRetryBudget::for_command(self.root);
-        let weights = NativeItemWeights(native).with_wheel(self.premium_coordinator);
+        let weights = NativeItemWeights(native).for_admission(self);
         let mut request = ItemCraftRequest {
             command: CommandRef::new(command.game_session_id, id),
             source: [0; 16],

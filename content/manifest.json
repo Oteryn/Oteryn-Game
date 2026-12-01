@@ -948,10 +948,10 @@
             "dependencies": "tools/content-schema/spell-authoring/spell-dependencies.schema.json",
             "manifest": "tools/content-schema/monster-authoring/monster-import-readiness.schema.json"
           },
-          "sha256": "a96f7f6f16aad8610e2a88018dfd719c06aa4fe0368b3d41468bc81927878fbe",
+          "sha256": "a450294153bf5ea6bd401ae513b9b5bd27a13df51b08372fa9855e2e8ab7411e",
           "source_selection": {
             "path": "content/abilities/definitions/player-spell-selection.json",
-            "sha256": "0bf37a06091488df8a43ac6b6e534b522062cc4c5616cfa95eeee63c28348310"
+            "sha256": "5b45f76fe3007aada9c668fc44e981d14b570877d80aaef899e0fe4c75c7784b"
           }
         },
         {
@@ -1002,7 +1002,7 @@
             "kind": "rust_serde",
             "path": "apps/game-server/src/content/native_gameplay.rs#CreatureProfilesDocument"
           },
-          "sha256": "69a3fa79acf5546a6e2c75e0bb1ea8c12e77492eba1fe1f17382cf558958ac89"
+          "sha256": "587bebfa04306ec2db136a78c94805be86cd9150c92eeca609c61d31ce7bb416"
         },
         {
           "creates_canonical_identities": false,
@@ -1066,7 +1066,7 @@
             "collection": "tools/content-schema/spell-authoring/spell-family-import.schema.json",
             "records": "tools/content-schema/spell-authoring/spell-dependencies.schema.json#/properties/formulas/items"
           },
-          "sha256": "ea92b23b1fef1d6a2083bf565280bd5fd989b124bff1b9e9d80fd5af662916ea"
+          "sha256": "1a66f76964c6aed9bfb27f515774bd56c83e4439403c34b24aff32b2283c5c0f"
         }
       ],
       "Item": [
@@ -1081,7 +1081,7 @@
             "kind": "rust_serde",
             "path": "apps/game-server/src/content/native_gameplay.rs#ItemProfilesDocument"
           },
-          "sha256": "29c6f2f3a89a0d167e958d345e82f124f32f24d7a03d3a57a48edbb38c9e06a0"
+          "sha256": "4413eef458ea0dac4484a7f194e40fbb0701c861bda402c0b724ca3f1013b805"
         },
         {
           "creates_canonical_identities": false,

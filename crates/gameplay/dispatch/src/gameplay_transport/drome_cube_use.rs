@@ -175,7 +175,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         else {
             return if pending.is_some() { Err(()) } else { Ok(None) };
         };
-        let content = NativeItemWeights(native);
+        let content = NativeItemWeights(native).with_suspended_imbuements(self, None);
         if let Some(pending) = pending.as_ref()
             && pending.request.command_id == command.command_id
         {
@@ -423,7 +423,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         actor: ExactActorRef,
         command: UseCommand,
         request: &ItemUseRequest,
-        content: &NativeItemWeights<'_>,
+        content: &dyn ItemLoopContent,
         budget: &AdmissionRetryBudget<'_>,
     ) -> Result<UseDisposition, ()> {
         let fence = command.item_fence.ok_or(())?;

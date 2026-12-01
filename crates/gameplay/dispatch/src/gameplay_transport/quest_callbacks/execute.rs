@@ -1,6 +1,7 @@
 //! Durable callback commit followed by its prepared map effects.
 use super::*;
 use crate::durability::character_revision_sequencer::RevisionSlot;
+use crate::gameplay_transport::paced_movement::special_movement::ghost_swimming_blocked;
 use crate::map::facts::QuestCallbackProjection;
 
 fn nest_creature(draw: u8) -> Option<&'static str> {
@@ -1025,6 +1026,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 return UseDisposition::Rejected;
             };
             let prepare = |to| {
+                if ghost_swimming_blocked(runtime, map, actor, local(to)) {
+                    return None;
+                }
                 crate::map::floor::prepare_scripted_quest_teleport_facing(
                     runtime,
                     self.movement_cells(),
@@ -1207,6 +1211,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
         } else {
             match destination {
+                Some(to) if ghost_swimming_blocked(runtime, map, actor, local(to)) => {
+                    return UseDisposition::NotPossible;
+                }
                 Some(to) => match crate::map::floor::prepare_scripted_quest_teleport_facing(
                     runtime,
                     self.movement_cells(),
@@ -1832,7 +1839,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .and_then(|g| g.native_gameplay())
                 .map(|native| {
                     crate::gameplay_transport::item_ref_admission::NativeItemWeights(native)
-                        .with_wheel(self.premium_coordinator)
+                        .for_admission(self)
                 });
             let condition_proof = if callback.effects.requires_item_disguise.is_some() {
                 let Some(native) = self.active_generation.and_then(|g| g.native_gameplay()) else {

@@ -264,6 +264,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         self.refresh_marked_titles(actor, game_session_id).await;
         self.load_wheel_gift(actor, game_session_id).await;
         self.refresh_wheel_vitals(actor, game_session_id).await;
+        // Spell-capable sessions can omit the combat-state domain and its faster cadence.
+        let _ = self.actor_combat_state(actor, game_session_id, true).await;
+        #[cfg(test)]
+        self.states.test_vitals_momentum_checked.notify_one();
         if self
             .active_generation
             .and_then(|active| active.native_gameplay())
@@ -356,7 +360,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
         };
         let _ = self
-            .save_spell_training(actor, game_session_id, false)
+            .save_periodic_spell_training(actor, game_session_id)
             .await;
         let cleanup_access = self.refresh_spell_access(actor, game_session_id).await;
         let _ = self

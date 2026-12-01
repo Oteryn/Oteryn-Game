@@ -248,3 +248,60 @@ fn returner_reward_notification_never_infers_entitlement_from_daily_streak() {
     });
     assert!(panel.claim(100).is_none());
 }
+
+#[test]
+fn remote_collection_waits_for_server_token_balance() {
+    let wall = daily_reward::DailyRewardWall {
+        lane_day: 8,
+        streak: 9,
+        jokers: 2,
+        claimed: false,
+        claim_enabled: false,
+    };
+    let mut panel = DailyRewardPanel {
+        selected: true,
+        access_selected: true,
+        wall: Some(wall),
+        access: Some(daily_reward::DailyRewardAccess {
+            remote_eligible: true,
+            instant_access_tokens: 2,
+        }),
+        ..Default::default()
+    };
+    assert_eq!(
+        request(&mut panel, Intent::RemoteClaim),
+        Some(DailyRewardCommand::RemoteClaim)
+    );
+    assert!(apply_result(
+        &mut panel,
+        &DailyRewardResponse {
+            status: CommandStatus::Accepted,
+            reply: Some(DailyRewardReply::RemoteResult(
+                daily_reward::DailyRewardResult {
+                    disposition: 1,
+                    transaction_id: Some([5; 16]),
+                }
+            )),
+        },
+    ));
+    assert_eq!(panel.access, None);
+
+    let confirmed = daily_reward::DailyRewardAccess {
+        remote_eligible: false,
+        instant_access_tokens: 4,
+    };
+    assert!(apply_result(
+        &mut panel,
+        &DailyRewardResponse {
+            status: CommandStatus::Accepted,
+            reply: Some(DailyRewardReply::RemoteWall(
+                daily_reward::DailyRewardWall {
+                    claimed: true,
+                    ..wall
+                },
+                confirmed,
+            )),
+        },
+    ));
+    assert_eq!(panel.access, Some(confirmed));
+}

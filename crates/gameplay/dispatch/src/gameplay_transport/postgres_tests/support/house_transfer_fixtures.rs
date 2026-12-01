@@ -600,6 +600,10 @@ fn transfer_bundle(
             tile.house = 3437;
             tile.items.last_mut().ok_or("door")?.attrs.door = Some(42);
         }
+        if tile.x == 7 {
+            tile.house = 3437;
+            tile.items.truncate(1);
+        }
         tile.x += 32303;
         tile.y += 32804;
     }

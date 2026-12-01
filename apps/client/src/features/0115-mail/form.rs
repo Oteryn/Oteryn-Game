@@ -82,10 +82,7 @@ const FORMS: &[FeatureForm] = &[
     ),
     entry(crate::play::feature_0086_house_transfer::view::form, None),
     entry(crate::play::feature_0097_character_info::view::form, None),
-    entry(
-        crate::play::feature_0097_character_info::view::titles_form,
-        None,
-    ),
+    FeatureForm::CHARACTER_TITLES,
     entry(crate::play::feature_0099_guildhall::view::form, None),
     entry(crate::play::feature_0103_guild_war::view::form, None),
     entry(
@@ -136,6 +133,15 @@ const FORMS: &[FeatureForm] = &[
         None,
     ),
     entry(
+        crate::play::feature_0276_condition_status::protocol::form,
+        Some(crate::play::feature_0276_condition_status::protocol::tick),
+    ),
+    entry(crate::play::feature_0277_rest_status::protocol::form, None),
+    entry(
+        crate::play::feature_0278_battle_instinct_status::protocol::form,
+        None,
+    ),
+    entry(
         crate::play::feature_0280_party_effects::protocol::form,
         None,
     ),
@@ -144,6 +150,10 @@ const FORMS: &[FeatureForm] = &[
     entry(
         crate::play::feature_0381_potion_durations::protocol::form,
         None,
+    ),
+    entry(
+        crate::play::feature_0384_mechanics_status::protocol::form,
+        Some(crate::play::feature_0384_mechanics_status::protocol::tick),
     ),
     entry(
         crate::play::feature_0445_house_furniture_rotation::view::form,
@@ -156,6 +166,9 @@ const FORMS: &[FeatureForm] = &[
 ];
 
 impl FeatureForm {
+    pub(crate) const CHARACTER_TITLES: Self =
+        entry(crate::play::feature_0097_character_info::view::titles_form, None);
+
     /// Every form the generic window presents.
     #[must_use]
     pub fn all() -> &'static [FeatureForm] {
@@ -199,13 +212,22 @@ impl PlayLink {
 
     /// Submits one button with the field values; refused while the form waits for the server.
     pub fn feature_form_submit(&self, form: FeatureForm, action: usize, values: Vec<String>) {
+        self.submit_form(form, action, values, false);
+    }
+
+    #[cfg(bevy_shell)]
+    pub(crate) fn embedded_titles_submit(&self, action: usize, values: Vec<String>) {
+        self.submit_form(FeatureForm::CHARACTER_TITLES, action, values, true);
+    }
+
+    fn submit_form(&self, form: FeatureForm, action: usize, values: Vec<String>, embedded: bool) {
         let built = (form.build)(self);
         if action >= built.buttons.len() {
             return;
         }
         let mut mailbox = lock(&self.mailbox);
         let (open, pending, _, _) = (built.snapshot)(&mailbox);
-        if !open || pending {
+        if pending || (!open && !embedded) {
             return;
         }
         (built.submit)(&mut mailbox, &self.commands, action, values);

@@ -146,7 +146,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 self.character,
                 self.holder,
                 fence,
-                &super::item_ref_admission::NativeItemWeights(content).with_wheel(self.premium_coordinator),
+                &super::item_ref_admission::NativeItemWeights(content).for_admission(self),
                 QuickLootCommand {
                     command: CommandRef::new(
                         command.game_session_id,

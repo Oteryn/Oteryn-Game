@@ -274,18 +274,32 @@ impl ItemWeightLookup for NativeItemWeights<'_> {
 
 /// Inbox custody admits the pinned immovable Hireling lamp without widening
 /// ordinary carried-item admission. Existing carried definitions keep their facts.
-pub(super) struct NativeInboxItemWeights<'a>(
-    pub(super) &'a NativeGameplayState,
-    pub(super) Option<&'a super::spell_premium_coordinator::SpellPremiumCoordinator>,
-);
+pub(super) struct NativeInboxItemWeights<'a> {
+    native: &'a NativeGameplayState,
+    premium: Option<&'a super::spell_premium_coordinator::SpellPremiumCoordinator>,
+    suspended_imbuements: Vec<String>,
+}
+
+impl<'a> NativeInboxItemWeights<'a> {
+    pub(super) fn new(
+        native: &'a NativeGameplayState,
+        owner: &ComposedFreshAdmission<'a, '_, '_>,
+    ) -> Self {
+        Self {
+            native,
+            premium: owner.premium_coordinator,
+            suspended_imbuements: owner.states.timed_items.suspended_imbuements(),
+        }
+    }
+}
 
 impl ItemWeightLookup for NativeInboxItemWeights<'_> {
     fn generation_digest(&self) -> [u8; 32] {
-        self.0.source_digest()
+        self.native.source_digest()
     }
 
     fn weight_of(&self, definition: &TypedDefinitionRef) -> Result<u32, ItemWeightRefused> {
-        let facts = generation_inbox_item_facts(self.0, definition)
+        let facts = generation_inbox_item_facts(self.native, definition)
             .map_err(|_| ItemWeightRefused::DefinitionMismatch)?;
         if facts.stack == ItemStackClass::Unknown {
             return Err(ItemWeightRefused::DefinitionMismatch);
@@ -293,8 +307,12 @@ impl ItemWeightLookup for NativeInboxItemWeights<'_> {
         facts.weight.ok_or(ItemWeightRefused::Unknown)
     }
 
+    fn imbuement_suspended(&self, occurrence: &str) -> bool {
+        self.suspended_imbuements.iter().any(|id| id == occurrence)
+    }
+
     fn wheel_premium_current(&self, account: [u8; 16]) -> bool {
-        self.1
+        self.premium
             .is_some_and(|owner| owner.view(account).premium_gate().premium_current())
     }
 }
@@ -334,13 +352,6 @@ pub(super) async fn take_corpse_entry(
 ) -> Result<ItemTransferOutcome, GroundPickupError> {
     use crate::interaction_chest_use::entry_chest;
     let rejected = || GroundPickupError::Transfer(ItemTransferError::AuthorityRejected);
-    // Lock order (SPELL-LOCK-2 §1.2): the lane before any Channel guard; the TRANSFER is a
-    // key-33 writer. `None` is retryable with no side effect while the lane is fenced.
-    let Some(permit) = admission.spell_lane_permit().await else {
-        return Err(GroundPickupError::Transfer(ItemTransferError::Unavailable(
-            crate::durability::DurabilityError::Unavailable,
-        )));
-    };
     if !admission
         .states
         .player_trades
@@ -348,7 +359,7 @@ pub(super) async fn take_corpse_entry(
     {
         return Err(rejected());
     }
-    let (corpse, entry_id, native) = {
+    let (corpse_id, entry_id, native) = {
         let runtime = admission.runtime.lock().await;
         let dead = admission.states.spell_states.lock().await.is_dead(actor);
         let (corpse, entry_id) = corpse_for_take(&runtime, dead, corpse, entry)?;
@@ -364,7 +375,7 @@ pub(super) async fn take_corpse_entry(
         .map_err(|_| GroundPickupError::Transfer(ItemTransferError::InvalidInput))?;
     let contents = admission
         .root
-        .read_corpse_contents(admission.character, corpse)
+        .read_corpse_contents(admission.character, corpse_id)
         .await?
         .ok_or(GroundPickupError::SourceMismatch)?;
     let source = contents
@@ -384,12 +395,59 @@ pub(super) async fn take_corpse_entry(
         ),
         None => None,
     };
+    // Lock order (SPELL-LOCK-2 §1.2): the lane before any Channel guard; the TRANSFER is a
+    // key-33 writer. `None` is retryable with no side effect while the lane is fenced.
+    let Some(permit) = admission.spell_lane_permit().await else {
+        return Err(GroundPickupError::Transfer(ItemTransferError::Unavailable(
+            crate::durability::DurabilityError::Unavailable,
+        )));
+    };
+    // The backpack wait holds no spell lane. Re-prove the original handle and
+    // content under the original owner order before freezing the transfer.
+    {
+        let mut runtime = admission.runtime.lock().await;
+        let dead = admission.states.spell_states.lock().await.is_dead(actor);
+        if corpse_for_take(&runtime, dead, corpse, entry)? != (corpse_id, entry_id)
+            || pinned_index(&runtime, admission.active_generation).is_none()
+            || !admission
+                .states
+                .player_trades
+                .physical(command.game_session_id, None)
+        {
+            return Err(rejected());
+        }
+        let ItemKey::Entity(identity) = corpse else {
+            return Err(rejected());
+        };
+        let target = runtime
+            .bound_corpse(identity)
+            .ok_or_else(rejected)?
+            .position;
+        let own = runtime
+            .borrow_movement_position()
+            .read(actor)
+            .map_err(|_| rejected())?
+            .position();
+        if !super::item_view::corpse_open::within_reach(
+            ActorPosition {
+                x: own.x,
+                y: own.y,
+                floor: own.floor,
+            },
+            ActorPosition {
+                x: target.x,
+                y: target.y,
+                floor: target.floor,
+            },
+        ) {
+            return Err(GroundPickupError::SourceMismatch);
+        }
+    }
+    let weights = NativeItemWeights(native).for_pickup(admission, fence.game_session_id);
     let request = ItemTransferRequest {
         command: crate::foundation::CommandRef::new(command.game_session_id, command_id),
         source_item_instance_id: entry_id,
-        weight_generation_digest: NativeItemWeights(native)
-            .with_wheel(admission.premium_coordinator)
-            .generation_digest(),
+        weight_generation_digest: weights.generation_digest(),
         destination: ItemTransferDestination::MainBackpack,
         item,
         backpack,
@@ -404,7 +462,7 @@ pub(super) async fn take_corpse_entry(
             admission.holder,
             fence,
             request,
-            &NativeItemWeights(native).with_wheel(admission.premium_coordinator),
+            &weights,
         )
         .await?;
     Ok(admission
@@ -415,7 +473,7 @@ pub(super) async fn take_corpse_entry(
             admission.holder,
             fence,
             &mut candidate,
-            &NativeItemWeights(native).with_wheel(admission.premium_coordinator),
+            &weights,
         )
         .await?)
 }

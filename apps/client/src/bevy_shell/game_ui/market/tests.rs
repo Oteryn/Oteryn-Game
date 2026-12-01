@@ -42,6 +42,11 @@ fn catalogue() -> wire::Reply {
 }
 type Fixture = (App, CommandsReceiver, Outbox, Entity);
 fn app() -> Result<Fixture, Box<dyn std::error::Error>> {
+    app_with_catalogue(&catalogue())
+}
+fn app_with_catalogue(
+    initial_catalogue: &wire::Reply,
+) -> Result<Fixture, Box<dyn std::error::Error>> {
     let (link, mut commands, outbox) = play_channel();
     outbox.bevy_market_initialize(true);
     link.market_set_open(true);
@@ -50,7 +55,7 @@ fn app() -> Result<Fixture, Box<dyn std::error::Error>> {
         page: 0
     }));
     let command = feature(&mut commands)?;
-    outbox.bevy_market_reply(&command, &result(&catalogue())?);
+    outbox.bevy_market_reply(&command, &result(initial_catalogue)?);
     let mut host = HostOwner::new(None)?;
     host.play = Some(crate::bevy_shell::owner::ActivePlay {
         view: PlayView::new(TileCoord::new(100, 100), 7, &[])?,

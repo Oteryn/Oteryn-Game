@@ -156,7 +156,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
             UseReceipt::Craft => {
                 let native = self.active_generation?.native_gameplay()?;
-                let weights = NativeItemWeights(native).with_wheel(self.premium_coordinator);
+                let weights = NativeItemWeights(native).for_admission(self);
                 self.root
                     .craft_item(
                         &permit,

@@ -29,7 +29,9 @@ mod drain;
 mod equipped_offence;
 #[path = "attack/house_transfer.rs"]
 mod house_transfer;
+pub(super) mod momentum;
 mod monk_shrines;
+mod perfect_shot;
 pub(super) mod player_block;
 pub(in crate::gameplay_transport) mod ranged;
 mod shared_experience;
@@ -232,6 +234,7 @@ struct ActorAttack {
     shared_experience_activity: Option<SharedExperienceActivity>,
     /// SHIELD-DEFENCE-1: the player's block budget, created at the first creature hit.
     defence_blocks: Option<BlockBudget>,
+    momentum_tick_us: Option<u64>,
 }
 
 impl ActorAttack {
@@ -618,6 +621,7 @@ impl ChannelAttackStates {
                     weapon_epoch: 0,
                     shared_experience_activity: None,
                     defence_blocks: None,
+                    momentum_tick_us: None,
                 });
                 self.entries.len() - 1
             }
@@ -894,6 +898,17 @@ impl ChannelAttackStates {
 
     /// A creature hit `actor`: the in-fight deadline runs from `now`.
     pub fn record_hit_taken(
+        &mut self,
+        runtime: &ChannelRuntimeV1,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        now: SemanticTimeMicros,
+    ) {
+        self.record_in_fight(runtime, actor, session, now);
+    }
+
+    /// Start or extend the existing fight window at the committed action time.
+    pub(super) fn record_in_fight(
         &mut self,
         runtime: &ChannelRuntimeV1,
         actor: ExactActorRef,
@@ -1462,7 +1477,7 @@ mod tests;
 
 #[cfg(test)]
 #[path = "attack_gate_tests.rs"]
-mod gate_tests;
+pub(super) mod gate_tests;
 
 /// SPELL-TARGET-1: a held target inside the spell range but outside the reference window is
 /// out of sight (`TargetIllegal` in ordinary combat).

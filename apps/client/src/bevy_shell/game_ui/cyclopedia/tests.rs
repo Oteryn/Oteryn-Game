@@ -115,6 +115,103 @@ fn cyclopedia_tab_requests_data() -> TestResult {
     }
     Ok(())
 }
+fn parent_of_caption(app: &mut App, caption: &str) -> Option<Entity> {
+    app.world_mut()
+        .query::<(&Text, &ChildOf)>()
+        .iter(app.world())
+        .find_map(|(text, parent)| (text.0 == caption).then_some(parent.parent()))
+}
+
+#[test]
+fn cyclopedia_character_tabs_include_titles() -> TestResult {
+    let (mut app, _, _) = fixture()?;
+    let button = parent_of_caption(&mut app, "Titles").ok_or("Titles tab missing")?;
+    assert!(app.world().get::<Control>(button).is_some());
+    Ok(())
+}
+
+#[test]
+fn cyclopedia_titles_tab_shows_form_and_sends_select_request() -> TestResult {
+    use bevy::text::EditableText;
+    use oteryn_client_runtime::character_info_panel::{
+        CharacterInfoOperation, CharacterTitle, encode_operation,
+    };
+    let (mut app, mut commands, outbox) = fixture_with(super::feature_forms::install)?;
+    outbox.bevy_character_info_selected();
+    command(&mut commands)?;
+    response(&outbox, vec![]);
+    app.update();
+
+    let button = parent_of_caption(&mut app, "Titles").ok_or("Titles tab missing")?;
+    app.world_mut().trigger(Activate { entity: button });
+    app.update();
+    assert!(texts(&mut app).iter().any(|text| text == "Search"));
+    let PlayCommand::Feature(query) = commands.try_recv()? else {
+        return Err("title query missing".into());
+    };
+    assert_eq!((query.capability, query.kind), (97, 113));
+    assert_eq!(query.payload.first(), Some(&0));
+
+    let title = *CharacterTitle::ALL
+        .iter()
+        .min_by_key(|title| title.name())
+        .ok_or("no titles")?;
+    // Self reply with one earned title and no current selection.
+    let mut payload = vec![0; 69];
+    payload.extend([1, title.id(), 0]);
+    outbox.bevy_properties_result(
+        &query,
+        &GatedCommandResult {
+            command_id: 1,
+            status: CommandStatus::Accepted,
+            server_sequence: 1,
+            payload,
+        },
+    );
+    app.update();
+
+    let fields = parent_of_caption(&mut app, "Title row").ok_or("Title row label missing")?;
+    let mut ancestors = std::iter::successors(Some(fields), |entity| {
+        app.world().get::<ChildOf>(*entity).map(ChildOf::parent)
+    });
+    assert!(ancestors.any(|entity| {
+        app.world()
+            .get::<Name>(entity)
+            .is_some_and(|name| name.as_str() == "cyclopedia.page")
+    }));
+    assert!(
+        texts(&mut app)
+            .iter()
+            .any(|text| text.contains(&format!("\n1. {} — Earned", title.name())))
+    );
+    let row = app
+        .world()
+        .get::<Children>(fields)
+        .ok_or("form fields missing")?
+        .iter()
+        .filter(|entity| app.world().get::<EditableText>(*entity).is_some())
+        .nth(2)
+        .ok_or("title row field missing")?;
+    *app.world_mut()
+        .get_mut::<EditableText>(row)
+        .ok_or("title row field missing")? = EditableText::new("1");
+
+    let use_selected = parent_of_caption(&mut app, "Use selected").ok_or("Use selected missing")?;
+    app.world_mut().trigger(Activate {
+        entity: use_selected,
+    });
+    app.update();
+    let PlayCommand::Feature(select) = commands.try_recv()? else {
+        return Err("title selection missing".into());
+    };
+    assert_eq!((select.capability, select.kind), (97, 113));
+    assert_eq!(
+        select.payload,
+        encode_operation(CharacterInfoOperation::Select(Some(title)))
+    );
+    assert!(commands.try_recv().is_err());
+    Ok(())
+}
 #[test]
 fn cyclopedia_renders_general_stats() -> TestResult {
     let (mut app, mut commands, outbox) = fixture()?;
@@ -651,3 +748,6 @@ fn magical_archive_subject_opens_the_spellbook_and_returns_to_character() -> Tes
     }
     Ok(())
 }
+
+#[path = "report_cases.rs"]
+mod report_cases;

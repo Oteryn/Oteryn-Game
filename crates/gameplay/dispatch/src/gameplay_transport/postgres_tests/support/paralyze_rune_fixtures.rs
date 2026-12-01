@@ -62,6 +62,37 @@ fn target(
         .ok_or_else(|| "live target".into())
 }
 
+pub(super) async fn hide_player(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    victim: EntityRef,
+) -> TestResult {
+    let runtime = owner.runtime.lock().await;
+    let actor = target(&runtime, victim)?;
+    let session = GameSessionId::decode(&id(110)).map_err(debug)?;
+    let mut states = owner.states.spell_states.lock().await;
+    let state = states.get_mut(&runtime, actor, session).ok_or("target spell state")?;
+    let before = state.owned_conditions().clone();
+    let mut next = before.clone();
+    let definition = ConditionDefinition::new(
+        "fixture.invisible", 1, ConditionValues::Invisible { duration_ms: 30_000 },
+    ).ok_or("invisibility definition")?;
+    next.apply(
+        &definition, None, ConditionSourceKind::SelfUse, &[],
+        &ApplicationFacts {
+            now: owner.owner_now().get(),
+            base_speed: u16::try_from(state.owned_base_speed())?,
+            mana_shield_capacity: 0,
+            target_reentry_protected: false,
+            source_reentry_protected: false,
+            target_is_player: true,
+            decision_root: &GameplayDecisionRoot::from_bytes([1; 32]),
+            occurrence: DecisionOccurrenceId::from_bytes([3; 16]),
+        },
+    ).map_err(debug)?;
+    state.apply_batch_conditions(&before, &next).map_err(debug)?;
+    Ok(())
+}
+
 fn haste<S: Clone>(store: &mut ConditionStore<S>, base_speed: u16, now: u64) -> TestResult {
     let definition = ConditionDefinition::new(
         "fixture.haste",

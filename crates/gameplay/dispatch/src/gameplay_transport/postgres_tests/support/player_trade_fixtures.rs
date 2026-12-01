@@ -27,7 +27,10 @@ pub(super) fn run_scenario(inspection: bool) -> TestResult {
     run_scenario_with_offer_contention(inspection, false)
 }
 
-pub(super) fn run_scenario_with_offer_contention(inspection: bool, offer_contention: bool) -> TestResult {
+pub(super) fn run_scenario_with_offer_contention(
+    inspection: bool,
+    offer_contention: bool,
+) -> TestResult {
     run_scenario_with_read_priority(inspection, offer_contention, false, false, false)
 }
 
@@ -38,11 +41,52 @@ pub(super) fn run_scenario_with_read_priority(
     contents: bool,
     check_capacity: bool,
 ) -> TestResult {
+    run_trade_case(
+        inspection,
+        offer_contention,
+        read_priority,
+        contents,
+        check_capacity,
+        None,
+    )
+}
+
+pub(super) fn run_suspended_capacity() -> TestResult {
+    run_trade_case(
+        false,
+        false,
+        false,
+        false,
+        true,
+        Some(CapacityCase::Suspended),
+    )
+}
+
+#[derive(Clone, Copy)]
+pub(super) enum CapacityCase {
+    Suspended,
+    ConcurrentPickup,
+    ConcurrentClockChange,
+}
+
+pub(super) fn run_capacity_interleaving(case: CapacityCase) -> TestResult {
+    run_trade_case(false, false, false, false, true, Some(case))
+}
+
+fn run_trade_case(
+    inspection: bool,
+    offer_contention: bool,
+    read_priority: bool,
+    contents: bool,
+    check_capacity: bool,
+    capacity_case: Option<CapacityCase>,
+) -> TestResult {
     let Some(admin) = fixture::configured_admin() else {
         return Ok(());
     };
+    let stack_mib = if capacity_case.is_some() { 64 } else { 256 };
     std::thread::Builder::new()
-        .stack_size(256 << 20)
+        .stack_size(stack_mib << 20)
         .spawn(move || {
             fixture::runtime().map_err(debug)?.block_on(async move {
                 let h = Harness::create(admin, "player_trade_wire", true)
@@ -50,12 +94,15 @@ pub(super) fn run_scenario_with_read_priority(
                     .map_err(debug)?;
                 let result = scenario(
                     &h,
-                    inspection,
-                    offer_contention,
-                    read_priority,
-                    contents,
-                    check_capacity,
-                    false,
+                    ScenarioParams {
+                        inspection,
+                        offer_contention,
+                        read_priority,
+                        contents,
+                        check_capacity,
+                        quest_hand_in: false,
+                        capacity_case,
+                    },
                 )
                 .await
                 .map_err(|e| e.to_string());
@@ -77,9 +124,22 @@ pub(super) fn run_quest_hand_in_trade() -> TestResult {
         .spawn(move || {
             fixture::runtime().map_err(debug)?.block_on(async move {
                 let h = Harness::create(admin, "player_trade_quest_wire", true)
-                    .await.map_err(debug)?;
-                let result = scenario(&h, false, false, false, false, false, true)
-                    .await.map_err(|e| e.to_string());
+                    .await
+                    .map_err(debug)?;
+                let result = scenario(
+                    &h,
+                    ScenarioParams {
+                        inspection: false,
+                        offer_contention: false,
+                        read_priority: false,
+                        contents: false,
+                        check_capacity: false,
+                        quest_hand_in: true,
+                        capacity_case: None,
+                    },
+                )
+                .await
+                .map_err(|e| e.to_string());
                 h.cleanup().await.map_err(debug)?;
                 result
             })
@@ -102,10 +162,8 @@ pub(super) async fn seed_trade_backpack(
         .execute(&mut *tx)
         .await?;
     sqlx::query("INSERT INTO game_character_equipment_state(character_id,revision) VALUES(encode($1,'hex')::uuid,1)").bind(character.as_slice()).execute(&mut *tx).await?;
-    for (item, definition, quantity) in [
-        (bag, "oteryn:item.tibia.i2854", 1),
-        (leaf, key, quantity),
-    ] {
+    for (item, definition, quantity) in [(bag, "oteryn:item.tibia.i2854", 1), (leaf, key, quantity)]
+    {
         sqlx::query("INSERT INTO game_item_instances(item_instance_id,world_id,definition_family,definition_production_key,definition_revision_ref,quantity,lifecycle,minted_transaction_id) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,'Item',$3,'definition-r1',$4,1,encode($5,'hex')::uuid)")
             .bind(id(item).as_slice()).bind(id(WORLD).as_slice()).bind(definition).bind(quantity).bind(id(120).as_slice()).execute(&mut *tx).await?;
     }
@@ -117,15 +175,26 @@ pub(super) async fn seed_trade_backpack(
     Ok(())
 }
 
-async fn scenario(
-    h: &Harness,
+struct ScenarioParams {
     inspection: bool,
     offer_contention: bool,
     read_priority: bool,
     contents: bool,
     check_capacity: bool,
     quest_hand_in: bool,
-) -> TestResult {
+    capacity_case: Option<CapacityCase>,
+}
+
+async fn scenario(h: &Harness, params: ScenarioParams) -> TestResult {
+    let ScenarioParams {
+        inspection,
+        offer_contention,
+        read_priority,
+        contents,
+        check_capacity,
+        quest_hand_in,
+        capacity_case,
+    } = params;
     eprintln!("TRADE-WIRE-1: PostgreSQL harness started; two native Fresh admissions");
     let now: i64 =
         sqlx::query_scalar("SELECT floor(extract(epoch FROM clock_timestamp()))::bigint")
@@ -153,7 +222,13 @@ async fn scenario(
         } else {
             "oteryn:item.tibia.i3607"
         },
-        if quest_hand_in { 100 } else if contents { 1 } else { 3 },
+        if quest_hand_in {
+            100
+        } else if contents {
+            1
+        } else {
+            3
+        },
     )
     .await?;
     seed_trade_backpack(
@@ -174,7 +249,9 @@ async fn scenario(
         // The carried inventory visits higher placement ordinals first. Offer the
         // full stack and keep a single fish behind it for the final exchange.
         let mut tx = h.pool.begin().await?;
-        sqlx::query("SET LOCAL session_replication_role=replica").execute(&mut *tx).await?;
+        sqlx::query("SET LOCAL session_replication_role=replica")
+            .execute(&mut *tx)
+            .await?;
         sqlx::query("UPDATE game_item_container_entries SET placement_ordinal=2 WHERE item_instance_id=encode($1,'hex')::uuid")
             .bind(id(91).as_slice()).execute(&mut *tx).await?;
         sqlx::query("INSERT INTO game_item_instances(item_instance_id,world_id,definition_family,definition_production_key,definition_revision_ref,quantity,lifecycle,minted_transaction_id) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,'Item','oteryn:item.tibia.i7158','definition-r1',1,1,encode($1,'hex')::uuid)")
@@ -279,15 +356,77 @@ async fn scenario(
     // The build writer requires the same content revision as the durable fixture roots.
     // The native NPC placement owner and the small entry room both use floor zero.
     let source = (!quest_hand_in).then_some(
-        include_bytes!("../../../../../../../tools/content-schema/native-gameplay/canary-thalom-world.json").as_slice()
+        include_bytes!(
+            "../../../../../../../tools/content-schema/native-gameplay/canary-thalom-world.json"
+        )
+        .as_slice(),
     );
-    let (controller, pin) = super::death_ml_loss_composed_fixtures::production_generation_with_source(
-        world, "content-1", source,
-    )?;
+    let (controller, pin) =
+        super::death_ml_loss_composed_fixtures::production_generation_with_source(
+            world,
+            "content-1",
+            source,
+        )?;
     let active = controller.active().ok_or("active")?;
     let frame_digest = pin.frame_binding().digest();
     let room = pin.qualified_room().clone();
-    let (channel_pin, _, _, _) = pin.into_channel_parts();
+    let (mut channel_pin, _, _, _) = pin.into_channel_parts();
+    let bundle = if matches!(capacity_case, Some(CapacityCase::ConcurrentPickup)) {
+        use crate::map::boot::{BootPins, boot, tests as bundle_fixture};
+        let index = active
+            .native_gameplay()
+            .and_then(|n| n.item_index())
+            .ok_or("item index")?;
+        let bag = "oteryn:item.tibia.i2854";
+        let coin = "oteryn:item.tibia.i3031";
+        let reference = |key: &str| index.definition_ref("Item", key, "definition-r1");
+        let (bytes, pins) = bundle_fixture::bundle_with_item_ids(
+            (bag, reference(bag).ok_or("bag")?.get() - 1),
+            (coin, reference(coin).ok_or("coin")?.get() - 1),
+        );
+        let base = crate::map::load(&bytes, &pins).map_err(debug)?;
+        let map = boot(
+            &bytes,
+            &BootPins {
+                map_revision: crate::map::overlay::map_revision(&base),
+                bundle: pins,
+                start: crate::map::overlay::TilePos {
+                    x: 7,
+                    y: 0,
+                    floor: -7,
+                },
+            },
+            world,
+            channel,
+            |key| {
+                Some(crate::map::facts::ItemDefinition {
+                    reference: reference(key)?,
+                    solid: Some(key == bag),
+                    blocks_projectile: false,
+                    pickupable: key == coin,
+                    door: false,
+                })
+            },
+        )
+        .map_err(debug)?;
+        channel_pin = crate::content::channel_content_pin::ChannelContentPin::from_activation(
+            world,
+            1,
+            active.identity().server_artifact_digest(),
+            active.identity().client_artifact_digest(),
+            frame_digest,
+            map.map_revision_digest(),
+            (7, 0, 7),
+        );
+        Some(map)
+    } else {
+        None
+    };
+    let cells = bundle
+        .as_ref()
+        .map(|map| map.movement_cells(room.movement_cells()))
+        .transpose()
+        .map_err(debug)?;
     let deps = Dependencies::with_content(
         channel_pin.clone(),
         room,
@@ -341,43 +480,83 @@ async fn scenario(
         .collect();
     let fish_npc = if quest_hand_in {
         use crate::foundation::{MovementFacing, NpcPlacement, NpcPlacementTable, NpcPlacements};
-        let position = runtime.read_actor_position(admitted[0].runtime_actor.ok_or("actor")?)
-            .map_err(debug)?.position();
-        runtime.place_npcs(&NpcPlacementTable {
-            npcs: vec![NpcPlacements {
-                key: "oteryn:npc.sinatuki".into(),
-                placements: vec![NpcPlacement {
-                    x: u16::try_from(position.x + 1)?,
-                    y: u16::try_from(position.y)?,
-                    floor: i8::try_from(-position.floor)?,
-                    direction: MovementFacing::West,
-                }],
-            }],
-        }, |_| true, true).map_err(debug)?;
-        Some(runtime.visible_entities().npcs.into_iter().find(|npc| runtime.npc_key(npc.actor)==Some("oteryn:npc.sinatuki"))
-            .map(|npc| EntityRef { identity:npc.actor.placement_identity(),generation:npc.generation })
-            .ok_or("Sinatuki placement")?)
-    } else { None };
+        let position = runtime
+            .read_actor_position(admitted[0].runtime_actor.ok_or("actor")?)
+            .map_err(debug)?
+            .position();
+        runtime
+            .place_npcs(
+                &NpcPlacementTable {
+                    npcs: vec![NpcPlacements {
+                        key: "oteryn:npc.sinatuki".into(),
+                        placements: vec![NpcPlacement {
+                            x: u16::try_from(position.x + 1)?,
+                            y: u16::try_from(position.y)?,
+                            floor: i8::try_from(-position.floor)?,
+                            direction: MovementFacing::West,
+                        }],
+                    }],
+                },
+                |_| true,
+                true,
+            )
+            .map_err(debug)?;
+        Some(
+            runtime
+                .visible_entities()
+                .npcs
+                .into_iter()
+                .find(|npc| runtime.npc_key(npc.actor) == Some("oteryn:npc.sinatuki"))
+                .map(|npc| EntityRef {
+                    identity: npc.actor.placement_identity(),
+                    generation: npc.generation,
+                })
+                .ok_or("Sinatuki placement")?,
+        )
+    } else {
+        None
+    };
     let runtime = Mutex::new(runtime);
     let mut owner = crate::gameplay_transport::composed_test_owner::ComposedTestOwner { root: &h.root, character: &recovery, holder: &h.node, evidence: &deps.evidence, world_id: world, channel_id: channel,
         required_capabilities: crate::gameplay_transport::world_required_capabilities::BoundRequiredCapabilities::for_channel_boot(&[], currents[0].current_runtime_scope(), 1, "policy-1", crate::gameplay_transport::world_required_capabilities::offered_for_scope(false, Some(active))).map_err(debug)?,
         runtime: &runtime, room: &deps.room, door: &deps.door, spells: &deps.spells, achievements: &deps.achievements, imported_charms: &deps.charms }.build();
     owner.active_generation = Some(active);
-    owner.rooms = SeamRooms::new(Some(&deps.room), Some(&deps.room));
+    if let Some(cells) = &cells {
+        owner.movement_cells = cells.into();
+    } else {
+        owner.rooms = SeamRooms::new(Some(&deps.room), Some(&deps.room));
+    }
     sqlx::query("INSERT INTO game_control_scope_grants VALUES(session_user,encode($1,'hex')::uuid,encode($2,'hex')::uuid,4)").bind(id(WORLD).as_slice()).bind(id(CHANNEL).as_slice()).execute(&h.pool).await?;
     sqlx::query("SELECT game_content_record_activation(encode($1,'hex')::uuid,encode($2,'hex')::uuid,1,NULL,$3,$4,$5)")
         .bind(id(WORLD).as_slice()).bind(id(CHANNEL).as_slice()).bind(active.identity().server_artifact_digest().as_slice()).bind(active.identity().client_artifact_digest().as_slice()).bind(frame_digest.as_slice()).execute(&h.pool).await?;
     if quest_hand_in {
         use crate::content::{NpcDataCatalogue, npc_catalogue_preproduction_limits};
-        let catalogue = oteryn_gameplay_quests::quest::loader::load_embedded_quest_state("content-1").map_err(debug)?;
+        let catalogue =
+            oteryn_gameplay_quests::quest::loader::load_embedded_quest_state("content-1")
+                .map_err(debug)?;
         let mut tx = h.pool.begin().await?;
-        sqlx::query("SET LOCAL session_replication_role=replica").execute(&mut *tx).await?;
-        for (track,value) in [
-            ("oteryn:quest-progress/quest/u8_0/barbarian_test/questline", 3i64),
-            ("oteryn:quest-progress/quest/u8_0/the_ice_islands/questline", 5),
+        sqlx::query("SET LOCAL session_replication_role=replica")
+            .execute(&mut *tx)
+            .await?;
+        for (track, value) in [
+            (
+                "oteryn:quest-progress/quest/u8_0/barbarian_test/questline",
+                3i64,
+            ),
+            (
+                "oteryn:quest-progress/quest/u8_0/the_ice_islands/questline",
+                5,
+            ),
         ] {
-            let quest = &catalogue.catalogue().track(track).ok_or("prerequisite")?.quest;
-            let hash = catalogue.catalogue().definition_hash(quest).ok_or("prerequisite pin")?;
+            let quest = &catalogue
+                .catalogue()
+                .track(track)
+                .ok_or("prerequisite")?
+                .quest;
+            let hash = catalogue
+                .catalogue()
+                .definition_hash(quest)
+                .ok_or("prerequisite pin")?;
             sqlx::query("INSERT INTO game_character_quest_states(character_id,quest_key,pinned_content_revision,definition_hash,started_character_revision,committed_character_revision)
                          SELECT character_id,$2,'content-1',$3,2,2 FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid ON CONFLICT (character_id,quest_key) DO NOTHING")
                 .bind(currents[0].commit().character_id().as_bytes().as_slice()).bind(quest).bind(hash.as_slice()).execute(&mut *tx).await?;
@@ -392,7 +571,10 @@ async fn scenario(
             std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../content")),
             std::ffi::OsStr::new("world"),
             npc_catalogue_preproduction_limits(),
-        ).map_err(debug)?.service_model_for_project().map_err(debug)?;
+        )
+        .map_err(debug)?
+        .service_model_for_project()
+        .map_err(debug)?;
         owner.states.chat.install_npc_talk(std::sync::Arc::new(
             crate::gameplay_transport::npc_talk::NpcTalkBook::from_model(&model),
         ));
@@ -429,8 +611,12 @@ async fn scenario(
         initialize.await
     };
     assert!(initialized, "real source-map initialization");
-    let check_container_preview =
-        !quest_hand_in && !contents && !check_capacity && !inspection && !offer_contention && !read_priority;
+    let check_container_preview = !quest_hand_in
+        && !contents
+        && !check_capacity
+        && !inspection
+        && !offer_contention
+        && !read_priority;
     for a in &mut admitted {
         owner.admit_loop_training(a).await;
         assert_eq!(a.first_entry, FirstEntryOutcome::Positioned);
@@ -445,7 +631,13 @@ async fn scenario(
             } else if check_capacity {
                 &[4, 6, 21, 60, 508]
             } else if quest_hand_in {
-                &[oteryn_protocol_oteryn::npc_service::CAPABILITY_NPC_SERVICE_V1, 4, 6, 21, 60]
+                &[
+                    oteryn_protocol_oteryn::npc_service::CAPABILITY_NPC_SERVICE_V1,
+                    4,
+                    6,
+                    21,
+                    60,
+                ]
             } else if inspection {
                 &[4, 6, 21, 60, 132]
             } else if check_container_preview {
@@ -457,17 +649,64 @@ async fn scenario(
         .ok_or("selected")?;
         assert!(a.continuity.selected_capabilities.contains(60));
         if contents {
-            assert!([12, 14, 61, 501].iter().all(|&id| a.continuity.selected_capabilities.contains(id)));
+            assert!(
+                [12, 14, 61, 501]
+                    .iter()
+                    .all(|&id| a.continuity.selected_capabilities.contains(id))
+            );
         }
     }
 
     if quest_hand_in {
-        assert!(admitted[0].continuity.selected_capabilities.command_selected(
-            oteryn_protocol_oteryn::npc_service::COMMAND_TYPE_NPC_TALK_INTENT,
-        ));
+        assert!(
+            admitted[0]
+                .continuity
+                .selected_capabilities
+                .command_selected(
+                    oteryn_protocol_oteryn::npc_service::COMMAND_TYPE_NPC_TALK_INTENT,
+                )
+        );
         owner.admit_quest_session(&admitted[0]).await;
     }
 
+    if let Some(case @ (CapacityCase::ConcurrentPickup | CapacityCase::ConcurrentClockChange)) =
+        capacity_case
+    {
+        // Separate fixture holders isolate the Channel lock from the production
+        // root's single-holder admission policy.
+        let reader = crate::durability::DurabilityRoot::connect_test_runtime(&h.database.url)?;
+        reader.await_ready().await?;
+        let reader_authority = reader
+            .open_character_authority(&seal)
+            .await
+            .map_err(debug)?;
+        let mut observer = crate::gameplay_transport::composed_test_owner::ComposedTestOwner {
+            root: &reader,
+            character: &reader_authority,
+            holder: &h.node,
+            evidence: &deps.evidence,
+            world_id: world,
+            channel_id: channel,
+            required_capabilities: owner.required_capabilities.clone(),
+            runtime: &runtime,
+            room: &deps.room,
+            door: &deps.door,
+            spells: &deps.spells,
+            achievements: &deps.achievements,
+            imported_charms: &deps.charms,
+        }
+        .build();
+        observer.active_generation = Some(active);
+        observer.states = owner.states.clone();
+        return super::capacity_refresh_fixture::interleave(h, &observer, &owner, &admitted, case)
+            .await;
+    }
+    let suspended = matches!(capacity_case, Some(CapacityCase::Suspended));
+    let checkpoint = if suspended {
+        Some(super::suspended_capacity_fixture::prepare(&h.pool, &owner, admitted[1], true).await?)
+    } else {
+        None
+    };
     if read_priority {
         return read_priority_case(h, &owner, &admitted, &targets).await;
     }
@@ -557,7 +796,9 @@ async fn scenario(
                 recursive: true,
             }
             .encode();
-            let reply = a.send(a.next, COMMAND_TYPE_STASH_CONTAINER, &payload).await?;
+            let reply = a
+                .send(a.next, COMMAND_TYPE_STASH_CONTAINER, &payload)
+                .await?;
             a.next += 1;
             assert_eq!(reply, (CommandStatus::Rejected, Vec::new()));
             assert!(
@@ -576,12 +817,19 @@ async fn scenario(
                 })
                 .map_err(debug)
             };
-            let greeting = a.command(npc_wire::COMMAND_TYPE_NPC_TALK_INTENT, &talk("hi")?).await?;
-            assert_eq!(npc_wire::decode_npc_intent_result(&greeting).map_err(debug)?, NpcIntentDisposition::Ok);
+            let greeting = a
+                .command(npc_wire::COMMAND_TYPE_NPC_TALK_INTENT, &talk("hi")?)
+                .await?;
+            assert_eq!(
+                npc_wire::decode_npc_intent_result(&greeting).map_err(debug)?,
+                NpcIntentDisposition::Ok
+            );
             let session = admitted[0].game_session_id;
             assert!(owner.states.player_trades.open(session));
             let payload = talk("nupi")?;
-            let (status, result) = a.send(a.next, npc_wire::COMMAND_TYPE_NPC_TALK_INTENT, &payload).await?;
+            let (status, result) = a
+                .send(a.next, npc_wire::COMMAND_TYPE_NPC_TALK_INTENT, &payload)
+                .await?;
             a.next += 1;
             assert_eq!(
                 npc_wire::decode_npc_intent_result(&result).map_err(debug)?,
@@ -591,24 +839,39 @@ async fn scenario(
             assert_eq!(status, CommandStatus::Rejected);
             assert_eq!(custody().await?, (100, 0));
             if owner.states.player_trades.open(session) {
-                assert_eq!(b.trade(Intent::Cancel).await?, ResultCode::Cancelled.payload());
+                assert_eq!(
+                    b.trade(Intent::Cancel).await?,
+                    ResultCode::Cancelled.payload()
+                );
             }
             assert!(!owner.states.player_trades.open(session));
             // The first hand-in consumes the reserved stack, the second earns the reward.
             let clock = &owner.states.test_owner_time;
-            clock.store(owner.owner_now().get() + 1, std::sync::atomic::Ordering::Relaxed);
+            clock.store(
+                owner.owner_now().get() + 1,
+                std::sync::atomic::Ordering::Relaxed,
+            );
             for given in 1..=2 {
                 clock.fetch_add(
                     oteryn_gameplay_npc::npc_command::RATE_WINDOW_MICROS + 1,
                     std::sync::atomic::Ordering::Relaxed,
                 );
-                let result = a.command(npc_wire::COMMAND_TYPE_NPC_TALK_INTENT, &payload).await?;
-                assert_eq!(npc_wire::decode_npc_intent_result(&result).map_err(debug)?, NpcIntentDisposition::Ok);
+                let result = a
+                    .command(npc_wire::COMMAND_TYPE_NPC_TALK_INTENT, &payload)
+                    .await?;
+                assert_eq!(
+                    npc_wire::decode_npc_intent_result(&result).map_err(debug)?,
+                    NpcIntentDisposition::Ok
+                );
                 if given == 1 {
                     assert_eq!(custody().await?, (0, 0));
                 }
             }
-            assert_eq!(custody().await?, (0, 5), "the same hand-in commits with the trade closed");
+            assert_eq!(
+                custody().await?,
+                (0, 5),
+                "the same hand-in commits with the trade closed"
+            );
             a.close().await?;
             b.close().await?;
             return Ok(());
@@ -629,11 +892,25 @@ async fn scenario(
         assert!(state.own.is_some() && state.counter.is_some());
         let trade_id = state.trade_id.ok_or("trade id")?;
         if let Some((a_cap, b_cap, deadline)) = capacity {
-            assert!(b_cap.free > a_cap.free, "B starts with the lighter offer");
+            if !suspended {
+                assert!(b_cap.free > a_cap.free, "B starts with the lighter offer");
+            }
             let accepted_b = b.trade(Intent::Accept { trade_id }).await?;
             assert_eq!(accepted_b, ResultCode::Accepted.payload());
-            let accepted_a = a.trade(Intent::Accept { trade_id }).await?;
-            assert_eq!(accepted_a, ResultCode::Completed.payload());
+            if let Some(checkpoint) = checkpoint {
+                owner.seed_pending_imbuement_for_test(admitted[1].game_session_id, checkpoint);
+                assert_eq!(
+                    a.trade(Intent::Accept { trade_id }).await?,
+                    ResultCode::NoRoom.payload()
+                );
+                a.close().await?;
+                b.close().await?;
+                return Ok(());
+            }
+            assert_eq!(
+                a.trade(Intent::Accept { trade_id }).await?,
+                ResultCode::Completed.payload()
+            );
             let after = tokio::time::timeout_at(deadline, b.capacity())
                 .await
                 .map_err(|_| "peer B capacity after completed trade")??;
@@ -673,14 +950,32 @@ async fn scenario(
                     true,
                 )
                 .map_err(debug)?;
-                assert_eq!(received.own.and_then(|offer| offer.appearance_id).map(|id| id.get()), Some(2854));
-                assert_eq!(received.counter.and_then(|offer| offer.appearance_id).map(|id| id.get()), Some(2854));
                 assert_eq!(
-                    received.contents.each_ref().map(|tree| tree[3].item.appearance_id.map(|id| id.get())),
+                    received
+                        .own
+                        .and_then(|offer| offer.appearance_id)
+                        .map(|id| id.get()),
+                    Some(2854)
+                );
+                assert_eq!(
+                    received
+                        .counter
+                        .and_then(|offer| offer.appearance_id)
+                        .map(|id| id.get()),
+                    Some(2854)
+                );
+                assert_eq!(
+                    received
+                        .contents
+                        .each_ref()
+                        .map(|tree| tree[3].item.appearance_id.map(|id| id.get())),
                     [Some(2874), Some(2874)],
                 );
                 assert_eq!(
-                    received.contents.each_ref().map(|tree| tree[3].item.sub_type),
+                    received
+                        .contents
+                        .each_ref()
+                        .map(|tree| tree[3].item.sub_type),
                     [7, 7],
                 );
             }
@@ -1087,11 +1382,15 @@ async fn scenario(
             let mut payload = item_view::encode_item_move_intent(&item_view::ItemMoveIntent {
                 source: leaf,
                 destination: item_view::ItemMoveDestination::MainBackpack,
-            }).map_err(debug)?;
+            })
+            .map_err(debug)?;
             // Command 9 field 6: split one unit from the offered bag's nested stack.
             payload.extend([0x30, 1]);
             let result = a.command(9, &payload).await?;
-            assert_eq!(item_view::decode_item_move_result(&result).map_err(debug)?, item_view::ItemMoveOutcome::Rejected);
+            assert_eq!(
+                item_view::decode_item_move_result(&result).map_err(debug)?,
+                item_view::ItemMoveOutcome::Rejected
+            );
             let quantity: i64 = sqlx::query_scalar("SELECT quantity FROM game_item_instances WHERE item_instance_id=encode($1,'hex')::uuid")
                 .bind(id(153).as_slice()).fetch_one(&h.pool).await?;
             assert_eq!(quantity, 3, "offered descendant stack cannot be split");
@@ -1629,8 +1928,10 @@ impl Peer {
                 self.last_trade = Some(d.payload.to_vec());
             }
             if d.domain_id == 9 {
-                self.last_inventory =
-                    Some(item_view::decode_character_inventory_with_equip_drop(d.payload, self.details).map_err(debug)?);
+                self.last_inventory = Some(
+                    item_view::decode_character_inventory_with_equip_drop(d.payload, self.details)
+                        .map_err(debug)?,
+                );
             }
         }
         Ok(())
@@ -1648,13 +1949,23 @@ impl Peer {
         );
         Ok(r.1)
     }
-    async fn open_container(&mut self, handle: item_view::ItemHandle) -> TestResult<item_view::ItemHandle> {
+    async fn open_container(
+        &mut self,
+        handle: item_view::ItemHandle,
+    ) -> TestResult<item_view::ItemHandle> {
         use oteryn_protocol_oteryn::container_tree as tree;
         let payload = tree::encode_container_view_intent(&tree::ContainerViewIntent::Open {
-            handle, replace_view: None,
-        }).map_err(debug)?;
-        let reply = self.command(tree::COMMAND_TYPE_CONTAINER_VIEW_INTENT, &payload).await?;
-        assert_eq!(tree::decode_container_view_result(&reply).map_err(debug)?, tree::ContainerViewOutcome::Opened);
+            handle,
+            replace_view: None,
+        })
+        .map_err(debug)?;
+        let reply = self
+            .command(tree::COMMAND_TYPE_CONTAINER_VIEW_INTENT, &payload)
+            .await?;
+        assert_eq!(
+            tree::decode_container_view_result(&reply).map_err(debug)?,
+            tree::ContainerViewOutcome::Opened
+        );
         loop {
             let frame = self.read().await?;
             let envelope = decode_wire_envelope(&frame).map_err(debug)?;
@@ -1662,7 +1973,11 @@ impl Peer {
                 let delta = decode_state_delta(envelope.payload()).map_err(debug)?;
                 if delta.domain_id == tree::STATE_DOMAIN_CONTAINER_VIEWS {
                     let views = tree::decode_container_views(delta.payload).map_err(debug)?;
-                    if let Some(view) = views.views.iter().find(|view| view.container_handle == handle) {
+                    if let Some(view) = views
+                        .views
+                        .iter()
+                        .find(|view| view.container_handle == handle)
+                    {
                         return Ok(view.entries.first().ok_or("container child")?.handle);
                     }
                 }
@@ -1677,15 +1992,19 @@ impl Peer {
         Ok(r)
     }
     async fn trade_state(&mut self, state: &wire::State) -> TestResult {
-        let expected = wire::encode_state_negotiated(state, self.details, self.details).map_err(debug)?;
+        let expected =
+            wire::encode_state_negotiated(state, self.details, self.details).map_err(debug)?;
         while self.last_trade.as_ref() != Some(&expected) {
             let frame = self.read().await?;
             self.capture(&frame)?;
         }
         if self.details {
-            let decoded =
-                wire::decode_state_negotiated(self.last_trade.as_deref().ok_or("trade bytes")?, true, true)
-                    .map_err(debug)?;
+            let decoded = wire::decode_state_negotiated(
+                self.last_trade.as_deref().ok_or("trade bytes")?,
+                true,
+                true,
+            )
+            .map_err(debug)?;
             let panel = oteryn_dev_client::client_ui::player_trade::PlayerTradePanel {
                 selected: true,
                 state: Some(decoded),

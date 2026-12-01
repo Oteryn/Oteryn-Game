@@ -524,6 +524,7 @@ async fn check_session_fence(
         fence.scope_ownership_generation,
         node,
         lock,
+        lock,
     )
     .await?
     {
@@ -568,7 +569,19 @@ pub(super) async fn assert_runtime_scope_fence(
     generation: ScopeOwnershipGeneration,
     node: &NodeIncarnationProof,
 ) -> std::result::Result<bool, DurabilityError> {
-    check_runtime_scope_fence(tx, scope, generation, node, true).await
+    check_runtime_scope_fence(tx, scope, generation, node, true, true).await
+}
+
+/// Fence the authoritative assignment and node for a detached map reader.
+/// The admission guard is read without locking its row so foreground commands
+/// can take the admission relation locks while the map read is in flight.
+pub(super) async fn assert_detached_runtime_scope_fence(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    scope: RuntimeScopeRefV1,
+    generation: ScopeOwnershipGeneration,
+    node: &NodeIncarnationProof,
+) -> std::result::Result<bool, DurabilityError> {
+    check_runtime_scope_fence(tx, scope, generation, node, true, false).await
 }
 
 async fn check_runtime_scope_fence(
@@ -577,6 +590,7 @@ async fn check_runtime_scope_fence(
     generation: ScopeOwnershipGeneration,
     node: &NodeIncarnationProof,
     lock: bool,
+    lock_admission_guard: bool,
 ) -> std::result::Result<bool, DurabilityError> {
     // Readiness attests history at publication time. A partial restore can leave
     // that ready projection and an assignment row intact while losing receipts;
@@ -618,7 +632,13 @@ async fn check_runtime_scope_fence(
            AND a.holder_registration_revision = $6::text::numeric(20,0) \
            AND g.ready AND g.ownership_generation = a.ownership_generation \
          FOR SHARE OF a, g";
-    let sql = if lock { sql } else { sql.trim_end_matches(" FOR SHARE OF a, g") };
+    let sql = if lock_admission_guard {
+        sql
+    } else if lock {
+        sql.trim_end_matches(", g")
+    } else {
+        sql.trim_end_matches(" FOR SHARE OF a, g")
+    };
     let assignment = sqlx::query(sql)
     .bind(assignment_key.as_slice())
     .bind(scope.world_id().as_bytes().as_slice())

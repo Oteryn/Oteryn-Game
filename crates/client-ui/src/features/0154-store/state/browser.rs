@@ -7,6 +7,7 @@ use oteryn_client_runtime::{
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Browser {
     pub page: Option<b::Page>,
+    pub recent: bool,
     pub category: String,
     pub search: String,
     pub sort: u8,
@@ -19,6 +20,7 @@ impl Default for Browser {
     fn default() -> Self {
         Self {
             page: None,
+            recent: false,
             category: "featured".into(),
             search: String::new(),
             sort: 0,
@@ -29,6 +31,66 @@ impl Default for Browser {
         }
     }
 }
+pub(super) const BLESSINGS_CATEGORY: &str = "consumables.blessings";
+
+pub fn open_blessings(panel: &mut StorePanel) -> Option<ServerMechanicCommand> {
+    if !panel.selected
+        || panel.pending
+        || panel.confirmed_purchase.is_some()
+        || panel.gift.confirmed.is_some()
+        || panel.gift.pending.is_some()
+    {
+        return None;
+    }
+    panel.category = BLESSINGS_CATEGORY.into();
+    panel.catalogue = None;
+    let command = if panel.browser.page.is_none() || panel.browser.recent {
+        browse(panel, BLESSINGS_CATEGORY, "", 0, 0)?
+    } else {
+        super::protocol::catalogue(panel)?
+    };
+    panel.page = super::StorePage::Catalogue;
+    panel.open = true;
+    panel.product_navigation = panel.product_navigation.wrapping_add(1);
+
+    let browser = &mut panel.browser;
+    browser.category = BLESSINGS_CATEGORY.into();
+    browser.search.clear();
+    browser.recent = false;
+    browser.sort = 0;
+    browser.selected = 0;
+    browser.cursors = vec![String::new()];
+    if let Some(page) = &mut browser.page {
+        page.products.clear();
+        page.next.clear();
+    }
+    Some(command)
+}
+
+pub(super) fn apply_blessings(panel: &mut StorePanel, catalogue: store::StoreCataloguePage) {
+    let Some(page) = &mut panel.browser.page else {
+        panel.selected_offer = 0;
+        panel.catalogue = Some(catalogue);
+        return;
+    };
+    page.products = catalogue
+        .offers
+        .into_iter()
+        .map(|offer| b::Product {
+            category: BLESSINGS_CATEGORY.into(),
+            revision: catalogue.catalog_revision.clone(),
+            offer,
+            artwork: b::Artwork::default(),
+        })
+        .collect();
+    // The catalogue cursor cannot be used by the Store browser.
+    page.next.clear();
+    page.total = catalogue.total_coins;
+    page.transferable = catalogue.transferable_coins;
+    page.transferable_known = true;
+    select_product(panel, 0);
+}
+
 pub fn browse(
     panel: &mut StorePanel,
     category: &str,
@@ -36,11 +98,38 @@ pub fn browse(
     sort: u8,
     step: i8,
 ) -> Option<ServerMechanicCommand> {
+    browse_page(panel, category, search, sort, step, false)
+}
+
+pub fn browse_recent(
+    panel: &mut StorePanel,
+    search: &str,
+    sort: u8,
+    step: i8,
+) -> Option<ServerMechanicCommand> {
+    if !panel.home_supported || panel.confirmed_purchase.is_some() {
+        return None;
+    }
+    browse_page(panel, "featured", search, sort, step, true)
+}
+
+fn browse_page(
+    panel: &mut StorePanel,
+    category: &str,
+    search: &str,
+    sort: u8,
+    step: i8,
+    recent: bool,
+) -> Option<ServerMechanicCommand> {
     if !panel.selected || panel.pending {
         return None;
     }
     let browser = &mut panel.browser;
-    let changed = browser.category != category || browser.search != search || browser.sort != sort;
+    let view_changed = browser.recent != recent;
+    let changed = view_changed
+        || browser.category != category
+        || browser.search != search
+        || browser.sort != sort;
     if changed || step == 0 {
         browser.cursors = vec![String::new()];
     } else if step > 0 {
@@ -71,14 +160,28 @@ pub fn browse(
             return None;
         }
     };
+    if view_changed {
+        browser.page = None;
+        browser.selected = 0;
+        panel.catalogue = None;
+    }
+    browser.recent = recent;
     browser.category = category.into();
     browser.search = search.into();
     browser.sort = sort;
     super::protocol::request(
         panel,
         ServerMechanicCommand {
-            capability: 154,
-            command_type: b::COMMAND_TYPE,
+            capability: if recent {
+                b::CAPABILITY_HOME_V1
+            } else {
+                store::CAPABILITY_STORE_V1
+            },
+            command_type: if recent {
+                b::COMMAND_TYPE_RECENT
+            } else {
+                b::COMMAND_TYPE
+            },
             payload,
         },
     )
@@ -93,6 +196,7 @@ pub fn select_product(panel: &mut StorePanel, index: usize) -> bool {
     let Some(product) = page.products.get(index) else {
         return false;
     };
+    panel.name_input = None;
     panel.browser.selected = index;
     panel.selected_offer = 0;
     panel.purchase_confirmed = false;

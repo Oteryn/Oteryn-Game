@@ -565,3 +565,131 @@ fn area_view_and_separator_change_the_rendered_map_pixels() -> Result<(), Box<dy
     assert!(compared > 0);
     Ok(())
 }
+
+#[test]
+fn atlas_flag_filters_group_additional_local_icons_under_tick() {
+    for id in [4, 12, u8::MAX] {
+        assert_eq!(flag_filter(AtlasFlagIcon::Local(id)), 0);
+    }
+}
+
+#[test]
+fn cyclopedia_map_flag_renderer_draws_local_pixels_and_unknown_fallback()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (link, _, _) = play_channel();
+    let mut app = fixture(link)?;
+    let world = app.world_mut();
+
+    let canvas = world.spawn(Node::default()).id();
+    world.resource_scope(|world, skins: Mut<Skins>| {
+        let mut commands = world.commands();
+        for (icon, label) in [
+            (AtlasFlagIcon::Local(12), "Skull"),
+            (AtlasFlagIcon::Local(4), "Cross"),
+            (AtlasFlagIcon::Local(u8::MAX), "Unknown"),
+            (AtlasFlagIcon::Quest, "Quest"),
+        ] {
+            spawn_flag(&mut commands, canvas, &skins, [0., 0.], icon, label);
+        }
+    });
+    world.flush();
+
+    let mut labels = world.query::<(&Text, &TextColor, &ChildOf)>();
+    for (label, rows, expected_color) in [
+        ("Skull", [15, 9, 15, 6], Color::srgb_u8(255, 255, 204)),
+        ("Cross", [9, 6, 6, 9], Color::srgb_u8(255, 0, 51)),
+    ] {
+        let (_, color, parent) = labels
+            .iter(world)
+            .find(|(text, _, _)| text.0 == label)
+            .ok_or_else(|| format!("missing rendered {label} label"))?;
+        assert_eq!(color.0, expected_color, "{label} label");
+        let children = world.get::<Children>(parent.parent()).ok_or("marker row")?;
+        let pixels = children
+            .iter()
+            .find_map(|child| world.get::<Children>(child))
+            .ok_or("marker preview")?;
+        let mut pixels = pixels
+            .iter()
+            .map(|entity| {
+                let node = world.get::<Node>(entity).ok_or("pixel node")?;
+                let color = world.get::<BackgroundColor>(entity).ok_or("pixel color")?;
+                assert_eq!(color.0, expected_color, "{label} pixel");
+                assert_eq!((node.width, node.height), (px(2.), px(2.)));
+                Ok((node.left, node.top))
+            })
+            .collect::<Result<Vec<_>, &str>>()?;
+        for (y, row) in rows.into_iter().enumerate() {
+            for x in 0..4 {
+                if row & (8 >> x) != 0 {
+                    let position = (px(x as f32 * 2.), px(y as f32 * 2.));
+                    let index = pixels
+                        .iter()
+                        .position(|pixel| *pixel == position)
+                        .ok_or_else(|| format!("missing {label} pixel at ({x}, {y})"))?;
+                    pixels.swap_remove(index);
+                }
+            }
+        }
+        assert!(pixels.is_empty(), "extra {label} pixels: {pixels:?}");
+    }
+
+    let (_, color, parent) = labels
+        .iter(world)
+        .find(|(text, _, _)| text.0 == "■ Unknown")
+        .ok_or("missing square fallback label")?;
+    assert_eq!(color.0, Color::srgb(1., 0., 0.));
+    let row = parent.parent();
+    assert_eq!(world.get::<ChildOf>(row).map(ChildOf::parent), Some(canvas));
+    let children = world.get::<Children>(row).ok_or("fallback row children")?;
+    assert_eq!(children.len(), 1);
+
+    assert!(
+        labels
+            .iter(world)
+            .any(|(text, _, parent)| text.0 == "✚ Quest" && parent.parent() == canvas)
+    );
+    Ok(())
+}
+
+#[test]
+fn cyclopedia_map_renders_shared_local_marker_shapes_and_palettes()
+-> Result<(), Box<dyn std::error::Error>> {
+    use oteryn_client_runtime::cyclopedia_map::geometry as wire;
+    let (mut app, mut rx, outbox) = ready()?;
+    {
+        let mut owner = app.world_mut().non_send_mut::<HostOwner>();
+        let view = &mut owner.play.as_mut().ok_or("play")?.view;
+        for (x, label, id) in [
+            (32070, "Skull", 12),
+            (32085, "Red north", 14),
+            (32100, "Red south", 15),
+        ] {
+            view.edit_minimap_marker((x, 31012, 6), label.into(), id)?;
+        }
+    }
+    press(&mut app, Kind::Atlas(6))?;
+    let cmd = feature(&mut rx)?;
+    reply(
+        &outbox,
+        &cmd,
+        wire::encode_reply(&wire::Reply::Geometry(wire::GeometryPage {
+            area: 1,
+            floor: 6,
+            page: 0,
+            next: None,
+            total: 1,
+            bounds: [32064, 30994, 32113, 31043],
+            runs: vec![wire::Run {
+                y: 31012,
+                begin: 32080,
+                end: 32083,
+                subarea: 1,
+            }],
+        }))
+        .map_err(|e| format!("{e:?}"))?,
+    );
+    app.update();
+    super::super::satellite_map::tests::assert_local_marker_shapes(&mut app);
+    Ok(())
+}

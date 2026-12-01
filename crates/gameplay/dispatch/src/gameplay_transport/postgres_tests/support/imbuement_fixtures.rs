@@ -31,6 +31,8 @@ const CRYSTAL: &str = "oteryn:item.tibia.i3043";
 /// Strike tier 1 consumes 20 protective charms (Canary `imbuements.xml`).
 const CHARM: &str = "oteryn:item.tibia.i11444";
 
+const GOLD_INGOT: &str = "oteryn:item.tibia.i9058";
+
 const ETCHER: &str = "oteryn:item.tibia.i51443";
 
 #[path = "imbuement/catalogue.rs"]
@@ -203,6 +205,9 @@ pub(super) fn scenario(shrine: bool, elapsed: bool, details: bool, catalogue: bo
         .current_session_at(deps.admitted.game_session_id)
         .await?
         .0;
+        deps.runtime.lock().await.bind_attacker_lease(
+            deps.actor, deps.admitted.game_session_id, current.current_character_lease(),
+        ).map_err(debug)?;
         let fence = crate::gameplay_transport::item_fence_of(current).ok_or("fence")?;
         sqlx::query("INSERT INTO game_character_equipment_state(character_id,revision) VALUES(encode($1,'hex')::uuid,1)").bind(id(41).as_slice()).execute(&harness.pool).await?;
         sqlx::query("INSERT INTO game_control_scope_grants VALUES(session_user,encode($1,'hex')::uuid,encode($2,'hex')::uuid,4)").bind(id(42).as_slice()).bind(id(43).as_slice()).execute(&harness.pool).await?;
@@ -219,6 +224,12 @@ pub(super) fn scenario(shrine: bool, elapsed: bool, details: bool, catalogue: bo
             .await?;
         } else if details {
             super::item_look_fixtures::seed_main_backpack(&harness, &[(SWORD, 1), (CRYSTAL, 1)]).await?;
+        } else if elapsed {
+            super::item_look_fixtures::seed_main_backpack(
+                &harness,
+                &[(SWORD, 1), (GOLD_INGOT, 1), (GOLD_INGOT, 1)],
+            )
+            .await?;
         } else if shrine {
             super::item_look_fixtures::seed_main_backpack(
                 &harness,
@@ -238,6 +249,9 @@ pub(super) fn scenario(shrine: bool, elapsed: bool, details: bool, catalogue: bo
         let mut capabilities = vec![4, 6, 11, 12, 14, 15, 18, CAPABILITY_IMBUE_V1];
         if catalogue {
             capabilities.push(CAPABILITY_IMBUEMENT_SCROLL_CATALOGUE_V1);
+        }
+        if elapsed {
+            capabilities.push(oteryn_protocol_oteryn::inventory_capacity::CAPABILITY_INVENTORY_CAPACITY_V1);
         }
         if details {
             use oteryn_protocol_oteryn::imbuement_details::*;
