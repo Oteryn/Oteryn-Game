@@ -6,9 +6,9 @@ The 261 JSON documents under `content/quests` include 352
 indexed Quest definitions. The other documents include mission, reward,
 placement and callback inputs. Rows follow the canonical Quest keys.
 
-Server evidence covers 38 selected journeys, 21
+Server evidence covers 39 selected journeys, 21
 slices and 2 quests assigned to other lanes.
-The remaining 291 definitions have no mapped journey.
+The remaining 290 definitions have no mapped journey.
 A source hold describes definition data and may coexist with an admitted
 Oteryn route. Unmapped rows can have implementation or component tests.
 This census records test scope from source. PostgreSQL execution and
@@ -212,7 +212,7 @@ the indexed Quest definitions.
 | `oteryn:quest.iron_ore_quest` | Iron Ore Quest | Unmapped |  | No catalogued journey from reward access to the chosen claim. |
 | `oteryn:quest.isle_of_the_mists_quest` | Isle of the Mists Quest | Unmapped |  | No catalogued journey from reward access to the chosen claim. |
 | `oteryn:quest.katana_quest` | Katana Quest | Unmapped |  | Definition carries source data holds and has no catalogued journey case. |
-| `oteryn:quest.killing_in_the_name_of_quest` | Killing in the Name of... Quest | Unmapped |  | Definition carries source data holds and has no catalogued journey case. |
+| `oteryn:quest.killing_in_the_name_of_quest` | Killing in the Name of... Quest | Journey | [`killing_in_the_name_of_journey::killing_in_the_name_of_earns_the_campaign_reward_once`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/killing_in_the_name_of_journey.rs) | Grizzly enlistment, all required hunt and boss credits, promotion, journal and atomic final rewards. |
 | `oteryn:quest.kilmaresh_quest` | Kilmaresh Quest | Slice | [`qcx_kilmaresh::alyxo_requires_both_item_hand_ins_before_granting_sunray_emblem`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/qcx_kilmaresh.rs) | Alyxo's two item hand-ins and emblem only. |
 | `oteryn:quest.knight_outfits_quest` | Knight Outfits Quest | Unmapped |  | No catalogued journey from reward access to the chosen claim. |
 | `oteryn:quest.koshei_the_deathless_quest` | Koshei the Deathless Quest | Journey | [`koshei_the_deathless_journey::koshei_the_deathless_full_journey`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/koshei_the_deathless_journey.rs) | Native Koshei route through its terminal reward. |

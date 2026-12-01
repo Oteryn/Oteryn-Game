@@ -25,6 +25,7 @@ heart_of_destruction_quest	Journey	questpc7_heart_story::questpc7_heart_whole_na
 hero_of_rathleton_quest	Journey	questpc7_hero::questpc7_hero_full_native_investigation	Selected investigation and native death settlement.
 hidden_threats_quest	Journey	questpc7_native_deaths::questpc7_hidden_full_native_route_and_atomic_valuables	Native route and atomic valuables.
 hot_cuisine_quest	Slice	m42_hot_cuisine::m42_final_menu_and_culinary_master_use_real_typed_receipts	Final menu and Culinary Master receipts after seeded progress.
+killing_in_the_name_of_quest	Journey	killing_in_the_name_of_journey::killing_in_the_name_of_earns_the_campaign_reward_once	Grizzly enlistment, all required hunt and boss credits, promotion, journal and atomic final rewards.
 kilmaresh_quest	Slice	qcx_kilmaresh::alyxo_requires_both_item_hand_ins_before_granting_sunray_emblem	Alyxo's two item hand-ins and emblem only.
 koshei_the_deathless_quest	Journey	koshei_the_deathless_journey::koshei_the_deathless_full_journey	Native Koshei route through its terminal reward.
 life_ring_quest	Journey	questpc8_life_ring::questpc8_life_ring_pick_descent_exact_rewards_and_replay	Native exploration, pick, descent, cache and once reward.
