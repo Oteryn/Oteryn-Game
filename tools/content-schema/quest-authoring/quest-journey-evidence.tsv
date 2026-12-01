@@ -16,6 +16,7 @@ authored.top_of_the_city_quest	Journey	top_of_the_city_journey::top_of_the_city_
 authored.venore_daily_tasks_quest	Journey	questpc8_venore::questpc8_venore_native_daily_circuit_and_exact_repeat_boundary	Selected daily circuit and repeat boundary.
 behemoth_quest	Slice	m35_claim_sets::m35_behemoth_dispatch_completes_after_four_native_chests	All four reward chests. Entry and lever are exercised separately.
 between_the_lines_quest	Slice	between_the_lines::between_the_lines_phillip_accepts_the_investigation	Phillip's investigation start. Separate test checks checkpoints.
+black_knight_quest	Journey	black_knight_journey::black_knight_from_source_key_through_both_crown_rewards	Source key, villa lock, expertise gate, chamber teleport, Black Knight defeat, both Crown rewards and exit. Travel between floors uses fixture relocation.
 blood_herb_quest	Slice	qready1_reward_claims::qready1_blood_herb_quest_exact_reward_once	Exact once-only reward claim.
 children_of_the_revolution_quest	Slice	m44_children_lifecycle::m44_native_children_readset_reset_manual_close_reopen_and_stale_timer	Native timed mechanism and lifecycle only.
 cults_of_tibia_quest	Slice	engenc2_cults::engenc2_cults_callback_native_phases_and_settlement_postgres	Native boss phases and settlement only.
@@ -42,6 +43,7 @@ killing_in_the_name_of_quest	Journey	killing_in_the_name_of_journey::killing_in_
 kilmaresh_quest	Slice	qcx_kilmaresh::alyxo_requires_both_item_hand_ins_before_granting_sunray_emblem	Alyxo's two item hand-ins and emblem only.
 koshei_the_deathless_quest	Journey	koshei_the_deathless_journey::koshei_the_deathless_full_journey	Native Koshei route through its terminal reward.
 life_ring_quest	Journey	questpc8_life_ring::questpc8_life_ring_pick_descent_exact_rewards_and_replay	Native exploration, pick, descent, cache and once reward.
+orc_fortress_quest	Journey	orc_fortress_journey::orc_fortress_from_expertise_door_through_all_three_rewards	Level gate, treasury approach and all three once-only source claims.
 panpipe_quest	Slice	quest_reward_claims::quest_reward_claims_panpipe_locked_door_to_reward_and_replay	Locked door, reward and replay. A separate case acquires the source key.
 pilgrimage_of_ashes	Journey	qbind_terminal::qbind_terminal_pilgrimage_final_report_completes	Native guided route through durable completion.
 rock_steady_collection	Journey	engoutfit::engoutfit_rock_steady_collection_commits_exact_handins_and_weapon	Selected collection, hand-ins and weapon.

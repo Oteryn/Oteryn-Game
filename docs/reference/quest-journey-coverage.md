@@ -6,9 +6,9 @@ The 261 JSON documents under `content/quests` include 352
 indexed Quest definitions. The other documents include mission, reward,
 placement and callback inputs. Rows follow the canonical Quest keys.
 
-Server evidence covers 43 selected journeys, 36
+Server evidence covers 45 selected journeys, 36
 slices and 2 quests assigned to other lanes.
-The remaining 271 definitions have no mapped journey.
+The remaining 269 definitions have no mapped journey.
 A source hold describes definition data and may coexist with an admitted
 Oteryn route. Unmapped rows can have implementation or component tests.
 This census records test scope from source. PostgreSQL execution and
@@ -115,7 +115,7 @@ the indexed Quest definitions.
 | `oteryn:quest.berserker_treasure_quest` | Berserker Treasure Quest | Unmapped |  | Definition carries source data holds and has no catalogued journey case. |
 | `oteryn:quest.between_the_lines_quest` | Between the Lines Quest | Slice | [`between_the_lines::between_the_lines_phillip_accepts_the_investigation`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/between_the_lines.rs) | Phillip's investigation start. Separate test checks checkpoints. |
 | `oteryn:quest.bigfoot_s_burden_quest` | Bigfoot's Burden Quest | Unmapped |  | Definition carries source data holds and has no catalogued journey case. |
-| `oteryn:quest.black_knight_quest` | Black Knight Quest | Unmapped |  | Definition carries source data holds and has no catalogued journey case. |
+| `oteryn:quest.black_knight_quest` | Black Knight Quest | Journey | [`black_knight_journey::black_knight_from_source_key_through_both_crown_rewards`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/black_knight_journey.rs) | Source key, villa lock, expertise gate, chamber teleport, Black Knight defeat, both Crown rewards and exit. Travel between floors uses fixture relocation. |
 | `oteryn:quest.blood_brothers_quest` | Blood Brothers Quest | Unmapped |  | Definition carries source data holds and has no catalogued journey case. |
 | `oteryn:quest.blood_herb_quest` | Blood Herb Quest | Slice | [`qready1_reward_claims::qready1_blood_herb_quest_exact_reward_once`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/qready1_reward_claims.rs) | Exact once-only reward claim. |
 | `oteryn:quest.bloody_tusks_quest` | Bloody Tusks Quest | Unmapped |  | Definition carries source data holds and has no catalogued journey case. |
@@ -243,7 +243,7 @@ the indexed Quest definitions.
 | `oteryn:quest.obsidian_knife_quest` | Obsidian Knife Quest | Unmapped |  | Definition carries source data holds and has no catalogued journey case. |
 | `oteryn:quest.opticording_sphere_quest` | Opticording Sphere Quest | Unmapped |  | Definition carries source data holds and has no catalogued journey case. |
 | `oteryn:quest.oramond_quest` | Oramond Quest | Unmapped |  | Definition carries source data holds and has no catalogued journey case. |
-| `oteryn:quest.orc_fortress_quest` | Orc Fortress Quest | Unmapped |  | No catalogued journey from reward access to the chosen claim. |
+| `oteryn:quest.orc_fortress_quest` | Orc Fortress Quest | Journey | [`orc_fortress_journey::orc_fortress_from_expertise_door_through_all_three_rewards`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/orc_fortress_journey.rs) | Level gate, treasury approach and all three once-only source claims. |
 | `oteryn:quest.orc_shaman_quest` | Orc Shaman Quest | Unmapped |  | Definition carries source data holds and has no catalogued journey case. |
 | `oteryn:quest.oriental_outfits_quest` | Oriental Outfits Quest | Unmapped |  | Definition carries source data holds and has no catalogued journey case. |
 | `oteryn:quest.oriental_trader_mini_world_change` | Oriental Trader Mini World Change | Unmapped |  | Definition carries source data holds and has no catalogued journey case. |

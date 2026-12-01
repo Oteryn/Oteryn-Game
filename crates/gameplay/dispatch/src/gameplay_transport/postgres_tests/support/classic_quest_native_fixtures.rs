@@ -32,8 +32,17 @@ const fn tile(p: Position) -> TilePos {
     }
 }
 
+const BLACK_KNIGHT_KEY: Position = p(32800, 31959, 7);
+const BLACK_KNIGHT_LOCK: Position = p(32824, 31969, 8);
+const BLACK_KNIGHT_GATE: Position = p(32874, 31974, 12);
+const BLACK_KNIGHT_PORTAL: Position = p(32874, 31941, 12);
+const BLACK_KNIGHT_REWARD_PORTAL: Position = p(32874, 31955, 11);
+const ORC_FORTRESS_GATE: Position = p(32981, 31760, 9);
+
 fn start(route: &str) -> TestResult<Position> {
     Ok(match route {
+        "black-knight-journey" => p(32800, 31960, 7),
+        "orc-fortress-journey" => p(32981, 31761, 9),
         "portals" => p(32670, 31653, 10),
         "keys" => p(32793, 31572, 7),
         "puzzle" => p(32804, 31587, 1),
@@ -155,6 +164,19 @@ pub(super) fn world(
     route: &str,
     start: Position,
 ) -> TestResult<crate::map::boot::BundleWorld> {
+    let sites: &[(u16, u16)] = match route {
+        "black-knight-journey" => &[
+            (BLACK_KNIGHT_KEY.x, BLACK_KNIGHT_KEY.y),
+            (BLACK_KNIGHT_LOCK.x, BLACK_KNIGHT_LOCK.y),
+            (BLACK_KNIGHT_GATE.x, BLACK_KNIGHT_GATE.y),
+            (BLACK_KNIGHT_PORTAL.x, BLACK_KNIGHT_PORTAL.y),
+        ],
+        "orc-fortress-journey" => &[(ORC_FORTRESS_GATE.x, ORC_FORTRESS_GATE.y)],
+        _ => &[],
+    };
+    if !sites.is_empty() {
+        return super::qc_pinned_world::world_near(native, sites);
+    }
     let crop = |z, bounds| crop(z, bounds, start);
     let mut teleports = Vec::new();
     let mut extras: &[u16] = &[];
@@ -732,6 +754,8 @@ pub(super) async fn exercise(
             .contains(CAPABILITY_DIAGONAL_MOVEMENT_V1)
     );
     match route {
+        "black-knight-journey" => black_knight(owner, admitted, h).await?,
+        "orc-fortress-journey" => orc_fortress(owner, admitted, h).await?,
         "portals" => {
             for (from, direction, destination) in PORTALS {
                 relocate(owner, admitted, from).await?;
@@ -782,6 +806,136 @@ pub(super) async fn exercise(
         }
         _ => return Err("classic quest dispatch route".into()),
     }
+    Ok(())
+}
+
+async fn black_knight(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    h: &Harness,
+) -> TestResult {
+    const QUEST: &str = "oteryn:quest.black_knight_quest";
+    const CREATURE: &str = "oteryn:creature.black_knight";
+    let level = super::questpc6_fibula_route_fixtures::level;
+    level(owner, admitted, 49).await?;
+    assert!(!completed(owner, admitted, QUEST).await?);
+    reward(owner, admitted, BLACK_KNIGHT_KEY, 1).await?;
+    assert!(!completed(owner, admitted, QUEST).await?);
+
+    // Transfer between the surface, villa and expertise floor; each obstacle
+    // and the subsequent teleport use their committed map placements.
+    keyed_door(owner, admitted, h, BLACK_KNIGHT_LOCK, 5010).await?;
+    walk_to(owner, admitted, BLACK_KNIGHT_LOCK, 0).await?;
+    relocate(owner, admitted, p(32874, 31975, 12)).await?;
+    assert_eq!(
+        use_object(owner, admitted, BLACK_KNIGHT_GATE, 1).await?,
+        UseDisposition::Locked
+    );
+    level(owner, admitted, 50).await?;
+    assert_eq!(
+        use_object(owner, admitted, BLACK_KNIGHT_GATE, 1).await?,
+        UseDisposition::Committed
+    );
+    assert_eq!(at(owner, admitted).await?, BLACK_KNIGHT_GATE);
+    walk_to(owner, admitted, p(32874, 31942, 12), 0).await?;
+    step(owner, admitted, StepDirection::North).await?;
+    assert_eq!(at(owner, admitted).await?, p(32874, 31948, 11));
+
+    super::questpc7_native_deaths_fixtures::prepare_native_hunter(owner, admitted).await?;
+    let guardian = {
+        let mut runtime = owner.runtime.lock().await;
+        let health = runtime
+            .companion_policy(CREATURE)
+            .map_err(debug)?
+            .maximum_health;
+        let position = super::quest_world_callbacks_fixtures::local(p(32874, 31946, 11));
+        let actor = runtime
+            .admit_encounter_actor(CREATURE, health, position)
+            .map_err(debug)?;
+        runtime
+            .install_creature_policy(actor, CREATURE)
+            .map_err(debug)?;
+        actor
+    };
+    let command = admitted.continuity.next_command_id;
+    super::questpc7_native_deaths_fixtures::lethal_creature(
+        owner, admitted, guardian, command, CREATURE,
+    )
+    .await?;
+    owner
+        .runtime
+        .lock()
+        .await
+        .remove_encounter_actor(guardian)
+        .map_err(debug)?;
+
+    for (chest, finishes) in [(p(32868, 31955, 11), false), (p(32880, 31955, 11), true)] {
+        walk_to(owner, admitted, chest, 1).await?;
+        reward(owner, admitted, chest, 1).await?;
+        assert_eq!(completed(owner, admitted, QUEST).await?, finishes);
+    }
+    assert_minted(h, &["oteryn:item.tibia.i3381", "oteryn:item.tibia.i3419"]).await?;
+    walk_to(owner, admitted, p(32874, 31954, 11), 0).await?;
+    step(owner, admitted, StepDirection::South).await?;
+    assert_eq!(
+        at(owner, admitted).await?,
+        p(32874, 31942, 12),
+        "return via {BLACK_KNIGHT_REWARD_PORTAL:?}"
+    );
+    Ok(())
+}
+
+async fn orc_fortress(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    h: &Harness,
+) -> TestResult {
+    let level = super::questpc6_fibula_route_fixtures::level;
+    level(owner, admitted, 39).await?;
+    assert_eq!(
+        use_object(owner, admitted, ORC_FORTRESS_GATE, 1).await?,
+        UseDisposition::Locked
+    );
+    level(owner, admitted, 40).await?;
+    assert_eq!(
+        use_object(owner, admitted, ORC_FORTRESS_GATE, 1).await?,
+        UseDisposition::Committed
+    );
+    assert_eq!(at(owner, admitted).await?, ORC_FORTRESS_GATE);
+    for x in [32980, 32981, 32985] {
+        let chest = p(x, 31727, 9);
+        walk_to(owner, admitted, chest, 1).await?;
+        reward(owner, admitted, chest, 1).await?;
+    }
+    assert_minted(
+        h,
+        &[
+            "oteryn:item.tibia.i3280",
+            "oteryn:item.tibia.i3318",
+            "oteryn:item.tibia.i3370",
+        ],
+    )
+    .await
+}
+
+async fn assert_minted(h: &Harness, expected: &[&str]) -> TestResult {
+    let items: Vec<(String, i64)> = sqlx::query_as(
+        "SELECT i.definition_production_key, r.quantity
+           FROM game_reward_claim_mint_receipts r
+           JOIN game_item_instances i USING (item_instance_id)
+          WHERE i.definition_production_key = ANY($1)
+          ORDER BY i.definition_production_key",
+    )
+    .bind(expected)
+    .fetch_all(&h.pool)
+    .await?;
+    assert_eq!(
+        items,
+        expected
+            .iter()
+            .map(|item| (item.to_string(), 1))
+            .collect::<Vec<_>>()
+    );
     Ok(())
 }
 
