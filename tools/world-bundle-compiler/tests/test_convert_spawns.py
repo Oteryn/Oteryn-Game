@@ -108,10 +108,11 @@ class ConvertSpawnsTest(unittest.TestCase):
     def test_only_reviewed_fixed_groups_reuse_held_source_keys(self):
         self.assertEqual(len(self.held), 25)
         self.assertEqual(sum(h["point_count"] for h in self.held), 417)
-        keys = {r["declaration"]["identity"]["key"] for r in self.records}
         released = json.loads(self.files[cs.HELD_FIXED_SHARD])["records"]
-        released_keys = {row["declaration"]["identity"]["key"] for row in released}
+        released_keys = {r["declaration"]["identity"]["key"] for r in released}
         self.assertEqual(len(released_keys), 24)
+        self.assertEqual(sum(len(r["declaration"]["points"]) for r in released), 321)
+        keys = {r["declaration"]["identity"]["key"] for r in self.records}
         self.assertEqual(keys & {h["key"] for h in self.held}, released_keys - {
             "oteryn:spawn.x33801_y31548_z8.fixed_boss",
         })
@@ -123,12 +124,19 @@ class ConvertSpawnsTest(unittest.TestCase):
             for group in self.held
             if "SAME_CELL_SELECTION_REQUIRES_OWNING_CONTRACT" in group["reasons"]
         }
+        self.assertEqual(len(weighted), 21)
+        self.assertEqual(sum(len(r["declaration"]["points"]) for r in weighted), 77)
         self.assertEqual({r["declaration"]["identity"]["key"] for r in weighted}, expected.keys())
+        remaining = {
+            group["key"]: group["raw_points"]
+            for group in json.loads(self.files["held-groups.json"])["records"]
+        }
         weighted_cells = set()
         for record in weighted:
             declaration = record["declaration"]
             held = expected[declaration["identity"]["key"]]
             rows = cs.weighted_rows(held["raw_points"])
+            self.assertTrue(all(row not in remaining.get(held["key"], []) for row in rows))
             self.assertEqual(len(declaration["points"]), len(rows))
             centre = held["raw_attributes"]
             choices = Counter()
@@ -156,18 +164,22 @@ class ConvertSpawnsTest(unittest.TestCase):
                 self.assertNotIn((cell["x"], cell["y"], cell["floor"]), weighted_cells)
 
     def test_held_input_is_pinned_and_recorded(self):
-        (source,) = [
-            row for row in self.index["additional_sources"]
-            if row["path"] == cs.HELD.relative_to(cs.ROOT).as_posix()
-        ]
-        self.assertEqual(source["sha256"], cs.HELD_SHA256)
-        self.assertEqual(source["record_count"], 25)
-        remaining = self.index["held_groups"]
-        self.assertEqual(remaining["group_count"], 22)
-        self.assertEqual(remaining["point_count"], 96)
-        self.assertEqual(
-            remaining["sha256"], hashlib.sha256(self.files["held-groups.json"].encode()).hexdigest()
+        donor_path = cs.HELD.relative_to(cs.ROOT).as_posix()
+        (donor,) = (
+            source for source in self.index["additional_sources"]
+            if source["path"] == donor_path
         )
+        self.assertEqual(donor["sha256"], cs.HELD_SHA256)
+        self.assertEqual(donor["record_count"], 25)
+        hold_index = self.index["held_groups"]
+        hold_text = self.files[Path(hold_index["path"]).name]
+        remaining = json.loads(hold_text)["records"]
+        self.assertEqual(hold_index["sha256"], hashlib.sha256(hold_text.encode()).hexdigest())
+        # Train 8 removes the released weighted points from the held residual.
+        self.assertEqual(hold_index["group_count"], 9)
+        self.assertEqual(hold_index["point_count"], 19)
+        self.assertEqual(len(remaining), 9)
+        self.assertEqual(sum(len(group["raw_points"]) for group in remaining), 19)
 
     def test_canonical_tree_is_the_conversion(self):
         have = {p.name: p.read_text() for p in cs.OUT.glob("*.json")}

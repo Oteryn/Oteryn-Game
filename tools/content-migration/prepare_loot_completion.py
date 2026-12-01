@@ -102,13 +102,6 @@ def prepare(baseline,index_path,packet_path,output):
 
 def apply_world(root, packet, check=False):
     """Generate only the creature Loot bindings and canonical Loot shards."""
-    excluded = [key for keys in packet['excluded'].values() for key in keys]
-    if (packet['schema'] != 'OTERYN_T2_LOOT_COMPLETION/v1'
-            or packet['completed_count'] != len(packet['completed'])
-            or packet['excluded_count'] != len(excluded)
-            or packet['candidate_count'] != len(excluded) + len(packet['completed'])
-            or len(set(excluded)) != len(excluded) or set(excluded) & packet['completed'].keys()):
-        raise ValueError('Invalid world loot completion packet')
     loot_root = root / 'content/loot'
     index_path = loot_root / 'index.json'
     index = read(index_path)
@@ -131,9 +124,55 @@ def apply_world(root, packet, check=False):
 
     creatures = definitions(creature_shards)
     tables = definitions(loot_shards)
-    loot_owners = Counter(creature['loot']['key'] for _, creature in creatures.values() if creature['loot'])
     if len(tables) != index['record_count']:
         raise ValueError('Loot shard count disagrees with the family index')
+    changed, new_tables = _complete_world_loot(packet, creatures, tables, items, check)
+
+    def validate_entries(entries):
+        for row in entries:
+            item = row['item']
+            if items.get(item['key']) != item:
+                raise ValueError(f"Loot names undefined exact Item {item['key']}@{item['revision']}")
+            yield 1
+            yield from validate_entries(row.get('children', []))
+
+    all_tables = [table for _, table in tables.values()] + [record['definition'] for record in new_tables]
+    rolls = sum(count for table in all_tables for count in validate_entries(table['entries']))
+    output = {path: (creature_shards if path in creature_shards else loot_shards)[path] for path in changed}
+    superseded = None
+    if new_tables:
+        superseded = root / index['shards'][-1]
+        shard = loot_shards[superseded]
+        shard['records'].extend(new_tables)
+        start, count = shard['shard']['start'], len(shard['records'])
+        if count > index['shard_size']:
+            raise ValueError('Completion exceeds the final Loot shard capacity')
+        end = start + count - 1
+        shard['shard'].update(count=count, end=end)
+        path = loot_root / f'loot-{start:05d}-{end:05d}.json'
+        if path.exists():
+            raise ValueError(f'New Loot shard already exists: {path}')
+        index['shards'][-1] = path.relative_to(root).as_posix()
+        index['record_count'] = len(all_tables)
+        output.pop(superseded, None)
+        output.update({path: shard, index_path: index})
+    for path, document in sorted(output.items()):
+        path.write_text(json.dumps(document, ensure_ascii=False, sort_keys=True, separators=(',', ':')) + '\n')
+    if superseded is not None:
+        superseded.unlink()
+    return dict(completed=len(packet['completed']), added_rolls=sum(len(row['entries']) for row in packet['completed'].values()),
+                resolved_item_references=rolls, canonical_loot_tables=len(all_tables), check=check)
+
+
+def _complete_world_loot(packet, creatures, tables, items, check):
+    excluded = [key for keys in packet['excluded'].values() for key in keys]
+    if (packet['schema'] != 'OTERYN_T2_LOOT_COMPLETION/v1'
+            or packet['completed_count'] != len(packet['completed'])
+            or packet['excluded_count'] != len(excluded)
+            or packet['candidate_count'] != len(excluded) + len(packet['completed'])
+            or len(set(excluded)) != len(excluded) or set(excluded) & packet['completed'].keys()):
+        raise ValueError('Invalid world loot completion packet')
+    loot_owners = Counter(creature['loot']['key'] for _, creature in creatures.values() if creature['loot'])
     changed = set()
     new_tables = []
     for key, completion in sorted(packet['completed'].items()):
@@ -192,41 +231,24 @@ def apply_world(root, packet, check=False):
                 new_tables.append({'definition': table})
                 creature['loot'] = target
                 changed.add(creature_path)
+    return changed, new_tables
 
-    def validate_entries(entries):
-        for row in entries:
-            item = row['item']
-            if items.get(item['key']) != item:
-                raise ValueError(f"Loot names undefined exact Item {item['key']}@{item['revision']}")
-            yield 1
-            yield from validate_entries(row.get('children', []))
 
-    all_tables = [table for _, table in tables.values()] + [record['definition'] for record in new_tables]
-    rolls = sum(count for table in all_tables for count in validate_entries(table['entries']))
-    output = {path: (creature_shards if path in creature_shards else loot_shards)[path] for path in changed}
-    superseded = None
-    if new_tables:
-        superseded = root / index['shards'][-1]
-        shard = loot_shards[superseded]
-        shard['records'].extend(new_tables)
-        start, count = shard['shard']['start'], len(shard['records'])
-        if count > index['shard_size']:
-            raise ValueError('Completion exceeds the final Loot shard capacity')
-        end = start + count - 1
-        shard['shard'].update(count=count, end=end)
-        path = loot_root / f'loot-{start:05d}-{end:05d}.json'
-        if path.exists():
-            raise ValueError(f'New Loot shard already exists: {path}')
-        index['shards'][-1] = path.relative_to(root).as_posix()
-        index['record_count'] = len(all_tables)
-        output.pop(superseded, None)
-        output.update({path: shard, index_path: index})
-    for path, document in sorted(output.items()):
-        path.write_text(json.dumps(document, ensure_ascii=False, sort_keys=True, separators=(',', ':')) + '\n')
-    if superseded is not None:
-        superseded.unlink()
-    return dict(completed=len(packet['completed']), added_rolls=sum(len(row['entries']) for row in packet['completed'].values()),
-                resolved_item_references=rolls, canonical_loot_tables=len(all_tables), check=check)
+def replay_world_loot(records, item_records, packet):
+    """Replay the source-reviewed overlay on in-memory WorldProject definitions."""
+    creatures, tables = {}, {}
+    for record in records:
+        identity = record['identity']
+        family = identity['family']
+        if family in ('Creature', 'Loot'):
+            family_records = creatures if family == 'Creature' else tables
+            key = identity['key']
+            if key in family_records:
+                raise ValueError(f'Duplicate definition {key}')
+            family_records[key] = (None, record)
+    items = {record['identity']['key']: record['identity'] for record in item_records}
+    _, new_tables = _complete_world_loot(packet, creatures, tables, items, check=False)
+    records.extend(row['definition'] for row in new_tables)
 
 
 def main():

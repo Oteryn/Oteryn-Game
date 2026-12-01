@@ -708,6 +708,113 @@ mod tests {
     }
 
     #[test]
+    fn old_widow_refuses_second_successful_roll_while_first_is_alive()
+    -> Result<(), Box<dyn std::error::Error>> {
+        use crate::raid::{RaidAction, RaidRunAction, RaidRunCursor, RaidSchedule};
+        use oteryn_protocol_oteryn::WorldId;
+
+        let catalogue = RaidCatalogue::embedded()?;
+        let key = ProductionKey::new("raid:venore.the_old_widow")?;
+        let raid = catalogue.get(&key).ok_or("Old Widow raid")?;
+        let mut firing_id = [1; 16];
+        firing_id[6] = 0x71;
+        firing_id[8] = 0x81;
+        let world = WorldId::decode(&firing_id).map_err(|error| format!("world: {error:?}"))?;
+        let bundle_digest = [1; 32];
+        let definition = raid.select(bundle_digest, firing_id)?.definition;
+        let first_check_ms = CHECK_INTERVAL_MS;
+        let started = RaidSchedule::initial(1, 0)?.plan_with_advance_warning(
+            world,
+            &key,
+            &definition,
+            RaidAction::ResolvedCheck {
+                now_ms: first_check_ms,
+                selected: true,
+                firing_id,
+                bundle_digest,
+            },
+        )?;
+        let firing = started
+            .after()
+            .latest_firing
+            .as_ref()
+            .ok_or("first firing")?;
+        let boss_at_ms =
+            firing.fired_at_ms + i64::from(definition.waves.last().ok_or("boss wave")?.delay_ms);
+        let next_check_ms = boss_at_ms + CHECK_INTERVAL_MS;
+        let closed = started.after().plan(
+            world,
+            &key,
+            &definition,
+            RaidAction::Close {
+                now_ms: next_check_ms,
+            },
+        )?;
+        firing_id[15] = 2;
+        let retried = closed.after().plan_with_advance_warning(
+            world,
+            &key,
+            &definition,
+            RaidAction::ResolvedCheck {
+                now_ms: next_check_ms,
+                selected: true,
+                firing_id,
+                bundle_digest,
+            },
+        )?;
+        assert_eq!(retried.after().latest_firing.as_ref(), Some(firing));
+        assert_eq!(firing.deadline_ms, boss_at_ms + 86_400_000);
+
+        let mut cursor = RaidRunCursor::default();
+        let mut boss_spawned = false;
+        while let Some(step) = cursor.next_due(&definition, firing.fired_at_ms, next_check_ms)? {
+            assert!(!matches!(step.action, RaidRunAction::Complete));
+            boss_spawned |= matches!(
+                step.action,
+                RaidRunAction::SpawnWave {
+                    boss_step: true,
+                    ..
+                }
+            );
+            cursor = cursor.commit(&step)?;
+        }
+        assert!(boss_spawned);
+        let end = cursor
+            .next_due(&definition, firing.fired_at_ms, firing.deadline_ms)?
+            .ok_or("completion at the donor deadline")?;
+        assert_eq!(end.action, RaidRunAction::Complete);
+
+        let completed = retried.after().plan(
+            world,
+            &key,
+            &definition,
+            RaidAction::Close {
+                now_ms: firing.deadline_ms,
+            },
+        )?;
+        let restarted = completed.after().plan_with_advance_warning(
+            world,
+            &key,
+            &definition,
+            RaidAction::ResolvedCheck {
+                now_ms: firing.deadline_ms,
+                selected: true,
+                firing_id,
+                bundle_digest,
+            },
+        )?;
+        assert_eq!(
+            restarted
+                .after()
+                .latest_firing
+                .as_ref()
+                .map(|firing| firing.firing_id),
+            Some(firing_id)
+        );
+        Ok(())
+    }
+
+    #[test]
     fn gorga_raid_is_held_with_its_exact_crystal_spawn_as_evidence()
     -> Result<(), Box<dyn std::error::Error>> {
         let catalogue = RaidCatalogue::embedded()?;
