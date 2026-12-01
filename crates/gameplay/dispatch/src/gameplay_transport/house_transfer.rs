@@ -23,6 +23,8 @@ mod admission;
 pub(super) use admission::{SAVED_HOUSE_JOIN_BARRIER, SavedHouseJoinBarrier, SavedHouseJoinPause};
 #[path = "house_transfer/movement.rs"]
 mod movement;
+#[cfg(test)]
+pub(super) use movement::HOUSE_STEP_BUSY;
 #[path = "house_transfer/session_views.rs"]
 mod session_views;
 
@@ -155,9 +157,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return refuse();
         }
-        let Some(_lane) = self.spell_lane_permit().await else {
-            return refuse();
-        };
         let tracked_equipment = self
             .states
             .timed_items
@@ -197,6 +196,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         } else {
             None
         };
+        let Some(lane) = self.spell_lane_permit().await else {
+            return refuse();
+        };
         let (mut runtime, spells, attack) = self.runtime_with_combat_states().await;
         let locks = super::combat_lock_fact::CombatLockFact::read(
             &spells,
@@ -205,7 +207,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             admitted.game_session_id,
             self.owner_now(),
         );
-        if spells.is_dead(actor) || spells.has_pending_spell_commit(actor, admitted.game_session_id)
+        if !spells.current_cooldown_transport(
+            actor,
+            admitted.game_session_id,
+            fence.connection_generation.get(),
+        ) || spells.is_dead(actor)
+            || spells.has_pending_spell_commit(actor, admitted.game_session_id)
         {
             return refuse();
         }
@@ -367,19 +374,28 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             },
         };
         let saved_position = request.last_position;
-        let transition = if intent.exit {
-            None
-        } else {
-            let id = runtime.mint_transition_fence().ok()?;
-            let token = crate::foundation::ChannelRuntimeV1::transition_fence(id);
+        let session = admitted.game_session_id;
+        let house_before = intent
+            .exit
+            .then(|| runtime.read_house_movement(actor, session))
+            .transpose()
+            .ok()?;
+        let channel_before = (!intent.exit)
+            .then(|| runtime.read_actor_position(actor))
+            .transpose()
+            .ok()?;
+        let id = runtime.mint_transition_fence().ok()?;
+        let transition = crate::foundation::ChannelRuntimeV1::transition_fence(id);
+        if intent.exit {
             runtime
-                .fence_player_writes(actor, admitted.game_session_id, token)
+                .fence_house_player_writes(actor, session, transition)
                 .ok()?;
-            Some(token)
-        };
-        drop(attack);
-        drop(spells);
-        drop(runtime);
+        } else {
+            runtime
+                .fence_player_writes(actor, session, transition)
+                .ok()?;
+        }
+        drop((attack, spells, runtime, lane));
         #[cfg(test)]
         let barrier = HOUSE_CHECKOUT_BARRIER.try_with(Clone::clone).ok();
         #[cfg(test)]
@@ -429,12 +445,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 {
                     return None;
                 }
-                if let Some(token) = transition {
-                    self.runtime
-                        .lock()
-                        .await
-                        .lift_player_fence(actor, admitted.game_session_id, token)
+                let _lane = self.spell_lane_permit().await?;
+                let mut runtime = self.runtime.lock().await;
+                if intent.exit {
+                    runtime
+                        .lift_house_player_fence(actor, session, transition)
                         .ok()?;
+                } else {
+                    runtime.lift_player_fence(actor, session, transition).ok()?;
                 }
                 let reason = match result {
                     Ok(HouseTransferOutcome::Refused(reason)) => match reason {
@@ -454,13 +472,27 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if ack.selection.as_slice() != capabilities.selected().as_slice() {
             return None;
         }
-        let mut runtime = self.runtime.lock().await;
-        let mut spells = self.states.spell_states.lock().await;
-        let mut attack = self.states.attack.lock().await;
-        if let Some(token) = transition {
+        let lane = self.spell_lane_permit().await?;
+        let (mut runtime, mut spells, mut attack) = self.runtime_with_combat_states().await;
+        if !spells.current_cooldown_transport(actor, session, fence.connection_generation.get())
+            || if let Some(before) = &house_before {
+                runtime.read_house_movement(actor, session).as_ref() != Ok(before)
+            } else {
+                runtime.read_actor_position(actor).ok() != channel_before
+                    || runtime.binding().scope_generation() != fence.scope_ownership_generation
+            }
+        {
+            return None;
+        }
+        let lifted = if intent.exit {
             runtime
-                .lift_player_fence(actor, admitted.game_session_id, token)
-                .ok()?;
+                .lift_house_player_fence(actor, session, transition)
+                .ok()?
+        } else {
+            runtime.lift_player_fence(actor, session, transition).ok()?
+        };
+        if !lifted {
+            return None;
         }
         let views = spells.prepare_house_transfer_views(
             &runtime,
@@ -490,9 +522,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         // The prepared token verifies the real successor lease and new scope;
         // remaining clocks and pending authority are never reset or retargeted.
         spells.commit_house_transfer_views(&runtime, &mut attack, views)?;
-        drop(attack);
-        drop(spells);
-        drop(runtime);
+        drop((attack, spells, runtime, lane));
         // The same worn items keep their sampling timestamps across the exact handoff.
         let mut clocks = self.states.timed_items.sessions.lock().await;
         if let Some(clock) = clocks.remove(&admitted.game_session_id) {
@@ -785,8 +815,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return Err(RecoveryCapabilityRequired);
         }
         self.reserve_precondition().await?;
-        let _lane = self.spell_lane_permit().await.ok_or(Unavailable)?;
-        let runtime = self.runtime.lock().await;
+        let lane = self.spell_lane_permit().await.ok_or(Unavailable)?;
+        let (runtime, mut states) = self.runtime_with_spell_states().await;
         let (retained_actor, loss) = if let Some((actor, _)) = runtime
             .house_player_for_session(retained_destination)
             .map_err(|_| Unavailable)?
@@ -812,7 +842,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         } else {
             (None, None)
         };
-        drop(runtime);
         if loss.is_some() {
             return Ok(None);
         }
@@ -862,16 +891,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         // The old transport's read views pause while the deciding transaction
         // runs, including if this join is cancelled or the COMMIT reply is lost.
-        let paused_views = match retained_actor {
-            Some(actor) => Some(
-                self.states
-                    .spell_states
-                    .lock()
-                    .await
-                    .pause_transport_views(actor, destination),
-            ),
-            None => None,
-        };
+        let paused_views =
+            retained_actor.map(|actor| states.pause_transport_views(actor, destination));
+        drop((states, runtime, lane));
         super::connection::join_recovery::retain_join(
             pending,
             super::connection::join_recovery::JoinAction::NativeHouse {
@@ -909,19 +931,19 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 Err(DurabilityError::CommitOutcomeUnknown | DurabilityError::InvalidStoredState)
             )
         {
-            self.states
-                .spell_states
-                .lock()
-                .await
-                .resolve_transport_views(
-                    actor,
-                    destination,
-                    paused,
-                    recovered
-                        .as_ref()
-                        .ok()
-                        .map(|recovered| recovered.ack.connection_generation),
-                );
+            let (runtime, mut states) = self.runtime_with_spell_states().await;
+            let current = runtime.player_control_facts(actor, destination).is_ok()
+                || runtime.house_actor_state(actor, destination).is_ok();
+            states.resolve_transport_views(
+                actor,
+                destination,
+                paused,
+                recovered
+                    .as_ref()
+                    .ok()
+                    .filter(|_| current)
+                    .map(|recovered| recovered.ack.connection_generation),
+            );
         }
         let recovered = recovered.map_err(|_| Unavailable)?;
         pending.continuity.connection_generation = recovered.ack.connection_generation;
@@ -933,7 +955,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             ..expected
         });
         super::connection::join_recovery::retain_committed_session(pending);
-        drop(_lane);
         #[cfg(test)]
         if let Ok(barrier) = RECOVERED_HOUSE_TEST_BARRIER.try_with(Clone::clone) {
             barrier.committed.notify_one();
@@ -967,7 +988,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             })
             .await;
         let (current, _) = current?;
-        let _lane = self.spell_lane_permit().await.ok_or(Unavailable)?;
         let fence = super::item_fence_of(current).ok_or(Unavailable)?;
         if current.session_state() != crate::foundation::GameSessionState::Active
             || current.current_transport() != Some(controller.transport)
@@ -1035,8 +1055,24 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 )
             })
             .transpose()?;
+        // Reuse the exact live predecessor if this recovery has a retained actor.
+        let predecessor = {
+            let _lane = self.spell_lane_permit().await.ok_or(Unavailable)?;
+            let (runtime, spells) = self.runtime_with_spell_states().await;
+            retained_actor.map(|actor| {
+                (
+                    runtime.read_house_movement(actor, destination).ok(),
+                    runtime.read_actor_position(actor).ok(),
+                    spells.cooldown_transport_generation(actor, destination),
+                )
+            })
+        };
         let install = |read: Option<crate::durability::house_interior::HouseStepSnapshot>,
                        busy: &mut bool| {
+            let Some(_lane) = self.spell_lane.try_acquire() else {
+                *busy = true;
+                return Err(Unavailable);
+            };
             let (Ok(mut runtime), Ok(mut spells), Ok(mut attack)) = (
                 self.runtime.try_lock(),
                 self.states.spell_states.try_lock(),
@@ -1055,9 +1091,43 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .map_err(|_| Unavailable)?
                     .map(|(actor, _)| actor);
                 let actual = native.or(channel);
-                if actual != Some(previous) {
+                if actual != Some(previous)
+                    || predecessor
+                        .as_ref()
+                        .is_none_or(|(house, channel, generation)| {
+                            runtime
+                                .read_house_movement(previous, destination)
+                                .ok()
+                                .as_ref()
+                                != house.as_ref()
+                                || runtime.read_actor_position(previous).ok().as_ref()
+                                    != channel.as_ref()
+                                || !spells.current_cooldown_transport(
+                                    previous,
+                                    destination,
+                                    *generation,
+                                )
+                                || *generation > recovered.ack.connection_generation
+                        })
+                {
                     return Err(Rejected);
                 }
+            } else if runtime
+                .house_player_for_session(destination)
+                .map_err(|_| Unavailable)?
+                .is_some()
+                || runtime
+                    .positioned_player_for_session(destination)
+                    .map_err(|_| Unavailable)?
+                    .is_some()
+            {
+                return Err(Rejected);
+            }
+            if house.is_none()
+                && (runtime.binding().runtime_scope() != fence.runtime_scope
+                    || runtime.binding().scope_generation() != fence.scope_ownership_generation)
+            {
+                return Err(Rejected);
             }
             if stored.record.coordinate_frame_digest != runtime.content_pin().frame_binding_digest()
                 || stored.record.server_artifact_digest
@@ -1198,7 +1268,30 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     _ => Err(Unavailable),
                 })
             } else {
-                install(None, &mut busy)
+                let mut installed = None;
+                let read = self
+                    .root
+                    .with_current_handoff_session(
+                        self.character,
+                        fence,
+                        controller.transport,
+                        || {
+                            installed = Some(install(None, &mut busy));
+                        },
+                    )
+                    .await;
+                if let Some(installed) = installed {
+                    installed
+                } else {
+                    busy = matches!(
+                        read,
+                        Err(crate::durability::DurabilityError::RootUnavailable)
+                    );
+                    match read {
+                        Err(crate::durability::DurabilityError::CommitRejected) => Err(Rejected),
+                        _ => Err(Unavailable),
+                    }
+                }
             };
             if !busy || !retry.retries_unavailable(Unavailable).await {
                 break installed?;

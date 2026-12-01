@@ -200,7 +200,7 @@ where
             .map_err(JoinFailure::preparation_phase("trade_open"))?;
         record_join_progress("trade_observation", admitted.first_entry);
         let (revision, state, _) = authority
-            .player_trade_observation(admitted.game_session_id)
+            .snapshot_player_trade(*admitted)
             .await
             .ok_or(ServeEnd::Disconnected)
             .map_err(JoinFailure::preparation_phase("trade_observation"))?;
@@ -287,7 +287,9 @@ where
         .find(|p| p.domain_id == oteryn_protocol_oteryn::player_trade::STATE_DOMAIN_PLAYER_TRADE)
     {
         admitted.continuity.player_trade_revision = trade.revision;
-        authority.player_trade_delivered(admitted.game_session_id, trade.revision);
+        authority
+            .snapshot_player_trade_delivered(*admitted, trade.revision)
+            .await;
     }
     // r4122508665: only a fully, successfully transmitted snapshot (every frame, including
     // `SnapshotCommit`, above) may update continuity. The overlay is Channel-global (unlike

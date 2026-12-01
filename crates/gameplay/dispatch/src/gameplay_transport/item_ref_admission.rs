@@ -401,44 +401,41 @@ pub(super) async fn take_corpse_entry(
         ),
         None => None,
     };
-    // Lock order (SPELL-LOCK-2 §1.2): the lane before any Channel guard; the TRANSFER is a
-    // key-33 writer. `None` is retryable with no side effect while the lane is fenced.
     #[cfg(test)]
     if let Ok(barrier) = CORPSE_PICKUP_LANE_BARRIER.try_with(std::sync::Arc::clone) {
         barrier.0.notify_one();
         barrier.1.notified().await;
     }
-    let Some(permit) = admission.spell_lane_permit().await else {
-        return Err(CorpsePickupError::Transfer(ItemTransferError::Unavailable(
-            crate::durability::DurabilityError::Unavailable,
-        )));
+    let unavailable =
+        || ItemTransferError::Unavailable(crate::durability::DurabilityError::Unavailable);
+    let session = command.game_session_id;
+    let ItemKey::Entity(identity) = corpse else {
+        return Err(rejected());
     };
-    // The backpack wait holds no spell lane. Re-prove the original handle and
-    // content under the original owner order before freezing the transfer.
-    {
-        let mut runtime = admission.runtime.lock().await;
-        let dead = admission.states.spell_states.lock().await.is_dead(actor);
-        if corpse_for_take(&runtime, dead, corpse, entry)? != (corpse_id, entry_id)
-            || pinned_index(&runtime, admission.active_generation).is_none()
-            || !admission
-                .states
-                .player_trades
-                .physical(command.game_session_id, None)
+    let capture = |runtime: &ChannelRuntimeV1, states: &super::actor_spell::ChannelSpellStates| {
+        let binding = runtime.binding();
+        if corpse_for_take(runtime, states.is_dead(actor), corpse, entry)? != (corpse_id, entry_id)
+            || pinned_index(runtime, admission.active_generation).is_none()
+            || binding.runtime_scope() != fence.runtime_scope
+            || binding.scope_generation() != fence.scope_ownership_generation
+            || !states.current_cooldown_transport(actor, session, fence.connection_generation.get())
+            || !runtime
+                .unfenced_player_lease(actor, session)
+                .is_ok_and(|lease| {
+                    lease.is_none_or(|lease| {
+                        lease.generation() == fence.character_lease_generation
+                            && lease.character_id().as_bytes() == fence.character_id.as_bytes()
+                    })
+                })
         {
             return Err(rejected());
         }
-        let ItemKey::Entity(identity) = corpse else {
-            return Err(rejected());
-        };
         let target = runtime
             .bound_corpse(identity)
             .ok_or_else(rejected)?
             .position;
-        let own = runtime
-            .borrow_movement_position()
-            .read(actor)
-            .map_err(|_| rejected())?
-            .position();
+        let snapshot = runtime.read_actor_position(actor).map_err(|_| rejected())?;
+        let own = snapshot.position();
         if !super::item_view::corpse_open::within_reach(
             ActorPosition {
                 x: own.x,
@@ -453,7 +450,16 @@ pub(super) async fn take_corpse_entry(
         ) {
             return Err(CorpsePickupError::TooFar);
         }
-    }
+        Ok((snapshot, target))
+    };
+    let expected = {
+        let _lane = admission
+            .spell_lane_permit()
+            .await
+            .ok_or_else(unavailable)?;
+        let (runtime, states) = admission.runtime_with_spell_states().await;
+        capture(&runtime, &states)?
+    };
     let weights = NativeItemWeights(native).for_pickup(admission, fence.game_session_id);
     let request = ItemTransferRequest {
         command: crate::foundation::CommandRef::new(command.game_session_id, command_id),
@@ -476,6 +482,18 @@ pub(super) async fn take_corpse_entry(
             &weights,
         )
         .await?;
+    let permit = admission
+        .spell_lane_permit()
+        .await
+        .ok_or_else(unavailable)?;
+    {
+        let (runtime, states) = admission.runtime_with_spell_states().await;
+        if capture(&runtime, &states)? != expected
+            || !admission.states.player_trades.physical(session, None)
+        {
+            return Err(rejected());
+        }
+    }
     Ok(admission
         .root
         .commit_item_transfer(

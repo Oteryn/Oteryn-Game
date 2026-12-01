@@ -1369,6 +1369,45 @@ pub trait FreshAdmissionAuthority {
         async { ChatRoomSet::default() }
     }
 
+    /// Initializes the shared chat and NPC state for a snapshot's transport.
+    fn prepare_snapshot_chat(
+        &self,
+        actor: ExactActorRef,
+        admitted: AdmittedSession,
+        chat: bool,
+        npc: bool,
+    ) -> impl Future<Output = Result<ChatRoomSet, AdmissionRefusal>> {
+        async move {
+            let session = admitted.game_session_id;
+            self.prepare_chat(session).await?;
+            let rooms = if chat {
+                self.chat_admit(actor, session).await
+            } else {
+                ChatRoomSet::default()
+            };
+            if npc {
+                self.npc_session_open(session).await;
+            }
+            Ok(rooms)
+        }
+    }
+
+    fn snapshot_player_trade(
+        &self,
+        admitted: AdmittedSession,
+    ) -> impl Future<Output = Option<(u64, oteryn_protocol_oteryn::player_trade::State, bool)>>
+    {
+        self.player_trade_observation(admitted.game_session_id)
+    }
+
+    fn snapshot_player_trade_delivered(
+        &self,
+        admitted: AdmittedSession,
+        revision: u64,
+    ) -> impl Future<Output = ()> {
+        async move { self.player_trade_delivered(admitted.game_session_id, revision) }
+    }
+
     /// CHAT-WIRE-1: one `CHAT_INTENT` (command 13) of the admitted actor.
     /// Older authority implementations may refuse the optional read-only console query.
     fn console_levels(

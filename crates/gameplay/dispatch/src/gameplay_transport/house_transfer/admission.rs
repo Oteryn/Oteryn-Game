@@ -288,11 +288,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         retain_house_join(pending_source, &request, &candidate);
         #[cfg(test)]
         pause_saved_house_join(SavedHouseJoinPause::BeforeIssue).await;
-        let (ack, lane, mut house) = loop {
+        let (ack, mut house) = loop {
             retry
                 .retry_unavailable(async || self.reserve_precondition().await)
                 .await?;
-            let lane = self.spell_lane_permit().await.ok_or(Unavailable)?;
             let mut check = RestoreCheck {
                 owner: self,
                 candidate: candidate.clone(),
@@ -310,19 +309,50 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     saved.clone(),
                     capabilities.current_check(),
                     &mut check,
-                    |read, check| {
+                    move |read, check| {
                         let Ok(generation) =
                             ScopeOwnershipGeneration::new(read.interior.ownership_generation)
                         else {
                             return false;
                         };
                         check.candidate.generation = generation;
-                        let (Ok(runtime), Ok(doors)) =
-                            (check.owner.runtime.try_lock(), check.owner.door.try_lock())
-                        else {
+                        let Some(_lane) = check.owner.spell_lane.try_acquire() else {
                             check.contended = true;
                             return false;
                         };
+                        let (Ok(runtime), Ok(states), Ok(doors)) = (
+                            check.owner.runtime.try_lock(),
+                            check.owner.states.spell_states.try_lock(),
+                            check.owner.door.try_lock(),
+                        ) else {
+                            check.contended = true;
+                            return false;
+                        };
+                        let session = fence.game_session_id;
+                        if runtime.binding().runtime_scope() != fence.runtime_scope
+                            || runtime.binding().scope_generation()
+                                != fence.scope_ownership_generation
+                            || !states.current_cooldown_transport(
+                                check.actor,
+                                session,
+                                fence.connection_generation.get(),
+                            )
+                            || runtime.read_actor_position(check.actor).is_ok()
+                            || !runtime
+                                .player_control_facts(check.actor, session)
+                                .is_ok_and(|facts| facts.control_loss.is_none())
+                            || !runtime
+                                .unfenced_player_lease(check.actor, session)
+                                .is_ok_and(|lease| {
+                                    lease.is_none_or(|lease| {
+                                        lease.generation() == fence.character_lease_generation
+                                            && lease.character_id().as_bytes()
+                                                == fence.character_id.as_bytes()
+                                    })
+                                })
+                        {
+                            return false;
+                        }
                         PlacementCheck {
                             owner: check.owner,
                             runtime: &runtime,
@@ -341,14 +371,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     #[cfg(test)]
                     pause_saved_house_join(SavedHouseJoinPause::AfterCommit).await;
                     let house = check.candidate;
-                    break (ack, lane, house);
+                    break (ack, house);
                 }
                 Err(error)
                     if check.contended
                         || matches!(error, crate::durability::DurabilityError::RootUnavailable) =>
                 {
                     retain_house_stage(HouseJoinStage::Prepared);
-                    drop(lane);
                     if !retry.retries_unavailable(Unavailable).await {
                         return Err(Unavailable);
                     }
@@ -407,7 +436,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             retain_house_stage(HouseJoinStage::PlacementRefused(committed_fence));
             return Err(Rejected);
         }
-        drop(lane);
         #[cfg(test)]
         pause_saved_house_join(SavedHouseJoinPause::AfterPlacement).await;
         let (current, _) = retry

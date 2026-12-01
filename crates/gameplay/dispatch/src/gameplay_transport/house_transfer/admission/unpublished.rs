@@ -308,6 +308,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             || current.session_state() != GameSessionState::Active
         {
             // An independently advanced controller owns any further recovery.
+            self.release_premium(controller.account_id, source.game_session_id);
             return Ok(inactive);
         }
         let receipt = self
@@ -390,6 +391,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         fence: CurrentCharacterItemFence,
     ) -> Result<AdmittedSession, ()> {
         let controller = source.controller.ok_or(())?;
+        // The source is terminal even if destination cleanup must be retried.
+        self.release_premium(controller.account_id, source.game_session_id);
         self.root
             .release_unplaced_house_admission(
                 self.holder,
@@ -421,6 +424,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         session: GameSessionId,
         actor: ExactActorRef,
     ) -> Result<(), ()> {
+        self.release_premium(account, session);
         let absent = self
             .runtime
             .lock()
@@ -461,6 +465,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 move |read, (owner, placement, result)| {
                     // SQL has locked the collision facts. Contention on runtime
                     // is retryable because no placement decision was made.
+                    let Some(_lane) = owner.spell_lane.try_acquire() else {
+                        return false;
+                    };
                     let (Ok(mut runtime), Ok(doors)) =
                         (owner.runtime.try_lock(), owner.door.try_lock())
                     else {

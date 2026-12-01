@@ -1758,7 +1758,7 @@ async fn saved_house_join_handoff(h: &Harness, case: SavedHouseJoinCase) -> Test
         StepDirection::East,
     );
     let (step, _) = if case == SavedHouseJoinCase::ReadWaiting {
-        super::house_transfer_fixtures::with_contended_house_collision(h, &owner, HOUSE, step)
+        super::house_transfer_fixtures::with_contended_house_step(h, &owner, HOUSE, step)
             .await?
     } else {
         step.await
@@ -2015,6 +2015,13 @@ async fn saved_house_join_handoff(h: &Harness, case: SavedHouseJoinCase) -> Test
         assert!(owner.runtime.lock().await.house_actor_state(
             ended.runtime_actor.ok_or("placed actor")?, destination,
         ).is_ok());
+        let source = pending.source.game_session_id;
+        let account = pending.source.controller.ok_or("source controller")?.account_id;
+        assert_eq!(
+            owner.states.premium_sessions.lock().map_err(debug)?.account_of(source),
+            Some(account),
+            "the interrupted source owned the Premium refresh registration",
+        );
         let mut tx = h.pool.begin().await?;
         sqlx::query("SET LOCAL session_replication_role=replica").execute(&mut *tx).await?;
         let world = house.request.house.world_id();
@@ -2044,6 +2051,9 @@ async fn saved_house_join_handoff(h: &Harness, case: SavedHouseJoinCase) -> Test
         assert_eq!(store.current_session(destination).await?.session_state(),
             crate::foundation::GameSessionState::Terminal);
         assert!(owner.runtime.lock().await.prove_player_session_absent(destination).map_err(debug)?.is_some());
+        let registrations = owner.states.premium_sessions.lock().map_err(debug)?;
+        assert_eq!(registrations.account_of(source), None);
+        assert_eq!(registrations.account_of(destination), None);
         return Ok(());
     }
     if case == SavedHouseJoinCase::OccupiedAfterCommit {

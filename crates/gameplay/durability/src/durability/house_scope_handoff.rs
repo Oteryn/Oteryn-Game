@@ -361,6 +361,45 @@ impl HouseScopeAssignmentRequest {
 }
 
 impl DurabilityRoot {
+    /// Publish recovered runtime custody while the current handoff session
+    /// remains protected by the admission relation locks.
+    pub async fn with_current_handoff_session<T, F>(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        expected: super::item_transfer::CurrentCharacterItemFence,
+        transport: crate::foundation::AuthenticatedTransportRefV1,
+        publish: F,
+    ) -> Result<T, DurabilityError>
+    where
+        T: Send,
+        F: FnOnce() -> T + Send,
+    {
+        let recovery = authority.record_for(self).map_err(|_| DurabilityError::Unavailable)?;
+        let store = fresh_admission::FreshAdmissionStore::from_root(self.clone());
+        let mut publish = Some(publish);
+        self.try_issue_semantic_pass()?.run_with_context(&mut publish, move |holder, deadline, publish| {
+            Box::pin(async move {
+                let mut tx = begin_semantic_transaction(holder, deadline).await?;
+                assert_recovery_fence(&mut tx, &recovery).await?;
+                lock_admission_relations(&mut tx).await?;
+                let current = store.current_session_in_transaction(&mut tx, expected.game_session_id).await?;
+                if current.session_state() != crate::foundation::GameSessionState::Active
+                    || current.current_transport() != Some(transport)
+                    || current.current_character_lease().character_id().as_bytes() != expected.character_id.as_bytes()
+                    || current.current_character_lease().generation() != expected.character_lease_generation
+                    || current.current_connection_generation() != expected.connection_generation
+                    || current.current_runtime_scope() != expected.runtime_scope
+                    || current.current_scope_generation() != expected.scope_ownership_generation
+                {
+                    return Err(DurabilityError::CommitRejected);
+                }
+                let result = publish.take().ok_or(DurabilityError::Unavailable)?();
+                commit_semantic_transaction(tx, deadline).await?;
+                Ok(result)
+            })
+        }).await
+    }
+
     /// Assign, replace or revoke the GameNode holding one house scope. Runs as the control
     /// role: the receipt and effect guards require an exact-house grant for `session_user`,
     /// which must also be the recorded actor.
