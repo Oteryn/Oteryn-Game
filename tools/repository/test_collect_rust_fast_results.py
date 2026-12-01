@@ -271,17 +271,6 @@ class CollectRustFastResultsTests(unittest.TestCase):
         self.assertEqual(api.downloads, [201, 202])
         self.assertTrue((self.extract / "lib/junit.xml").is_file())
 
-    def test_grouped_job_attempt_resolves_the_original_per_slug_artifact(self):
-        self.env["ARCHIVE_ROLES"] = '["lib", "bins"]'
-        result = json.loads(self.results["dispatch-1"].read_text())
-        result["role"] = "bins"
-        self.results["bins"] = self.results["dispatch-1"].with_name("bins.json")
-        self.results["bins"].write_text(json.dumps(result))
-        api = self.api(attempts={"lib": 1, "bins": 2}, failed=("bins",))
-        api.jobs[1]["name"] = "caller / Unit-test archive (bins, 1-3/5)"
-        self.assertEqual(self.downloaded(api), (0, True))
-        self.assertEqual(api.downloads, [201, 202])
-
     def test_copied_success_record_uses_the_actual_original_artifact_attempt(self):
         # GitHub partial reruns create new job IDs/run_attempt values while
         # retaining the original execution, including all step timestamps.

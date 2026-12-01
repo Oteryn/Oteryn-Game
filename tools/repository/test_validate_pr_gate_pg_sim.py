@@ -154,8 +154,7 @@ class QualificationPlacementTests(unittest.TestCase):
         self.assertIn("    runs-on: ubuntu-24.04\n", build)
         self.assertIn("    runs-on: ubuntu-24.04\n", worker)
         self.assertIn("    needs: build\n", worker)
-        self.assertIn("fromJSON(needs.build.outputs.test_matrix)", worker)
-        self.assertIn('matrix.archive) && 2 || 5', caller)
+        self.assertEqual(worker.count("shard: "), 5)
         self.assertIn("needs.runner_route.outputs.rust_test_build_required == 'true'", caller)
         for value in ("target_sha", "base_sha", "rust_selection", "test_shards", "plan_image", "plan_platform"):
             self.assertRegex(caller, rf"(?m)^      {value}: ")
@@ -184,65 +183,6 @@ class QualificationPlacementTests(unittest.TestCase):
             with self.subTest(step=name):
                 self.assertIn(f"      - name: {name}\n", build)
                 self.assertNotIn(f"      - name: {name}\n", job)
-
-    def test_archive_job_groups_keep_all_five_partitions(self):
-        step = self.archive_step("Plan archive test jobs")
-        script = textwrap.dedent(step.split("        run: |\n", 1)[1])
-        for count, labels, groups in (
-            ("5", ["1/5", "2/5", "3/5", "4/5", "5/5"], ["1", "2", "3", "4", "5"]),
-            ("2", ["1-3/5", "4-5/5"], ["1 2 3", "4 5"]),
-        ):
-            with self.subTest(count=count), tempfile.TemporaryDirectory() as directory:
-                output = Path(directory) / "output"
-                subprocess.run(["bash", "-e", "-c", script], check=True,
-                               env=dict(os.environ, TEST_JOBS=count, GITHUB_OUTPUT=str(output)))
-                jobs = json.loads(output.read_text().removeprefix("matrix="))["include"]
-                self.assertEqual([job["shard"] for job in jobs], labels)
-                if count == "5":
-                    self.assertEqual(jobs, [{"shard": f"{n}/5", "slug": f"tests-{n}-5"}
-                                            for n in groups])
-                else:
-                    self.assertEqual([job["partitions"] for job in jobs], groups)
-
-    def test_grouped_archive_checks_each_ledger_and_continues_after_exit_100(self):
-        def script(name):
-            return textwrap.dedent(self.worker_step(name).split("        run: |\n", 1)[1]
-                                   .split("\n      #", 1)[0])
-
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            output = root / "output"
-            helper = root / "helper.py"
-            helper.write_text(textwrap.dedent("""
-                import os
-                import sys
-                from pathlib import Path
-
-                slug = os.environ["SLUG"]
-                assert os.environ["SHARD"] == slug[6] + "/5"
-                assert Path(sys.argv[-1]).name == slug
-                with (Path(os.environ["RUNNER_TEMP"]) / "calls").open("a") as log:
-                    print(sys.argv[1], slug, file=log)
-                if sys.argv[1] == "plan":
-                    Path(os.environ["GITHUB_OUTPUT"]).write_text(
-                        "hit=true\\n" if slug == "tests-2-5" else "hit=false\\n")
-                elif slug == "tests-1-5":
-                    sys.exit(100)
-            """))
-            env = dict(os.environ, FAST_ARCHIVE_HELPER=str(helper), RUNNER_TEMP=directory,
-                       GITHUB_OUTPUT=str(output), ARCHIVE="bins", PARTITIONS="1 2 3")
-            subprocess.run(["bash", "-c", script("Select crates without a passed result")],
-                           env=env, check=True)
-            result = dict(line.split("=", 1) for line in output.read_text().splitlines())
-            self.assertEqual(result, {"slug1": "tests-1-5", "slug2": "tests-2-5",
-                                      "slug3": "tests-3-5", "pending": "1 3"})
-            run = subprocess.run(["bash", "-c", script("Run this archive and record its current result")],
-                                 env=dict(env, PENDING_PARTITIONS=result["pending"]))
-            self.assertEqual(run.returncode, 100)
-            self.assertEqual((root / "calls").read_text().splitlines(), [
-                "plan tests-1-5", "plan tests-2-5", "plan tests-3-5",
-                "run tests-1-5", "run tests-3-5",
-            ])
 
     def test_hosted_disk_cleanup_requires_pressure(self):
         step = self.archive_step("Free hosted runner disk before the Cargo cache restore")

@@ -159,22 +159,19 @@ def download_reports(reports, env, *, api=None):
     jobs = api_pages(api, base + "/jobs?filter=all", "jobs")
     selected = {}
     for role in roles:
-        single = f"Unit-test archive ({role}, {expected['shard']})"
-        names = {single}
-        if role in {"dispatch-2", "dispatch-3", "dispatch-4", "dispatch-5", "dispatch-6", "bins"}:
-            label = "1-3/5" if expected["shard"] in {"1/5", "2/5", "3/5"} else "4-5/5"
-            names.add(f"Unit-test archive ({role}, {label})")
-        matches = [job for job in jobs if job.get("name", "").rsplit(" / ", 1)[-1] in names]
+        suffix = f"Unit-test archive ({role}, {expected['shard']})"
+        matches = [job for job in jobs if job.get("name") == suffix
+                   or job.get("name", "").endswith(" / " + suffix)]
         job = shared.select_actual_execution(matches, run_id=run["id"],
                                              head_sha=expected["head"], max_attempt=run["run_attempt"])
         if job is None:
             raise ValueError("missing actual archive-shard job")
         if job.get("status") != "completed" or job.get("conclusion") not in ("success", "failure"):
             raise ValueError("latest archive-shard job is not a completed test result")
-        selected[role] = (job, job["name"].rsplit(" / ", 1)[-1] != single)
+        selected[role] = job
     artifacts = api_pages(api, base + "/artifacts", "artifacts")
     chosen = {}
-    for role, (job, _) in selected.items():
+    for role, job in selected.items():
         name = f"rust-fast-results-{job['run_attempt']}-{role}-{expected['slug']}"
         matches = [artifact for artifact in artifacts if artifact.get("name") == name]
         if len(matches) != 1:
@@ -195,7 +192,7 @@ def download_reports(reports, env, *, api=None):
         temporary = Path(temporary)
         staged = temporary / "verified"
         staged.mkdir()
-        for role, (job, grouped) in selected.items():
+        for role, job in selected.items():
             artifact = chosen[role]
             bundle = temporary / f"{artifact['id']}.zip"
             api.download(artifact["id"], bundle, max_bytes=MAX_BUNDLE)
@@ -206,13 +203,10 @@ def download_reports(reports, env, *, api=None):
             unpack_report(bundle, directory, role, expected["slug"])
             result = parse_json(read_file(directory / role / expected["slug"] / "result.json", MAX_RESULT))
             binding = {**expected, "role": role, "run_attempt": str(job["run_attempt"])}
-            # A grouped job can fail because of a different partition.
-            codes = (0,)
-            if job["conclusion"] == "failure":
-                codes = (0, 100) if grouped else (100,)
+            code = 0 if job["conclusion"] == "success" else 100
             if (not isinstance(result, dict) or any(result.get(key) != value for key, value in binding.items())
                     or result.get("completed") is not True or type(result.get("exit_code")) is not int
-                    or result["exit_code"] not in codes):
+                    or result["exit_code"] != code):
                 raise ValueError("result artifact does not match its actual job attempt and conclusion")
         observed = api.json(base)
         shared.validate_run(observed, {"source": {"repository": repository, "head": expected["head"]}})
@@ -222,10 +216,10 @@ def download_reports(reports, env, *, api=None):
         if reports.exists():
             reports.rmdir()
         staged.rename(reports)
-    for role, (job, _) in selected.items():
+    for role, job in selected.items():
         print(f"RUST_FAST_RESULT role={role} shard={expected['shard']} job={job['id']} "
               f"attempt={job['run_attempt']} artifact={chosen[role]['id']}")
-    return {role: str(job["run_attempt"]) for role, (job, _) in selected.items()}
+    return {role: str(job["run_attempt"]) for role, job in selected.items()}
 
 
 def validate_junit(path, pending, code):
