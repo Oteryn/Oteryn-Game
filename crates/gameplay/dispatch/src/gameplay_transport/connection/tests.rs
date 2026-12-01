@@ -42,9 +42,7 @@ mod write_text_depot_view;
 
 use super::*;
 use crate::gameplay_transport::world_spatial::encode_step_result;
-use oteryn_protocol_oteryn::world_object::{
-    decode_use_result_with_gate, encode_use_result_with_gate,
-};
+use oteryn_protocol_oteryn::world_object::encode_use_result_with_gate;
 use std::cell::{Cell, RefCell};
 use std::error::Error;
 use tokio::io::{AsyncReadExt, AsyncWriteExt, DuplexStream};
@@ -63,7 +61,6 @@ include!("../tutorial_session_tests.rs");
 include!("../newhaven_travel_transport_tests.rs");
 include!("../spectate_session_ingress_tests.rs");
 
-include!("tests/use_capabilities.rs");
 include!("tests/pending_spell.rs");
 include!("tests/bank_resume.rs");
 include!("tests/liveness.rs");
@@ -175,30 +172,4 @@ fn inventory_capacity_observation_is_bounded_through_connection() -> Result<(), 
         .join()
         .map_err(|_| "capacity observation connection test panicked")?
         .map_err(Into::into)
-}
-
-#[tokio::test]
-async fn malformed_frame_yields_protocol_error_then_close() -> Result<(), Box<dyn Error>> {
-    let (mut client, mut server) = tokio::io::duplex(256);
-    let admitted = positioned()?;
-    let task = tokio::spawn(async move { hold_admitted(&mut server, admitted).await });
-
-    // A zero body length is forbidden by FND-02 framing.
-    client.write_all(&0_u32.to_be_bytes()).await?;
-    client.shutdown().await?;
-    let mut output = Vec::new();
-    client.read_to_end(&mut output).await?;
-    let frames = split_frames(&output)?;
-    assert_eq!(frames.len(), 1);
-    let envelope = decode_wire_envelope(&frames[0])?;
-    assert_eq!(envelope.message_type(), MessageType::ProtocolError);
-    assert_eq!(
-        oteryn_protocol_oteryn::decode_protocol_error(envelope.payload())?.error_code,
-        FoundationProtocolError::MalformedFrame.code()
-    );
-    assert!(matches!(
-        task.await?,
-        ConnectionEnd::AdmittedThenClosed(_, FoundationProtocolError::MalformedFrame)
-    ));
-    Ok(())
 }

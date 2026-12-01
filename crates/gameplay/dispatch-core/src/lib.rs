@@ -4,6 +4,7 @@ pub mod authority;
 pub mod capabilities;
 pub mod combat_continuity;
 pub mod connection;
+pub mod connection_seam;
 pub mod gameplay_drain;
 pub mod gameplay_idle;
 pub mod input_gate;

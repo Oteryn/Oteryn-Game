@@ -269,8 +269,6 @@ use bundle_map_position::bundle_map_position;
 #[cfg(test)]
 use bundle_map_position::bundle_world_map;
 pub use coin_market::reconcile_coin_market;
-#[doc(hidden)]
-pub use connection::join_recovery::UnpublishedJoin;
 pub use connection::{GameplayIdlePolicy, IDLE_LIVENESS, quest_log};
 pub use last_position::LastPositionFlush;
 pub use npc_command::validate_quest_reward_offers;
@@ -393,6 +391,8 @@ impl ListenerLimits {
 pub use listener::serve_listener;
 #[cfg(test)]
 use listener::{LostControl, control_loss_lifecycle};
+#[doc(hidden)]
+pub use oteryn_gameplay_dispatch_connection::join_recovery::UnpublishedJoin;
 pub use oteryn_gameplay_dispatch_core::connection::ConnectionObserver;
 /// Output of `primary`, or `None` when `stop` completes first.
 async fn first<T>(primary: impl Future<Output = T>, stop: impl Future<Output = ()>) -> Option<T> {

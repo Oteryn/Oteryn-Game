@@ -1,3 +1,8 @@
+use super::*;
+use oteryn_protocol_oteryn::world_object::{
+    decode_use_result_with_gate, encode_use_result_with_gate,
+};
+
 fn caps(item_use: bool, world_interaction: bool) -> UseCapabilities {
     UseCapabilities {
         item_use,

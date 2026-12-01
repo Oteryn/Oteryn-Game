@@ -1,32 +1,4 @@
 #[test]
-fn liveness_counts_only_the_current_probe_and_refuses_unsent_ids() {
-    let mut liveness = Liveness::new(FAST);
-    assert_eq!(
-        liveness.ack(1),
-        Err(FoundationProtocolError::InvalidWireIdentifier)
-    );
-    assert_eq!(liveness.tick(), Ok(1));
-    assert_eq!(liveness.tick(), Ok(2));
-    // A late ack of probe 1 restores nothing; probe 2 is still missed.
-    assert_eq!(liveness.ack(1), Ok(()));
-    assert_eq!(liveness.tick(), Ok(3));
-    assert_eq!(liveness.ack(3), Ok(()));
-    assert_eq!(liveness.ack(3), Ok(()));
-    assert_eq!(
-        liveness.ack(0),
-        Err(FoundationProtocolError::InvalidWireIdentifier)
-    );
-    // After an answered probe the count restarts: three more misses are needed.
-    assert_eq!(liveness.tick(), Ok(4));
-    assert_eq!(liveness.tick(), Ok(5));
-    assert_eq!(liveness.tick(), Ok(6));
-    assert_eq!(liveness.tick(), Err(LivenessEnd::ControlLost));
-    let mut exhausted = Liveness::new(FAST);
-    exhausted.last_sent = u64::MAX;
-    assert_eq!(exhausted.tick(), Err(LivenessEnd::ProbesExhausted));
-}
-
-#[test]
 fn command_result_backpressure_does_not_hold_the_connection_forever() -> Result<(), Box<dyn Error>>
 {
     std::thread::Builder::new()

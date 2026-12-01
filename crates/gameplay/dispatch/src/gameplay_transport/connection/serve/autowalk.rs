@@ -323,7 +323,9 @@ where
                 let ack = envelope.liveness_ack(session.generation).and_then(|ack| {
                     session
                         .liveness
-                        .ack_applied(authority, &session.admitted, ack)
+                        .ack_applied(&session.admitted, ack, |session, applied| {
+                            authority.npc_replies_acknowledged(session, applied)
+                        })
                 });
                 if let Err(error) = ack {
                     return Err(close(stream, session.admitted, error).await);
