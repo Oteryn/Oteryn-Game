@@ -7,6 +7,70 @@ use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::sync::oneshot;
 use tokio::time::{Instant, timeout_at};
 
+pub(super) struct Confirmation {
+    pub(super) material: Vec<u8>,
+    digest: [u8; 32],
+}
+
+pub(super) struct AcceptanceReplay {
+    digest: [u8; 32],
+    controller: AdmittedSession,
+    acceptance: Vec<u8>,
+    deadline: Instant,
+    remaining: u8,
+}
+
+pub(super) fn retain_acceptance(
+    confirmation: Confirmation,
+    controller: AdmittedSession,
+    acceptance: Vec<u8>,
+) {
+    let _ = super::join_recovery::JOIN_RECOVERY.try_with(|state| {
+        if let Ok(mut slot) = state.fast_acceptance.lock() {
+            *slot = Some(AcceptanceReplay {
+                digest: confirmation.digest,
+                controller,
+                acceptance,
+                deadline: Instant::now() + std::time::Duration::from_secs(5),
+                remaining: 2,
+            });
+        }
+    });
+}
+
+/// The join scope belongs to the authenticated stream, and the exact echo is
+/// matched by digest. An exhausted echo does not enter gameplay dispatch.
+pub(super) fn replay_for(
+    frame: &[u8],
+    admitted: AdmittedSession,
+) -> Option<Option<(Vec<u8>, Instant)>> {
+    super::join_recovery::JOIN_RECOVERY
+        .try_with(|state| {
+            let mut slot = state.fast_acceptance.lock().ok()?;
+            let replay = slot.as_mut()?;
+            if Instant::now() >= replay.deadline
+                || replay.controller.game_session_id != admitted.game_session_id
+                || replay.controller.controller != admitted.controller
+                || replay.controller.continuity.connection_generation
+                    != admitted.continuity.connection_generation
+            {
+                *slot = None;
+                return None;
+            }
+            if crate::gameplay_transport::game_reconnect_key::digest(frame) != replay.digest {
+                *slot = None;
+                return None;
+            }
+            if replay.remaining == 0 {
+                return Some(None);
+            }
+            replay.remaining -= 1;
+            Some(Some((replay.acceptance.clone(), replay.deadline)))
+        })
+        .ok()
+        .flatten()
+}
+
 struct Prepared {
     attempt_ref: u64,
     generation: u64,
@@ -53,8 +117,34 @@ pub(in crate::gameplay_transport) async fn prepare(
         .map_err(|_| AdmissionRefusal::Rejected)?;
     timeout_at(deadline, exchange.commit)
         .await
-        .map_err(|_| AdmissionRefusal::Rejected)?
-        .map_err(|_| AdmissionRefusal::Rejected)
+        .map_err(|_| prepared_expired())?
+        .map_err(|_| {
+            if Instant::now() >= deadline {
+                prepared_expired()
+            } else {
+                AdmissionRefusal::Rejected
+            }
+        })
+}
+
+/// The database compares whole seconds inclusively. The peer can confirm
+/// up to the start of the following second, subject to the overall budget.
+pub(in crate::gameplay_transport) fn peer_deadline(
+    sampled_at: Instant,
+    now_ms: i64,
+    inclusive_deadline: i64,
+    join_deadline: Instant,
+) -> Option<Instant> {
+    let expires_ms = inclusive_deadline.checked_add(1)?.checked_mul(1000)?;
+    let remaining = u64::try_from(expires_ms.checked_sub(now_ms)?).ok()?;
+    (remaining > 0)
+        .then(|| join_deadline.min(sampled_at + std::time::Duration::from_millis(remaining)))
+}
+
+pub(in crate::gameplay_transport) fn prepared_expired() -> AdmissionRefusal {
+    AdmissionRefusal::Classified(
+        crate::foundation::FoundationProtocolError::ReconnectPreparedExpired,
+    )
 }
 
 pub(super) async fn resume(
@@ -62,7 +152,10 @@ pub(super) async fn resume(
     authority: &impl FreshAdmissionAuthority,
     attempt: ResumeAttempt<'_>,
     deadline: Instant,
-) -> (Result<AdmittedSession, AdmissionRefusal>, Option<Vec<u8>>) {
+) -> (
+    Result<AdmittedSession, AdmissionRefusal>,
+    Option<Confirmation>,
+) {
     let (send_prepared, prepared) = oneshot::channel();
     let (commit, receive_commit) = oneshot::channel();
     let scope = RefCell::new(Some(TransportExchange {
@@ -83,13 +176,16 @@ pub(super) async fn resume(
     });
     let client = async {
         let candidate = timeout_at(deadline, prepared).await.ok()?.ok()?;
-        timeout_at(
+        let digest = timeout_at(
             candidate.deadline.min(deadline),
             confirm_on_candidate(stream, &attempt, &candidate, commit),
         )
         .await
         .ok()??;
-        Some(candidate.material)
+        Some(Confirmation {
+            material: candidate.material,
+            digest,
+        })
     };
     tokio::join!(owner, client)
 }
@@ -98,8 +194,8 @@ async fn confirm_on_candidate(
     stream: &mut (impl AsyncRead + AsyncWrite + Unpin),
     attempt: &ResumeAttempt<'_>,
     candidate: &Prepared,
-    commit: oneshot::Sender<()>,
-) -> Option<()> {
+    mut commit: oneshot::Sender<()>,
+) -> Option<[u8; 32]> {
     let frame = encode_resume_prepared(&ServerResumePrepared {
         game_session_id: attempt.game_session_id,
         reconnect_attempt_ref: candidate.attempt_ref,
@@ -109,7 +205,10 @@ async fn confirm_on_candidate(
     .ok()?;
     for _ in 0..3 {
         write_frame(stream, &frame).await.ok()?;
-        let input = read_frame(stream).await.ok()?;
+        let input = tokio::select! {
+            () = commit.closed() => return None,
+            input = read_frame(stream) => input.ok()?,
+        };
         let envelope = decode_wire_envelope(&input).ok()?;
         envelope
             .validate(oteryn_protocol_oteryn::Direction::ClientToServer, false)
@@ -122,11 +221,34 @@ async fn confirm_on_candidate(
             return None;
         }
         if resume.reconnect_material == candidate.material {
-            return commit.send(()).ok();
+            commit.send(()).ok()?;
+            return Some(crate::gameplay_transport::game_reconnect_key::digest(
+                &input,
+            ));
         }
         if resume.reconnect_material != attempt.recovery_material {
             return None;
         }
     }
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn last_valid_proof_second_allows_peer_confirmation() {
+        let sampled = Instant::now();
+        let join = sampled + std::time::Duration::from_secs(5);
+        let expiry = 101;
+        assert_eq!(
+            peer_deadline(sampled, expiry * 1000 - 1, expiry - 1, join),
+            Some(sampled + std::time::Duration::from_millis(1))
+        );
+        assert_eq!(
+            peer_deadline(sampled, expiry * 1000, expiry - 1, join),
+            None
+        );
+    }
 }

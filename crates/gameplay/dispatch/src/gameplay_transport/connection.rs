@@ -939,24 +939,23 @@ where
             }
             let resumed = match resumed {
                 Ok(resumed) => resumed,
-                // ADMIT0 §4: the owner reached this only after authenticating the recovery
-                // credential, so the typed refusal may be revealed. One frame, then close.
-                Err(AdmissionRefusal::RecoveryCapabilityRequired) => {
-                    let _ = tokio::time::timeout_at(
-                        deadline.min(tokio::time::Instant::now() + ADMISSION_REFUSAL_WRITE_BOUND),
-                        send_error(
-                            stream,
-                            FoundationProtocolError::RecoveryCapabilityRequired,
-                            0,
-                        ),
-                    )
-                    .await;
-                    return Err(ConnectionEnd::AdmissionRefused(
-                        AdmissionRefusal::RecoveryCapabilityRequired,
-                    ));
-                }
-                // Every other refusal stays silent: nothing about the session is revealed.
                 Err(refusal) => {
+                    let code = match refusal {
+                        AdmissionRefusal::Classified(code) if game_proof => Some(code),
+                        AdmissionRefusal::RecoveryCapabilityRequired => {
+                            Some(FoundationProtocolError::RecoveryCapabilityRequired)
+                        }
+                        _ => None,
+                    };
+                    if let Some(code) = code {
+                        let _ = tokio::time::timeout_at(
+                            deadline
+                                .min(tokio::time::Instant::now() + ADMISSION_REFUSAL_WRITE_BOUND),
+                            send_error(stream, code, 0),
+                        )
+                        .await;
+                        return Err(ConnectionEnd::AdmissionRefused(refusal));
+                    }
                     report_admission_refusal(refusal);
                     return Err(ConnectionEnd::ResumeUnavailable);
                 }
@@ -985,16 +984,12 @@ where
                 return Err(join_unavailable(stream, resumed, 0).await);
             };
             let proof = if game_proof {
-                let Some(proof) = fast_proof else {
+                let Some(confirmation) = &fast_proof else {
                     return Err(join_unavailable(stream, resumed, 0).await);
                 };
-                Some(proof)
+                Some(confirmation.material.clone())
             } else {
-                let Some(Ok(proof)) = join_stage(
-                    Some(deadline),
-                    Box::pin(authority.issue_reconnect_proof(resumed)),
-                )
-                .await
+                let Some(proof) = optional_reconnect_proof(authority, resumed, deadline).await
                 else {
                     return Err(join_unavailable(stream, resumed, 0).await);
                 };
@@ -1016,6 +1011,9 @@ where
                 return Err(join_unavailable(stream, resumed, 0).await);
             };
             write_join_frame(stream, &accepted, resumed, 0, deadline).await?;
+            if let Some(confirmation) = fast_proof {
+                fast_reconnect_exchange::retain_acceptance(confirmation, resumed, accepted);
+            }
             let generation = continuity.connection_generation;
             let Ok(Ok(house_ack)) =
                 tokio::time::timeout_at(deadline, authority.house_scope_ack(resumed)).await
@@ -1157,12 +1155,7 @@ where
         schema_revision: SERVER_SCHEMA_REVISION,
         selected_capabilities: selected.as_slice(),
     };
-    let Some(Ok(proof)) = join_stage(
-        Some(deadline),
-        Box::pin(authority.issue_reconnect_proof(admitted)),
-    )
-    .await
-    else {
+    let Some(proof) = optional_reconnect_proof(authority, admitted, deadline).await else {
         return Err(join_unavailable(stream, admitted, 0).await);
     };
     let trace = connection_trace().filter(|_| {
@@ -1845,6 +1838,32 @@ async fn write_join_frame<S: AsyncWrite + Unpin>(
         Err(_) if !started => Err(join_unavailable(stream, admitted, generation).await),
         Ok(Err(_)) | Err(_) => Err(ConnectionEnd::AdmittedThenDisconnected(admitted)),
     }
+}
+
+// A signing or proof-write fault is optional. Re-prove controller authority
+// before falling back after an issuance error or timeout.
+async fn optional_reconnect_proof(
+    authority: &impl FreshAdmissionAuthority,
+    admitted: AdmittedSession,
+    deadline: tokio::time::Instant,
+) -> Option<Option<Vec<u8>>> {
+    let now = tokio::time::Instant::now();
+    let allowance =
+        (deadline.saturating_duration_since(now) / 8).min(std::time::Duration::from_millis(200));
+    if let Some(Ok(proof)) = join_stage(
+        Some(now + allowance),
+        Box::pin(authority.issue_reconnect_proof(admitted)),
+    )
+    .await
+    {
+        return Some(proof);
+    }
+    join_stage(
+        Some(deadline),
+        Box::pin(authority.reconnect_controller_current(admitted)),
+    )
+    .await?
+    .then_some(None)
 }
 
 /// Reserve the greater part of the remaining shared budget for required

@@ -70,9 +70,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         attempt: connection::ResumeAttempt<'_>,
     ) -> Result<AdmittedSession, AdmissionRefusal> {
         // OPS-SAVE-2: no session begins while the node quiesces for its shutdown save.
-        let Some(_permit) = self.states.input_gate.enter().await else {
+        let Some(permit) = self.states.input_gate.enter().await else {
             return Err(AdmissionRefusal::Unavailable);
         };
+        let mut input = Some(permit);
         // DEFLAKE-2: a step refused on a busy durability holder before the resume wrote
         // anything is repeated from fresh reads within the root recovery window.
         let budget = AdmissionRetryBudget::for_root(&attempt.game_session_id, self.root);
@@ -116,6 +117,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             supported_capabilities: attempt.supported_capabilities,
                         },
                         &mut wrote,
+                        Some(&mut input),
                     )
                     .await;
                 match resumed {

@@ -199,18 +199,6 @@ async fn account_floor(
     load_floor(tx, &request, &format!("account:{account_id}"), None).await
 }
 
-pub(super) async fn fast_reconnect_security_locked(
-    tx: &mut Transaction<'_, Postgres>,
-    custody: &NodeIncarnationProof,
-    account: &str,
-) -> Result<Option<FreshAccountSecurityObservationV1>> {
-    fence_custody(tx, custody).await?;
-    account_floor(tx, account)
-        .await?
-        .map(|floor| security_observation(account, &floor, floor.source_revision))
-        .transpose()
-}
-
 async fn trust_floor(
     tx: &mut Transaction<'_, Postgres>,
     key_id: &str,

@@ -2141,6 +2141,10 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         self.tick_actor_combat(actor, game_session_id).await
     }
 
+    async fn reconnect_controller_current(&self, admitted: AdmittedSession) -> bool {
+        self.reconnect_controller_is_current(admitted).await
+    }
+
     async fn issue_reconnect_proof(
         &self,
         admitted: AdmittedSession,
