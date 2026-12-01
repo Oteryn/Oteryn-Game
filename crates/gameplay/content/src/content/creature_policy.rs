@@ -91,11 +91,18 @@ impl CompiledCreaturePolicy {
             .then_some(self.outfit_look_type)
     }
 }
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct SpawnEligibility {
+    conditions: ProjectV2SpawnEligibility,
+    rapid_respawn: bool,
+    cyclopedia_respawn: bool,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CompiledCreaturePolicies {
     source_digest: [u8; 32],
     policies: Vec<Arc<CompiledCreaturePolicy>>,
-    spawn_eligibility: BTreeMap<String, ProjectV2SpawnEligibility>,
+    spawn_eligibility: BTreeMap<String, SpawnEligibility>,
     soul_war_health: Vec<Arc<super::native_soul_war_callbacks::QualifiedSoulWarHealthPolicy>>,
     native_death_events: Vec<Arc<super::native_creature_death_events::QualifiedNativeDeathEvents>>,
     native_health_events: Vec<Arc<super::native_monster_callbacks::QualifiedNativeHealthEvent>>,
@@ -109,7 +116,23 @@ impl CompiledCreaturePolicies {
     }
 
     pub fn spawn_eligibility(&self, key: &str) -> Option<ProjectV2SpawnEligibility> {
-        self.spawn_eligibility.get(key).copied()
+        self.spawn_eligibility
+            .get(key)
+            .map(|eligibility| eligibility.conditions)
+    }
+
+    /// Creature eligibility for Rapid Respawn, including additive area stacking.
+    pub fn rapid_respawn_eligible(&self, key: &str) -> bool {
+        self.spawn_eligibility
+            .get(key)
+            .is_some_and(|eligibility| eligibility.rapid_respawn)
+    }
+
+    /// The standalone Cyclopedia bonus retains its Bestiary requirement.
+    pub fn cyclopedia_respawn_eligible(&self, key: &str) -> bool {
+        self.spawn_eligibility
+            .get(key)
+            .is_some_and(|eligibility| eligibility.cyclopedia_respawn)
     }
 
     pub(crate) fn bind_spawn_eligibility(
@@ -123,9 +146,22 @@ impl CompiledCreaturePolicies {
                 let ProjectV2AuthoringProfileData::Creature(profile) = &record.profile.data else {
                     return None;
                 };
+                let details = profile.details.as_ref()?;
+                let key = &record.profile.target.key;
+                let regular = profile.bosstiary.is_none()
+                    && profile.familiar.is_none()
+                    && details.bosstiary.is_none()
+                    && !details.system_eligibility.reward_boss
+                    && !details.summoning.is_familiar;
                 Some((
-                    record.profile.target.key.clone(),
-                    profile.details.as_ref()?.spawn_eligibility,
+                    key.clone(),
+                    SpawnEligibility {
+                        conditions: details.spawn_eligibility,
+                        rapid_respawn: regular
+                            && details.flags.attackable
+                            && !rapid_respawn_source_exclusion(key),
+                        cyclopedia_respawn: regular && profile.bestiary.is_some(),
+                    },
                 ))
             })
             .collect();
@@ -261,6 +297,45 @@ impl CompiledCreaturePolicies {
             native_health_events: Vec::new(),
         })
     }
+}
+
+// Tibia news 9068 and TibiaWiki Rapid Respawn Events (rev 1199249) exclude
+// bosses and special creatures from the home-spawn event. These qualified keys
+// cover admitted home spawns whose TibiaWiki or TibiaWiki BR articles mark
+// `isboss = yes` / `sim` or `creatureclass = Special` and whose native profiles
+// lack an exclusion marker.
+fn rapid_respawn_source_exclusion(key: &str) -> bool {
+    matches!(
+        key,
+        "oteryn:creature.blood_guardian"
+            | "oteryn:creature.bone_capsule"
+            | "oteryn:creature.cart_packed_with_gold"
+            | "oteryn:creature.deathslicer"
+            | "oteryn:creature.demon_goblin"
+            | "oteryn:creature.despair"
+            | "oteryn:creature.flamethrower"
+            | "oteryn:creature.hell_hole"
+            | "oteryn:creature.hive_pore"
+            | "oteryn:creature.lavahole"
+            | "oteryn:creature.magic_pillar"
+            | "oteryn:creature.magicthrower"
+            | "oteryn:creature.makeshift_home"
+            | "oteryn:creature.mimic"
+            | "oteryn:creature.mooh_tah_master"
+            | "oteryn:creature.necromantic_focus"
+            | "oteryn:creature.pillar"
+            | "oteryn:creature.plaguethrower"
+            | "oteryn:creature.salamander_trainer"
+            | "oteryn:creature.shredderthrower"
+            | "oteryn:creature.spider_queen"
+            | "oteryn:creature.sun_marked_goanna"
+            | "oteryn:creature.symbol_of_hatred"
+            | "oteryn:creature.the_corruptor"
+            | "oteryn:creature.wild_fire_magic"
+            | "oteryn:creature.wild_fury_magic"
+            | "oteryn:creature.wild_nature_magic"
+            | "oteryn:creature.wild_water_magic"
+    )
 }
 
 /// Qualified active-Content data for a real familiar self-defense. The consumer

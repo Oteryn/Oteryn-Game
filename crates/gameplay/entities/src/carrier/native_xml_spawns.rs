@@ -78,12 +78,7 @@ impl ChannelRuntimeV1 {
                     source,
                     ordinal: u8::try_from(ordinal).map_err(|_| CarrierError::CapacityExceeded)?,
                 };
-                let mut timing = definition.timing(ordinal)?;
-                timing.respawn_delay_micros =
-                    oteryn_gameplay_foundation::scheduled_events::scale_respawn_delay_micros(
-                        timing.respawn_delay_micros,
-                        oteryn_gameplay_foundation::scheduled_events::current_rates().spawn,
-                    );
+                let timing = self.spawn_definition_timing(&definition, ordinal, false)?;
                 let due = schedule
                     .creature_gone(point, timing, activated_at_micros)
                     .map_err(|_| CarrierError::CapacityExceeded)?;
@@ -118,6 +113,8 @@ mod tests {
     use super::*;
     use oteryn_gameplay_content::content::bosses::activity_template::PinnedActivitySourceRoom;
     use oteryn_gameplay_content::content::native_gameplay::test_support::activated_with_loot_tables;
+    use oteryn_gameplay_foundation::scheduled_events::{Schedule, test_clock};
+
     fn id(n: u8) -> [u8; 16] {
         let mut v = [n; 16];
         v[6] = 0x70;
@@ -134,9 +131,36 @@ mod tests {
     -> Result<(), Box<dyn std::error::Error>> {
         exercise_empty_instance(true)
     }
-    fn exercise_empty_instance(
-        check_warning_phases: bool,
-    ) -> Result<(), Box<dyn std::error::Error>> {
+    #[test]
+    fn legacy_rapid_respawn_stacks_at_xml_registration() -> Result<(), Box<dyn std::error::Error>> {
+        use oteryn_gameplay_content::content::daily_boost::DailyBoostSelection;
+
+        let schedule = Schedule::parse(
+            r#"{"events":[{"name":"Rapid Respawn Weekend","startdate":"01/01/2030",
+                "enddate":"01/02/2030","ingame":{"spawnrate":500}}]}"#,
+        )
+        .map_err(|err| format!("{err:?}"))?;
+        let _clock = test_clock::set(schedule, 1_893_456_000);
+        let (mut runtime, policy) = empty_instance_fixture()?;
+        let (_, delay_ms, _, creature, _) = policy.sources().first().ok_or("source spawn")?;
+        runtime.install_daily_boost(DailyBoostSelection {
+            reset_epoch: 0,
+            creature: creature.clone(),
+            boss: "oteryn:creature.goshnar_s_spite".into(),
+        })?;
+        runtime.register_empty_ambient_xml_spawns(&policy, 0)?;
+        let (point, _, _) = runtime.spawn_point_creatures()[0];
+        assert_eq!(
+            runtime
+                .pending_respawn(point)
+                .map(|pending| pending.due_micros),
+            Some(delay_ms * 1_000 / 7)
+        );
+        Ok(())
+    }
+
+    fn empty_instance_fixture()
+    -> Result<(ChannelRuntimeV1, QualifiedAmbientXmlSpawns), Box<dyn std::error::Error>> {
         let world = WorldId::decode(&id(81)).map_err(|e| format!("{e:?}"))?;
         let (controller, pin) = activated_with_loot_tables(world, None);
         let active = controller.active().ok_or("actual Content activation")?;
@@ -178,6 +202,14 @@ mod tests {
                 .policies()
                 .clone(),
         )?;
+        Ok((runtime, policy))
+    }
+
+    fn exercise_empty_instance(
+        check_warning_phases: bool,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let _clock = test_clock::set(Schedule::default(), 0);
+        let (mut runtime, policy) = empty_instance_fixture()?;
         assert!(runtime.spawn_point_creatures().is_empty());
         let registered = runtime
             .register_empty_ambient_xml_spawns(&policy, 5_000_000)
@@ -212,6 +244,7 @@ mod tests {
     const GREATER: &str = "oteryn:creature.greater_splinter_of_madness";
     fn actual_splinter()
     -> Result<(ChannelRuntimeV1, ExactActorRef, u64), Box<dyn std::error::Error>> {
+        let _clock = test_clock::set(Schedule::default(), 0);
         let world = WorldId::decode(&id(84)).map_err(|e| format!("{e:?}"))?;
         let (controller, pin) = activated_with_loot_tables(world, None);
         let active = controller.active().ok_or("actual Content activation")?;

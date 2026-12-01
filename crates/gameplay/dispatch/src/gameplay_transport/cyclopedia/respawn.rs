@@ -46,27 +46,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             )
             .await
             .map_err(|_| ())?;
-        // Keep the existing admitted normal-creature eligibility boundary.
-        let normal: std::collections::BTreeSet<_> = native
-            .creature_profiles()
-            .records
-            .iter()
-            .filter_map(|record| {
-                let crate::content::ProjectV2AuthoringProfileData::Creature(creature) =
-                    &record.profile.data
-                else {
-                    return None;
-                };
-                let details = creature.details.as_ref()?;
-                (creature.bestiary.is_some()
-                    && creature.bosstiary.is_none()
-                    && creature.familiar.is_none()
-                    && details.bosstiary.is_none()
-                    && !details.system_eligibility.reward_boss
-                    && !details.summoning.is_familiar)
-                    .then_some(record.profile.target.key.as_str())
-            })
-            .collect();
+        let policies = native.policies();
         let mut runtime = self.runtime.lock().await;
         runtime.owner_fence().map_err(|_| ())?;
         let current = runtime.binding();
@@ -76,15 +56,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return Err(());
         }
         runtime
-            .apply_cyclopedia_respawn(|cell, key| {
-                normal.contains(key)
-                    && u16::try_from(cell.x)
+            .apply_cyclopedia_respawn(
+                |cell| {
+                    u16::try_from(cell.x)
                         .ok()
                         .zip(u16::try_from(cell.y).ok())
                         .zip(i8::try_from(-cell.floor).ok())
                         .and_then(|((x, y), floor)| table.resolve(x, y, floor))
                         .is_some_and(|(area, _)| improved.contains(&area))
-            })
+                },
+                |key| policies.cyclopedia_respawn_eligible(key),
+            )
             .map_err(|_| ())?;
         Ok(())
     }
