@@ -1262,7 +1262,16 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         direction: StepDirection,
     ) -> bool {
         use crate::foundation::MovementFacing;
-        let mut runtime = self.runtime.lock().await;
+        let mut runtime = loop {
+            let runtime = self.runtime.lock().await;
+            if !self.source_boss_publishing(session) {
+                break runtime;
+            }
+            drop(runtime);
+            if !self.wait_source_boss_publication(session).await {
+                return false;
+            }
+        };
         let states = self.states.spell_states.lock().await;
         if states.is_dead(actor)
             || self.states.newhaven_travel.held(session)
@@ -1391,6 +1400,13 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         item: item_view::ItemKey,
     ) -> UseOutcome {
         self.use_backpack_item(actor, command, item).await
+    }
+
+    fn is_mount_taming_machine(
+        &self,
+        intent: &oteryn_protocol_oteryn::world_object::UseIntent,
+    ) -> bool {
+        ComposedFreshAdmission::is_mount_taming_machine(self, intent)
     }
 
     async fn tame_mount(

@@ -263,6 +263,38 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
             return Some(Dispatch::Use(outcome));
         }
     }
+    let mount_machine = decoded
+        .as_ref()
+        .is_ok_and(|intent| authority.is_mount_taming_machine(intent));
+    if mount_machine && let Ok(intent) = &decoded {
+        let source = match intent.target {
+            UseTarget::Item(handle) => item_view.as_ref().and_then(|view| view.resolve(handle)),
+            _ => None,
+        };
+        // A committed machine replay must reach its receipt even while another
+        // owner holds the spell lane. An opaque failure leaves the USE reserved.
+        if let Some(outcome) = tokio::time::timeout(
+            std::time::Duration::from_secs(10),
+            authority.tame_mount(
+                actor,
+                UseCommand {
+                    game_session_id: admitted.game_session_id,
+                    command_id: command.command_id,
+                    item_fence: admitted.item_fence,
+                },
+                intent.clone(),
+                source,
+                None,
+                false,
+            ),
+        )
+        .await
+        .ok()?
+        .ok()?
+        {
+            return Some(Dispatch::Use(outcome));
+        }
+    }
     if let Ok(intent) = &decoded {
         let source = match intent.target {
             UseTarget::Item(handle) => item_view.as_ref().and_then(|view| view.resolve(handle)),
@@ -337,40 +369,44 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
         {
             return Some(Dispatch::Use(outcome));
         }
-        match tokio::time::timeout(
-            std::time::Duration::from_secs(10),
-            authority.tame_mount(
-                actor,
-                UseCommand {
-                    game_session_id: admitted.game_session_id,
-                    command_id: command.command_id,
-                    item_fence: admitted.item_fence,
-                },
-                intent.clone(),
-                source,
-                item_target,
-                intent
-                    .use_with
-                    .is_some_and(|target| visibility.as_ref().is_some_and(|v| v.shows(target))),
-            ),
-        )
-        .await
-        {
-            Ok(Ok(Some(outcome))) => return Some(Dispatch::Use(outcome)),
-            Ok(Ok(None)) => {}
-            Ok(Err(()))
-                if matches!(
-                    intent.use_with_map_item,
-                    Some(oteryn_protocol_oteryn::world_object::MapUseTarget::Object(_))
-                ) =>
+        if !mount_machine {
+            match tokio::time::timeout(
+                std::time::Duration::from_secs(10),
+                authority.tame_mount(
+                    actor,
+                    UseCommand {
+                        game_session_id: admitted.game_session_id,
+                        command_id: command.command_id,
+                        item_fence: admitted.item_fence,
+                    },
+                    intent.clone(),
+                    source,
+                    item_target,
+                    intent
+                        .use_with
+                        .is_some_and(|target| visibility.as_ref().is_some_and(|v| v.shows(target))),
+                ),
+            )
+            .await
             {
-                // Base-object USE cannot reach the taming write or the two-carried-item
-                // quest write. The base-object callback reports its pending write separately.
-                return Some(Dispatch::Use(UseOutcome::rejected()));
+                Ok(Ok(Some(outcome))) => return Some(Dispatch::Use(outcome)),
+                Ok(Ok(None)) => {}
+                Ok(Err(()))
+                    if matches!(
+                        intent.use_with_map_item,
+                        Some(oteryn_protocol_oteryn::world_object::MapUseTarget::Object(
+                            _
+                        ))
+                    ) =>
+                {
+                    // Base-object USE cannot reach the taming write or the two-carried-item
+                    // quest write. The base-object callback reports its pending write separately.
+                    return Some(Dispatch::Use(UseOutcome::rejected()));
+                }
+                // Other target arms can lose a taming or quest commit acknowledgement,
+                // and a timeout can interrupt the base-object callback while it commits.
+                Ok(Err(())) | Err(_) => return None,
             }
-            // Other target arms can lose a taming or quest commit acknowledgement,
-            // and a timeout can interrupt the base-object callback while it commits.
-            Ok(Err(())) | Err(_) => return None,
         }
     }
     Some({

@@ -13,6 +13,11 @@ pub enum DailyBoostReply {
     Unavailable,
 }
 
+#[cfg(test)]
+tokio::task_local! {
+    pub(in crate::gameplay_transport) static PRE_DAILY_BOOST_REPLY: super::logout::RetryBarrier;
+}
+
 pub(super) fn offered(
     base: &[super::capabilities::OfferedCapability],
     available: bool,
@@ -87,7 +92,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Some(map) = self.bundle_map() else {
             return Ok(());
         };
-        let mut runtime = self.runtime.lock().await;
+        let runtime = self.runtime.lock().await;
         runtime
             .owner_fence()
             .map_err(|_| DurabilityError::Unavailable)?;
@@ -108,30 +113,43 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return Ok(());
         }
+        let binding = runtime.binding();
+        let pin = runtime.content_pin();
+        let content = (pin.activation_sequence(), pin.server_artifact_digest());
+        let epoch = self.reset_epoch;
+        drop(runtime);
         // Small qualification worlds with no eligible pools have no boosted mechanic.
         let pools = self.daily_boost_pools();
         if pools.0.is_empty() || pools.1.is_empty() {
             return Ok(());
         }
-        drop(runtime);
-        let permit = self.try_spell_lane_permit().await?;
-        runtime = self.runtime.lock().await;
-        let binding = runtime.binding();
-        let selection = self
-            .root
-            .prepare_daily_boost(
-                self.character,
-                self.holder,
-                &permit,
-                DailyBoostBinding {
-                    scope: binding.runtime_scope(),
-                    generation: binding.scope_generation().get(),
-                    bundle: map.overlay.base().digest(),
-                    epoch: self.reset_epoch,
-                },
-                pools,
-            )
+        let selection = super::AdmissionRetryBudget::for_command(self.root)
+            .retry_preflight("daily_boost", || {
+                self.root.prepare_daily_boost(
+                    self.character,
+                    self.holder,
+                    DailyBoostBinding {
+                        scope: binding.runtime_scope(),
+                        generation: binding.scope_generation().get(),
+                        bundle: map.overlay.base().digest(),
+                        epoch,
+                    },
+                    pools.clone(),
+                )
+            })
             .await?;
+        let mut runtime = self.runtime.lock().await;
+        let pin = runtime.content_pin();
+        if runtime.owner_fence().is_err()
+            || runtime.binding() != binding
+            || (pin.activation_sequence(), pin.server_artifact_digest()) != content
+            || selection.reset_epoch != epoch
+            || runtime
+                .daily_boost()
+                .is_some_and(|current| current.reset_epoch > epoch)
+        {
+            return Err(DurabilityError::Unavailable);
+        }
         runtime
             .install_daily_boost(selection)
             .map_err(|_| DurabilityError::Unavailable)
@@ -151,8 +169,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return load.await;
         }
-        // Enter after command ingress has read its own fences. The reservation
-        // now belongs specifically to the lane reconciliation this query calls.
+        // Enter after command ingress has read its own fences, so the fixture
+        // competes with the draw checkout while a trade request is retained.
         let binding = self.runtime.lock().await.binding();
         super::monk_save::postgres_tests::maintain_authority_ready(self).await;
         let holder = self
@@ -197,24 +215,43 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let load = self.load_with_test_trade_contention(fence, load);
         match load.await {
             Ok(()) => {}
-            // The root refused checkout before this query could read or write.
-            Err(DurabilityError::RootUnavailable | DurabilityError::RootPassDeadlineExceeded) => {
+            // The draw could not obtain a holder or its bounded SQL locks.
+            Err(DurabilityError::RootUnavailable
+                | DurabilityError::RootPassDeadlineExceeded
+                | DurabilityError::Database(crate::durability::SqlxFailureClass::RetryableStatement)) => {
                 return DailyBoostReply::Busy;
             }
             Err(_) => return DailyBoostReply::Unavailable,
         }
+        #[cfg(test)]
+        if let Ok(barrier) = PRE_DAILY_BOOST_REPLY.try_with(std::sync::Arc::clone) {
+            barrier.0.notify_one();
+            barrier.1.notified().await;
+        }
         let runtime = self.runtime.lock().await;
+        let Some(actor) = admitted.runtime_actor else {
+            return DailyBoostReply::Rejected;
+        };
         if runtime.owner_fence().is_err()
+            || self.activity_runtimes.connection(admitted.game_session_id).is_none_or(|current| {
+                current.runtime_actor != Some(actor)
+                    || current.controller != admitted.controller
+                    || current.item_fence != Some(fence)
+                    || current.continuity.connection_generation != fence.connection_generation.get()
+                    || !current.continuity.selected_capabilities.contains(wire::CAPABILITY_DAILY_BOOST_V1)
+            })
+            || !runtime.bound_attacker_lease(actor, admitted.game_session_id).is_ok_and(|lease| {
+                lease.character_id().as_bytes() == fence.character_id.as_bytes()
+                    && lease.generation() == fence.character_lease_generation
+            })
             || fence.runtime_scope
                 != RuntimeScopeRefV1::channel(admitted.world_id, admitted.channel_id)
             || fence.scope_ownership_generation != runtime.binding().scope_generation()
             || runtime.binding().world_id() != admitted.world_id
             || runtime.binding().channel_id() != Some(admitted.channel_id)
-            || !admitted.runtime_actor.is_some_and(|actor| {
-                runtime
-                    .player_control_facts(actor, admitted.game_session_id)
-                    .is_ok_and(|f| f.control_loss.is_none())
-            })
+            || !runtime
+                .player_control_facts(actor, admitted.game_session_id)
+                .is_ok_and(|f| f.control_loss.is_none())
         {
             return DailyBoostReply::Rejected;
         }

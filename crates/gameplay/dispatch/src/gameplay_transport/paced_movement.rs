@@ -86,11 +86,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         use crate::movement::{CardinalStep, MovementError};
         let (position, generation) = {
             let (runtime, states) = self.runtime_with_spell_states().await;
-            let Ok(position) = runtime.read_actor_position(actor) else {
-                return (StepOutcome::rejected(), None);
-            };
             (
-                position,
+                runtime.read_actor_position(actor).ok(),
                 states.cooldown_transport_generation(actor, session),
             )
         };
@@ -115,11 +112,21 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         self.refresh_cyclopedia_speed(actor, session).await;
         let equipment = self.read_movement_equipment(actor, session).await;
-        let Some(mut permit) = self.spell_lane_permit().await else {
-            #[cfg(test)]
-            eprintln!("M25 movement preflight rejected at {}", line!());
-            operator_event("event=step_rejected_lane");
-            return (StepOutcome::rejected(), None);
+        let mut permit = loop {
+            let Some(permit) = self.spell_lane_permit().await else {
+                #[cfg(test)]
+                eprintln!("M25 movement preflight rejected at {}", line!());
+                operator_event("event=step_rejected_lane");
+                return (StepOutcome::rejected(), None);
+            };
+            if !self.source_boss_publishing(session) {
+                break permit;
+            }
+            drop(permit);
+            if !self.wait_source_boss_publication(session).await {
+                operator_event("event=step_rejected_source_boss_publication");
+                return (StepOutcome::rejected(), None);
+            }
         };
         let optional_pvp = self.special_movement_policy(&permit, actor, session).await;
         // Checkout may wait for background durability work. Never wait under
@@ -173,7 +180,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 || runtime.borrow_movement_position().read(target) != Ok(expected)
         }) || states.is_dead(actor)
             || !states.current_cooldown_transport(actor, session, generation)
-            || runtime.read_actor_position(actor) != Ok(position)
+            || position.is_none()
+            || runtime.read_actor_position(actor).ok() != position
             || expected.is_some_and(|expected| {
                 runtime.borrow_movement_position().read(actor) != Ok(expected)
             })
@@ -324,6 +332,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             )
             .is_ok_and(|step| special_movement::swimming_at(map, step.destination()))
         {
+            self.states.tutorial_sessions.notice(
+                session,
+                oteryn_protocol_oteryn::tutorial_notices::TutorialNotice::StatusText(
+                    "You cannot enter the water while in ghost mode.".into(),
+                ),
+            );
             drop((states, runtime));
             let _ = Self::return_unused_field_step_pass(field_pass).await;
             return (
@@ -617,6 +631,7 @@ fn nbroute_step_rejections_have_closed_schema_operator_evidence() -> Result<(), 
         "source_map",
         "dead",
         "lane",
+        "source_boss_publication",
         "pvp_locks",
         "stale_position",
         "pending_spell",
@@ -636,8 +651,8 @@ fn nbroute_step_rejections_have_closed_schema_operator_evidence() -> Result<(), 
             .count(),
         1
     );
-    assert_eq!(body.matches("StepOutcome::rejected()").count(), 11);
-    assert_eq!(body.matches("operator_event(").count(), 11);
+    assert_eq!(body.matches("StepOutcome::rejected()").count(), 12);
+    assert_eq!(body.matches("operator_event(").count(), 12);
     Ok(())
 }
 
@@ -650,7 +665,7 @@ pub(super) struct PlayerDoorAccess<'a> {
 
 impl crate::map::floor::CellBlocker for PlayerDoorAccess<'_> {
     fn blocks(&self, cell: crate::content::LogicalCell) -> bool {
-        self.inner.blocks(cell)
+        self.states.quest_callbacks.source_boss_blocks_entry(cell) || self.inner.blocks(cell)
     }
 
     fn admits_door_entry(&self, requirement: crate::map::door::DoorEntryRequirement) -> bool {

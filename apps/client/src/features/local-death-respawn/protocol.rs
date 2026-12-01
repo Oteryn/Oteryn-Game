@@ -31,6 +31,7 @@ pub(crate) struct DeathState {
     details_death: Option<u64>,
     selected: bool,
     report_selected: bool,
+    retained_report_queried: bool,
     occurrence_selected: bool,
     occurrence_due: bool,
     report: Option<(DeathType, u64)>,
@@ -75,15 +76,14 @@ impl DeathState {
         )
     }
 
-    pub(in crate::play) fn has_current_report(&self) -> bool {
-        self.current_protection().is_some() && self.report.is_some()
-    }
-
     pub(in crate::play) fn awaiting_acknowledgement(&self) -> bool {
         self.deaths > self.acknowledged
     }
     pub(in crate::play) fn respawned(&self) -> bool {
         self.respawned
+    }
+    pub(in crate::play) fn legacy_protection_selected(&self) -> bool {
+        self.selected && !self.report_selected
     }
     pub(in crate::play) fn current_protection(
         &self,
@@ -220,6 +220,7 @@ impl Outbox {
     pub(in crate::play) fn death_report_extensions(&self, report: bool, occurrence: bool) {
         let mut mailbox = lock(&self.0);
         mailbox.death.report_selected = report;
+        mailbox.death.retained_report_queried = false;
         mailbox.death.occurrence_selected = occurrence;
         mailbox.death.occurrence_due = false;
         mailbox.death.report = None;
@@ -264,10 +265,9 @@ impl Outbox {
         if accepted(result)
             && let Some(reply) = oteryn_client_ui::death_protection::decode(&result.payload)
         {
-            death.accept_protection(reply.0, None);
-            if death.report_selected && !death.dead && death.current_protection().is_some() {
-                death.refresh = true;
-            }
+            // A background protection refresh can return the same immutable receipt.
+            let report = death.report.filter(|_| reply.0 == death.protection);
+            death.accept_protection(reply.0, report);
         }
     }
     /// Discard pending world actions on death, even if respawn arrived before the next poll.
@@ -308,29 +308,35 @@ pub(in crate::play) fn receive_command(
             oteryn_client_ui::combat_occurrences::request_death_occurrence(),
         ));
     }
-    if mailbox.death.selected
-        && mailbox.death.refresh
-        && !mailbox.death.dead
-        && !mailbox.death.pending
-    {
-        mailbox.death.refresh = false;
-        mailbox.death.pending = true;
-        mailbox.death.query_death = mailbox.death.deaths;
-        // Seed the retained receipt before requesting report details on admission.
-        if mailbox.death.report_selected
-            && (mailbox.death.deaths > 0 || mailbox.death.protection.is_some())
-        {
+    let death = &mut mailbox.death;
+    if death.selected && !death.dead && !death.pending {
+        // Enrich the retained receipt before polling ordinary commands.
+        // For observed deaths, wait for authoritative respawn and query once per death.
+        let retained_report_due =
+            death.deaths == 0 && !death.retained_report_queried && death.protection.is_some();
+        if death.report_selected && (retained_report_due || death.query_death != death.deaths) {
+            death.retained_report_queried |= retained_report_due;
+            death.refresh = false;
+            death.pending = true;
+            death.query_death = death.deaths;
             return Ok(PlayCommand::Feature(
                 oteryn_client_ui::death_and_blessings::request_death_report(),
             ));
         }
-        return Ok(PlayCommand::Feature(
-            oteryn_client_runtime::raw_feature::FeatureCommand {
-                capability: 382,
-                kind: 664,
-                payload: Vec::new(),
-            },
-        ));
+        // Keep the admission baseline and legacy refreshes. While a report-capable
+        // death screen is open, only its own report may supply details.
+        if death.refresh && !(death.report_selected && death.awaiting_acknowledgement()) {
+            death.refresh = false;
+            death.pending = true;
+            death.query_death = death.deaths;
+            return Ok(PlayCommand::Feature(
+                oteryn_client_runtime::raw_feature::FeatureCommand {
+                    capability: 382,
+                    kind: 664,
+                    payload: Vec::new(),
+                },
+            ));
+        }
     }
     loop {
         let command = match commands.try_recv() {

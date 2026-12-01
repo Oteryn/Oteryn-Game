@@ -167,17 +167,16 @@ fn click(
     ) {
         return;
     }
-    let Some(menu) = play.view.creature_context(target, &play.link) else {
+    if event.button != primary && !chord {
+        owner.request_creature_context(target);
         return;
-    };
-    if event.button == primary || chord {
+    }
+    if let Some(menu) = play.view.creature_context(target, &play.link) {
         play.view.world_context_choose(
             &play.link,
             &menu,
             oteryn_client_ui::world_interaction::menu::Action::Look,
         );
-    } else {
-        owner.request_creature_context(target);
     }
 }
 fn name(row: &WorldSpatialEntity) -> String {

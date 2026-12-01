@@ -6,7 +6,7 @@ pub const CRITICAL_ROLL_MIN: u64 = 1;
 pub const CRITICAL_ROLL_MAX: u64 = 10_000;
 
 /// Inclusive upper bound for a zero-based fatal hit draw.
-pub const FATAL_ROLL_MAX: i64 = 9_999;
+pub const FATAL_ROLL_MAX: i64 = 10_000;
 
 /// The worn equipment combat projection. Critical/leech skills use `[0, u16::MAX]`
 /// as `Player::getSkillLevel` returns them; the other attributes retain their own units.
@@ -247,7 +247,7 @@ mod tests {
     }
 
     #[test]
-    fn onslaught_roll_matches_published_chance_per_ten_thousand() {
+    fn onslaught_roll_matches_donor_draw() {
         let offence = EquippedOffence {
             weapon_tier: 1,
             ..EquippedOffence::default()
@@ -256,7 +256,7 @@ mod tests {
         let hits = rolls
             .clone()
             .filter(|&roll| offence.fatal(100, roll) == 160);
-        assert_eq!((hits.count(), rolls.count()), (50, 10_000));
+        assert_eq!((hits.count(), rolls.count()), (50, 10_001));
     }
 
     #[test]
@@ -271,7 +271,7 @@ mod tests {
             .clone()
             .filter(|&roll| offence.fatal(100, roll) == 160);
         // 0.50% × 1.025 gives a strict cutoff of 51.25 on the zero-based roll.
-        assert_eq!((hits.count(), rolls.count()), (52, 10_000));
+        assert_eq!((hits.count(), rolls.count()), (52, 10_001));
     }
 
     #[test]

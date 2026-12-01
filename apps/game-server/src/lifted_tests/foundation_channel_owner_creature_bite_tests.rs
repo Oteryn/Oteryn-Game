@@ -174,6 +174,7 @@ fn an_adjacent_bite_commits_once_and_a_retry_returns_the_first_result() {
             applied: 8,
             health_after: 177,
         },
+        armor_blocked: false,
         vitals_revision: 2,
         death: None,
     };

@@ -28,6 +28,13 @@ def compact_item_record(row):
     return row
 
 
+def encode_updates(document):
+    return (
+        json.dumps(document, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+        + "\n"
+    ).encode()
+
+
 def compact_item_provider(document, canonical, exact_keys):
     for row in document["records"]:
         if row["production_definition"]["production_key"] not in exact_keys:
@@ -90,6 +97,7 @@ def generate(root, generated, profile_path, manifest_path, order, canonical):
     import house_decoration_actions
     import qengine_reward_item_profiles
     import srx1_potion_variants
+    import timed_item_profiles
     import writing_item_admission
 
     base = generated[profile_path]
@@ -134,11 +142,12 @@ def generate(root, generated, profile_path, manifest_path, order, canonical):
         row["production_definition"]["production_key"]: row
         for row in original_document["records"]
     }
-    updates = [
-        row
-        for row in enriched["records"]
-        if original.get(row["production_definition"]["production_key"]) != row
-    ]
+    projected = timed_item_profiles.equip_expiry_updates(root, enriched["records"])
+    enriched_by_key = {
+        row["production_definition"]["production_key"]: row for row in enriched["records"]
+    }
+    enriched_by_key.update(projected)
+    updates = [row for key, row in enriched_by_key.items() if original.get(key) != row]
     if not updates or len(updates) > 128:
         raise ValueError("SRX1_ITEM_UPDATE_BOUNDS")
     # Ground-only decoration records can omit unknown field conditions.
@@ -180,13 +189,7 @@ def generate(root, generated, profile_path, manifest_path, order, canonical):
         "records": sorted(updates, key=order),
     }
 
-    def encode_updates():
-        return (
-            json.dumps(document, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
-            + "\n"
-        ).encode()
-
-    data = encode_updates()
+    data = encode_updates(document)
     if len(data) > 200_000:
         # The provider and its supplements use the same native Item decoder.
         # Omit decode-equivalent defaults and keep only rows that still change
@@ -202,7 +205,7 @@ def generate(root, generated, profile_path, manifest_path, order, canonical):
             if predecessor != row:
                 records.append(row)
         document["records"] = records
-        data = encode_updates()
+        data = encode_updates(document)
     if len(data) > 200_000:
         raise ValueError("SRX1_ITEM_UPDATE_SIZE")
     manifest = json.loads(generated[manifest_path])

@@ -66,21 +66,14 @@ pub(super) fn click(
     if node.0 != owner.generation() || play.view.gameplay_input_blocked(&play.link) {
         return;
     }
-    let (x, y, floor, zoom, _) = play.view.minimap_camera();
-    let (Some(x), Some(y)) = (
-        x.checked_add(((point.x * 31.) as i32 - 15) * zoom),
-        y.checked_add(((point.y * 25.) as i32 - 12) * zoom),
-    ) else {
-        return;
-    };
-    if !(0..=65535).contains(&x) || !(0..=65535).contains(&y) {
-        return;
+    let pixel = (point.as_dvec2() * SIZE.as_dvec2()).as_ivec2();
+    if let Some(at) = play.view.minimap_marker_edit_position(pixel.x, pixel.y) {
+        editor.open((
+            owner.generation(),
+            at,
+            play.view.minimap_binding_generation(),
+        ));
     }
-    editor.open((
-        owner.generation(),
-        (x, y, floor),
-        play.view.minimap_binding_generation(),
-    ));
 }
 impl Editor {
     fn open(&mut self, key: MarkerKey) {

@@ -1,14 +1,17 @@
 use super::*;
+use oteryn_client_ui::minimap::{COLUMNS, ROWS, TILE_PX};
+
+const ICON_PX: i32 = 4;
 
 pub(crate) struct MarkerIcon {
     #[cfg(bevy_shell)]
     pub(crate) name: &'static str,
     pub(crate) palette: u8,
-    rows: [u8; 4],
+    rows: [u8; ICON_PX as usize],
 }
 
 impl MarkerIcon {
-    const fn new(_name: &'static str, palette: u8, rows: [u8; 4]) -> Self {
+    const fn new(_name: &'static str, palette: u8, rows: [u8; ICON_PX as usize]) -> Self {
         Self {
             #[cfg(bevy_shell)]
             name: _name,
@@ -19,7 +22,7 @@ impl MarkerIcon {
 
     pub(crate) fn pixels(&self) -> impl Iterator<Item = (usize, usize)> + '_ {
         self.rows.iter().enumerate().flat_map(|(y, row)| {
-            (0..4).filter_map(move |x| (row & (0b1000 >> x) != 0).then_some((x, y)))
+            (0..ICON_PX as usize).filter_map(move |x| (row & (0b1000 >> x) != 0).then_some((x, y)))
         })
     }
 }
@@ -50,7 +53,49 @@ impl Marker {
     ];
 }
 
+#[cfg(bevy_shell)]
+impl crate::play::PlayView {
+    pub(crate) fn minimap_marker_edit_position(&self, x: i32, y: i32) -> Option<(i32, i32, i16)> {
+        let map = lock(&self.minimap);
+        map.marker_at_pixel(x, y)
+            .or_else(|| map.position(x / TILE_PX as i32, y / TILE_PX as i32))
+    }
+}
+
 impl Minimap {
+    /// Project local icons in saved order, with later marks drawn on top.
+    pub(crate) fn projected_markers(&self) -> impl DoubleEndedIterator<Item = (&Marker, [i32; 2])> {
+        let project = |tile, center, cells| {
+            let offset: i32 = (tile - center) * TILE_PX as i32;
+            offset.div_euclid(self.zoom) + (cells / 2 * TILE_PX) as i32
+        };
+        self.markers
+            .iter()
+            .filter(|marker| marker.floor == self.floor)
+            .map(move |marker| {
+                let x = project(marker.x, self.x, COLUMNS);
+                let y = project(marker.y, self.y, ROWS);
+                (marker, [x, y])
+            })
+            .filter(|&(_, [x, y])| {
+                (1 - ICON_PX..(COLUMNS * TILE_PX) as i32).contains(&x)
+                    && (1 - ICON_PX..(ROWS * TILE_PX) as i32).contains(&y)
+            })
+    }
+
+    pub(in crate::play) fn marker_at_pixel(&self, x: i32, y: i32) -> Option<(i32, i32, i16)> {
+        self.projected_markers()
+            .rev()
+            .find(|&(marker, [left, top])| {
+                (left..left + ICON_PX).contains(&x)
+                    && (top..top + ICON_PX).contains(&y)
+                    && Marker::ICONS[usize::from(marker.color)]
+                        .pixels()
+                        .any(|(dx, dy)| (left + dx as i32, top + dy as i32) == (x, y))
+            })
+            .map(|(marker, _)| (marker.x, marker.y, marker.floor))
+    }
+
     // Invoked by native Windows controls; the headless tests exercise the same state.
     #[allow(dead_code)]
     pub fn edit_marker(

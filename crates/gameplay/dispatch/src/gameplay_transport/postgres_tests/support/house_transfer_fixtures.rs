@@ -15,11 +15,19 @@ pub(super) async fn prepare_owned_session(h: &Harness) -> TestResult {
 pub(super) async fn prepare_owned_session_request(
     h: &Harness,
 ) -> TestResult<crate::foundation::fresh_admission_durability::FreshAdmissionCommitRequestV1> {
+    prepare_owned_session_on(&h.root, &h.node, &h.pool).await
+}
+
+pub(super) async fn prepare_owned_session_on(
+    root: &crate::durability::DurabilityRoot,
+    node: &crate::durability::runtime_scope_assignment::NodeIncarnationProof,
+    pool: &sqlx::PgPool,
+) -> TestResult<crate::foundation::fresh_admission_durability::FreshAdmissionCommitRequestV1> {
     use crate::durability::admission_authority_guards::AdmissionGuardStore;
     use crate::foundation::admission_authority_publication::*;
     let now: i64 =
         sqlx::query_scalar("SELECT floor(extract(epoch FROM clock_timestamp()))::bigint")
-            .fetch_one(&h.pool)
+            .fetch_one(pool)
             .await?;
     let mut source = super::fresh_fixture::fresh::Source::new(now)?;
     for row in &mut source.rows {
@@ -39,9 +47,9 @@ pub(super) async fn prepare_owned_session_request(
     runtime
         .rows
         .retain(|r| matches!(r.key, AdmissionAuthorityGuardKeyV1::Runtime(_)));
-    h.root
+    root
         .publish_runtime_readiness(
-            &h.node,
+            node,
             &AdmissionAuthorityPublicationV1::prepare(&runtime, now).map_err(debug)?,
         )
         .await
@@ -53,12 +61,12 @@ pub(super) async fn prepare_owned_session_request(
         .filter(|r| !matches!(r.key, AdmissionAuthorityGuardKeyV1::Runtime(_)))
         .cloned()
         .collect();
-    AdmissionGuardStore::from_root(h.root.clone())
+    AdmissionGuardStore::from_root(root.clone())
         .publish(&AdmissionAuthorityPublicationV1::prepare(&claims, now).map_err(debug)?)
         .await
         .map_err(debug)?;
     let request = source.request()?;
-    let outcome = FreshAdmissionStore::from_root(h.root.clone())
+    let outcome = FreshAdmissionStore::from_root(root.clone())
         .commit(&request)
         .await
         .map_err(debug)?;
@@ -129,6 +137,14 @@ impl RecoverySource {
         Self::start_at(h, None).await
     }
     pub(super) async fn start_at(h: &Harness, fixed_now: Option<u64>) -> TestResult<Self> {
+        Self::start_on(&h.root, &h.node, fixed_now).await
+    }
+
+    pub(super) async fn start_on(
+        root: &crate::durability::DurabilityRoot,
+        node: &crate::durability::runtime_scope_assignment::NodeIncarnationProof,
+        fixed_now: Option<u64>,
+    ) -> TestResult<Self> {
         use crate::durability::native_admission_source::{
             DescriptorRegistration, FreshStoreProvenance,
         };
@@ -159,15 +175,15 @@ impl RecoverySource {
             source_authority: "platform-test".into(),
             initialized_at: 1,
         };
-        h.root
+        root
             .record_native_source_descriptor_issuance(
                 "platform-test",
                 registration.clone(),
                 Some(provenance.clone()),
             )
             .await?;
-        h.root
-            .initialize_native_admission_source(&h.node, provenance, registration)
+        root
+            .initialize_native_admission_source(node, provenance, registration)
             .await?;
         let clock = std::sync::Arc::new(std::sync::atomic::AtomicU64::new(fixed_now.unwrap_or(0)));
         let peer_clock = clock.clone();
@@ -492,6 +508,9 @@ pub(super) async fn initialize_transfer_source_for_owner(
     use crate::gameplay_transport::connection::FreshAdmissionAuthority;
 
     deps.initialize(owner).await;
+    let (current, _) = FreshAdmissionStore::from_root(h.root.clone())
+        .current_session_at(deps.admitted.game_session_id)
+        .await?;
     {
         let mut runtime = owner.runtime.lock().await;
         runtime
@@ -508,11 +527,7 @@ pub(super) async fn initialize_transfer_source_for_owner(
             .bind_attacker_lease(
                 deps.actor,
                 deps.admitted.game_session_id,
-                crate::foundation::CharacterLease::new(
-                    crate::foundation::CharacterId::decode(&id(41)).map_err(debug)?,
-                    2,
-                )
-                .map_err(debug)?,
+                current.current_character_lease(),
             )
             .map_err(debug)?;
     }
@@ -540,9 +555,6 @@ pub(super) async fn initialize_transfer_source_for_owner(
             .map_err(debug)?,
         HouseScopeAssignmentOutcome::Committed(_)
     ));
-    let (current, _) = FreshAdmissionStore::from_root(h.root.clone())
-        .current_session_at(deps.admitted.game_session_id)
-        .await?;
     let mut admitted = deps.admitted;
     admitted.first_entry = FirstEntryOutcome::Positioned;
     admitted.item_fence = crate::gameplay_transport::item_fence_of(current);
