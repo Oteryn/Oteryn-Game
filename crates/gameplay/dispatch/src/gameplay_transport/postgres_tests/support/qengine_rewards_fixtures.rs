@@ -1177,6 +1177,12 @@ pub(super) async fn exercise(
         ))
         .await;
     }
+    if name == super::questpc8_npc_teleport_story_fixtures::RAPANAIO {
+        return Box::pin(super::questpc8_npc_teleport_story_fixtures::exercise_rapanaio(
+            owner, admitted, h, authority,
+        ))
+        .await;
+    }
     if name.starts_with("qengine-rewards-m56-wax") {
         return Box::pin(super::m56_cursed_crystal_wax_fixtures::exercise(
             owner,

@@ -310,6 +310,9 @@ pub(super) fn prepare(
         message: intent.text.clone(),
         topic: if greeting {
             0
+        } else if context.2 == super::isle_of_evil::BOAT {
+            // The authored Isle dialogue owns the seven preceding confirmations.
+            i32::from(state.quest_dialogue.topic(&context).number)
         } else if context.2 == crate::durability::quest_state::carlos_trade::NPC
             && tracks.get(crate::durability::quest_state::carlos_trade::GREETING) == Some(&7)
         {
@@ -391,6 +394,7 @@ pub(super) fn prepare(
             p.source.quest.as_str(),
             "oteryn:quest.in_service_of_yalahar_quest"
                 | "oteryn:quest.the_ape_city_quest"
+                | oteryn_gameplay_quests::quest::isle_of_evil::QUEST
                 | "oteryn:quest.the_paradox_tower_quest"
                 | "oteryn:quest.wrath_of_the_emperor_quest"
         )
