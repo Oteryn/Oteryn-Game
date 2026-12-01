@@ -8,10 +8,9 @@ use oteryn_protocol_oteryn::{
 };
 use oteryn_session::{Admission, CharacterId, CommandStatus, Session, read_frame, write_frame};
 use quest_log::{
-    CAPABILITY_QUEST_LOG_V1, CAPABILITY_QUEST_MISSION_TRACK_CAP_REFUSAL_V1,
-    CAPABILITY_QUEST_MISSION_TRACKING_V1, MAX_FREE_TRACKED_MISSIONS, MAX_PREMIUM_TRACKED_MISSIONS,
-    QuestLine, QuestListEntry, QuestLog, QuestLogQuery, QuestLogView, QuestMission,
-    QuestMissionTrackRefusal, QuestRefusal, TrackedMission, decode_quest_log_query,
+    CAPABILITY_QUEST_LOG_V1, CAPABILITY_QUEST_MISSION_TRACKING_V1, MAX_FREE_TRACKED_MISSIONS,
+    MAX_PREMIUM_TRACKED_MISSIONS, QuestLine, QuestListEntry, QuestLog, QuestLogQuery, QuestLogView,
+    QuestMission, QuestMissionTrackRefusal, QuestRefusal, TrackedMission, decode_quest_log_query,
     decode_quest_mission_track, encode_quest_log, encode_quest_log_missions,
 };
 use std::time::Duration;
@@ -177,7 +176,6 @@ fn gap_0577_quest_mission_tracking() -> Result<(), Error> {
         let caps = [
             CAPABILITY_QUEST_LOG_V1,
             CAPABILITY_QUEST_MISSION_TRACKING_V1,
-            CAPABILITY_QUEST_MISSION_TRACK_CAP_REFUSAL_V1,
         ];
         let snapshot = encode_quest_log_missions(&log).map_err(|_| "snapshot encode")?;
         let session = admit(client, &mut server, &caps, &snapshot).await?;
@@ -530,12 +528,7 @@ fn native_tracker_case(reply: DiscoveryReply) -> Result<(), Error> {
         let Some(QuestLogView::Line(discovered)) = log.view.take() else {
             return Err("discovered line".into());
         };
-        let legacy = matches!(reply, DiscoveryReply::LegacyPeer { .. });
-        let tracked_count = if legacy {
-            MAX_FREE_TRACKED_MISSIONS - 1
-        } else {
-            MAX_FREE_TRACKED_MISSIONS
-        };
+        let tracked_count = MAX_FREE_TRACKED_MISSIONS;
         log.tracked = (1..=tracked_count)
             .map(|index| QuestLine {
                 quest_index: index as u32,
@@ -557,13 +550,10 @@ fn native_tracker_case(reply: DiscoveryReply) -> Result<(), Error> {
         } else {
             Some(QuestLogView::Line(log.tracked[0].clone()))
         };
-        let mut caps = vec![
+        let caps = [
             CAPABILITY_QUEST_LOG_V1,
             CAPABILITY_QUEST_MISSION_TRACKING_V1,
         ];
-        if !legacy {
-            caps.push(CAPABILITY_QUEST_MISSION_TRACK_CAP_REFUSAL_V1);
-        }
         let snapshot = encode_quest_log_missions(&log).map_err(|_| "snapshot encode")?;
         let session = admit(client, &mut server, &caps, &snapshot).await?;
         let task = tokio::spawn(run_session(session, commands, outbox));
@@ -876,7 +866,7 @@ fn native_tracker_case(reply: DiscoveryReply) -> Result<(), Error> {
             assert_eq!(replacement.command_type, 6318);
             let requested = decode_quest_mission_track(replacement.payload)
                 .map_err(|_| "legacy automation request")?;
-            assert_eq!(requested.len(), MAX_FREE_TRACKED_MISSIONS);
+            assert_eq!(requested.len(), tracked_count + 1);
             assert_eq!(requested.last(), Some(&new_pair));
             write_frame(
                 &mut server,
@@ -1134,7 +1124,6 @@ fn lapsed_tracker_case(resolution: LapseResolution) -> Result<(), Error> {
         let caps = [
             CAPABILITY_QUEST_LOG_V1,
             CAPABILITY_QUEST_MISSION_TRACKING_V1,
-            CAPABILITY_QUEST_MISSION_TRACK_CAP_REFUSAL_V1,
         ];
         let snapshot = encode_quest_log_missions(&log).map_err(|_| "snapshot encode")?;
         let session = admit(client, &mut server, &caps, &snapshot).await?;
@@ -1391,7 +1380,6 @@ fn full_free_tracker() -> Result<quest_log::QuestState, Error> {
         return Err("journal line".into());
     };
     state.mission_tracking = true;
-    state.mission_tracking_cap_refusal = true;
     state.log.tracked = (1..=MAX_FREE_TRACKED_MISSIONS)
         .map(|index| QuestLine {
             quest_index: index as u32,
@@ -1496,7 +1484,6 @@ fn journal_manual_refresh_reports_failure_after_tracking_refusal() -> Result<(),
         let caps = [
             CAPABILITY_QUEST_LOG_V1,
             CAPABILITY_QUEST_MISSION_TRACKING_V1,
-            CAPABILITY_QUEST_MISSION_TRACK_CAP_REFUSAL_V1,
         ];
         let snapshot = encode_quest_log_missions(&state.log).map_err(|_| "snapshot encode")?;
         let session = admit(client, &mut server, &caps, &snapshot).await?;

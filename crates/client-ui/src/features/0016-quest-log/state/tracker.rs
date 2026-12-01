@@ -243,11 +243,7 @@ pub fn tracker_request(
         };
         let mission_tracking = panel.state.mission_tracking;
         let limit = if mission_tracking {
-            cap.unwrap_or(if panel.state.mission_tracking_cap_refusal {
-                MAX_PREMIUM_TRACKED_MISSIONS
-            } else {
-                MAX_FREE_TRACKED_MISSIONS
-            })
+            cap.unwrap_or(MAX_PREMIUM_TRACKED_MISSIONS)
         } else {
             MAX_TRACKED_QUESTS
         };

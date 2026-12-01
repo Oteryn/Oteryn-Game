@@ -1,7 +1,7 @@
 use crate::combat_input::PlayCommand;
 use crate::play::{PlayLink, mailbox::lock};
 use oteryn_client_ui::quest_log::{
-    MAX_FREE_TRACKED_MISSIONS, QuestLogQuery, QuestRefusal, QuestSort, TrackedMission, mission_tracking_replacement, request,
+    QuestLogQuery, QuestRefusal, QuestSort, TrackedMission, mission_tracking_replacement, request,
     tracked_missions, tracking_query,
 };
 use oteryn_input_actions::NormalizedInputEvent;
@@ -212,17 +212,14 @@ impl PlayLink {
         if mailbox.quest_pending {
             return false;
         }
-        if !mailbox.quest.state.mission_tracking_cap_refusal
-            && pairs.len() > mailbox.quest.state.log.tracked.len()
+        if pairs.len() > mailbox.quest.state.log.tracked.len()
+            && let Some(cap) = super::view::mission_allowance(mailbox)
+            && pairs.len() > cap
         {
-            // Older peers can accept more missions than the current account allowance.
-            let cap = super::view::mission_allowance(mailbox).unwrap_or(MAX_FREE_TRACKED_MISSIONS);
-            if pairs.len() > cap {
-                mailbox.quest.state.refusal = Some(QuestRefusal::TrackingCapReached {
-                    cap: cap as u32,
-                });
-                return false;
-            }
+            mailbox.quest.state.refusal = Some(QuestRefusal::TrackingCapReached {
+                cap: cap as u32,
+            });
+            return false;
         }
         let request =
             oteryn_client_ui::quest_mission_tracking::request(&mailbox.quest.state, pairs)
