@@ -184,7 +184,7 @@ pub(super) async fn run_case(
                 ),
             )
             .ok_or("Elite incoming hit")?;
-        assert_eq!(hit.damage.applied, 20);
+        assert_eq!(hit.damage.applied, 17);
     }
     println!("<T201> POSTGRES_CASE_COMPLETED: elite_incoming_real_vitals_owner");
 

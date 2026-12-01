@@ -37,6 +37,7 @@ pub use crate::monster_combat_lane::native_invisibility::{
     CreatureVision, InvisibleTileCombatPolicy,
 };
 pub use crate::monster_combat_lane::native_invisibility::{SelfInvisibleSource, SelfSpeedSource};
+use oteryn_gameplay_combat_rules::elite_bounty;
 
 #[path = "actor_movement.rs"]
 pub(super) mod actor_movement;
@@ -1998,7 +1999,7 @@ impl ChannelSpellStates {
                     session,
                     &snapshot.state.policy.definition_key,
                 ) {
-                    magnitude.saturating_mul(2)
+                    elite_bounty::incoming(magnitude)
                 } else {
                     magnitude
                 }
@@ -3235,7 +3236,11 @@ impl ChannelSpellStates {
             let elite = r.companion_snapshot(target).is_ok_and(|victim| {
                 self.elite_bounty(r, source, *session, &victim.state.policy.definition_key)
             });
-            Ok(Some(if elite { percent / 2 } else { percent }))
+            Ok(Some(if elite {
+                elite_bounty::outgoing(percent)
+            } else {
+                percent
+            }))
         };
         let receipt = runtime.apply_creature_periodic_turn_with_sources_and_health_observations(
             target,

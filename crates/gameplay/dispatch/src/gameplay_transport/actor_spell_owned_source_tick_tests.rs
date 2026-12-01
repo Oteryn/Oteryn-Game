@@ -801,7 +801,7 @@ fn environment_tick_on_qualified_pz_tile_respects_elements_and_records_lethal_da
 }
 
 #[test]
-fn elite_creature_poison_tick_doubles_damage_from_historical_provenance() -> Result<(), String> {
+fn elite_creature_poison_tick_scales_damage_from_historical_provenance() -> Result<(), String> {
     let (mut runtime, mut states, actor, session) = ready(0xc1);
     states.set_elite_bounty(&runtime, session, Some("oteryn:creature.rat"));
     let root = GameplayDecisionRoot::from_bytes([111; 32]);
@@ -839,6 +839,6 @@ fn elite_creature_poison_tick_doubles_damage_from_historical_provenance() -> Res
         TickFacts::default(),
     )
     .ok_or("poison tick owner")?;
-    assert_eq!(receipt.damage, 20);
+    assert_eq!(receipt.damage, 17);
     Ok(())
 }
