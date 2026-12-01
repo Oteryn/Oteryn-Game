@@ -143,8 +143,9 @@ fn summer_2026_manifest_matches_authored_tasks_and_encounter_roster() -> TestRes
     Ok(())
 }
 
-fn records(shard: &Value) -> TestResult<&Vec<Value>> {
+fn records(shard: &Value) -> TestResult<&[Value]> {
     shard["records"]
         .as_array()
+        .map(Vec::as_slice)
         .ok_or_else(|| "shard records".into())
 }
