@@ -469,11 +469,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     entry.retain();
                 }
                 if admitted.game_session_id == attempt.game_session_id {
-                    let _ = connection::join_optional_stage(async {
-                        self.admit_promotion(admitted.game_session_id).await;
-                        self.refresh_session_titles(admitted.game_session_id).await;
-                    })
-                    .await;
+                    self.admit_promotion(admitted.game_session_id).await?;
+                    self.refresh_login_titles(character_id, admitted.item_fence)
+                        .await;
                 }
                 return Ok(admitted);
             }
@@ -484,19 +482,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             connection::join_recovery::retain_channel_entry_started();
             let admitted = self.finish_channel_entry(source, &request).await?;
             connection::join_recovery::retain_committed_session(admitted);
-            let refreshed = connection::join_optional_stage(async {
-                self.admit_promotion(admitted.game_session_id).await;
-                self.refresh_session_titles(admitted.game_session_id).await;
-                if let Ok(target) =
-                    oteryn_protocol_oteryn::CharacterId::decode(character_id.as_bytes())
-                {
-                    self.vip_presence_publish_target(target, true).await;
-                }
-            })
-            .await;
-            if refreshed.is_none() {
-                self.states.title_refresh.mark([character_id]);
-            }
+            self.admit_promotion(admitted.game_session_id).await?;
+            tokio::join!(
+                self.refresh_login_titles(character_id, admitted.item_fence),
+                connection::join_optional_stage(async {
+                    if let Ok(target) =
+                        oteryn_protocol_oteryn::CharacterId::decode(character_id.as_bytes())
+                    {
+                        self.vip_presence_publish_target(target, true).await;
+                    }
+                })
+            );
             Ok(admitted)
         };
         finish.await

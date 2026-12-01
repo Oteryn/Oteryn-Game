@@ -13,6 +13,8 @@ mod mail_cases;
 mod manual_sort_cases;
 #[path = "depot_dispatch/retrieve_cases.rs"]
 mod retrieve_cases;
+#[path = "depot_dispatch/rotation_receipts.rs"]
+mod rotation_receipts;
 #[path = "depot_dispatch/stash_cases.rs"]
 mod stash_cases;
 #[path = "depot_dispatch/write_text_depot_session.rs"]
@@ -119,6 +121,64 @@ fn mail_dispatch_posts_a_carried_letter_into_a_mailbox_once() -> TestResult {
         })?
         .join()
         .map_err(|_| "mail e2e panicked")?
+        .map_err(Into::into)
+}
+
+#[test]
+fn inbox_container_dispatch_opens_delivered_mail_and_withdraws_exact_root() -> TestResult {
+    run_inbox_case(Mode::Inbox)
+}
+
+#[test]
+fn inbox_parcel_observer_projects_nested_contents_without_withdrawal() -> TestResult {
+    run_inbox_case(Mode::InboxParcel)
+}
+
+#[test]
+fn inbox_letter_inscription_reads_stored_text_without_withdrawal() -> TestResult {
+    run_inbox_case(Mode::InboxLetter)
+}
+
+#[test]
+fn inbox_item_move_withdraws_delivered_letter_with_current_fence() -> TestResult {
+    run_inbox_case(Mode::InboxWithdraw)
+}
+
+#[test]
+fn inbox_withdrawal_recovers_committed_result_after_lost_acknowledgement() -> TestResult {
+    if crate::bestiary_postgres_harness::configured_admin().is_none() {
+        return Ok(());
+    }
+    run_inbox_case(Mode::InboxReceipt)
+}
+
+#[test]
+fn channel_rotation_recovers_instance_map_and_legacy_use_without_live_targets() -> TestResult {
+    if crate::bestiary_postgres_harness::configured_admin().is_none() {
+        return Ok(());
+    }
+    super::kill_reward_e2e_fixtures::scenario_thread::run("channel-rotation-receipts", || {
+        scenario_with_premium(
+            false,
+            false,
+            false,
+            false,
+            false,
+            None,
+            Mode::RotationReceipts,
+        )
+    })
+}
+
+fn run_inbox_case(mode: Mode) -> TestResult {
+    std::thread::Builder::new()
+        .stack_size(256 << 20)
+        .spawn(move || {
+            scenario_with_premium(false, false, false, false, false, None, mode)
+                .map_err(|e| e.to_string())
+        })?
+        .join()
+        .map_err(|_| "inbox container e2e panicked")?
         .map_err(Into::into)
 }
 
@@ -267,6 +327,12 @@ enum Mode {
     ManagedArmor,
     StashContainer,
     List,
+    Inbox,
+    InboxParcel,
+    InboxLetter,
+    InboxWithdraw,
+    InboxReceipt,
+    RotationReceipts,
     Mail,
     MailCapacity,
     MailPostCapacity,
@@ -330,7 +396,15 @@ fn scenario_with_premium(
 ) -> TestResult {
     let mail = matches!(
         mode,
-        Mode::Mail | Mode::MailCapacity | Mode::MailPostCapacity | Mode::List
+        Mode::Inbox
+            | Mode::InboxParcel
+            | Mode::InboxLetter
+            | Mode::InboxWithdraw
+            | Mode::InboxReceipt
+            | Mode::Mail
+            | Mode::MailCapacity
+            | Mode::MailPostCapacity
+            | Mode::List
     );
     let retrieve = mode == Mode::Retrieve;
     let two_towns = matches!(mode, Mode::CrossTown | Mode::CrossTownFull | Mode::StashEligibility);
@@ -458,6 +532,29 @@ fn scenario_with_premium(
                     Some(cross_town_cases::OTHER_TOWN);
                 sector.tiles.push(locker);
             }
+        }
+        if mode == Mode::RotationReceipts {
+            let mut chair = bundle
+                .manifest
+                .palette
+                .get(4)
+                .ok_or("item palette")?
+                .clone();
+            chair.key = "oteryn:item.tibia.i2358".into();
+            chair.id = index
+                .definition_ref("Item", &chair.key, "definition-r1")
+                .ok_or("chair definition ref")?
+                .get()
+                - 1;
+            let palette = u32::try_from(bundle.manifest.palette.len())?;
+            bundle.manifest.palette.push(chair);
+            let tile = bundle
+                .sectors
+                .iter_mut()
+                .flat_map(|s| &mut s.tiles)
+                .find(|tile| tile.x == 7)
+                .ok_or("rotation tile")?;
+            tile.items.get_mut(1).ok_or("rotation placement")?.palette = palette;
         }
         let bytes =
             oteryn_world_bundle::writer::write(&bundle.manifest, &bundle.sectors, &bundle.spawns)
@@ -857,6 +954,13 @@ fn scenario_with_premium(
         let mut admitted = deps.admitted;
         admitted.first_entry = FirstEntryOutcome::Positioned;
         admitted.item_fence = Some(fence);
+        if mode == Mode::RotationReceipts {
+            rotation_receipts::channel(&owner, admitted, &harness.pool).await?;
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            return harness.cleanup().await;
+        }
         admitted.continuity.selected_capabilities =
             SelectedCapabilities::select(owner.offered_capabilities(), &[4, 6, 18, 37, 62, 153])
                 .ok_or("selected")?;

@@ -256,14 +256,12 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
                 && let Ok(projection) =
                     self.project_equipment_effects(session, equipment, native, imbuements)
             {
-                let runtime = self.runtime.lock().await;
-                if self
-                    .imbuement_fence_scope(&runtime, actor, item_fence)
-                    .await
-                    != Some(house)
+                let (runtime, states) = self.runtime_with_spell_states().await;
+                if Self::imbuement_fence_scope(&states, &runtime, actor, item_fence) != Some(house)
                 {
                     return false;
                 }
+                drop(states);
                 if house {
                     let _ = self
                         .install_house_admission_suppressions(

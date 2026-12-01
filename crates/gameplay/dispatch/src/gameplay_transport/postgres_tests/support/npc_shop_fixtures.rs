@@ -1,3 +1,4 @@
+use super::antidup;
 use tokio::io::AsyncWriteExt;
 use super::fixture::{self, Harness, debug, id, run};
 
@@ -57,6 +58,8 @@ const FISH: &str = "oteryn:item.tibia.i3578";
 const TRADER: &str = "oteryn:npc.alice";
 
 const RASHID: &str = "oteryn:npc.rashid";
+
+const NPC_TRADE_WRITE_LOCK: &str = "LOCK TABLE game_npc_trades IN SHARE MODE";
 
 /// One connection: when `greet` names two CommandIds, the real NPC_TALK "hi" and "trade" open
 /// the conversation and its window first, as every connection starts without one; then the
@@ -242,6 +245,10 @@ pub(super) enum ShopScenario {
 }
 
 pub(super) fn scenario_for(case: ShopScenario) -> TestResult {
+    scenario_with_cut(case, None)
+}
+
+pub(super) fn scenario_with_cut(case: ShopScenario, interrupt_commit: Option<bool>) -> TestResult {
     let wandering_rashid = matches!(case, ShopScenario::Rashid);
     let packed = matches!(case, ShopScenario::PackedBuy);
     let equipped = matches!(case, ShopScenario::EquippedSale);
@@ -251,6 +258,7 @@ pub(super) fn scenario_for(case: ShopScenario) -> TestResult {
     run(async move |admin| {
         reset();
         let h = Harness::create_with_admission_seed(admin, "npc_shop_wire", true, false).await?;
+        let contender = antidup::prepare_session_contender(&h, interrupt_commit == Some(false)).await?;
         prepare_current_session(&h).await?;
         let seal = h.recovery.seal_current().map_err(debug)?;
         let authority = h
@@ -692,7 +700,21 @@ pub(super) fn scenario_for(case: ShopScenario) -> TestResult {
             return Ok(());
         }
         if bulk {
-            let (window, bought) = bulk_exchange(
+            if interrupt_commit == Some(true) {
+                let before = antidup::totals(&h.pool).await?;
+                antidup::interrupt(
+                    &h.pool,
+                    NPC_TRADE_WRITE_LOCK,
+                    bulk_exchange(&owner, &mut admitted, npc, 1, NpcTradeSide::Buy,
+                        (150, packed), NpcIntentDisposition::Ok),
+                ).await?;
+                relog_with_totals(&h, admitted, &before).await?;
+                drop(owner);
+                drop(authority);
+                drop(seal);
+                return h.cleanup().await;
+            }
+            let buy = bulk_exchange(
                 &owner,
                 &mut admitted,
                 npc,
@@ -700,8 +722,12 @@ pub(super) fn scenario_for(case: ShopScenario) -> TestResult {
                 NpcTradeSide::Buy,
                 (150, packed),
                 NpcIntentDisposition::Ok,
-            )
-            .await?;
+            );
+            let (window, bought) = if let Some(request) = &contender {
+                antidup::with_competing_session(&h.pool, request, NPC_TRADE_WRITE_LOCK, buy).await?
+            } else {
+                buy.await?
+            };
             let bought = bought.ok_or("buy inventory")?;
             if packed {
                 assert_eq!(carried(&h).await?, vec![
@@ -718,6 +744,10 @@ pub(super) fn scenario_for(case: ShopScenario) -> TestResult {
                 let total: i64 = sqlx::query_scalar("SELECT total_gold_units FROM game_npc_trades")
                     .fetch_one(&h.pool).await?;
                 assert_eq!(total, 170);
+                if interrupt_commit == Some(false) {
+                    let after = antidup::totals(&h.pool).await?;
+                    relog_with_totals(&h, admitted, &after).await?;
+                }
                 drop(owner);
                 drop(authority);
                 drop(seal);
@@ -897,12 +927,30 @@ pub(super) fn scenario_for(case: ShopScenario) -> TestResult {
 
         // SELL_ALL sells both stacks, eight units in one durable trade.
         let sell_all = intent(NpcShopAction::SellAll);
+        if interrupt_commit == Some(true) {
+            let before = antidup::totals(&h.pool).await?;
+            antidup::interrupt(
+                &h.pool,
+                NPC_TRADE_WRITE_LOCK,
+                exchange(&owner, &mut admitted, Some((4, 5)), 6, &sell_all),
+            ).await?;
+            relog_with_totals(&h, admitted, &before).await?;
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            return h.cleanup().await;
+        }
         let wall_ms = || -> TestResult<i64> {
             let elapsed = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?;
             Ok(i64::try_from(elapsed.as_millis())?)
         };
         let wall_before = wall_ms()?;
-        let (status, sold) = exchange(&owner, &mut admitted, Some((4, 5)), 6, &sell_all).await?;
+        let sell = exchange(&owner, &mut admitted, Some((4, 5)), 6, &sell_all);
+        let (status, sold) = if let Some(request) = &contender {
+            antidup::with_competing_session(&h.pool, request, NPC_TRADE_WRITE_LOCK, sell).await?
+        } else {
+            sell.await?
+        };
         let wall_after = wall_ms()?;
         assert_eq!(status, CommandStatus::Accepted);
         assert_eq!(
@@ -933,6 +981,14 @@ pub(super) fn scenario_for(case: ShopScenario) -> TestResult {
         .fetch_one(&h.pool)
         .await?;
         assert_eq!((units, gold, flag), (8, total_gold.to_string(), true));
+        if interrupt_commit == Some(false) {
+            let after = antidup::totals(&h.pool).await?;
+            relog_with_totals(&h, admitted, &after).await?;
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            return h.cleanup().await;
+        }
         if wandering_rashid {
             let occurred_at: i64 = sqlx::query_scalar("SELECT occurred_at FROM game_npc_trades")
                 .fetch_one(&h.pool)
@@ -1191,4 +1247,16 @@ async fn bulk_exchange(
         *admitted = current;
     }
     result
+}
+
+
+async fn relog_with_totals(
+    h: &Harness,
+    admitted: AdmittedSession,
+    expected: &serde_json::Value,
+) -> TestResult {
+    antidup::unchanged_after(&h.pool, expected, async {
+        antidup::relogin(h, admitted).await?;
+        Ok(())
+    }).await
 }

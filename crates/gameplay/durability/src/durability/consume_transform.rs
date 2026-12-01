@@ -30,6 +30,7 @@ pub use ground::{GroundActionContext, GroundActionSource};
 #[path = "consume_transform_house.rs"]
 mod house;
 pub(super) use house::house_action_current_in_transaction;
+pub(super) use house::native_rotation_key;
 pub use house::{HouseActionContext, HouseDecorationBaseItem};
 
 pub const CRYSTAL_PACKAGE: &str = "oteryn:item.tibia.i15802";

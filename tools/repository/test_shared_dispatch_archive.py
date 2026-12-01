@@ -383,8 +383,7 @@ class SharedDispatchArchiveTests(unittest.TestCase):
     def dependencies(self, status="completed"):
         return [{"id": 10 + index, "run_id": 71, "run_attempt": 2, "head_sha": "a" * 40,
                  "name": name, "status": status, "conclusion": "success" if status == "completed" else None}
-                for index, name in enumerate(("Merge gate / scope", "Merge gate / trusted-base risk lanes",
-                                      "Merge gate / Molehill runner routing"))]
+                for index, name in enumerate(("Merge gate / scope", "Merge gate / Molehill runner routing"))]
 
     def test_producer_appearing_after_the_old_grace_is_reused(self):
         api = self.api()
