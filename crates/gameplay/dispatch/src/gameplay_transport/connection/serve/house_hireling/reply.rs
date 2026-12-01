@@ -139,7 +139,7 @@ pub(in super::super) fn result(
     })
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod tests {
     use super::*;
     use crate::gameplay_transport::server_modal::ServerModalOutcome;

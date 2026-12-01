@@ -803,6 +803,6 @@ fn item_id(key: &str) -> Option<u16> {
 
 pub(in crate::gameplay_transport) use crate::durability::item_craft::gathering_roll;
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "item_craft_crystal_parity_tests.rs"]
 mod crystal_parity_tests;

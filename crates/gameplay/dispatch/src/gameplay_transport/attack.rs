@@ -1471,7 +1471,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "channel_owner_auto_attack_tests.rs"]
 mod tests;
 
@@ -1481,7 +1481,7 @@ pub(super) mod gate_tests;
 
 /// SPELL-TARGET-1: a held target inside the spell range but outside the reference window is
 /// out of sight (`TargetIllegal` in ordinary combat).
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod sees_tests {
     use super::*;
 
@@ -1503,7 +1503,7 @@ mod sees_tests {
 
 /// ATTACK-2: the swing weapon of the production Item policies, and the creature's block,
 /// defence and armor (`player.cpp:405-464`, `creature.cpp:958-990`).
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[allow(clippy::expect_used)]
 mod weapon_tests {
     use super::*;

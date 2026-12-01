@@ -551,6 +551,6 @@ pub(super) async fn observe_character_inventory(
     })
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "item_ref_admission_tests.rs"]
 mod tests;

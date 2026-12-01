@@ -3011,7 +3011,7 @@ pub(in crate::gameplay_transport) fn prepare_bak_public_reset(
     rotten_flame::prepare_public_reset(runtime, map, prepared)
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod native_selector_tests {
     use super::*;
 

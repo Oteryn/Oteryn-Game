@@ -55,6 +55,6 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "server_modal/tests.rs"]
 mod tests;

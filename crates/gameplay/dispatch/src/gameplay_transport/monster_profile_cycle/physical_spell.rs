@@ -1614,7 +1614,7 @@ pub(in crate::gameplay_transport) async fn drain_due_through(
     .await
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod tests {
     use super::*;
 

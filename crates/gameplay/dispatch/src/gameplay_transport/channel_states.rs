@@ -267,7 +267,7 @@ impl ChannelSessionStates {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[allow(clippy::expect_used)]
 mod tests {
     use super::*;
@@ -323,7 +323,7 @@ mod tests {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod revocation_policy_tests {
     use super::ChannelSessionStates;
 
@@ -342,7 +342,7 @@ mod revocation_policy_tests {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod enforcement_policy_tests {
     use super::ChannelSessionStates;
     #[test]

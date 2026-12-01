@@ -478,6 +478,6 @@ fn rope_in_channel(
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "rope_tests.rs"]
 mod tests;

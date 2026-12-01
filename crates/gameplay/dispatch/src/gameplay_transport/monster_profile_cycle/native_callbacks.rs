@@ -464,7 +464,7 @@ fn visual_position(position: MovementLocalPosition) -> Option<crate::map::overla
     })
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod retention_tests;
 
 /// The canonical callback owner remains installed while its current Map reader

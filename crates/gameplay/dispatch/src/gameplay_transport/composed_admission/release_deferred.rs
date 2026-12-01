@@ -166,7 +166,7 @@ pub(in crate::gameplay_transport) fn report_release_deferred(
     oteryn_error_codes::emit("oteryn-game-server", &line);
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod tests {
     use super::*;
 

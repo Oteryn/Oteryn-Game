@@ -746,7 +746,7 @@ mod dawnport_native_receipt_postgres {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[allow(clippy::expect_used, reason = "native NPC owner fixture")]
 mod current_npc_owner_tests {
     use super::*;

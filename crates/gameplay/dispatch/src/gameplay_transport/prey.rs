@@ -345,7 +345,7 @@ pub(super) use composed_methods;
 pub(super) fn damage(amount: i64, percent: u8) -> i64 {
     amount.saturating_add(amount.saturating_mul(i64::from(percent)).saturating_add(99) / 100)
 }
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod tests {
     #[test]
     fn prey_damage_boost_preserves_integer_rounding() {

@@ -551,7 +551,7 @@ pub(in crate::gameplay_transport) fn qualify_for_scope(
     Ok(view)
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod tests {
     use super::*;
     use crate::content::LogicalCell;

@@ -14,7 +14,7 @@ fn matches(key: &str, cooldown_ms: u64) -> bool {
         .is_some_and(|policy| policy.retry_seconds.checked_mul(1000) == Some(cooldown_ms))
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod tests {
     use super::matches;
 

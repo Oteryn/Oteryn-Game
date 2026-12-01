@@ -628,6 +628,6 @@ pub(super) async fn moved<A: FreshAdmissionAuthority>(
     ItemMoveStep::Result(ItemMoveOutcome::Moved, deltas)
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "item_move_tests.rs"]
 mod tests;

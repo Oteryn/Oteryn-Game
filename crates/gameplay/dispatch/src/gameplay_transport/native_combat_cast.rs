@@ -109,7 +109,7 @@ fn wheel_stage_without_owner(
     .map_err(|_| SpellCastDisposition::Rejected)
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod wheel_consumer_tests {
     use super::*;
     #[test]
@@ -3174,7 +3174,7 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod tests {
     #![allow(clippy::unwrap_used)]
     use super::*;

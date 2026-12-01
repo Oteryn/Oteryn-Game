@@ -1216,7 +1216,7 @@ pub fn install_owner_batch(
     receipt
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "actor_spell_commit_tests.rs"]
 mod tests;
 

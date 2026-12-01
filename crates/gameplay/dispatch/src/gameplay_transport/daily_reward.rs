@@ -499,7 +499,7 @@ pub(super) use composed_methods;
 #[path = "daily_reward/returner.rs"]
 mod returner;
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod picker_retired_tests {
     use super::*;
 

@@ -1971,7 +1971,7 @@ use oteryn_protocol_oteryn::npc_service::{NpcOffer, NpcTradeSide};
 #[path = "npc_command_tests.rs"]
 mod tests;
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[allow(clippy::expect_used)]
 mod bank_context_tests {
     use super::*;

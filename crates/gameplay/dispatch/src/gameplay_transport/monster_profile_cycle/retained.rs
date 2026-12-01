@@ -517,7 +517,7 @@ pub(in crate::gameplay_transport) async fn resume_one_due(
     Ok(true)
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod tests {
     use super::*;
     use crate::content::channel_content_pin::ChannelContentPin;
