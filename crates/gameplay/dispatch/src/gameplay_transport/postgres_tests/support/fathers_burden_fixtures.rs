@@ -197,8 +197,8 @@ async fn claim_material(
         (1, UseDisposition::Committed),
         (2, UseDisposition::NothingToUse),
     ] {
-        let outcome = owner
-            .use_quest_corpse(
+        let outcome = FreshAdmissionAuthority::use_quest_corpse(
+                owner,
                 actor,
                 UseCommand {
                     game_session_id: admitted.game_session_id,

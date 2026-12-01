@@ -52,6 +52,7 @@ fn first_dragon_source_victory_fences_and_replays_eligibility_postgres() -> Test
                     position,
                     dealt_damage: false,
                     top_damage_character: None,
+                    protected_victory: None,
                 }),
             };
             let mut slot = owner.revision_sequencer.acquire(fence.character_id).await;
@@ -61,6 +62,7 @@ fn first_dragon_source_victory_fences_and_replays_eligibility_postgres() -> Test
                 owner.root, owner.character, owner.holder, fence,
                 QuestCause::CreatureDeath(occurrence), &death, Arc::clone(&catalogue),
                 &owner.premium_coordinator,
+                None,
             ).await;
             assert!(!matches!(rejected, Ok(QuestTransitionOutcome::Committed(_))));
             let death = make_death([left, top, floor]);
@@ -70,6 +72,7 @@ fn first_dragon_source_victory_fences_and_replays_eligibility_postgres() -> Test
                     owner.root, owner.character, owner.holder, fence,
                     QuestCause::CreatureDeath(occurrence), &death, Arc::clone(&catalogue),
                     &owner.premium_coordinator,
+                None,
                 ).await.map_err(debug)?;
                 assert!(matches!(
                     (replay, outcome),
