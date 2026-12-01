@@ -130,7 +130,7 @@ impl DurabilityRoot {
         // Refuse invalid account/world/session before reserving any mint work. The
         // native commit checks session authority again, and the callback rechecks
         // the full gameplay/recovery fence in that same value transaction.
-        let account = plan.account_id;
+        let identity = plan.identity();
         let proof = recovery.clone();
         let current_node = node.clone();
         self.try_issue_semantic_pass()?
@@ -140,9 +140,14 @@ impl DurabilityRoot {
                     assert_recovery_fence(&mut tx, &proof).await?;
                     lock_admission_relations(&mut tx).await?;
                     if !assert_store_fence(&mut tx, &fence, &current_node, origin_channel).await?
-                        || !account_matches(&mut tx, &fence, &account).await?
+                        || !account_matches(&mut tx, &fence, &identity.account_id).await?
                     {
                         return Ok(Err(StoreDurabilityError::AuthorityRejected));
+                    }
+                    if item_unit_delivered_by_another_operation(&mut tx, &identity, operation_id)
+                        .await?
+                    {
+                        return Ok(Err(StoreDurabilityError::ConflictingOperation));
                     }
                     commit_semantic_transaction(tx, deadline).await?;
                     Ok(Ok(()))
@@ -377,6 +382,29 @@ pub(super) async fn lookup_delivery(
     )))
 }
 
+async fn item_unit_delivered_by_another_operation(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    identity: &DeliveryIdentity,
+    operation_id: [u8; 16],
+) -> Result<bool, DurabilityError> {
+    Ok(sqlx::query_scalar(
+        "SELECT EXISTS (
+            SELECT 1 FROM store_delivery_receipts
+            WHERE account_id=encode($1,'hex')::uuid AND character_id=encode($2,'hex')::uuid
+              AND world_id=encode($3,'hex')::uuid AND fulfilment_unit_id=$4
+              AND item_instance_id IS NOT NULL
+              AND operation_id<>encode($5,'hex')::uuid
+        )",
+    )
+    .bind(identity.account_id.as_slice())
+    .bind(identity.character_id.as_slice())
+    .bind(identity.world_id.as_slice())
+    .bind(&identity.fulfilment_unit_id)
+    .bind(operation_id.as_slice())
+    .fetch_one(&mut **tx)
+    .await?)
+}
+
 async fn write_delivery(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     recovery: &crate::character_recovery_fence::CharacterRecoveryFenceV1,
@@ -392,13 +420,29 @@ async fn write_delivery(
     {
         return Err(StoreDurabilityError::AuthorityRejected);
     }
+    // Take the operation lock first. The two-key namespace keeps the unit lock
+    // disjoint from operation locks, including on a hash collision.
     sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('oteryn:store-delivery:'||encode($1,'hex'),0))")
         .bind(operation_id.as_slice()).execute(&mut **tx).await?;
-    if lookup_delivery(tx, operation_id, &plan.identity(), hireling)
+    sqlx::query(
+        "SELECT pg_advisory_xact_lock(
+            hashtext('oteryn:store-item-unit'),
+            hashtext(encode($1,'hex') || encode($2,'hex') || encode($3,'hex') || $4::text)
+        )",
+    )
+    .bind(plan.account_id.as_slice())
+    .bind(plan.character_id.as_slice())
+    .bind(plan.world_id.as_slice())
+    .bind(&plan.fulfilment_unit_id)
+    .execute(&mut **tx)
+    .await?;
+    let identity = plan.identity();
+    if lookup_delivery(tx, operation_id, &identity, hireling)
         .await??
         .is_some()
+        || item_unit_delivered_by_another_operation(tx, &identity, operation_id).await?
     {
-        // Roll back the losing native mint; the caller returns the stored receipt.
+        // Roll back the losing mint. Only the original operation can replay its receipt.
         return Err(StoreDurabilityError::ConflictingOperation);
     }
     if let Some(purchase) = hireling {
@@ -443,7 +487,7 @@ async fn write_delivery(
         tx,
         recovery,
         operation_id,
-        &plan.identity(),
+        &identity,
         ReceiptPayload {
             item_instance_id: Some(plan.item_instance_id),
             purchase_request_id: hireling.map(|purchase| purchase.purchase_request_id),

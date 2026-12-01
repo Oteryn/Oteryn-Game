@@ -19,6 +19,178 @@ async fn call(owner:&crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '
  std::thread::Builder::new().stack_size(256<<20).spawn(||scenario(Scenario::Market).map_err(|e|e.to_string()))?.join().map_err(|_|"coin scenario panicked")??;Ok(())
 }
 #[test]
+fn coin_market_postgres_recovers_each_settlement_commit_boundary() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    super::kill_reward_e2e_fixtures::scenario_thread::run("coin-market-commit-boundaries", || {
+        run(async |admin| {
+            let harness =
+                Harness::create_with_admission_seed(admin, "coin_market_commit", true, false)
+                    .await?;
+            let result = settlement_commit_boundaries(&harness).await;
+            harness.cleanup().await?;
+            result
+        })
+    })
+}
+
+async fn settlement_commit_boundaries(h: &Harness) -> TestResult {
+    use crate::durability::fresh_admission::FreshAdmissionStore;
+    use crate::durability::guild_chat_fixture as chars;
+    use crate::gameplay_transport::{coin_market::reconcile_coin_market, item_fence_of};
+
+    prepare_current_session(h).await?;
+    let seal = h.recovery.seal_current().map_err(debug)?;
+    let authority = h
+        .root
+        .open_character_authority(&seal)
+        .await
+        .map_err(debug)?;
+    let seed_fence = super::fixture::fence(1)?.item_fence();
+    let (current, _) = FreshAdmissionStore::from_root(h.root.clone())
+        .current_session_at(seed_fence.game_session_id)
+        .await?;
+    let fence = item_fence_of(current).ok_or("current seller fence")?;
+    let world = fence.runtime_scope.world_id();
+    let seller_account = id(40);
+    let buyer_account = chars::sid(90, 2);
+    let buyer_character = chars::sid(90, 1);
+    chars::historical_character(
+        &h.pool,
+        90,
+        crate::domain::CharacterId::from_bytes(buyer_character).map_err(debug)?,
+        buyer_account,
+        id(42),
+        "Coin Buyer",
+    )
+    .await?;
+    let buyer_fence = chars::historical_session(&h.pool, 90, seed_fence).await?;
+    seed_gold(
+        h,
+        [
+            (seller_account, id(41), 200, 10_000),
+            (buyer_account, buyer_character, 220, 10_000),
+        ],
+    )
+    .await?;
+    let mut platform = peer::State::default();
+    for account in [seller_account, buyer_account] {
+        platform.wallets.insert(
+            uuid(&account),
+            peer::Wallet {
+                transferable: 100,
+                ..peer::Wallet::default()
+            },
+        );
+    }
+    let shared = std::sync::Arc::new(std::sync::Mutex::new(platform));
+    let seller = h.root.coin_owner(&authority, &h.node, world, Some(fence))?;
+    let worker = || h.root.coin_owner(&authority, &h.node, world, None);
+    let offer = id(101);
+    assert_eq!(
+        seller
+            .prepare(Request {
+                action: 3,
+                amount: 30,
+                price: 100,
+                operation: offer,
+                ..Default::default()
+            })
+            .await
+            .map_err(|error| format!("prepare seller reserve: {error}"))?["pending"],
+        true
+    );
+    assert!(reconcile_coin_market(&worker()?, &mut peer::client(&shared)).await);
+
+    let operation = uuid(&id(102));
+    let take = Request {
+        action: 5,
+        amount: 10,
+        offer,
+        operation: id(102),
+        ..Default::default()
+    };
+    let buyer = h
+        .root
+        .coin_owner(&authority, &h.node, world, Some(buyer_fence))?;
+    assert_eq!(
+        buyer
+            .prepare(take.clone())
+            .await
+            .map_err(|error| format!("prepare buyer settlement: {error}"))?["pending"],
+        true
+    );
+    // Game committed escrow, then stopped before sending the Platform request.
+    assert_eq!(
+        coin_settlement_cut(h, &operation).await?,
+        (0, 1_000, 1_000, 0)
+    );
+    assert_eq!(bank(h, buyer_account).await?, 9_000);
+    assert_eq!(shared.lock().map_err(|_| "coin peer")?.mutations, 1);
+    assert_eq!(buyer.prepare(take.clone()).await?["pending"], true);
+    let [pending]: [crate::durability::coin_market::Pending; 1] = worker()?
+        .pending()
+        .await?
+        .try_into()
+        .map_err(|_| "one pending settlement")?;
+    assert_eq!(pending.operation, operation);
+
+    // Platform committed and returned proof. Drop it as if Game stopped before finish.
+    assert!(
+        peer::client(&shared)
+            .receipt(&pending.request)
+            .await?
+            .is_ok()
+    );
+    assert_eq!(
+        coin_settlement_cut(h, &operation).await?,
+        (0, 1_000, 1_000, 0)
+    );
+    assert_eq!(bank(h, seller_account).await?, 9_925);
+    assert_eq!(shared.lock().map_err(|_| "coin peer")?.mutations, 2);
+
+    assert!(reconcile_coin_market(&worker()?, &mut peer::client(&shared)).await);
+    assert_eq!(coin_settlement_cut(h, &operation).await?, (1, 0, 0, 1));
+    assert_eq!(bank(h, seller_account).await?, 10_925);
+
+    // Lose the Game finish acknowledgement and retry both the command and the proof.
+    assert_eq!(buyer.prepare(take).await?["pending"], false);
+    let proof = peer::client(&shared)
+        .receipt(&pending.request)
+        .await?
+        .map_err(|code| format!("Platform refused replay: {code}"))?;
+    worker()?.finish(operation.clone(), proof).await?;
+    assert!(worker()?.pending().await?.is_empty());
+    assert_eq!(coin_settlement_cut(h, &operation).await?, (1, 0, 0, 1));
+    assert_eq!(
+        (
+            bank(h, seller_account).await?,
+            bank(h, buyer_account).await?
+        ),
+        (10_925, 9_000)
+    );
+    assert_eq!(shared.lock().map_err(|_| "coin peer")?.mutations, 2);
+    eprintln!(
+        "POSTGRES_CASE_COMPLETED coin_market_postgres_recovers_each_settlement_commit_boundary"
+    );
+    Ok(())
+}
+
+async fn coin_settlement_cut(h: &Harness, operation: &str) -> TestResult<(i16, i64, i64, i64)> {
+    Ok(sqlx::query_as(
+        "SELECT phase, held_gold,
+            (SELECT coalesce(sum(escrow_delta),0)::bigint FROM game_coin_gold_events e
+             WHERE e.operation_id=o.operation_id),
+            (SELECT count(*) FROM game_coin_receipts r WHERE r.operation_id=o.operation_id)
+         FROM game_coin_operations o WHERE o.operation_id=$1::uuid",
+    )
+    .bind(operation)
+    .fetch_one(&h.pool)
+    .await?)
+}
+
+#[test]
 fn coin_market_sell_offer_fee_uses_2026_10_cap() -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
