@@ -1,6 +1,9 @@
 //! The ordered World-event writer uses the live item fence and locks attempts by Channel.
 use crate::bestiary_postgres_harness as fixture;
-use crate::durability::world_event::changes::counters::ordered_use::MummyDeath;
+use crate::durability::{
+    fresh_admission::FreshAdmissionStore, item_transfer::CurrentCharacterItemFence,
+    world_event::changes::counters::ordered_use::MummyDeath,
+};
 use crate::foundation::{CommandId, CommandRef, ScopeOwnershipGeneration};
 use oteryn_gameplay_world_change::counter::ordered_use::{Death, Outcome, State, mummy};
 use sqlx::types::Json;
@@ -16,8 +19,13 @@ fn worldchg_ordered_use_postgres_fifth_jar_and_replay() -> fixture::TestResult {
             fixture::runtime()
                 .map_err(fixture::debug)?
                 .block_on(async {
-                    let h =
-                        fixture::Harness::create_with_admission_seed(admin, "ordered_world_change_use", false, false).await?;
+                    let h = fixture::Harness::create_with_admission_seed(
+                        admin,
+                        "ordered_world_change_use",
+                        false,
+                        false,
+                    )
+                    .await?;
                     let result = exercise(&h).await;
                     h.cleanup().await?;
                     result
@@ -45,21 +53,41 @@ async fn exercise(h: &fixture::Harness) -> fixture::TestResult {
         .open_character_authority(&seal)
         .await
         .map_err(fixture::debug)?;
-    let fence = fixture::fence(1)?.item_fence();
+    let before_admission = fixture::fence(1)?.item_fence();
+    let session = before_admission.game_session_id;
     let command = |number| -> fixture::TestResult<_> {
         Ok(CommandRef::new(
-            fence.game_session_id,
+            session,
             CommandId::new(number).map_err(fixture::debug)?,
         ))
     };
     let last = mummy::RULES.steps - 1;
     assert_eq!(
         h.root
-            .use_mummy_jar(&authority, &h.node, fence, 1, command(1)?, last)
+            .use_mummy_jar(&authority, &h.node, before_admission, 1, command(1)?, last)
             .await?,
         None
     );
     super::engnpc2_live_transport::fresh(h).await?;
+    let (current, _) = FreshAdmissionStore::from_root(h.root.clone())
+        .current_session_at(session)
+        .await?;
+    let lease = current.current_character_lease();
+    let fence = CurrentCharacterItemFence {
+        character_id: crate::domain::CharacterId::from_bytes(*lease.character_id().as_bytes())
+            .map_err(fixture::debug)?,
+        game_session_id: current.current_game_session_id(),
+        connection_generation: current.current_connection_generation(),
+        character_lease_generation: lease.generation(),
+        runtime_scope: current.current_runtime_scope(),
+        scope_ownership_generation: current.current_scope_generation(),
+    };
+    assert_eq!(fence.game_session_id, session);
+    assert_eq!(fence.runtime_scope, runtime_scope);
+    assert_ne!(
+        fence.character_lease_generation,
+        before_admission.character_lease_generation
+    );
     let attempt = |reference, step| {
         h.root
             .use_mummy_jar(&authority, &h.node, fence, 1, reference, step)
