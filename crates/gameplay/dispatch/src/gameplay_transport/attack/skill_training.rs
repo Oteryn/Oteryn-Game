@@ -217,8 +217,9 @@ mod tests {
         // 2030-01-01T00:00:00Z and 2030-01-02T23:59:59Z.
         const START: i64 = 1_893_456_000;
         const END: i64 = 1_893_628_799;
+        let baseline = START - 1;
         let schedule = double_skill_schedule();
-        let _neutral = test_clock::set(schedule.clone(), START - 1);
+        let _neutral = test_clock::set(schedule.clone(), baseline);
         let needed = (1..=10_000)
             .find(|&tries| tries_reach_a_level(tries))
             .expect("a reachable sword level");

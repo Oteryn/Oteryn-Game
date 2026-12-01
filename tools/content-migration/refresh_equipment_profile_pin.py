@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import argparse
 import copy
-import hashlib
 import importlib
 import imbuement_item_profiles
 import json
@@ -18,6 +17,7 @@ from pathlib import Path
 import first_dragon_item_profiles
 import m01c_key_door_equipment_pin
 import qengine_reward_equipment_pin
+from native_profile_composition import compact_item_profile
 import qready1_clock_equipment_pin
 import qready1_cradle_equipment_pin
 import qready1_craft_equipment_pin
@@ -485,14 +485,30 @@ def source_speed_pin(source, qengine):
     marker = '("qengine-reward-item-profiles.json",'
     if marker not in source:
         return source
-    # The Pigeon Trophy and Jade Amulet retain their existing unknown speed.
-    # The Shrunken Head Necklace's pinned XML explicitly supplies speed 10.
-    expected = {f'oteryn:item.tibia.i{item}': speed for item, speed in
-                {3456: None, 31266: None, 31268: None, 19357: 10}.items()}
-    observed = {row['production_definition']['production_key']: row['attributes'].get('speed_bonus')
-                for row in qengine['records'] if row['attributes'].get('speed_bonus') != 0}
-    if observed != expected:
-        raise ValueError('QENGINE exact source speed facts differ')
+    # Preserve the three prior unknowns. The pinned Item XML gives the
+    # Shrunken Head Necklace speed 10 and the Prismatic Armor and Boots 15.
+    expected = {
+        f"oteryn:item.tibia.i{item}": speed
+        for item, speed in {
+            3456: None,
+            16110: 15,
+            16112: 15,
+            19357: 10,
+            31266: None,
+            31268: None,
+        }.items()
+    }
+    speeds = {
+        row["production_definition"]["production_key"]: row["attributes"].get("speed_bonus")
+        for row in qengine["records"]
+    }
+    observed = {key: speed for key, speed in speeds.items() if speed != 0}
+    if observed != expected or any(
+        speed is not None and type(speed) is not int for speed in speeds.values()
+    ):
+        raise ValueError(
+            f"QENGINE exact source speed facts differ: expected {expected}, observed {observed}"
+        )
     source = re.sub(
         r'\("qengine-reward-item-profiles.json", [\d_]+\)',
         f'("qengine-reward-item-profiles.json", {len(keys(qengine))})',
@@ -538,7 +554,6 @@ def regenerate(
     engine_npc_shared=(),
     duplicate_keys=(),
     *,
-    library_corpses=None,
     custody=None,
     frozen=None,
     overlap_keys=frozenset(),
@@ -705,12 +720,7 @@ def regenerate(
         pick = "oteryn:item.tibia.i3456"
         if pick not in keys(base) or pick not in keys(qengine):
             raise ValueError("declared pick overlap lacks both source owners")
-    profile_documents = [
-        document
-        for document in (base, updates, starting, library_corpses)
-        if document is not None
-    ]
-    actual = set().union(*(keys(document) for document in profile_documents))
+    actual = keys(base) | keys(updates) | keys(starting or {"records": []})
     if frozen is not None and actual != expected:
         raise ValueError("generated profile keys differ from frozen published union")
     engine_keys, npc_keys = keys(qengine), keys(npc)
@@ -723,7 +733,7 @@ def regenerate(
         declared -= len(duplicate_keys)
     actual_rows = {
         row["production_definition"]["production_key"]: row
-        for document in profile_documents
+        for document in (base, updates, starting or {"records": []})
         for row in document["records"]
     }
     coowner_rows = {}
@@ -1005,13 +1015,6 @@ def main():
         )
         baseline_qengine_count = len(keys(json.loads(baseline_qengine)))
     documents = [json.loads((ROOT / p).read_text()) for p in paths]
-    manifest = json.loads((ROOT / "content/spells.manifest.json").read_bytes())
-    if (pin := manifest.get("library_corpse_item_profiles")) is not None:
-        supplement = (ROOT / "content" / pin["path"]).read_bytes()
-        if hashlib.sha256(supplement).hexdigest() != pin["sha256"]:
-            raise ValueError("library corpse Item profile pin differs")
-        # Runtime adds the library corpse supplement after the starting loadout.
-        documents[4]["records"].extend(json.loads(supplement)["records"])
     documents[2], documents[3] = registered_engine_npc_documents(
         ROOT, documents[2], documents[3]
     )
@@ -1036,13 +1039,6 @@ def main():
         for row in document["records"]:
             if row["production_definition"]["production_key"] not in exact_keys:
                 omit_unknown_attributes(row)
-    manifest = json.loads((ROOT / "content/spells.manifest.json").read_bytes())
-    library_corpses = None
-    if pin := manifest.get("library_corpse_item_profiles"):
-        raw = (ROOT / "content" / pin["path"]).read_bytes()
-        if hashlib.sha256(raw).hexdigest() != pin["sha256"]:
-            raise ValueError("library corpse item profile pin differs")
-        library_corpses = json.loads(raw)
     generated, count = regenerate(
         register(source),
         *documents,
@@ -1050,7 +1046,6 @@ def main():
         coowners=coowners,
         engine_npc_shared=("oteryn:item.tibia.i27654",),
         duplicate_keys=merged_source_duplicates(ROOT, source),
-        library_corpses=library_corpses,
         custody=custody,
         baseline_cohorts=baseline_cohorts,
         baseline_qengine_count=baseline_qengine_count,

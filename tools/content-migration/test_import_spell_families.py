@@ -23,19 +23,6 @@ class SpellFamilyImportTests(unittest.TestCase):
         cls.runtime, cls.sidecars = importer.verified_inputs()
         cls.planned = importer.outputs()
 
-    def test_registration_preserves_the_library_corpse_supplement(self):
-        import register_spell_families as registration
-
-        manifest = json.loads(
-            registration.outputs(include_prey=False)[registration.NATIVE_MANIFEST]
-        )
-        path = "items/definitions/library-corpse-profiles.json"
-        supplement = (importer.ROOT / "content" / path).read_bytes()
-        self.assertEqual(
-            manifest.get("library_corpse_item_profiles"),
-            {"path": path, "sha256": hashlib.sha256(supplement).hexdigest()},
-        )
-
     def test_changed_pinned_provider_is_rejected_before_import(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

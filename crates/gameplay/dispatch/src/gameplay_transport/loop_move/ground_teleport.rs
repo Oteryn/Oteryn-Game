@@ -102,7 +102,7 @@ pub(super) struct GroundDropProof<'a> {
     pub entry: WorldTilePosition,
     pub hops: Option<&'a [WorldTilePosition]>,
     pub script: Option<SourceItemOrigin>,
-    pub rat_source: Option<((i32, i32, i16), &'a LoopGroundOverlay)>,
+    pub corpse_source: Option<((i32, i32, i16), &'a LoopGroundOverlay)>,
     pub bundle: [u8; 32],
     pub frame: [u8; 32],
 }
@@ -234,8 +234,8 @@ impl GroundDropProof<'_> {
                     }
                 };
             }
-            let route = if let Some((from, scene)) = self.rat_source {
-                if !rat_throw_clear(scene, at.map, from, self.entry) {
+            let route = if let Some((from, scene)) = self.corpse_source {
+                if !corpse_throw_clear(scene, at.map, from, self.entry) {
                     return false;
                 }
                 source_drop_cell(base, self.origin, self.entry)

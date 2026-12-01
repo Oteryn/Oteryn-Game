@@ -417,7 +417,7 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
             let mut earned_prerequisites = false;
             let (npc, unpromoted, unpaid_gold, quote, confirmation) = loop {
                 let npc = approach_npc(&mut client, world, &metadata.npcs, "oteryn:npc.king_tibianus").await?;
-                if talk(&mut client, npc, "hi").await?.is_empty() {
+                if talk(&mut client, npc, "Hail King!").await?.is_empty() {
                     return Err("step=promotion-greeting observed=empty-conversation".into());
                 }
                 let unpromoted = promotion(clients).await?;

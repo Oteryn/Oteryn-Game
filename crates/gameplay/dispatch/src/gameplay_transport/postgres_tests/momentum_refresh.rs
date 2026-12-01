@@ -121,7 +121,10 @@ async fn exercise(admin: String, case: Case, name: &'static str) -> TestResult {
     let deadline = SemanticTimeMicros::from_micros(due + 3 * INTERVAL);
     let time = &owner.states.test_owner_time;
     time.store(start + 1, Ordering::Relaxed);
-    let overlap = matches!(case, Case::NoHelmetCombatOverlap | Case::NoHelmetVitalsOverlap);
+    let overlap = matches!(
+        case,
+        Case::NoHelmetCombatOverlap | Case::NoHelmetVitalsOverlap
+    );
     let offence = equipment_effects_owner::tests::momentum_equipment(
         case != Case::GemWithoutHelmet && !overlap,
     )?;
@@ -192,7 +195,7 @@ async fn exercise(admin: String, case: Case, name: &'static str) -> TestResult {
                 .map_err(|_| "refresh with no tiered helmet waited for the spell lane")?;
                 drop(permit);
             } else {
-                overlap_vitals(&owner, actor, session, at).await?;
+                overlap_vitals(&owner, actor, session, &deps.admitted.continuity, at).await?;
             }
         }
         drop(owner);
@@ -220,7 +223,9 @@ async fn exercise(admin: String, case: Case, name: &'static str) -> TestResult {
     time.store(due + 1, Ordering::Relaxed);
     if case == Case::HelmetAndBoots {
         // Cooldown changes can leave vitals unchanged.
-        let _ = owner.tick_actor_vitals(actor, session).await;
+        let _ = owner
+            .tick_actor_vitals(actor, session, &deps.admitted.continuity)
+            .await;
         let combat = owner
             .tick_actor_combat(actor, session)
             .await
@@ -255,13 +260,14 @@ async fn overlap_vitals(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     actor: crate::foundation::ExactActorRef,
     session: crate::foundation::GameSessionId,
+    continuity: &crate::gameplay_transport::connection::SessionContinuity,
     at: u64,
 ) -> TestResult {
     use std::time::Duration;
 
     let permit = owner.spell_lane_permit().await.ok_or("held writer lane")?;
     owner.states.test_owner_time.store(at, Ordering::Relaxed);
-    let mut refresh = std::pin::pin!(owner.tick_actor_vitals(actor, session));
+    let mut refresh = std::pin::pin!(owner.tick_actor_vitals(actor, session, continuity));
     // The production refresh still has other spell work after Momentum.
     tokio::time::timeout(Duration::from_secs(3), async {
         tokio::select! {

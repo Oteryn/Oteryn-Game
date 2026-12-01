@@ -149,6 +149,26 @@ jobs:
           echo "MOLD_PATH=$mold_dir/bin/mold" >> "$GITHUB_ENV"
           echo "MOLD_PRELOAD=$mold_dir/lib/mold/mold-wrapper.so" >> "$GITHUB_ENV"
 
+      # Dispatch archive builds have frozen the runner in swap thrash: no log, the 25 min
+      # stall guard never fired, only the 45 min job limit. The archive step moves only the
+      # build into this dedicated cgroup, so the kernel kills the build, never the runner
+      # worker, and the report below measures the build alone.
+      - name: Cap Dispatch build memory
+        if: startsWith(inputs.archive, 'dispatch-')
+        run: |
+          set -uo pipefail
+          cgroup=/sys/fs/cgroup/oteryn-dispatch-build
+          if sudo mkdir -p "$cgroup" \
+            && sudo test -f "$cgroup/memory.max" && sudo test -f "$cgroup/memory.swap.max" \
+            && echo 13G | sudo tee "$cgroup/memory.max" > /dev/null \
+            && echo 6G | sudo tee "$cgroup/memory.swap.max" > /dev/null; then
+            echo "OTERYN_BUILD_CGROUP=$cgroup" >> "$GITHUB_ENV"
+            echo "Capped $cgroup: memory.max=$(cat "$cgroup/memory.max") memory.swap.max=$(cat "$cgroup/memory.swap.max")"
+          else
+            echo "::warning title=Dispatch memory cap unavailable::no memory controller at $cgroup"
+          fi
+          nohup vmstat -t -S M 15 > "$RUNNER_TEMP/dispatch-vmstat.log" 2>&1 < /dev/null &
+
       # Every build keeps the full Cargo package selection for feature unification.
       # The named Dispatch harness avoids compiling other library test targets.
       # Older heads split the Dispatch library harness and filter at archive time.
@@ -194,8 +214,17 @@ jobs:
                 # A healthy build takes 10-14 min. A rare dispatch-2 build stalls the runner
                 # until the 45 min job limit plus a lost-runner delay (55 min); fail it at 25.
                 status=0
-                timeout --kill-after=60s 25m \
-                  python3 tools/ci/shared_dispatch_archive.py build "$artifact" "$ARCHIVE" || status=$?
+                (
+                  # Only this subshell and its children (the build) enter the capped cgroup.
+                  # Read $BASHPID here: inside the pipeline it would name the echo process.
+                  build_pid=$BASHPID
+                  if [[ -n "${OTERYN_BUILD_CGROUP:-}" ]] \
+                    && ! echo "$build_pid" | sudo tee "$OTERYN_BUILD_CGROUP/cgroup.procs" > /dev/null; then
+                    echo "::warning title=Dispatch memory cap unavailable::could not enter $OTERYN_BUILD_CGROUP"
+                  fi
+                  timeout --kill-after=60s 25m \
+                    python3 tools/ci/shared_dispatch_archive.py build "$artifact" "$ARCHIVE"
+                ) || status=$?
                 if [[ "$status" == 124 || "$status" == 137 ]]; then
                   echo "::error title=Dispatch archive stalled::$ARCHIVE build exceeded 25 min (healthy: 10-14 min); rerun this job once"
                   free -m || true
@@ -292,6 +321,23 @@ jobs:
           if-no-files-found: error
           retention-days: 30
           compression-level: 0
+
+      - name: Report Dispatch build memory
+        if: always() && startsWith(inputs.archive, 'dispatch-')
+        run: |
+          set -uo pipefail
+          pkill -x vmstat || true
+          if [[ -n "${OTERYN_BUILD_CGROUP:-}" ]]; then
+            for file in memory.peak memory.swap.peak memory.events; do
+              if [[ -r "$OTERYN_BUILD_CGROUP/$file" ]]; then
+                echo "== $file"
+                cat "$OTERYN_BUILD_CGROUP/$file" || echo "::warning::could not read $file"
+              fi
+            done
+          fi
+          if [[ -f "$RUNNER_TEMP/dispatch-vmstat.log" ]]; then
+            cat "$RUNNER_TEMP/dispatch-vmstat.log" || true
+          fi
 
   tests:
     name: Unit-test archive (${{ inputs.archive }}, ${{ matrix.shard }})

@@ -143,18 +143,41 @@ pub struct CorpseDecayDeadline {
     pub corpse_item_instance_id: [u8; 16],
     pub definition: super::item_mint::TypedDefinitionRef,
     pub materialized_at_unix_ms: i64,
-    /// Native Ground address of a moved Rat, for recovery of its live projection.
-    pub relocated_position: Option<crate::foundation::MovementLocalPosition>,
-    /// None is the source's undecaying terminal, still counted as a live corpse.
+    /// None is a source chain without a terminal removal deadline.
     pub decay_at_unix_ms: Option<i64>,
+    /// Ground relocation uses the Item loop's map coordinates.
+    pub loop_ground_spatial_position: Option<Vec<u8>>,
+    native_corpse_custody: bool,
 }
 
-/// The recovery query's result: every live corpse of the scope (at most
-/// `COMBAT01-CORPSES-PER-SCOPE`), oldest first, with the database clock read
-/// in the same statement so the owner can map each deadline onto its own
-/// monotonic timer clock.
+impl CorpseDecayDeadline {
+    /// Channel rat custody retains native coordinates. Ordinary drops store the loop floor.
+    pub fn relocated_position(&self) -> Option<crate::foundation::MovementLocalPosition> {
+        let cell = super::spell_items_abi::decode_ground_cell(
+            self.loop_ground_spatial_position.as_deref()?,
+        ).ok()?;
+        let floor = i16::try_from(cell.z).ok()?;
+        let floor = if self.native_corpse_custody
+            && super::item_loop_move::rat_drag_stage(&self.definition.production_key)
+        {
+            floor
+        } else {
+            floor.checked_neg()?
+        };
+        Some(crate::foundation::MovementLocalPosition {
+            x: cell.x,
+            y: cell.y,
+            floor,
+        })
+    }
+}
+
+/// The recovery query's result: live Ground corpses and permanent remains,
+/// oldest first, with the database clock from the same snapshot.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CorpseDecaySchedule {
+    /// False when more live roots exist outside this bounded page.
+    pub complete: bool,
     pub database_now_unix_ms: i64,
     pub corpses: Vec<CorpseDecayDeadline>,
 }
@@ -444,6 +467,17 @@ async fn admit(
         }
         RetireCause::ArenaReset(_) => return Ok(Err(DecayRetireError::AuthorityRejected)),
         RetireCause::CorpseDecay => {}
+    }
+    if !step.is_corpse_step() {
+        // The child's frozen event also binds the root's Ground. Use the same
+        // root Item lock as movement, before locking the child as Quick Loot does.
+        sqlx::query(
+            "SELECT 1 FROM game_item_instances \
+             WHERE item_instance_id = encode($1,'hex')::uuid AND lifecycle = 1 FOR NO KEY UPDATE",
+        )
+        .bind(step.corpse_item_instance_id.as_slice())
+        .execute(&mut **tx)
+        .await?;
     }
     let item = sqlx::query(
         "SELECT world_id::text, definition_family, definition_production_key, \
@@ -889,6 +923,29 @@ mod tests {
                 ChannelId::decode(&id(2)).unwrap(),
             ),
             scope_ownership_generation: ScopeOwnershipGeneration::new(2).unwrap(),
+        }
+    }
+
+    #[test]
+    fn relocated_rat_uses_the_floor_encoding_of_its_custody() {
+        for stage in [3994, 3995, 3996] {
+            for (native_corpse_custody, stored_floor) in [(true, 7_i16), (false, -7)] {
+                let mut position = vec![0; 8];
+                position.extend_from_slice(&stored_floor.to_be_bytes());
+                let corpse = CorpseDecayDeadline {
+                    corpse_item_instance_id: id(1),
+                    definition: super::super::item_mint::TypedDefinitionRef {
+                        family: "Item".into(),
+                        production_key: format!("oteryn:item.tibia.i{stage}"),
+                        revision_ref: "definition-r1".into(),
+                    },
+                    materialized_at_unix_ms: 0,
+                    decay_at_unix_ms: None,
+                    loop_ground_spatial_position: Some(position),
+                    native_corpse_custody,
+                };
+                assert_eq!(corpse.relocated_position().unwrap().floor, 7);
+            }
         }
     }
 

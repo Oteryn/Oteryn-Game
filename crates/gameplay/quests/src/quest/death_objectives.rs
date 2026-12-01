@@ -19,10 +19,16 @@ pub struct DeathObjective {
     pub stage_value: i64,
     pub counter: String,
     pub required: u16,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    mission_journal: Option<MissionJournal>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     state_ops: Vec<StateOperation>,
-    pub minimum: Position,
-    pub maximum: Position,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub party_credit: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    minimum: Option<Position>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    maximum: Option<Position>,
     pub sources: Vec<String>,
 }
 
@@ -33,6 +39,13 @@ pub struct GuardianSpawn {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub additional_positions: Vec<Position>,
     pub respawn_ms: u32,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+struct MissionJournal {
+    track: String,
+    maximum: u16,
 }
 
 impl GuardianSpawn {
@@ -77,6 +90,14 @@ impl DeathObjective {
                 },
             ]
             .into_iter()
+            .chain(self.mission_journal.iter().map(|journal| QuestEffect {
+                track: journal.track.clone(),
+                from: QuestComparison::Between(0, i64::from(journal.maximum)),
+                effect: QuestEffectKind::HuntMissionProgress {
+                    kill_counter: 1,
+                    maximum: journal.maximum,
+                },
+            }))
             .chain(self.state_ops.iter().map(StateOperation::quest_effect))
             .collect(),
         }
@@ -91,9 +112,33 @@ impl DeathObjective {
 
     pub fn matches(&self, creature: &str, x: i32, y: i32, floor: i16) -> bool {
         self.creature == creature
-            && floor == -i16::from(self.minimum.floor)
-            && (i32::from(self.minimum.x)..=i32::from(self.maximum.x)).contains(&x)
-            && (i32::from(self.minimum.y)..=i32::from(self.maximum.y)).contains(&y)
+            && match (self.minimum, self.maximum) {
+                (Some(min), Some(max)) => {
+                    floor == -i16::from(min.floor)
+                        && (i32::from(min.x)..=i32::from(max.x)).contains(&x)
+                        && (i32::from(min.y)..=i32::from(max.y)).contains(&y)
+                }
+                (None, None) => self.party_credit,
+                _ => false,
+            }
+    }
+
+    #[cfg(test)]
+    pub(super) fn area(&self) -> Option<(Position, Position)> {
+        self.minimum.zip(self.maximum)
+    }
+
+    fn valid_area(&self) -> bool {
+        match (self.minimum, self.maximum) {
+            (Some(min), Some(max)) => {
+                (-15..=0).contains(&min.floor)
+                    && min.floor == max.floor
+                    && max.x.checked_sub(min.x).is_some_and(|span| span <= 64)
+                    && max.y.checked_sub(min.y).is_some_and(|span| span <= 64)
+            }
+            (None, None) => self.party_credit && self.guardian.is_none(),
+            _ => false,
+        }
     }
 }
 
@@ -140,17 +185,13 @@ fn parse(text: &str) -> Result<Vec<DeathObjective>, String> {
                 .is_none_or(str::is_empty)
             || objective.stage == objective.counter
             || objective.required == 0
-            || objective.state_ops.len() > super::QUESTSTATE0_RL_02 - 2
+            || objective.state_ops.len() + usize::from(objective.mission_journal.is_some())
+                > super::QUESTSTATE0_RL_02 - 2
             || objective
                 .state_ops
                 .iter()
                 .any(|operation| !operation.valid())
-            || !(-15..=0).contains(&objective.minimum.floor)
-            || objective.minimum.floor != objective.maximum.floor
-            || objective.maximum.x < objective.minimum.x
-            || objective.maximum.y < objective.minimum.y
-            || objective.maximum.x - objective.minimum.x > 64
-            || objective.maximum.y - objective.minimum.y > 64
+            || !objective.valid_area()
             || objective
                 .guardian
                 .as_ref()

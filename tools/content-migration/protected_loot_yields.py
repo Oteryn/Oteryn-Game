@@ -11,9 +11,11 @@ ARBAZILOTH_HARD_ITEMS = {
 }
 # Crystal 201189f8 cultist loot includes the quest doll and four Hunter verses.
 CULT_LOOT_ITEMS = {f"oteryn:item.tibia.i{i}" for i in (5810, 6087, 6088, 6089, 6090)}
-ITEMS = ARBAZILOTH_HARD_ITEMS | CULT_LOOT_ITEMS | {
+REWARD_BACKPACKS = {f"oteryn:item.tibia.i{i}" for i in (24393, 28571)}
+ITEMS = ARBAZILOTH_HARD_ITEMS | CULT_LOOT_ITEMS | REWARD_BACKPACKS | {
     f"oteryn:item.tibia.i{i}"
     for i in (
+        2850,
         2852,
         2863,
         2950,
@@ -96,6 +98,18 @@ def admit(root, items, order):
             profile["semantics"][group] = source.accepted.accepted_first(
                 canonical, proven
             )
+        if key in REWARD_BACKPACKS:
+            canonical = profile["semantics"]["equipment"]["value"]["patterns"]["value"]
+            proven = observed[key]["semantics"]["equipment"]["value"]["patterns"]["value"]
+            slot = {"state": "KNOWN", "value": "CONTAINER"}
+            if (len(canonical) != 1 or len(proven) != 1
+                    or canonical[0]["primary_slot"] != slot or proven[0]["primary_slot"] != slot):
+                raise ValueError(f"protected loot backpack slot differs: {key}")
+            for field in ("level", "vocations"):
+                if (proven[0][field]["state"] != "KNOWN"
+                        or source.accepted.known_conflict(canonical[0][field], proven[0][field])):
+                    raise ValueError(f"protected loot backpack {field} differs: {key}")
+                canonical[0][field] = proven[0][field]
         if key not in existing:
             existing[key] = profile
             items["records"].append(profile)

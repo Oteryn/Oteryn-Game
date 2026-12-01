@@ -31,22 +31,43 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         else {
             return Ok(None);
         };
-        if !novelty_items::is_ground_action(&source.definition().production_key) {
+        let crystal = source.definition().production_key
+            == crate::durability::consume_transform::CRYSTAL_PACKAGE;
+        let watch = is_watch(&source.definition().production_key);
+        if !watch
+            && !crystal
+            && !novelty_items::is_ground_action(&source.definition().production_key)
+        {
             return Ok(None);
         }
-        if !self
-            .states
-            .player_trades
-            .physical(command.game_session_id, Some(request.source))
+        if !watch
+            && !self
+                .states
+                .player_trades
+                .physical(command.game_session_id, Some(request.source))
         {
             return Ok(Some(outcome(UseDisposition::Rejected)));
         }
         let Some(room) = self.rooms().gate_ground_item_action() else {
             return Ok(Some(outcome(UseDisposition::NotPossible)));
         };
+        let lantern_key = if source.definition().production_key == "oteryn:item.tibia.i23734" {
+            carries_lantern_key(
+                &self
+                    .root
+                    .read_item_use_inventory(self.character, self.holder, fence)
+                    .await
+                    .map_err(|_| ())?,
+            )
+        } else {
+            false
+        };
         let context = {
-            let mut runtime = self.runtime.lock().await;
-            let mut states = self.states.spell_states.lock().await;
+            let (mut runtime, mut states) = super::super::lock_runtime_and_spell_states(
+                &self.runtime,
+                &self.states.spell_states,
+            )
+            .await;
             let definition = source.definition().clone();
             let context = match GroundActionContext::from_native_owner(
                 room,
@@ -58,6 +79,45 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 Ok(context) => context,
                 Err(_) => return Ok(Some(outcome(UseDisposition::TargetIllegal))),
             };
+            if watch {
+                return self.use_channel_watch(&runtime, actor, command, fence, intent);
+            }
+            if crystal {
+                if intent.use_with.is_some()
+                    || intent.use_with_map_item.is_some()
+                    || intent.use_with_position.is_some()
+                    || states.is_dead(actor)
+                    || !states.spell_idle(&runtime, actor, command.game_session_id)
+                {
+                    return Ok(Some(outcome(UseDisposition::Rejected)));
+                }
+                drop(states);
+                drop(runtime);
+                self.mark_use_receipt(
+                    command,
+                    Some(super::super::session_ingress::UseReceipt::CrystalPackage),
+                );
+                let receipt = self
+                    .root
+                    .consume_transform_on_ground(
+                        permit,
+                        self.character,
+                        self.holder,
+                        fence,
+                        request.clone(),
+                        native,
+                        &NativeItemWeights(native),
+                        &context,
+                    )
+                    .await
+                    .map_err(|_| ())?
+                    .ok_or(())?;
+                if receipt.disposition == UseDisposition::Committed {
+                    self.states.loop_ground.invalidate();
+                }
+                self.record_crystal_outcome(command, receipt.disposition);
+                return Ok(Some(outcome(receipt.disposition)));
+            }
             let ground = context.effect_position();
             if novelty_items::rule_for_key(&definition.production_key)
                 .is_some_and(|rule| rule.kind == NoveltyKind::Dice)
@@ -145,6 +205,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     actor,
                     fence,
                     request,
+                    lantern_key,
                     effects,
                     target,
                     now_us: self.owner_now().get(),

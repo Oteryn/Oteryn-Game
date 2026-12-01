@@ -138,6 +138,11 @@ pub fn supreme_effect(id: u16, grade: u8, effect: &Value) -> Option<SupremeEffec
     value = match kind {
         "dodge" | "life_leech" | "mana_leech" => value / 10 * 10,
         "critical_extra_damage" if target == "Critical Extra Damage" => value / 10 * 10,
+        "critical_extra_damage" | "base_damage_bonus" | "base_healing_bonus"
+            if (96..=113).contains(&id) =>
+        {
+            value
+        }
         "critical_extra_damage" | "base_damage_bonus" | "base_healing_bonus" => {
             value / 1_000 * 1_000
         }
@@ -417,6 +422,121 @@ mod tests {
             0
         );
         assert_eq!(effects.gem_value_milli("Physical Resistance", ""), 2_000);
+        Ok(())
+    }
+
+    #[test]
+    fn testserver_supreme_modifiers_load_in_vocation_pools_and_project() -> Result<(), Error> {
+        let data = WheelGemData::embedded()?;
+        let allocation = WheelAllocation {
+            wheel_ruleset_revision: Some(data.revision().into()),
+            wheel_revision: 1,
+            slots: WheelSlots::ZERO,
+            current: true,
+        };
+        let damage = "base_damage_bonus";
+        let critical = "critical_extra_damage";
+        let five_percent = [5_000, 5_500, 6_000, 7_500];
+        let twelve_percent = [12_000, 13_200, 14_400, 18_000];
+        for (id, vocation, target, kind, grades) in [
+            (
+                96,
+                "knight",
+                "Intense Wound Cleansing",
+                "base_healing_bonus",
+                [20000, 22000, 24000, 30000],
+            ),
+            (
+                97,
+                "knight",
+                "Intense Wound Cleansing",
+                "cooldown_reduction",
+                [20000; 4],
+            ),
+            (98, "paladin", "Divine Barrage", damage, five_percent),
+            (99, "paladin", "Divine Barrage", critical, twelve_percent),
+            (100, "paladin", "Ethereal Barrage", damage, five_percent),
+            (101, "paladin", "Ethereal Barrage", critical, twelve_percent),
+            (102, "sorcerer", "Death Echo", damage, five_percent),
+            (103, "sorcerer", "Death Echo", critical, twelve_percent),
+            (
+                104,
+                "sorcerer",
+                "Lightning",
+                damage,
+                [10000, 11000, 12000, 15000],
+            ),
+            (
+                105,
+                "sorcerer",
+                "Lightning",
+                critical,
+                [15000, 16500, 18000, 22500],
+            ),
+            (106, "druid", "Forked Glacier", damage, five_percent),
+            (107, "druid", "Forked Glacier", critical, twelve_percent),
+            (108, "druid", "Forked Thorns", damage, five_percent),
+            (109, "druid", "Forked Thorns", critical, twelve_percent),
+            (110, "monk", "Chained Penance", damage, five_percent),
+            (111, "monk", "Chained Penance", critical, twelve_percent),
+            (112, "monk", "Thousand Fist Blows", damage, five_percent),
+            (113, "monk", "Thousand Fist Blows", critical, twelve_percent),
+        ] {
+            for (name, pools) in data.gems()["vocations"].as_object().ok_or("vocations")? {
+                assert_eq!(
+                    pools["supreme_mods"]
+                        .as_array()
+                        .ok_or("supreme pool")?
+                        .contains(&serde_json::json!(id)),
+                    name == vocation,
+                    "modifier {id} in {name}"
+                );
+            }
+            let pools = &data.gems()["vocations"][vocation];
+            let basic = |key: &str| -> Result<u16, Error> {
+                Ok(u16::try_from(pools[key][0].as_u64().ok_or("basic pool")?)?)
+            };
+            let mut state = AtelierState {
+                vocation: vocation.into(),
+                grade_ruleset_revision: Some(data.revision().into()),
+                ..Default::default()
+            };
+            state.gems.insert(
+                1,
+                Gem {
+                    id: 1,
+                    quality: GemQuality::Greater,
+                    mods: vec![
+                        basic("basic_mods_position_1")?,
+                        basic("basic_mods_position_2")?,
+                        id,
+                    ],
+                    locked: false,
+                    vessel: true,
+                    slot: Some(0),
+                    ruleset_revision: data.revision().into(),
+                },
+            );
+            for (grade, expected) in (0_u8..4).zip(grades) {
+                state.grades.insert((FragmentKind::Supreme, id), grade);
+                let mut effects = WheelRuntimeEffects::default();
+                effects.sockets.gem_vessel_nodes = 6;
+                effects
+                    .contribute_gems(&state, &data, &allocation)
+                    .ok_or("projection")?;
+                assert_eq!(
+                    effects.gem_value_milli(kind, target),
+                    expected,
+                    "modifier {id}, grade {grade}"
+                );
+                if id == 97 {
+                    assert_eq!(
+                        effects.gem_value_milli("momentum_chance", ""),
+                        if grade == 3 { 1_000 } else { 0 }
+                    );
+                }
+            }
+        }
         Ok(())
     }
 

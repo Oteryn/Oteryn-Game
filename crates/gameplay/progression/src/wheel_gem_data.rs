@@ -14,6 +14,7 @@ const GEMS: &str = include_str!("../../../../rulesets/progression/wheel-of-desti
 const MANIFEST: &str =
     include_str!("../../../../rulesets/progression/wheel-of-destiny/import-manifest.json");
 const SOURCE: &str = "tools/content-schema/wheel-authoring/samples/wheel-candidate.json";
+const SUPREME_COUNT: usize = 112;
 const VOCATIONS: [&str; 5] = ["druid", "knight", "monk", "paladin", "sorcerer"];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -54,6 +55,7 @@ struct Manifest {
 pub struct WheelGemData {
     wheel: DataFile,
     gems: DataFile,
+    gems_sha256: String,
 }
 
 fn reject<T>(reason: &'static str) -> Result<T, WheelGemDataError> {
@@ -73,7 +75,7 @@ impl WheelGemData {
     }
 
     fn from_files(wheel: &str, gems: &str, manifest: &str) -> Result<Self, WheelGemDataError> {
-        let manifest: Manifest = serde_json::from_str(manifest)
+        let mut manifest: Manifest = serde_json::from_str(manifest)
             .map_err(|_| WheelGemDataError("malformed import manifest"))?;
         if manifest.schema != "OTERYN_WHEEL_GEM_DATA_MANIFEST/v1"
             || manifest.runtime_admitted
@@ -132,19 +134,26 @@ impl WheelGemData {
                     || count(&wheel.data["vocations"][v], "revelations") != 4
             })
             || count(&gems.data["catalogue"], "basic_mods") != 46
-            || count(&gems.data["catalogue"], "supreme_mods") != 94
+            || count(&gems.data["catalogue"], "supreme_mods") != SUPREME_COUNT
             || manifest.coverage
                 != BTreeMap::from([
                     ("vocations".into(), 5),
                     ("slots".into(), 180),
                     ("revelations".into(), 20),
                     ("basic_mods".into(), 46),
-                    ("supreme_mods".into(), 94),
+                    ("supreme_mods".into(), SUPREME_COUNT),
                 ])
         {
             return reject("incomplete imported data");
         }
-        Ok(Self { wheel, gems })
+        Ok(Self {
+            wheel,
+            gems,
+            gems_sha256: manifest
+                .files
+                .remove("gems.json")
+                .ok_or(WheelGemDataError("missing gem file digest"))?,
+        })
     }
 
     pub fn revision(&self) -> &str {
@@ -152,6 +161,9 @@ impl WheelGemData {
     }
     pub fn source_candidate_sha256(&self) -> &str {
         &self.wheel.source_candidate_sha256
+    }
+    pub fn gems_sha256(&self) -> &str {
+        &self.gems_sha256
     }
     pub const fn wheel(&self) -> &Value {
         &self.wheel.data
@@ -206,6 +218,7 @@ mod tests {
         );
         assert!(!data.revision().is_empty());
         assert_eq!(data.source_candidate_sha256().len(), 64);
+        assert_eq!(data.gems_sha256(), sha256_hex(GEMS));
         assert_eq!(
             data.wheel_ruleset().expect("Wheel ruleset").revision(),
             data.revision()

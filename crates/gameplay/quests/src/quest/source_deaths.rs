@@ -165,6 +165,7 @@ const DOCUMENTS: &[&[u8]] = &[
     include_bytes!(
         "../../../../../content/quests/native-death-bindings/quest-batch3-c-the_primal_ordeal.json"
     ),
+    include_bytes!("../../../../../content/quests/native-death-bindings/uneasy-alliance.json"),
     include_bytes!("../../../../../content/quests/native-death-bindings/secret-service.json"),
     include_bytes!("../../../../../content/quests/native-death-bindings/thieves-guild.json"),
 ];
@@ -594,6 +595,17 @@ pub(super) fn retain_overlord_predecessor(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn renegade_orc_credit_depends_only_on_quest_door() {
+        let door = "oteryn:quest-progress/quest/u8_54/an_uneasy_alliance/quest_door";
+        let questline = "oteryn:quest-progress/quest/u8_54/an_uneasy_alliance/questline";
+        let transition = "oteryn:quest-transition/uneasy-alliance/renegade-orc-death";
+        let mut tracks = BTreeMap::from([(questline.into(), 2), (door.into(), 0)]);
+        assert!(active(&tracks).contains(&transition));
+        tracks.insert(door.into(), 1);
+        assert!(!active(&tracks).contains(&transition));
+    }
 
     #[test]
     fn arbaziloth_hard_win_selects_one_counter_operation() {

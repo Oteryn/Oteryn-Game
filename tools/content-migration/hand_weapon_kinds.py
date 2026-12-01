@@ -61,9 +61,11 @@ def capture(root, profiles):
             raise ValueError('HAND_KIND_IDENTITY_BINDING')
         node = nodes.get(int(number))
         attrs = {} if node is None else {a.get('key','').lower():a.get('value') for a in node.findall('attribute')}
-        # Jorge's Mathmaster Shield is a museum souvenir. Crystal labels its
-        # primary taxonomy Shields but declares neither shield type nor defence.
-        if number == '25982' and attrs.get('description') == 'Souvenir from Thais Museum' and 'weapontype' not in attrs and 'defense' not in attrs:
+        # Mathmaster is a replica with a shield equip slot and no combat weapon attributes.
+        replica_shield = (number == '25982' and attrs.get('weapontype') is None
+                          and attrs.get('primarytype') == 'shields' and attrs.get('defense') is None
+                          and node.find("./attribute[@key='script'][@value='moveevent']/attribute[@key='slot'][@value='shield']") is not None)
+        if replica_shield:
             continue
         if attrs.get('weapontype') != kind or (kind == 'spellbook' and attrs.get('primarytype') != 'spellbooks'):
             raise ValueError('HAND_KIND_TAXONOMY_XML_DISAGREEMENT:'+key)
@@ -105,11 +107,17 @@ def apply_native(root, generated, canonical):
     generated[MANIFEST] = canonical(manifest)
 
 
+def registration_input(root):
+    from register_spell_families import outputs
+
+    return json.loads(outputs(root, include_prey=False, hand_kind_capture_only=True)[PROFILE])
+
+
 if __name__ == '__main__':
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--capture',action='store_true')
     args=parser.parse_args()
-    facts=capture(ROOT,json.loads((ROOT / PROFILE).read_bytes()))
+    facts=capture(ROOT,registration_input(ROOT))
     raw=(json.dumps(facts,indent=2)+'\n').encode()
     if args.capture:
         (ROOT / PROOF).write_bytes(raw)
