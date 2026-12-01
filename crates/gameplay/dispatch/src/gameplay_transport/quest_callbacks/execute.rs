@@ -299,11 +299,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     UseDisposition::Rejected
                 };
             }
-            if definition.entry == callback.key
-                && !runtime
-                    .bound_attacker_lease(actor, session)
-                    .is_ok_and(|lease| ledger.admits(index, definition, lease.character_id(), now))
-            {
+            if definition.entry == callback.key && !ledger.admits(index, definition, now) {
                 return UseDisposition::Rejected;
             }
         }
@@ -1237,7 +1233,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return UseDisposition::Exhausted;
         }
-        let direct_placement = if callback.effects.direct_use_area.is_some() {
+        let direct_placement = if callback.effects.direct_use_area.is_some()
+            && callback.effects.place_item.is_some()
+        {
             let Some(staged) = map.facts.stage_scene(
                 key,
                 expected_revision,
@@ -1498,10 +1496,45 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         } else {
             Vec::new()
         };
+        if !close && let Some(lever) = court_warlock::source_boss_lever(callback) {
+            // The paid source owner stages the room and validates its party before
+            // writing any cooldowns. The original First Dragon tracks stay in the
+            // catalogue so older saves retain their questline and cooldown.
+            let mut source_callback;
+            let callback = if matches!(
+                lever,
+                crate::durability::boss_encounter::SourceBossLever::FirstDragon
+            ) {
+                source_callback = callback.clone();
+                source_callback.storage.clear();
+                source_callback.state_ops.clear();
+                &source_callback
+            } else {
+                callback
+            };
+            return self
+                .execute_source_boss_lever(
+                    runtime,
+                    states,
+                    actor,
+                    session,
+                    court_warlock::SourceBossUse {
+                        map,
+                        callback,
+                        key,
+                        revision: expected_revision,
+                        after,
+                        cause,
+                        lever,
+                    },
+                )
+                .await;
+        }
         let durable = callback.requires_durable_commit()
             && !callback.is_read_only()
             && !(close && callback.opening_only);
-        let recovering_ritual = callback.effects.shared_ritual.is_some()
+        let recovering_ritual = (callback.effects.shared_ritual.is_some()
+            || callback.starts_resonance_chamber())
             && self
                 .states
                 .quest_callbacks
@@ -1514,6 +1547,22 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             && record.context.is_some()
                     })
                 });
+        let resonance = if callback.starts_resonance_chamber() {
+            match self.prepare_resonance_chamber(
+                runtime,
+                actor,
+                map,
+                callback,
+                key,
+                expected_revision,
+                cause,
+            ) {
+                Ok(plan) => Some(plan),
+                Err(disposition) => return disposition,
+            }
+        } else {
+            None
+        };
         let shared_ritual = if callback.effects.shared_ritual.is_some() {
             match self.prepare_shared_ritual(
                 runtime,
@@ -2119,6 +2168,24 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     QuestTransitionOutcome::Committed(ref committed)
                     | QuestTransitionOutcome::AlreadyCommitted(ref committed),
                 ) => {
+                    if let Some(plan) = resonance {
+                        if fresh || recovering_ritual {
+                            let speech = if let Some(plan) = plan {
+                                self.publish_shared_ritual(states, plan);
+                                "PRRRROOOOOAAAAAHHHH!!!"
+                            } else {
+                                "PRRRR...*crackle*"
+                            };
+                            self.states.chat.publish_quest_speech(runtime, actor, session, speech);
+                        }
+                        self.apply_committed_quest_copy(session, fresh, committed);
+                        self.states.loop_ground.invalidate();
+                        self.schedule_quest_refresh(session);
+                        if let Ok(mut records) = self.states.quest_callbacks.records.lock() {
+                            records.remove(&session);
+                        }
+                        return UseDisposition::Committed;
+                    }
                     if let Some(plan) = shared_ritual {
                         if fresh || recovering_ritual {
                             self.publish_shared_ritual(states, plan);
@@ -2273,25 +2340,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 session,
                 optional_pvp,
             );
-        }
-        if !close && let Some(lever) = court_warlock::source_boss_lever(callback) {
-            return self
-                .execute_source_boss_lever(
-                    runtime,
-                    states,
-                    actor,
-                    session,
-                    court_warlock::SourceBossUse {
-                        map,
-                        callback,
-                        key,
-                        revision: expected_revision,
-                        after,
-                        cause,
-                        lever,
-                    },
-                )
-                .await;
         }
         if deploy {
             if let Ok(mut pending) = self.states.quest_callbacks.records.lock() {

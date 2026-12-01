@@ -72,6 +72,18 @@ pub(super) async fn exercise(
     let premium = owner.premium_coordinator.take();
     let mut command = 1;
     raise_level(owner, admitted, 249, 201).await?;
+    let [charles, spectulus, gail, dedoras] = install_npcs(owner, admitted).await?;
+    say(
+        owner, admitted, dedoras, &mut command,
+        &["hi", "museum", "desert", "fishmen", "order", "asuri", "isle"],
+    ).await?;
+    for mission in ["mo_ta", "darashia", "liquid_death", "falcon_bastion", "asuras", "small_islands"] {
+        let track = format!("oteryn:quest-progress/quest/u11_80/the_secret_library/{mission}/questline");
+        let stage: i64 = sqlx::query_scalar(
+            "SELECT value FROM game_character_quest_tracks WHERE character_id=encode($1,'hex')::uuid AND track_key=$2",
+        ).bind(id(41).as_slice()).bind(track).fetch_one(&h.pool).await?;
+        assert_eq!(stage, 1, "Dedoras starts {mission} before level 250 and without Premium");
+    }
     step(owner, admitted, command, StepDirection::East).await?;
     command += 1;
     assert_eq!(progress(h, "stage").await?, -1);
@@ -92,7 +104,6 @@ pub(super) async fn exercise(
     step(owner, admitted, command, StepDirection::East).await?;
     command += 1;
     assert_eq!(progress(h, "stage").await?, 0);
-    let [charles, spectulus, gail] = install_npcs(owner, admitted).await?;
     travel(owner, admitted, 32529, 32782, 6).await?;
     say(owner, admitted, charles, &mut command, &["hi", "raft"]).await?;
     assert_eq!(progress(h, "stage").await?, 1);
@@ -607,7 +618,7 @@ async fn travel(
 async fn install_npcs(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: &AdmittedSession,
-) -> TestResult<[EntityRef; 3]> {
+) -> TestResult<[EntityRef; 4]> {
     use crate::content::{NpcDataCatalogue, npc_catalogue_preproduction_limits};
     use crate::foundation::{MovementFacing, NpcPlacement, NpcPlacementTable, NpcPlacements};
     use crate::gameplay_transport::npc_talk::NpcTalkBook;
@@ -622,6 +633,7 @@ async fn install_npcs(
         "oteryn:npc.charles",
         "oteryn:npc.spectulus",
         "oteryn:npc.gail",
+        "oteryn:npc.dedoras",
     ];
     owner.states.chat.install_npc_talk(std::sync::Arc::new(
         NpcTalkBook::from_model_with_native_quests(&model, &keys),
@@ -652,7 +664,7 @@ async fn install_npcs(
         .map_err(debug)?;
     let mut npcs = keys
         .into_iter()
-        .zip([(32529, 32783, -6), (33268, 31835, -1), (32621, 32738, -6)])
+        .zip([(32529, 32783, -6), (33268, 31835, -1), (32621, 32738, -6), (32031, 32464, -7)])
         .map(|(key, (x, y, floor))| NpcPlacements {
             key: key.into(),
             placements: vec![NpcPlacement {

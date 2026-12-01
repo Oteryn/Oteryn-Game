@@ -535,6 +535,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         reservation: Option<&mut personal_encounter::Reservation<'_>>,
         projection: Option<&QuestCallbackProjection>,
     ) -> UseDisposition {
+        let now = self.owner_now().get();
+        if let Some(encounter) = callback
+            .effects
+            .encounter
+            .as_ref()
+            .filter(|row| row.group_lease.is_some())
+            && states
+                .encounter_phases
+                .boss_form_room_leased(encounter, key, now)
+        {
+            return UseDisposition::Occupied;
+        }
         let admit = |runtime: &mut ChannelRuntimeV1| {
             self.quest_encounter(
                 runtime,
@@ -561,7 +573,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         else {
             return admit(runtime);
         };
-        let now = self.owner_now().get();
         let Ok(visits) = self.states.quest_callbacks.encounters.lock() else {
             return UseDisposition::Rejected;
         };
@@ -1413,7 +1424,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         let mut phases = if has_phase {
             let active = if group.is_some_and(|group| !group.boss_forms.is_empty()) {
-                states.encounter_phases.reserve_boss_forms(runtime, key)
+                states
+                    .encounter_phases
+                    .reserve_boss_forms(runtime, key, now)
             } else {
                 states
                     .encounter_phases

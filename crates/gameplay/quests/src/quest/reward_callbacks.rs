@@ -2038,7 +2038,11 @@ fn validate_document_with_capacity(
                 !slug(&s.item, "oteryn:item.", b"._/:-", 256)
                     || s.count == 0
                     || s.fluid_subtype.is_some_and(|subtype| {
-                        subtype == 0 || c.world_claim.is_some() || c.carried_item.is_some()
+                        subtype == 0
+                            || (c.key == "oteryn:quest-reward/unnatural-selection/firewater-return"
+                                && s.count != 1)
+                            || c.world_claim.is_some()
+                            || c.carried_item.is_some()
                     })
             })
             || c.give
@@ -4224,7 +4228,7 @@ mod tests {
             .iter()
             .filter(|callback| !added_keys.contains(&callback.key.as_str()))
             .collect();
-        assert_eq!(original.len(), 197);
+        assert_eq!(original.len(), 196);
         let programmes = parse(include_str!(
             "../../../../../content/quests/npc-callbacks/questpc7-programmes.json"
         ))?;

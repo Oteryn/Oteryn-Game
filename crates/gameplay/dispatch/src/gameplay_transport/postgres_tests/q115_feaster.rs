@@ -5,9 +5,7 @@ use crate::foundation::{
     ChannelRuntimeV1, CommandId, CommandRef, ExactActorRef, MovementLocalPosition,
     OwnerDamageCommand,
 };
-use crate::gameplay_transport::connection::{
-    FirstEntryOutcome, FreshAdmissionAuthority, UseCommand,
-};
+use crate::gameplay_transport::connection::FirstEntryOutcome;
 use oteryn_gameplay_entities::content_adapters::NativeGameplayRuntimeExt;
 
 use oteryn_protocol_oteryn::world_object::{UseDisposition, WorldObjectTarget};
@@ -221,21 +219,13 @@ fn room_scenario(name: &'static str) -> TestResult {
                     .ok_or("lever key")?;
             let mut placement = world.base().digest().to_vec();
             placement.extend_from_slice(&key.to_be_bytes());
-            let outcome = owner
-                .use_object(
-                    deps.actor,
-                    UseCommand {
-                        game_session_id: admitted.game_session_id,
-                        command_id: 1,
-                        item_fence: admitted.item_fence,
-                    },
-                    WorldObjectTarget {
-                        placement,
-                        expected_revision: 0,
-                    },
-                )
-                .await;
-            assert_eq!(outcome.disposition, UseDisposition::Committed);
+            let outcome = super::questpc8_authored_programmes_fixtures::use_target(
+                &mut owner,
+                &mut admitted,
+                1,
+                &WorldObjectTarget { placement, expected_revision: 0 },
+            ).await?;
+            assert_eq!(outcome, UseDisposition::Committed);
             let terminal = encounter.monsters[0].creature.as_str();
             let boss = live_actor(&*owner.runtime.lock().await, terminal)?;
             if let Some(delay) = encounter.delayed_link_ms() {

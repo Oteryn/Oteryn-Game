@@ -3,7 +3,7 @@ use super::fixture::{Harness, debug, id, run};
 use super::{Dependencies, TestResult, prepare_current_session};
 use crate::content::channel_content_pin::ChannelContentPin;
 use crate::foundation::{ChannelRuntimeV1, MovementLocalPosition, OwnerDamageCommand};
-use crate::gameplay_transport::connection::{FirstEntryOutcome, FreshAdmissionAuthority, UseCommand};
+use crate::gameplay_transport::connection::FirstEntryOutcome;
 use oteryn_gameplay_entities::content_adapters::NativeGameplayRuntimeExt;
 use oteryn_gameplay_quests::quest::world_callbacks::{EncounterPhase, Position, TimedMechanic};
 use oteryn_protocol_oteryn::world_object::{UseDisposition, WorldObjectTarget};
@@ -118,11 +118,13 @@ fn scenario(name: &'static str) -> TestResult {
                 .ok_or("lever placement")?;
             let mut placement = world.base().digest().to_vec();
             placement.extend_from_slice(&key.to_be_bytes());
-            let outcome = owner.use_object(deps.actor, UseCommand {
-                game_session_id: admitted.game_session_id, command_id: 1,
-                item_fence: admitted.item_fence,
-            }, WorldObjectTarget { placement, expected_revision: 0 }).await;
-            assert_eq!(outcome.disposition, UseDisposition::Committed);
+            let outcome = super::questpc8_authored_programmes_fixtures::use_target(
+                &mut owner,
+                &mut admitted,
+                1,
+                &WorldObjectTarget { placement, expected_revision: 0 },
+            ).await?;
+            assert_eq!(outcome, UseDisposition::Committed);
             let paid: i64 = sqlx::query_scalar(
                 "SELECT count(*) FROM game_source_boss_admissions WHERE octet_length(party)=16",
             ).fetch_one(&h.pool).await?;

@@ -1,4 +1,4 @@
-use super::fixture::{Harness, id};
+use super::fixture::{Harness, debug, id};
 
 use super::{AdmittedSession, ComposedFreshAdmission, TestResult};
 
@@ -83,6 +83,16 @@ pub(super) async fn exercise(
             )
             .await?;
         }
+        let handed_in: Vec<u8> = sqlx::query_scalar(
+            "SELECT uuid_send(i.item_instance_id) FROM game_item_container_entries e
+             JOIN game_item_instances i USING (item_instance_id)
+             WHERE e.character_id=encode($1,'hex')::uuid AND i.lifecycle=1
+               AND i.definition_production_key=$2",
+        )
+        .bind(id(41).as_slice())
+        .bind(format!("oteryn:item.tibia.i{source}"))
+        .fetch_one(&h.pool)
+        .await?;
         super::classic_quests_fixtures::talk(owner, admitted, tereban, command + 2, "no").await?;
         super::classic_quests_fixtures::talk(owner, admitted, tereban, command + 3, keyword)
             .await?;
@@ -111,6 +121,14 @@ pub(super) async fn exercise(
             experience(h).await?,
             initial_xp + 2500 * i64::try_from(index + 1)?
         );
+        let retired: bool = sqlx::query_scalar(
+            "SELECT lifecycle=2 FROM game_item_instances
+             WHERE item_instance_id=encode($1,'hex')::uuid",
+        )
+        .bind(&handed_in)
+        .fetch_one(&h.pool)
+        .await?;
+        assert!(retired, "the handed-in instance must be retired");
         assert_eq!(
             carried(h, source).await?,
             0,
@@ -164,9 +182,7 @@ async fn claim_material(
     command: u64,
 ) -> TestResult {
     let (creature, body, material) = source;
-    use crate::gameplay_transport::connection::{FreshAdmissionAuthority, UseCommand};
-    use crate::gameplay_transport::item_view::ItemKey;
-    use oteryn_protocol_oteryn::world_object::UseDisposition;
+    use oteryn_protocol_oteryn::world_object::{COMMAND_TYPE_USE_INTENT, UseDisposition, decode_use_result};
 
     let actor = admitted.runtime_actor.ok_or("hunter")?;
     let position = owner
@@ -191,28 +207,25 @@ async fn claim_material(
     .bind(body)
     .fetch_one(&h.pool)
     .await?;
-    let corpse = ItemKey::Instance(corpse.try_into().map_err(|_| "corpse UUID")?);
-    for (offset, expected) in [
-        (1, UseDisposition::Committed),
-        (1, UseDisposition::Committed),
-        (2, UseDisposition::NothingToUse),
-    ] {
-        let outcome = FreshAdmissionAuthority::use_quest_corpse(
-                owner,
-                actor,
-                UseCommand {
-                    game_session_id: admitted.game_session_id,
-                    item_fence: admitted.item_fence,
-                    command_id: command + offset,
-                },
-                corpse,
-            )
-            .await
-            .map_err(|()| "corpse reward USE")?
-            .ok_or("corpse reward owner")?;
-        assert_eq!(outcome.disposition, expected);
-        assert_eq!(carried(h, material).await?, 1);
-    }
+    let corpse = owner.runtime.lock().await.visible_corpses().into_iter()
+        .find(|bound| bound.item.item_instance_id.as_slice() == corpse)
+        .ok_or("bound material corpse")?;
+    let command = admitted.continuity.next_command_id;
+    let (claim, payload) = super::quest_world_callbacks_fixtures::wire_corpse_use(
+        owner, admitted, command, corpse.identity,
+    ).await?;
+    assert_eq!(decode_use_result(&claim).map_err(debug)?, UseDisposition::Committed);
+    assert_eq!(carried(h, material).await?, 1);
+    let replay = super::quest_world_callbacks_fixtures::wire(
+        owner, admitted, command, COMMAND_TYPE_USE_INTENT, payload,
+    ).await?;
+    assert_eq!(replay, claim);
+    let next = admitted.continuity.next_command_id;
+    let (repeat, _) = super::quest_world_callbacks_fixtures::wire_corpse_use(
+        owner, admitted, next, corpse.identity,
+    ).await?;
+    assert_eq!(decode_use_result(&repeat).map_err(debug)?, UseDisposition::NothingToUse);
+    assert_eq!(carried(h, material).await?, 1);
     Ok(())
 }
 

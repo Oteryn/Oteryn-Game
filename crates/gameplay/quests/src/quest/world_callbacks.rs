@@ -866,6 +866,15 @@ impl Callback {
             })
     }
 
+    pub fn starts_resonance_chamber(&self) -> bool {
+        self.key == "oteryn:quest-callback/roshamuul-resonance-chamber"
+            && self.effects.direct_use_area.is_some()
+            && self
+                .item_on_target
+                .as_ref()
+                .is_some_and(|tool| tool.item == "oteryn:item.tibia.i20201")
+    }
+
     /// A guarded native door delegates its transform and entry to the door owner.
     pub fn opens_quest_door(&self) -> bool {
         self.is_read_only()
@@ -1587,18 +1596,20 @@ fn parse_with_provenance(text: &str, authored: bool) -> Result<Vec<Callback>, St
                     || minimum.y.abs_diff(maximum.y) >= 64
                     || !selector
                         .position
+                        .or_else(|| selector.native.as_ref().map(|native| native.position))
                         .is_some_and(|source| callback.admits_direct_use(source))
-                    || selector.ordinal.is_none()
+                    || selector.ordinal.is_none() && selector.native.is_none()
                     || callback.lever.is_some()
                     || callback.reversible
                     || callback.opening_only
                     || callback.teleport.is_some()
                     || !callback.passages.is_empty()
                     || !callback.offerings.is_empty()
-                    || callback
-                        .effects
-                        .place_item
-                        .is_none_or(|appearance| appearance == 0)
+                    || !callback.starts_resonance_chamber()
+                        && callback
+                            .effects
+                            .place_item
+                            .is_none_or(|appearance| appearance == 0)
                     || callback.effects.weapon_destruction.is_some()
                     || callback.effects.transform.is_some()
                     || callback.effects.encounter.is_some()

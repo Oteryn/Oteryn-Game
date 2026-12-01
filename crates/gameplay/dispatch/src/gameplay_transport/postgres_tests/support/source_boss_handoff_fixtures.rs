@@ -39,6 +39,7 @@ pub(super) async fn assert_paid_handoff(
     let request = SourceBossReservation {
         id: admission,
         lever,
+        initiator: deps.admitted.game_session_id,
         party,
     };
 

@@ -671,7 +671,7 @@ mod main_native_contract {
         let before = baseline.catalogue();
         let after = explicit.catalogue();
         // Pin the complete native track inventory before imported bindings.
-        assert_eq!(before.tracks.len(), 2_564);
+        assert_eq!(before.tracks.len(), 2_593);
         for (name, max) in [("rank", 6), ("door", 1)] {
             let key = format!("oteryn:quest-progress/quest/u8_2/vampire_hunter_quest/{name}");
             assert_eq!(
@@ -736,6 +736,10 @@ mod main_native_contract {
         let mut expected = arena_completion::extend(completion_sets::extend(
             native_kills::extend(before.clone())?,
         )?)?;
+        crate::quest::world_callbacks::retain_tinder_box_predecessor(&mut expected)?;
+        crate::quest::reward_callbacks::retain_shadows_predecessor(&mut expected)?;
+        expected = crate::quest::autumn_vintage::extend(expected)?;
+        crate::quest::reward_callbacks::retain_dream_warden_predecessors(&mut expected)?;
         crate::quest::npc_rules::retain_kilmaresh_predecessor(&mut expected)?;
         crate::quest::published_quest_pins::retain_predecessors(&mut expected);
         crate::quest::targuna_arrival::retain_predecessor(&mut expected);

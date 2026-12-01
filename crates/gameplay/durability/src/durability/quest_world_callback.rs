@@ -46,7 +46,7 @@ use oteryn_gameplay_quests::quest::{
     world_callbacks::{Callback, ItemOnTarget, Position, VampireCoffinKind},
 };
 use serde::{Deserialize, Serialize};
-use sqlx::Row;
+use sqlx::{Postgres, Row, Transaction};
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct QuestWorldContext {
@@ -237,6 +237,11 @@ impl super::DurabilityRoot {
                         return Ok(Ok(WorldCallbackGate::StateRefused));
                     }
                 }
+                if let Some(boss) = &callback.effects.requires_boss_ready
+                    && !boss_ready(&mut tx, fence.character_id, boss).await?
+                {
+                    return Ok(Ok(WorldCallbackGate::StateRefused));
+                }
                 let gate = if let Some(head) = callback.head_equipment() {
                     let equipped: bool = sqlx::query_scalar(
                         "SELECT EXISTS(SELECT 1 FROM game_character_equipment_slots s
@@ -270,6 +275,29 @@ pub enum WorldCallbackGate {
     Allowed,
     StateRefused,
     HeadEquipmentRefused,
+}
+
+async fn boss_ready(
+    tx: &mut Transaction<'_, Postgres>,
+    character: crate::domain::CharacterId,
+    boss: &str,
+) -> Result<bool, DurabilityError> {
+    use super::boss_encounter::cooldown_storage::{BossRewardKey, read_boss_cooldown_data};
+
+    // The callback owns the Character root even when the cooldown row is absent.
+    let key =
+        BossRewardKey::new(character, boss).map_err(|_| DurabilityError::InvalidStoredState)?;
+    let Some(cooldown) = read_boss_cooldown_data(tx, &key)
+        .await
+        .map_err(|_| DurabilityError::InvalidStoredState)?
+    else {
+        return Ok(true);
+    };
+    let now: i64 =
+        sqlx::query_scalar("SELECT floor(extract(epoch FROM statement_timestamp())*1000)::bigint")
+            .fetch_one(&mut **tx)
+            .await?;
+    Ok(cooldown.available_at <= now)
 }
 
 fn read_only_pin_allows(
@@ -763,24 +791,10 @@ pub(super) async fn consume(
             return Ok(false);
         }
     }
-    if let Some(boss) = &callback.effects.requires_boss_ready {
-        use super::boss_encounter::cooldown_storage::{BossRewardKey, read_boss_cooldown_data};
-        // The quest writer already holds the Character root, including for an absent row.
-        let key = BossRewardKey::new(fence.character_id, boss)
-            .map_err(|_| DurabilityError::InvalidStoredState)?;
-        let cooldown = read_boss_cooldown_data(tx, &key)
-            .await
-            .map_err(|_| DurabilityError::InvalidStoredState)?;
-        if let Some(cooldown) = cooldown {
-            let now: i64 = sqlx::query_scalar(
-                "SELECT floor(extract(epoch FROM statement_timestamp())*1000)::bigint",
-            )
-            .fetch_one(&mut **tx)
-            .await?;
-            if cooldown.available_at > now {
-                return Ok(false);
-            }
-        }
+    if let Some(boss) = &callback.effects.requires_boss_ready
+        && !boss_ready(tx, fence.character_id, boss).await?
+    {
+        return Ok(false);
     }
     if !ground_stack::require(
         tx,
@@ -1315,7 +1329,7 @@ async fn consume_inputs(
              AND ($10::smallint IS NULL OR (i.quantity=1 AND EXISTS (\
                  SELECT 1 FROM game_item_fluid_states f WHERE f.item_instance_id=i.item_instance_id \
                  AND f.fluid_subtype=$10))) \
-             AND ($10::bytea IS NULL OR (i.item_instance_id=encode($10,'hex')::uuid AND i.quantity=1)) \
+             AND ($11::bytea IS NULL OR (i.item_instance_id=encode($11,'hex')::uuid AND i.quantity=1)) \
              ORDER BY i.item_instance_id LIMIT 1 FOR UPDATE OF i",
                     $lock
                 )

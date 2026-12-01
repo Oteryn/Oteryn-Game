@@ -14,7 +14,15 @@ class CraftAuthoringTests(unittest.TestCase):
         first = craft.outputs()
         self.assertEqual(craft.canonical_bytes(first), craft.canonical_bytes(craft.outputs()))
         self.assertEqual(craft.content_command(check=True), 0)
-        self.assertEqual(len(first[craft.CATALOGUE]["records"]), 131)
+        records = first[craft.CATALOGUE]["records"]
+        self.assertEqual(len(records), 134)
+        keys = {row["identity"]["key"] for row in records}
+        self.assertLessEqual({
+            "oteryn:item-conversion.roshamuul-mixture",
+            "oteryn:item-conversion.roshamuul-mixture-reverse",
+            "oteryn:item-conversion.roshamuul-mortar",
+            "oteryn:item-conversion.thornfire-prepared-bucket",
+        }, keys)
 
     def test_m22_talisman_captures_whole_target_and_only_one_used_unit(self):
         row = next(r['recipe'] for r in craft.build()

@@ -179,9 +179,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             Ok(mint) => {
                 if matches!(mint, RewardClaimMintOutcome::Committed(_)) {
-                    self.states
-                        .chat
-                        .push_quest_feedback(command.game_session_id, &reward.message);
+                    let runtime = self.runtime.lock().await;
+                    self.states.chat.publish_quest_speech(
+                        &runtime,
+                        actor,
+                        command.game_session_id,
+                        &reward.message,
+                    );
                 }
                 Ok(Some(UseOutcome {
                     reward_granted: Some(reward_occurrence(mint)),

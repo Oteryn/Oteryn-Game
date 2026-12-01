@@ -102,6 +102,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 command.command_id().get(),
             ),
             lever,
+            initiator: session,
             party,
         };
         let Some(lever_projection) = map.facts.reserve_source_boss_lever(key, revision, after)
@@ -204,6 +205,16 @@ pub(super) fn source_boss_lever(callback: &Callback) -> Option<SourceBossLever> 
         "oteryn:quest-callback/q115-feaster-fear-feaster" => Some(SourceBossLever::FearFeaster),
         "oteryn:quest-callback/q115-feaster-pale-worm" => Some(SourceBossLever::PaleWorm),
         "oteryn:quest-callback/q115-feaster-unwelcome" => Some(SourceBossLever::Unwelcome),
+        "oteryn:quest-callback/questpc7-forgotten-lloyd-lever" => Some(SourceBossLever::Lloyd),
+        "oteryn:quest-callback/secret-library/lokathmor" => Some(SourceBossLever::Lokathmor),
+        "oteryn:quest-callback/secret-library/mazzinor" => Some(SourceBossLever::Mazzinor),
+        "oteryn:quest-callback/secret-library/ghulosh" => Some(SourceBossLever::Ghulosh),
+        "oteryn:quest-callback/secret-library/gorzindel" => Some(SourceBossLever::Gorzindel),
+        "oteryn:quest-callback/secret-library/oberon" => Some(SourceBossLever::Oberon),
+        "oteryn:quest-callback/secret-library/finale" => Some(SourceBossLever::ScourgeOfOblivion),
+        "oteryn:quest-callback/too-hot/brainstealer-lever" => Some(SourceBossLever::Brainstealer),
+        "oteryn:quest-callback/questpc7-grave-zelos-lever" => Some(SourceBossLever::KingZelos),
+        "oteryn:quest-callback/first-dragon-source-finale" => Some(SourceBossLever::FirstDragon),
         _ => None,
     }
 }

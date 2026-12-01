@@ -1059,7 +1059,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         .all(|guard| guard.holds(catalogue, tracks))
             });
             let Some(callback) = eligible.next() else {
-                return Ok(outcome(UseDisposition::Rejected));
+                return Ok(None);
             };
             if eligible.next().is_some() {
                 return Ok(outcome(UseDisposition::Rejected));

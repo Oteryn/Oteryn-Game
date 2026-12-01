@@ -2063,7 +2063,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             // The synchronous live view used by MINT needs delivery settled;
             // await that read before taking the spell lane and Channel guards.
             // Do not refuse here: exact historical receipts remain replayable.
-            let _ = self.session_premium_gate(command.game_session_id).await;
+            let premium = self.session_premium_gate(command.game_session_id).await;
+            if matches!(
+                court_warlock::source_boss_lever(callback),
+                Some(crate::durability::boss_encounter::SourceBossLever::FirstDragon)
+            ) && !premium.premium_current()
+            {
+                return Some(UseOutcome::rejected());
+            }
         }
         let deadline = selection_deadline
             .unwrap_or_else(|| tokio::time::Instant::now() + std::time::Duration::from_secs(10));
@@ -2189,6 +2196,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 || callback.effects.direct_use_area.is_some()
                 || callback.effects.weapon_destruction.is_some()
                 || callback.effects.source_appearance.is_some()
+                || court_warlock::source_boss_lever(callback).is_some()
                 || callback.shared_encounter_offering().is_some()
                 || VampireCoffinKind::for_callback(&callback.key).is_some()
             {

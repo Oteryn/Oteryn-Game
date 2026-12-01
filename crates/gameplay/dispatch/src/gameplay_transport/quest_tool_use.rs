@@ -462,18 +462,40 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             floor: at.floor,
         };
         let mut callbacks = self.callback_content().iter().filter(|callback| {
-            callback.admits_direct_use(at)
-                && callback
-                    .item_on_target
-                    .as_ref()
-                    .is_some_and(|tool| tool.item == item)
+            callback
+                .item_on_target
+                .as_ref()
+                .is_some_and(|tool| tool.item == item)
+                && (callback.admits_direct_use(at) || callback.starts_resonance_chamber())
         });
         let callback = callbacks.next()?;
         if callbacks.next().is_some() {
             return Some(UseOutcome::rejected());
         }
-        let anchor = tile(callback.selector.position?);
-        let ordinal = u8::try_from(callback.selector.ordinal?).ok()?;
+        if !callback.admits_direct_use(at) {
+            self.states.chat.push_quest_feedback(
+                command.game_session_id,
+                "Use on Silencer Plateau is located in the south-eastern part of Roshamuul",
+            );
+            return Some(UseOutcome {
+                disposition: UseDisposition::TooFar,
+                ..UseOutcome::rejected()
+            });
+        }
+        let native_selector = callback.selector.native.as_ref();
+        let anchor = tile(
+            callback
+                .selector
+                .position
+                .or(native_selector.map(|selector| selector.position))?,
+        );
+        let ordinal = u8::try_from(
+            callback
+                .selector
+                .ordinal
+                .or(native_selector.map(|selector| u16::from(selector.ordinal)))?,
+        )
+        .ok()?;
         let key = crate::map::view::placement_key(anchor, ordinal)?;
         let mut placement = map.overlay.base().digest().to_vec();
         placement.extend_from_slice(&key.to_be_bytes());

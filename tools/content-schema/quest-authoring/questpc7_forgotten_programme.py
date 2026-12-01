@@ -15,6 +15,7 @@ DATA={'bosses': [{'name': 'lloyd', 'source_center': [32799, 32827, -14], 'center
 CRYSTAL = "201189f871d23597b82caf88fd611454a2ddefb8"
 PREFIX = "oteryn:quest-callback/questpc7-forgotten-"
 LEVER_NAMES = ("replica-diamond", "replica-golden")
+SERVANT_COUNTERS = (counter("diamond_servants"), counter("golden_servants"))
 PORTAL = (32815, 32870, -13)
 PRISMS = ((32801, 32827, -14), (32798, 32827, -14), (32803, 32826, -14), (32796, 32826, -14))
 PRISM_KEYS = ["oteryn:creature.cosmic_energy_prism_" + letter for letter in "abcd"]
@@ -61,6 +62,12 @@ def energy_route(cb, ivalisse):
                 "You have absorbed enough energy.", (32760, 32876, -14))
     portal["return_on_failure"] = True
     portal["requirements"] = None
+    for track in SERVANT_COUNTERS:
+        servant_guard = state(track, 5, 5, 5)
+        servant_guard["read_only"] = True
+        portal["storage"].append(servant_guard)
+    portal["track_initials"] = dict.fromkeys(SERVANT_COUNTERS, 0)
+    portal["effects"] = {"requires_boss_ready": "oteryn:boss.lloyd"}
     portal["sources"] += [
         donor("creaturescripts_replica_servants", "1-40", "d891c189f1793170275cd65b479483fe1b61a53eb8960672cf02ec667deda1aa"),
         donor("movements_servant_teleport", "1-31", "19e626c8ab695ba350366451bcf824098d5518f8cd1b9b6ec77abcabfb88445e"),
@@ -134,6 +141,15 @@ def build(root,inputs,pin):
     lloyd = next(row for row in worlds if row["key"] == PREFIX + "lloyd-lever")["effects"]["encounter"]
     objectives[0]["minimum"] = lloyd["room_min"]
     objectives[0]["maximum"] = lloyd["room_max"]
+    gate, = shared_deaths()
+    for name, creature, track in zip(LEVER_NAMES, gate["creatures"], SERVANT_COUNTERS):
+        objectives.append(dict(
+            key="oteryn:quest-death/questpc7-forgotten-" + name,
+            quest=QUEST, creature=creature, stage=TRACK, stage_value=2,
+            counter=track, required=gate["required"],
+            minimum=gate["minimum"], maximum=gate["maximum"],
+            sources=[donor("creaturescripts_replica_servants", "26-36", "d891c189f1793170275cd65b479483fe1b61a53eb8960672cf02ec667deda1aa")],
+        ))
     rewards=[]
     for name,word,before,after,reply in [('mission','mission',-1,0,'Recover a Heavy Old Tome for the temple record.'),('tome','tome',1,2,'The record is restored. Enter the Energy Portal.'),('father','father',6,60,'My father is Silus. Follow the fire path to find his aid and confront the Dragon King.'),('complete','knowledge',10,11,'You restored the selected six paths and defeated the Last Lore Keeper. You have earned powerful imbuing knowledge.')]:
         r=dict(key='oteryn:quest-reward/questpc7-forgotten-'+name,quest=QUEST,npc='oteryn:npc.ivalisse',keywords=[word],topic=0,next_topic=0,storage=[state(TRACK,before,before,after)],take=[dict(item='oteryn:item.tibia.i23986',count=1)] if name=='tome' else [],give=None,outfit=None,achievement=None,reply=[reply],requirements=dict(min_level=0,premium=True,completed_quests=[]),sources=sources(ivalisse['position']))

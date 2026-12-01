@@ -27,12 +27,12 @@ class ConvertSpawnsTest(unittest.TestCase):
         cls.held = json.loads(cs.HELD.read_text())["records"]
 
     def test_counts(self):
-        self.assertEqual(len(self.records), 55082)
+        self.assertEqual(len(self.records), 55089)
         self.assertEqual(
-            sum(len(r["declaration"]["points"]) for r in self.records), 88484
+            sum(len(r["declaration"]["points"]) for r in self.records), 88495
         )
-        self.assertEqual(self.index["record_count"], 55082)
-        self.assertEqual(self.index["point_count"], 88484)
+        self.assertEqual(self.index["record_count"], 55089)
+        self.assertEqual(self.index["point_count"], 88495)
 
     def test_crystal_revision_delta_accounts_for_every_exact_source_point(self):
         capture = cs.crystal_capture()
@@ -124,9 +124,10 @@ class ConvertSpawnsTest(unittest.TestCase):
                 self.assertNotIn("respawn_ms", point)
         self.assertEqual(self.index["additional_sources"][0]["record_count"], 10)
         held = json.loads(self.files["held-bosses.json"])["records"]
-        self.assertEqual(len(held), 27)
-        self.assertEqual(self.index["held_bosses"]["point_count"], 27)
+        self.assertEqual(len(held), 21)
+        self.assertEqual(self.index["held_bosses"]["point_count"], 21)
         self.assertTrue(all("boss_policy" not in row["point"] for row in held))
+        self.assertFalse({row["point"]["creature"] for row in held} & cs.ISLE_BOSSES)
 
     def test_public_pharaohs_retain_their_exact_spawn_and_respawn(self):
         points = [

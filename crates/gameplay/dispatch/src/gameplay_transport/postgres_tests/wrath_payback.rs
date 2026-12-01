@@ -1,16 +1,18 @@
 //! Production callback admission and native death projection for Payback Time.
 use super::fixture::{Harness, debug, id, run};
+use super::questpc8_authored_programmes_fixtures::use_target;
 use super::{Dependencies, TestResult, prepare_current_session, reset};
 use crate::foundation::{
     ChannelRuntimeV1, CommandId, CommandRef, ExactActorRef, MovementLocalPosition,
     OwnerDamageCommand,
 };
 use crate::gameplay_transport::connection::{
-    FirstEntryOutcome, FreshAdmissionAuthority, UseCommand,
+    FirstEntryOutcome,
 };
 use oteryn_gameplay_entities::content_adapters::NativeGameplayRuntimeExt;
 use oteryn_gameplay_quests::quest::world_callbacks::Position;
 
+use oteryn_protocol_oteryn::channel_switch::SwitchLock;
 use oteryn_protocol_oteryn::world_object::{UseDisposition, WorldObjectTarget};
 use std::sync::{Arc, atomic::Ordering};
 
@@ -221,14 +223,11 @@ fn wrath_payback_use_clears_room_and_advances_exact_boss_forms_postgres() -> Tes
             };
             let session = admitted.game_session_id;
             owner.states.test_owner_time.store(1, Ordering::Relaxed);
-            let use_lever = async |command_id, expected_revision| {
-                owner.use_object(
-                    deps.actor,
-                    UseCommand { game_session_id: session, command_id, item_fence: admitted.item_fence },
-                    WorldObjectTarget { placement: placement.clone(), expected_revision },
-                ).await.disposition
+            let lever = |expected_revision| WorldObjectTarget {
+                placement: placement.clone(),
+                expected_revision,
             };
-            let outcome = use_lever(1, 0).await;
+            let outcome = use_target(&mut owner, &mut admitted, 1, &lever(0)).await?;
             assert_eq!(outcome, UseDisposition::Committed);
             {
                 let runtime = owner.runtime.lock().await;
@@ -236,10 +235,31 @@ fn wrath_payback_use_clears_room_and_advances_exact_boss_forms_postgres() -> Tes
                 assert_eq!(runtime.read_actor_position(deps.actor).map_err(debug)?.position(),
                            super::quest_world_callbacks_fixtures::local(arrival));
                 assert_eq!(runtime.current_live_creature_census().map_err(debug)?.len(), monster_count);
-                assert!(owner.encounter_blocks_channel_switch(
-                    &runtime, deps.actor, admitted.game_session_id,
-                    super::quest_world_callbacks_fixtures::local(arrival),
-                ));
+                assert_eq!(
+                    owner.switch_encounter_lock(&runtime, deps.actor, session),
+                    Some(SwitchLock::Event),
+                );
+            }
+            let staging = MovementLocalPosition { x: 100, y: 100, floor: 7 };
+            let move_member = |runtime: &mut ChannelRuntimeV1, map: &crate::map::boot::BundleMap, destination| -> TestResult {
+                let closed = crate::map::floor::BundleDoors(&map.facts);
+                let expected = runtime.read_actor_position(deps.actor).map_err(debug)?;
+                let proof = crate::map::floor::prepare_quest_callback_teleport(
+                    runtime, &cells, deps.actor, session, expected, destination, false, &closed,
+                ).map_err(debug)?;
+                runtime.commit_source_step(proof).map_err(debug)?;
+                Ok(())
+            };
+            let roster = {
+                let mut runtime = owner.runtime.lock().await;
+                move_member(&mut runtime, owner.bundle_map().ok_or("bundle map")?, staging)?;
+                runtime.current_live_creature_census().map_err(debug)?
+            };
+            assert_eq!(use_target(&mut owner, &mut admitted, 2, &lever(1)).await?, UseDisposition::Occupied);
+            {
+                let mut runtime = owner.runtime.lock().await;
+                assert!(roster.into_iter().all(|actor| runtime.contains_live_creature(actor)));
+                move_member(&mut runtime, owner.bundle_map().ok_or("bundle map")?, super::quest_world_callbacks_fixtures::local(arrival))?;
             }
             for (index, form) in forms.iter().enumerate() {
                 let target = {
@@ -265,12 +285,12 @@ fn wrath_payback_use_clears_room_and_advances_exact_boss_forms_postgres() -> Tes
                 ).map_err(debug)?;
                 runtime.commit_source_step(proof).map_err(debug)?;
             }
-            owner.states.test_owner_time.store(lease_us, Ordering::Relaxed);
-            assert_eq!(use_lever(2, 1).await, UseDisposition::Occupied);
-            assert_eq!(owner.runtime.lock().await.current_live_creature_census().map_err(debug)?.len(),
-                       monster_count - 1);
-            owner.states.test_owner_time.store(lease_us + 1, Ordering::Relaxed);
-            assert_eq!(use_lever(3, 1).await, UseDisposition::Committed);
+            owner.states.test_owner_time.store(lease_us.saturating_sub(1), Ordering::Relaxed);
+            assert_eq!(
+                use_target(&mut owner, &mut admitted, 3, &lever(1)).await?,
+                UseDisposition::Committed,
+                "final death releases the arena before timeout",
+            );
             assert_eq!(owner.runtime.lock().await.current_live_creature_census().map_err(debug)?.len(),
                        monster_count);
             drop(owner);

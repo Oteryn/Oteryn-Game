@@ -205,8 +205,8 @@ fn parse(text: &str) -> Result<Vec<DeathObjective>, String> {
             || objective.minimum.floor != objective.maximum.floor
             || objective.maximum.x < objective.minimum.x
             || objective.maximum.y < objective.minimum.y
-            || objective.maximum.x - objective.minimum.x > 64
-            || objective.maximum.y - objective.minimum.y > 64
+            || objective.maximum.x - objective.minimum.x > 128
+            || objective.maximum.y - objective.minimum.y > 128
             || objective
                 .guardian
                 .as_ref()
@@ -458,7 +458,7 @@ mod tests {
                     .any(|row| row.key == key && row.guardian.is_some())
             );
         }
-        assert_eq!(objectives.len(), 71);
+        assert_eq!(objectives.len(), 73);
         assert_eq!(
             objectives
                 .iter()

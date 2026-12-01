@@ -103,10 +103,10 @@ def callbacks():
                       storage("gravel", minimum=10, value=10, preserve=True),
                       storage("bone", minimum=5, value=5, preserve=True)],
             material=20054, replacement=2873, message="You mark the way onto Silencer Plateau."),
-        use("resonance-chamber", (33650, 32527, 5), 4402, "actions_resonance_chamber.lua:1-24",
+        use("resonance-chamber", (33650, 32527, 5), 4402, "actions_resonance_chamber.lua:1-108",
             progress=[storage("resonance", increment=True),
                       storage("plateau-mark", minimum=1, maximum=1, preserve=True)],
-            material=20201, message="You sound the resonance chamber on Silencer Plateau."),
+            material=20201),
         use("cross-wall", (33665, 32472, 7), 1866, "actions_resonance_chamber.lua:55-108",
             progress=[storage("wall", maximum=1, at_least=True)], destination=(33675, 32305, 7)),
         use("upper-passage", (33675, 32305, 7), 6375, "actions_resonance_chamber.lua:55-108",
@@ -114,6 +114,8 @@ def callbacks():
                       storage("wall", minimum=1, maximum=1, preserve=True)],
             reward=20062, complete=True),
     ]
+    resonance = next(row for row in rows if row["key"].endswith("/roshamuul-resonance-chamber"))
+    resonance["effects"] = {"direct_use_area": [position((33637, 32516, 5)), position((33663, 32538, 5))]}
     for n, site in enumerate([(33509, 32515, 6), (33527, 32525, 6), (33550, 32524, 6)], 1):
         rows.append(use(f"gather-gravel-{n}", site, 20135, "actions_gravel.lua:3-24",
                         progress=[storage("gravel", increment=True)], material=2873, replacement=20053,
@@ -131,9 +133,13 @@ def generated():
     yield CALLBACKS, callbacks()
     path = CHANGES / "credited-kills.json"
     data = json.loads(path.read_bytes())
-    data["definitions"] = [d for d in data["definitions"] if d["key"] != "roshamuul"] + [
-        dict(key="roshamuul", kind="roshamuul", sources=[]),
-    ]
+    definition = dict(key="roshamuul", kind="roshamuul", sources=[])
+    for index, current in enumerate(data["definitions"]):
+        if current["key"] == definition["key"]:
+            data["definitions"][index] = definition
+            break
+    else:
+        data["definitions"].append(definition)
     yield path, data
     path = CHANGES / "owner-catalogue.json"
     data = json.loads(path.read_bytes())

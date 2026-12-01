@@ -1,6 +1,6 @@
 //! The shared encounter registry counts canonical native deaths for two independent windows.
 use super::*;
-use crate::foundation::{CharacterId, CreatureDeathOccurrenceKey};
+use crate::foundation::CreatureDeathOccurrenceKey;
 use crate::map::{overlay::TilePos, view::placement_key};
 use oteryn_gameplay_quests::quest::death_objectives::{self, SharedDeathObjective};
 use std::collections::{BTreeMap, BTreeSet};
@@ -13,17 +13,10 @@ struct Counter {
     until: u64,
     total: u16,
     deaths: BTreeSet<Vec<u8>>,
-    credited: BTreeMap<CharacterId, u16>,
 }
 
 impl Counter {
-    fn count(
-        &mut self,
-        at_ms: u64,
-        death: CreatureDeathOccurrenceKey,
-        credited: Option<CharacterId>,
-        required: u16,
-    ) {
+    fn count(&mut self, at_ms: u64, death: CreatureDeathOccurrenceKey, required: u16) {
         if at_ms < self.since_ms
             || at_ms.saturating_mul(1000) >= self.until
             || self.deaths.len() >= MAX_DEATHS_PER_WINDOW
@@ -32,10 +25,6 @@ impl Counter {
             return;
         }
         self.total = self.total.saturating_add(1).min(required);
-        if let Some(character) = credited {
-            let count = self.credited.entry(character).or_default();
-            *count = count.saturating_add(1).min(required);
-        }
     }
 }
 
@@ -51,15 +40,6 @@ impl Window {
         self.counters
             .iter()
             .all(|counter| counter.until > now && counter.total == rule.required)
-    }
-
-    fn admits(&self, rule: &SharedDeathObjective, character: CharacterId, now: u64) -> bool {
-        self.projected
-            && self.ready(rule, now)
-            && self
-                .counters
-                .iter()
-                .all(|counter| counter.credited.get(&character) == Some(&rule.required))
     }
 
     fn reconcile(&mut self, rule: &SharedDeathObjective, now: u64) {
@@ -136,13 +116,12 @@ impl SharedDeaths {
         &self,
         rule: usize,
         definition: &SharedDeathObjective,
-        character: CharacterId,
         now: u64,
     ) -> bool {
         self.0.lock().is_ok_and(|windows| {
             windows
                 .get(&rule)
-                .is_some_and(|window| window.admits(definition, character, now))
+                .is_some_and(|window| window.projected && window.ready(definition, now))
         })
     }
 
@@ -189,12 +168,7 @@ impl SharedDeaths {
             let Ok(Some(at_ms)) = death.projected_death_at_ms(target) else {
                 continue;
             };
-            let credited = death
-                .top_damage_contributor(target)
-                .ok()
-                .and_then(|principal| principal.present())
-                .map(|principal| principal.character);
-            window.counters[kind].count(at_ms, occurrence, credited, rule.required);
+            window.counters[kind].count(at_ms, occurrence, rule.required);
             window.reconcile(rule, now);
         }
     }

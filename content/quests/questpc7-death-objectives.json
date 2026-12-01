@@ -1425,6 +1425,50 @@
       ]
     },
     {
+      "key": "oteryn:quest-death/questpc7-forgotten-replica-diamond",
+      "quest": "oteryn:quest.forgotten_knowledge_quest",
+      "creature": "oteryn:creature.diamond_servant_replica",
+      "stage": "oteryn:quest-progress/questpc7/forgotten/programme",
+      "stage_value": 2,
+      "counter": "oteryn:quest-progress/questpc7/forgotten/boss_diamond_servants",
+      "required": 5,
+      "minimum": {
+        "x": 32752,
+        "y": 32811,
+        "floor": -13
+      },
+      "maximum": {
+        "x": 32878,
+        "y": 32937,
+        "floor": -13
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/creaturescripts_replica_servants.lua:26-36:sha256:d891c189f1793170275cd65b479483fe1b61a53eb8960672cf02ec667deda1aa"
+      ]
+    },
+    {
+      "key": "oteryn:quest-death/questpc7-forgotten-replica-golden",
+      "quest": "oteryn:quest.forgotten_knowledge_quest",
+      "creature": "oteryn:creature.golden_servant_replica",
+      "stage": "oteryn:quest-progress/questpc7/forgotten/programme",
+      "stage_value": 2,
+      "counter": "oteryn:quest-progress/questpc7/forgotten/boss_golden_servants",
+      "required": 5,
+      "minimum": {
+        "x": 32752,
+        "y": 32811,
+        "floor": -13
+      },
+      "maximum": {
+        "x": 32878,
+        "y": 32937,
+        "floor": -13
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/creaturescripts_replica_servants.lua:26-36:sha256:d891c189f1793170275cd65b479483fe1b61a53eb8960672cf02ec667deda1aa"
+      ]
+    },
+    {
       "key": "oteryn:quest-death/questpc7-goblin-stalkers",
       "quest": "oteryn:quest.goblin_merchant_quest",
       "creature": "oteryn:creature.marsh_stalker",

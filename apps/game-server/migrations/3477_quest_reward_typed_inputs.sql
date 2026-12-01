@@ -15,7 +15,11 @@ BEGIN
         IF jsonb_typeof(expected->'fluid_subtype') IS DISTINCT FROM 'number'
             OR (expected->>'fluid_subtype')::NUMERIC NOT BETWEEN 1 AND 255
             OR (expected->>'fluid_subtype')::NUMERIC <> trunc((expected->>'fluid_subtype')::NUMERIC)
-            OR (expected->>'count')::NUMERIC IS DISTINCT FROM 1 THEN
+            OR jsonb_typeof(expected->'count') IS DISTINCT FROM 'number'
+            OR (expected->>'count')::NUMERIC NOT BETWEEN 1 AND 65535
+            OR (expected->>'count')::NUMERIC <> trunc((expected->>'count')::NUMERIC)
+            OR (NEW.transition_key = 'oteryn:quest-reward/unnatural-selection/firewater-return'
+                AND (expected->>'count')::NUMERIC IS DISTINCT FROM 1) THEN
             RAISE EXCEPTION 'invalid quest reward typed fluid input' USING ERRCODE='23514';
         END IF;
         SELECT coalesce(sum(c.quantity), 0) INTO actual
@@ -29,7 +33,7 @@ BEGIN
                 AND c.replacement IS NULL AND c.created_xact_id=pg_current_xact_id()
                 AND f.fluid_subtype=(expected->>'fluid_subtype')::SMALLINT
                 AND i.lifecycle=2 AND i.last_transaction_id=c.transaction_id;
-        IF actual<>1 THEN
+        IF actual IS DISTINCT FROM (expected->>'count')::NUMERIC THEN
             RAISE EXCEPTION 'quest reward lacks exact typed fluid debit' USING ERRCODE='23514';
         END IF;
     END LOOP;

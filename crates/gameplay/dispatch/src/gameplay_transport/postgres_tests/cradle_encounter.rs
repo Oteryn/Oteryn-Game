@@ -2,7 +2,7 @@
 use super::fixture::{Harness, debug, id, run};
 use super::{Dependencies, TestResult, prepare_current_session, reset};
 use crate::foundation::{ChannelRuntimeV1, CommandId, CommandRef, MovementLocalPosition, OwnerDamageCommand};
-use crate::gameplay_transport::connection::{FirstEntryOutcome, FreshAdmissionAuthority, UseCommand};
+use crate::gameplay_transport::connection::FirstEntryOutcome;
 use oteryn_gameplay_entities::content_adapters::NativeGameplayRuntimeExt;
 use oteryn_gameplay_quests::quest::world_callbacks::{Position, cradle as source};
 use oteryn_protocol_oteryn::world_object::{UseDisposition, WorldObjectTarget};
@@ -165,17 +165,14 @@ fn scenario(qualified: bool) -> TestResult {
                     .ok_or("lever key")?;
                 let mut placement = world.base().digest().to_vec();
                 placement.extend_from_slice(&key.to_be_bytes());
-                let used = owner.use_object(
-                    deps.actor,
-                    UseCommand {
-                        game_session_id: admitted.game_session_id,
-                        command_id: 4,
-                        item_fence: admitted.item_fence,
-                    },
-                    WorldObjectTarget { placement, expected_revision: 0 },
-                ).await;
+                let used = super::questpc8_authored_programmes_fixtures::use_target(
+                    &mut owner,
+                    &mut admitted,
+                    4,
+                    &WorldObjectTarget { placement, expected_revision: 0 },
+                ).await?;
                 assert_eq!(
-                    used.disposition,
+                    used,
                     if qualified { UseDisposition::Committed } else { UseDisposition::Rejected }
                 );
                 assert_eq!(

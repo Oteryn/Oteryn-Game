@@ -526,6 +526,27 @@ pub(super) async fn exercise(
     eprintln!("QUESTPC7_FORGOTTEN_STORY POSTGRES_STARTED version={version}");
     super::questpc7_native_deaths_fixtures::prepare_native_hunter(owner, a).await?;
     let rows = callbacks()?;
+    let expected = [
+        "egg",
+        "energy-entry",
+        "father-passage",
+        "fire-entry",
+        "lloyd-lever",
+        "passage-0",
+        "passage-1",
+        "passage-2",
+        "passage-3",
+        "passage-4",
+        "passage-5",
+        "replica-diamond",
+        "replica-golden",
+        "replica-portal",
+        "tome",
+    ];
+    assert_eq!(rows.len(), expected.len());
+    for name in expected {
+        callback(&rows, name)?;
+    }
 
     walk(
         owner,

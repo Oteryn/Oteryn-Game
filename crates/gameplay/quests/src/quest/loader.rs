@@ -1484,7 +1484,7 @@ mod tests {
         ] {
             assert!(expected.insert(format!("oteryn:quest-callback/{suffix}")));
         }
-        assert_eq!(expected.len() - before_qmech_native, 95);
+        assert_eq!(expected.len() - before_qmech_native, 91);
         let before_ape_city_and_beginning = expected.len();
         for suffix in [
             "ape-city-amphora-40092",
@@ -1521,16 +1521,32 @@ mod tests {
         }
         assert_eq!(expected.len() - before_ape_city_and_beginning, 29);
         assert!(expected.insert("oteryn:quest-callback/qd-steal-from-thieves-oasis-box".into()));
-        for route in ["egress", "entry"] {
-            assert!(expected.insert(format!(
-                "oteryn:quest-callback/worldchg-m31/down_the_drain/{route}"
-            )));
-        }
         for callback in crate::quest::world_callbacks::parse(include_str!(
             "../../../../../content/quests/world-callbacks/rathleton-civic.json"
         ))? {
             assert!(expected.insert(callback.key));
         }
+        let before_q115 = expected.len();
+        for document in [
+            include_str!("../../../../../content/quests/world-callbacks/ancient-tomb-wall.json"),
+            include_str!("../../../../../content/quests/world-callbacks/beregar-railway.json"),
+            include_str!("../../../../../content/quests/world-callbacks/calassa-comb-door.json"),
+            include_str!("../../../../../content/quests/world-callbacks/m07-dreamer-riddle.json"),
+            include_str!("../../../../../content/quests/world-callbacks/oramond-survey.json"),
+            include_str!("../../../../../content/quests/world-callbacks/q115-secret-library.json"),
+            include_str!("../../../../../content/quests/world-callbacks/sea-serpent.json"),
+            include_str!("../../../../../content/quests/world-callbacks/shadows-of-yalahar.json"),
+            include_str!("../../../../../content/quests/world-callbacks/spirithunters.json"),
+            include_str!("../../../../../content/quests/world-callbacks/the-first-dragon.json"),
+            include_str!("../../../../../content/quests/world-callbacks/tinder-box.json"),
+            include_str!("../../../../../content/quests/world-callbacks/what-a-foolish-quest.json"),
+        ] {
+            for callback in crate::quest::world_callbacks::parse(document)? {
+                assert!(expected.insert(callback.key));
+            }
+        }
+        assert!(expected.insert("oteryn:quest-callback/last-creep-native-winner".into()));
+        assert_eq!(expected.len() - before_q115, 166);
         let actual: std::collections::BTreeSet<_> =
             callbacks.into_iter().map(|callback| callback.key).collect();
         assert!(

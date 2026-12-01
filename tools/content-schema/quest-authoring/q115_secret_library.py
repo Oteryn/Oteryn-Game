@@ -64,25 +64,37 @@ ROOMS = {
 def dedoras_reports():
     source = CRYSTAL + "npc/dedoras.lua:98-169"
     leads = [
-        ("museum", "mo_ta", 7, "Ask Gareth about the expansion of the museum in Thais."),
-        ("desert", "darashia", 8, "Investigate the strange statue in the desert near Darashia."),
-        ("fishmen", "liquid_death", 7, "Speak with Spectulus in Edron about the fishmen in Tiquanda."),
-        ("order", "falcon_bastion", 2, "Find out why the Order of the Falcon vanished."),
-        ("asuri", "asuras", 6, "Search for the hidden portal in the palace of the Asuri."),
-        ("isle", "small_islands", 3, "Ask Captain Charles in Port Hope about the island where he ran aground."),
+        ("museum", "mo_ta", 7,
+         ['I have heard that it was recently planned to expand the Museum of Tibian Arts. In the course of these activities unexpected difficulties occurred.'],
+         ['This is ...', "An astonishing find to say the least! I'm certain it will help the efforts of accessing the library a lot!"]),
+        ("desert", "darashia", 8,
+         ['There are rumors of a mysterious statue in the desert next to Darashia. Nobody really knows the meaning of it.'],
+         ["That's simply a scientific sensation. It will provide me with lots of much needed knowledge!"]),
+        ("fishmen", "liquid_death", 7,
+         ['Sightings of strange fishmen in Tiquanda are stirring up the region. You should be careful when investigating this. ...', 'As far as I know a scholar in Edron already dealt with fish-like creatures before.'],
+         ['You brought incredible news. This book proves an invaluable clue!']),
+        ("order", "falcon_bastion", 2,
+         ['Our world has seen many noble knights and orders throughout the centuries. Most of them vanished a long time ago but only few under such mysterious circumstances as the Order of the Falcon. ...', 'This noble alliance of honourable knights once resided in Edron to serve the king. Legend has it they vanished practically over night. Rumor has it their disappearance is connected to a forbidden book.'],
+         ['You brought incredible news. This book proves an invaluable clue!']),
+        ("asuri", "asuras", 6,
+         ["There's a beautiful but very dangerous palace in the Tiquandan jungle. The young women who live there are actually demons and they are luring unsuspecting mortals in there. ...", 'A lucky survivor told me about a portal at the very top of the palace that may lead to another asuri hideout.'],
+         ['This is incredible! Thank you so much for digging out that hint!']),
+        ("isle", "small_islands", 3,
+         ['Talk to Captain Charles in Port Hope. He told me that he once ran ashore on a small island where he discovered a small ruin. The architecture was like nothing he had seen before.'],
+         ['Thank you so much for your efforts to provide this valuable piece of the puzzle!']),
     ]
     rows = []
-    for keyword, mission, before, instruction in leads:
+    for keyword, mission, before, start_reply, report_reply in leads:
         base = dict(quest=QUEST, npc="oteryn:npc.dedoras", keywords=[keyword],
                     topic=0, next_topic=0, take=[], give=None, outfit=None, achievement=None,
                     sources=[source, WIKI])
         track = TRACK + mission + "/questline"
         rows.append(dict(base, key=f"oteryn:quest-reward/secret-library/{keyword}-start",
-                         minimum_level=250, requires_premium=True, reply=[instruction],
+                         reply=start_reply,
                          storage=[dict(track=track, minimum=-1, maximum=0, set=1),
                                   dict(track=TRACK + "questlog", minimum=-1, maximum=1, set=1)]))
         rows.append(dict(base, key=f"oteryn:quest-reward/secret-library/{keyword}-report",
-                         reply=["Thank you. This gives us another lead to the Library."],
+                         reply=report_reply,
                          storage=[dict(track=track, minimum=before, maximum=before, set=before + 1)],
                          state_ops=[dict(track=TRACK + "library_permission",
                                          **{"from": dict(kind="between", minimum=-1, maximum=5)},
