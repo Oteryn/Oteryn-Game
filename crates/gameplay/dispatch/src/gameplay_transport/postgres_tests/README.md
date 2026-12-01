@@ -23,10 +23,12 @@ dispatch crate. Run `cargo test -p oteryn-gameplay-dispatch --lib value_command_
 with the shard selector unset to validate the whole inventory. The guard checks
 the production mechanic manifests and handwritten ingress routes. It accounts for
 the shared Bank and training write paths, which run before mechanic dispatch.
-Coverage uses `antidup::value_case!` to bind each case to its command. The guard
-checks the build's mount list and lists the compiled test harness to verify that
-each referenced case is runnable. In a sharded build each shard validates the
-cases it mounts. Shared command IDs can have additional pending payload variants.
+Each coverage case is a plain Rust test in a module named after its command,
+with a compile-time assertion for the wire ID. Each PostgreSQL mount with
+coverage also declares a `value_command_guard` test so the fast archive runs
+the guard on the shard that compiles the cases. The guard uses the build's
+mount list and the compiled test harness to verify that each local case is
+runnable. Shared command IDs can have additional pending payload variants.
 
 The `antidup` support module uses a fresh fixture database for each scenario
 phase. It reads the live item instances, attributes and Game-owned balances in

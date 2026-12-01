@@ -7,6 +7,9 @@
 use super::antidup;
 use super::store_fixtures::{FakePlatform, Ledger, purchase, purchase_request, serve, uuid};
 
+#[path = "store/store_185.rs"]
+mod store_185;
+
 use super::fixture::{Harness, debug, id, run};
 use super::{Dependencies, TestResult, prepare_current_session};
 use crate::foundation::CommandStatus;
@@ -37,16 +40,10 @@ fn store_real_dispatch_pages_purchases_mints_once_and_replays() -> TestResult {
     result
 }
 
-super::antidup::value_case!(
-    store_185,
-    185,
-    wire::COMMAND_TYPE_STORE_PURCHASE,
-    antidup_store_delivery,
-    {
-        scenario_with_answer(Case::AntidupInterrupted)?;
-        scenario_with_answer(Case::AntidupRelog)
-    }
-);
+#[test]
+fn value_command_guard() -> TestResult {
+    antidup::value_command_guard()
+}
 
 fn page_request() -> TestResult<(u32, Vec<u8>)> {
     let request = wire::StoreCatalogueRequest {

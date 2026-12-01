@@ -12,6 +12,9 @@ use crate::gameplay_transport::connection::{
 use oteryn_protocol_oteryn::item_view::*;
 use tokio::io::AsyncWriteExt;
 
+#[path = "stack_quantity/item_move_9.rs"]
+mod item_move_9;
+
 const MOVE_WRITE_LOCK: &str = "LOCK TABLE game_item_nested_entries IN SHARE MODE";
 
 #[test]
@@ -55,16 +58,10 @@ fn inventory_capacity_rereads_after_own_drop_postgres() -> TestResult {
     Ok(())
 }
 
-super::antidup::value_case!(
-    item_move_9,
-    9,
-    oteryn_protocol_oteryn::item_view::COMMAND_TYPE_ITEM_MOVE_INTENT,
-    antidup_move,
-    {
-        scenario(Mode::InterruptedMove)?;
-        scenario(Mode::RelogMove)
-    }
-);
+#[test]
+fn value_command_guard() -> TestResult {
+    antidup::value_command_guard()
+}
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Mode {

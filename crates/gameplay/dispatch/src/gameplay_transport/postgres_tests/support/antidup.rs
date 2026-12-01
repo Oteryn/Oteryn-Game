@@ -5,25 +5,9 @@ use sqlx::PgPool;
 use std::future::Future;
 use std::time::{Duration, Instant};
 
-// Encode the coverage binding in the libtest name, under the real test mount.
-macro_rules! value_case {
-    ($binding:ident, $id:literal, $command:path, $case:ident, $body:block) => {
-        mod $binding {
-            use super::*;
-
-            const _: () = assert!($command == $id);
-
-            #[test]
-            fn $case() -> $crate::gameplay_transport::monk_save::postgres_tests::TestResult {
-                $crate::gameplay_transport::monk_save::postgres_tests::antidup::run_case(
-                    stringify!($case),
-                    || $body,
-                )
-            }
-        }
-    };
-}
-pub(super) use value_case;
+#[path = "../../../../tests/support/value_command_guard.rs"]
+mod guard;
+pub(super) use guard::value_command_guard;
 
 pub(super) fn run_case(
     name: &str,

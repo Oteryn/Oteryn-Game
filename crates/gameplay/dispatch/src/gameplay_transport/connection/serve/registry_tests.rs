@@ -3,7 +3,12 @@
 use super::*;
 
 #[path = "../../../../tests/support/value_command_guard.rs"]
-mod value_command_guard;
+mod value_command_inventory;
+
+#[test]
+fn value_command_guard() -> Result<(), Box<dyn std::error::Error>> {
+    value_command_inventory::value_command_guard()
+}
 
 #[test]
 fn registered_router_does_not_embed_the_largest_handler_future() {

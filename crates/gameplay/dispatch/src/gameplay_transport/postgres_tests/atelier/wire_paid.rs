@@ -11,6 +11,9 @@ use std::time::{Duration, Instant};
 
 const ATELIER_WRITE_LOCK: &str = "LOCK TABLE game_character_atelier_state IN SHARE MODE";
 
+#[path = "wire_paid/atelier_424.rs"]
+mod atelier_424;
+
 #[path = "wire_paid/audit.rs"]
 mod audit;
 #[path = "wire_paid/custody.rs"]
@@ -533,16 +536,10 @@ async fn scope_footprint(h: &Harness) -> TestResult<serde_json::Value> {
         .bind(id(41).as_slice()).fetch_one(&h.pool).await?)
 }
 
-super::super::antidup::value_case!(
-    atelier_424,
-    424,
-    wire::COMMAND_TYPE_ATELIER_MUTATE,
-    antidup_wheel_gem_split,
-    {
-        scenario_with_cut(Case::SplitDismantle, Some(true))?;
-        scenario_with_cut(Case::SplitDismantle, Some(false))
-    }
-);
+#[test]
+fn value_command_guard() -> TestResult {
+    antidup::value_command_guard()
+}
 
 fn scenario(case: Case) -> TestResult {
     scenario_with_cut(case, None)

@@ -13,8 +13,8 @@ const REGISTRY: &str = include_str!("../value_commands.tsv");
 const MOUNTS: &str = include_str!(concat!(env!("OUT_DIR"), "/postgres_tests_mounts.rs"));
 const PG_TESTS: &str = "gameplay_transport::monk_save::postgres_tests::";
 
-#[test]
-fn value_command_guard() -> Result<(), Box<dyn std::error::Error>> {
+pub(in crate::gameplay_transport) fn value_command_guard() -> Result<(), Box<dyn std::error::Error>>
+{
     // Nextest archives can run in a remapped checkout on a different machine.
     let root = [
         Path::new(env!("CARGO_MANIFEST_DIR")),

@@ -1,6 +1,12 @@
 //! NPC-TRADE-SELLALL-1: command 97 bytes through `serve_admitted`, the composed NPC trade owner
 //! and runtime-role PostgreSQL: LOOK writes nothing, SELL_ALL sells every carried stack once.
+use super::antidup;
 use super::npc_shop_fixtures::{ShopScenario, run_shop_scenario, scenario_for, scenario_with_cut};
+
+#[path = "npc_shop/npc_shop_97.rs"]
+mod npc_shop_97;
+#[path = "npc_shop/npc_trade_8.rs"]
+mod npc_trade_8;
 
 use super::TestResult;
 
@@ -93,24 +99,7 @@ fn suspended_featherweight_refuses_npc_purchase() -> TestResult {
 }
 
 
-super::antidup::value_case!(
-    npc_trade_8,
-    8,
-    oteryn_protocol_oteryn::npc_service::COMMAND_TYPE_NPC_TRADE_INTENT,
-    antidup_npc_buy,
-    {
-        scenario_with_cut(ShopScenario::PackedBuy, Some(true))?;
-        scenario_with_cut(ShopScenario::PackedBuy, Some(false))
-    }
-);
-
-super::antidup::value_case!(
-    npc_shop_97,
-    97,
-    oteryn_protocol_oteryn::npc_shop::COMMAND_TYPE_NPC_SHOP,
-    antidup_npc_sell,
-    {
-        scenario_with_cut(ShopScenario::Sell, Some(true))?;
-        scenario_with_cut(ShopScenario::Sell, Some(false))
-    }
-);
+#[test]
+fn value_command_guard() -> TestResult {
+    antidup::value_command_guard()
+}
