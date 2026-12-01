@@ -165,18 +165,14 @@ fn exercise(name: &str, eligible: bool) -> TestResult {
         let mut owner = deps.owner(&h, &authority);
         owner.active_generation = Some(generation);
         owner.movement_cells = (&cells).into();
-        owner.quest_catalogue = Some(std::sync::Arc::new(
-            loader::load_embedded_quest_state("content-1")
-                .map_err(debug)?
-                .catalogue()
-                .clone(),
-        ));
+        let mut catalogue = loader::load_embedded_quest_state("content-1")
+            .map_err(debug)?
+            .catalogue()
+            .clone();
         if held {
-            let mut callbacks = owner.callback_content().to_vec();
-            callbacks.push(callback.clone());
-            owner.states.quest_callbacks.fixture.set(callbacks)
-                .map_err(|_| "Counterspell fixture already installed")?;
+            catalogue.add_fixture_read_only_world_callback(callback.clone())?;
         }
+        owner.quest_catalogue = Some(std::sync::Arc::new(catalogue));
         let mut admitted = deps.admitted;
         admitted.runtime_actor = Some(deps.actor);
         admitted.first_entry = FirstEntryOutcome::Positioned;
@@ -295,6 +291,9 @@ fn exercise(name: &str, eligible: bool) -> TestResult {
             .read_character_quest_state(&authority, fence.character_id)
             .await?;
         assert_eq!(before, after);
-        Ok(())
+        drop(owner);
+        drop(authority);
+        drop(seal);
+        h.cleanup().await
     })
 }

@@ -722,6 +722,26 @@ impl QuestStateCatalogue {
         Ok(updated)
     }
 
+    /// Add a held read-only callback to this composed test catalogue.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn add_fixture_read_only_world_callback(
+        &mut self,
+        callback: world_callbacks::Callback,
+    ) -> Result<(), String> {
+        let bindings = self
+            .authored_bindings
+            .as_mut()
+            .ok_or("fixture requires a composed quest catalogue")?;
+        if !callback.is_read_only() || bindings.world.iter().any(|row| row.key == callback.key) {
+            return Err(format!(
+                "invalid read-only fixture callback {}",
+                callback.key
+            ));
+        }
+        std::sync::Arc::make_mut(bindings).world.push(callback);
+        Ok(())
+    }
+
     /// Model a later content activation that declares an exact previous definition compatible.
     #[cfg(any(test, feature = "test-support"))]
     pub fn with_fixture_predecessor(
@@ -1539,6 +1559,32 @@ mod tests {
             base.with_fixture_transition(foreign),
             Err(QuestCatalogueError::ForeignTrack(_))
         ));
+        Ok(())
+    }
+
+    #[test]
+    fn held_counterspell_callback_resolves_only_in_fixture_catalogue() -> Result<(), String> {
+        let loaded =
+            loader::load_embedded_quest_state("content-1").map_err(|error| format!("{error:?}"))?;
+        let base = loaded.catalogue();
+        let callback = world_callbacks::parse(include_str!(
+            "../../../../../content/quests/world-callbacks-held/counterspell-step-ins.json"
+        ))?
+        .into_iter()
+        .find(|callback| {
+            callback
+                .key
+                .ends_with("shattered-isles-energy-barrier-32576")
+        })
+        .ok_or("held Counterspell barrier")?;
+        let mut fixture = base.clone();
+        fixture.add_fixture_read_only_world_callback(callback.clone())?;
+        assert!(world_callbacks::load_for(&fixture)?.contains(&callback));
+        assert!(
+            world_callbacks::load_for(base)?
+                .iter()
+                .all(|row| row.key != callback.key)
+        );
         Ok(())
     }
 }
