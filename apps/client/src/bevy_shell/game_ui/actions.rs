@@ -40,6 +40,8 @@ mod cooldown_tests;
 mod dragdrop;
 mod editor;
 #[cfg(test)]
+mod icon_tests;
+#[cfg(test)]
 mod item_drag_tests;
 mod menu;
 #[cfg(test)]
