@@ -489,20 +489,11 @@ pub(super) fn project(
                     focus.set(entity, FocusCause::Navigated);
                 }
             }
-            let object = matches!(
-                owner.settings.preferences.bar_actions.0.get(&slot),
-                Some(BarAction::Use { .. } | BarAction::Equip { .. })
-            );
             let description = owner
                 .play
                 .as_ref()
                 .and_then(|play| play.link.spell_slot_tooltips().get(slot).cloned())
                 .unwrap_or_default();
-            let description = if object {
-                "Object appearance unavailable.".into()
-            } else {
-                description
-            };
             for mut text in &mut descriptions {
                 text.0 = format!("Slot {}\n{}", slot + 1, description);
             }
