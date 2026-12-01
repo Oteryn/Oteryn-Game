@@ -188,10 +188,12 @@ never `IN_PROGRESS` or a reply: no new commit or diff for 30 minutes from
 launch or the last change, or no step at all 15 minutes after launch, is a
 stall; report it to the coordinator and relaunch from the same packet. A
 read-only review task (`oteryn-review`) produces no commit while it traces
-callers, so it is not stalled for lack of one: it is retried only once its
-attempt is terminal without a result (failed, cancelled, or no reply after
-the review's own time limit), and the retry is the same authorized review
-of the same head, not a second review.
+callers, so it is not stalled for lack of one. A review that ends without
+a result is not simply resubmitted: first reconcile from the live task and
+the PR (`docs/agents/OWNER_FUNDED_AI_POLICY.md`, failed or ambiguous
+trigger). Resubmit only when the first request never started (no step, its
+environment never came up) or a replacement is separately authorized;
+otherwise it counts as that head's review.
 
 A task that died without a result (capacity error, timeout) is restarted from
 the same packet, not silently dropped. Track every delegated task until its
