@@ -101,6 +101,7 @@ pub(super) async fn exercise(
             firing_id: firing,
             global_margin_ms: 0,
             lua: None,
+            defeat_gate: None,
             calendar_window: Some(CalendarRaidScheduleCandidate {
                 window: window.window(),
                 interval_ms,

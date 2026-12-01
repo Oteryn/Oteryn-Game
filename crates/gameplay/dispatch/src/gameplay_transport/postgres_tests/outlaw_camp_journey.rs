@@ -535,6 +535,7 @@ async fn power_switches(
         x: origin.x + 1,
         ..origin
     };
+    let key = placement_key(origin, 1).ok_or("barrel placement")?;
     position_actor(owner, admitted, adjacent).await?;
     let map = owner.bundle_map().ok_or("native World")?;
     let actor = admitted.runtime_actor.ok_or("journey actor")?;
@@ -551,10 +552,14 @@ async fn power_switches(
         command(2000),
         ItemKey::MapBase {
             bundle_digest: map.overlay.base().digest(),
-            placement_key: placement_key(origin, 1).ok_or("barrel placement")?,
+            placement_key: key,
             reset_epoch: owner.reset_epoch,
         },
-        SourceItemOrigin::Door(origin),
+        SourceItemOrigin::Door {
+            tile: origin,
+            key,
+            revision: map.facts.doors().revision(key),
+        },
         adjacent,
     )
     .await;

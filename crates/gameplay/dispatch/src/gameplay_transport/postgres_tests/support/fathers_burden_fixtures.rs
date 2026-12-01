@@ -164,9 +164,9 @@ async fn claim_material(
     command: u64,
 ) -> TestResult {
     let (creature, body, material) = source;
-    use crate::gameplay_transport::connection::{FreshAdmissionAuthority, UseCommand};
+    use crate::gameplay_transport::connection::UseCommand;
     use crate::gameplay_transport::item_view::ItemKey;
-    use oteryn_protocol_oteryn::world_object::UseDisposition;
+    use oteryn_protocol_oteryn::world_object::{UseDisposition, UseIntent, UseTarget};
 
     let actor = admitted.runtime_actor.ok_or("hunter")?;
     let position = owner
@@ -192,6 +192,12 @@ async fn claim_material(
     .fetch_one(&h.pool)
     .await?;
     let corpse = ItemKey::Instance(corpse.try_into().map_err(|_| "corpse UUID")?);
+    let intent = UseIntent {
+        target: UseTarget::Item(std::num::NonZeroU64::MIN),
+        use_with: None,
+        use_with_map_item: None,
+        use_with_position: None,
+    };
     for (offset, expected) in [
         (1, UseDisposition::Committed),
         (1, UseDisposition::Committed),
@@ -206,6 +212,7 @@ async fn claim_material(
                     command_id: command + offset,
                 },
                 corpse,
+                &intent,
             )
             .await
             .map_err(|()| "corpse reward USE")?
