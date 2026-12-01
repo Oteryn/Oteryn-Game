@@ -62,7 +62,7 @@ impl Stack {
         Self::start_variant(Vec::new(), admitted_frames(), false, true, false, false)
     }
 
-    pub(super) fn start_training() -> Result<Self, Box<dyn std::error::Error>> {
+    pub(crate) fn start_training() -> Result<Self, Box<dyn std::error::Error>> {
         Self::start_variant(Vec::new(), admitted_frames(), false, false, true, false)
     }
 
@@ -215,7 +215,7 @@ impl Stack {
         Ok(())
     }
 
-    pub(super) fn requests(&self) -> Vec<String> {
+    pub(crate) fn requests(&self) -> Vec<String> {
         self.requests
             .lock()
             .map(|requests| requests.clone())

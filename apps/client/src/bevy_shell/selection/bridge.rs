@@ -1,5 +1,7 @@
 //! Bounded handoff from the existing blocking selector callback to the UI thread.
-use crate::character_selection::{CharacterRow, CharacterSelector, SelectionAction};
+use crate::character_selection::{
+    CharacterRow, CharacterSelector, SelectionAction, select_preselected_character,
+};
 use oteryn_foundation::CancellationToken;
 use std::sync::{
     Arc,
@@ -26,6 +28,7 @@ pub struct SelectionBridge {
     requests: Receiver<SelectionRequest>,
     pending: Option<SelectionRequest>,
     responses_paused: bool,
+    submit_preselection: bool,
     worlds: Vec<(String, String)>,
     closed: Arc<AtomicBool>,
     epoch: Arc<AtomicU64>,
@@ -100,6 +103,7 @@ impl SelectionBridge {
                 requests,
                 pending: None,
                 responses_paused: false,
+                submit_preselection: false,
                 worlds: Vec::new(),
                 closed,
                 epoch,
@@ -111,7 +115,19 @@ impl SelectionBridge {
     pub fn known_worlds(&self) -> &[(String, String)] {
         &self.worlds
     }
+    /// Resolve the sign-in's preselection before it can become an interactive picker.
+    pub fn submit_preselection_on_login(&mut self) {
+        self.submit_preselection = true;
+    }
+
     pub fn pending(&self) -> Option<&SelectionRequest> {
+        if self.submit_preselection {
+            return None;
+        }
+        self.current_request()
+    }
+
+    fn current_request(&self) -> Option<&SelectionRequest> {
         self.pending.as_ref().filter(|request| {
             !request.cancellation.is_cancelled()
                 && request.epoch == self.epoch.load(Ordering::Acquire)
@@ -140,6 +156,14 @@ impl SelectionBridge {
             }
             // An overlapping invocation is refused by dropping its reply sender.
         }
+        if self.submit_preselection
+            && !self.responses_paused
+            && let Some(request) = self.current_request()
+        {
+            let action = select_preselected_character(&request.rows, &request.preselect);
+            self.submit_preselection = false;
+            self.reply(action);
+        }
         before != self.pending().map(|r| r.id)
     }
     pub fn pause_responses(&mut self, paused: bool) {
@@ -156,6 +180,10 @@ impl SelectionBridge {
         if request.id != id || !allowed(request, &action) {
             return false;
         }
+        self.reply(action)
+    }
+
+    fn reply(&mut self, action: SelectionAction) -> bool {
         let Some(request) = self.pending.take() else {
             return false;
         };
@@ -181,6 +209,7 @@ impl SelectionBridge {
         self.worlds.clear();
     }
     pub fn cancel(&mut self) {
+        self.submit_preselection = false;
         if self.epoch.fetch_add(1, Ordering::AcqRel) == u64::MAX {
             self.closed.store(true, Ordering::Release);
         }

@@ -103,3 +103,82 @@ fn login_form_shows_server_queue_position_and_cancel_stops_admission() -> TestRe
         Ok(())
     })
 }
+
+#[test]
+fn bevy_selection_enters_explicit_character_without_confirmation() -> TestResult {
+    bevy_explicit_selection(false)
+}
+
+#[test]
+fn bevy_selection_refuses_unknown_explicit_character_before_ticket() -> TestResult {
+    bevy_explicit_selection(true)
+}
+
+fn bevy_explicit_selection(unknown: bool) -> TestResult {
+    test_thread(move || {
+        let stack = Stack::start_training()?;
+        let mut config = stack.config();
+        // The training fixture offers Ari and Bo in that order.
+        let second = "01890a5d-ac96-774b-bcce-b302099a8060";
+        let character = if unknown {
+            "01890a5d-ac96-774b-bcce-b302099a8000"
+        } else {
+            second
+        };
+        config.character_id = character.into();
+
+        let mut owner = HostOwner::new(None)?;
+        owner.request_login();
+        let assets = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        owner.start_saved_login(config, Some(assets.into_os_string()));
+        assert_eq!(owner.phase, Phase::Entering, "{}", owner.status);
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while owner.phase == Phase::Entering {
+            owner.selection.poll();
+            assert!(
+                owner.selection.pending().is_none(),
+                "explicit character unexpectedly opened the picker"
+            );
+            owner.poll([800, 600]);
+            if Instant::now() >= deadline {
+                return Err("explicit character entry did not complete".into());
+            }
+            std::thread::yield_now();
+        }
+        let requests = stack.requests();
+        let tickets = requests
+            .iter()
+            .filter(|request| request.starts_with("POST /api/v1/game-auth/tickets "))
+            .count();
+        if unknown {
+            assert_eq!(owner.phase, Phase::Offline);
+            assert_eq!(tickets, 0);
+            assert!(
+                owner.status.ends_with(
+                    "Set OTERYN_CHARACTER_ID to an available character on this account."
+                )
+            );
+            assert!(owner.play.is_none());
+            assert_eq!(
+                stack.admissions.load(std::sync::atomic::Ordering::SeqCst),
+                0
+            );
+        } else {
+            assert_eq!(owner.phase, Phase::Playing, "{}", owner.status);
+            let play = owner.play.as_ref().ok_or("missing admitted character")?;
+            assert_eq!(play.link.party_panel().own_character_name, "Bo");
+            assert_eq!(
+                owner.scope.character,
+                oteryn_platform_client::native_login::parse_uuid_v7(second)
+            );
+            assert_eq!(tickets, 1);
+            assert_eq!(
+                stack.admissions.load(std::sync::atomic::Ordering::SeqCst),
+                1
+            );
+        }
+        owner.close();
+        stack.finish();
+        Ok(())
+    })
+}

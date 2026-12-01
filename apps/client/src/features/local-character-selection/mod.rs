@@ -109,6 +109,13 @@ pub fn select(
     if cfg!(windows) || cancellation.is_cancelled() {
         return SelectionAction::Cancel;
     }
+    select_preselected_character(rows, preselect)
+}
+
+pub(crate) fn select_preselected_character(
+    rows: &[CharacterRow],
+    preselect: &str,
+) -> SelectionAction {
     if !preselect.is_empty()
         && rows
             .iter()
