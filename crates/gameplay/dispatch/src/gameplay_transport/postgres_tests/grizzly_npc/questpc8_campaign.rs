@@ -23,8 +23,13 @@ fn questpc8_hunting_campaign_part_3_third_hunts_and_promotion() -> TestResult {
 }
 
 #[test]
-fn questpc8_hunting_campaign_part_4_hydras_many_and_rewards() -> TestResult {
-    run(Part::Finale)
+fn questpc8_hunting_campaign_part_4a_hydra_progress() -> TestResult {
+    run(Part::HydraProgress)
+}
+
+#[test]
+fn questpc8_hunting_campaign_part_4b_hydras_many_and_rewards() -> TestResult {
+    run(Part::HydraCompletion)
 }
 
 fn run(part: Part) -> TestResult {

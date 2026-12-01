@@ -13,7 +13,8 @@ pub(in super::super) enum Part {
     FirstRound = 1,
     SecondRound,
     ThirdRound,
-    Finale,
+    HydraProgress,
+    HydraCompletion,
 }
 
 thread_local! {
@@ -115,7 +116,7 @@ pub(super) async fn exercise(
         Part::FirstRound => 0,
         Part::SecondRound => 1,
         Part::ThirdRound => 2,
-        Part::Finale => 3,
+        Part::HydraProgress | Part::HydraCompletion => 3,
     };
     for repetition in 0..=round.min(2) {
         let verify = repetition == round;
@@ -206,7 +207,9 @@ pub(super) async fn exercise(
             return Ok(());
         }
         // Replay the promotion to reach phase 7 and earn the Huntsman achievement.
-        Part::Finale => say(owner, admitted, npc, &mut command, &["hi", "promotion"]).await?,
+        Part::HydraProgress | Part::HydraCompletion => {
+            say(owner, admitted, npc, &mut command, &["hi", "promotion"]).await?;
+        }
     }
 
     // Level 130 is an external eligibility condition. Establish it with the
@@ -217,20 +220,51 @@ pub(super) async fn exercise(
         value(owner, authority, quest::QUEST_STORAGE_BASE + 32).await?,
         1
     );
+    const HYDRA_TOTAL: u32 = 650;
+    const HYDRA_CHECKPOINT: u32 = HYDRA_TOTAL / 2;
+    let hydra_kill_track = quest::KILL_COUNTER_BASE + 32;
+    if part == Part::HydraCompletion {
+        // Resume at the counters verified by HydraProgress. The promotion and
+        // task acceptance above still establish the live phase-7 hunt.
+        let checkpoint = i64::from(HYDRA_CHECKPOINT);
+        super::super::qengine_outfit_stories_fixtures::seed_quest_prerequisites(
+            h,
+            owner,
+            admitted,
+            &[
+                (quest::storage_track(hydra_kill_track), checkpoint),
+                (quest::campaign::COUNT.into(), checkpoint),
+            ],
+            206,
+        )
+        .await?;
+        owner
+            .refresh_quest_session(admitted.game_session_id, false)
+            .await;
+    }
     hunt_with_decay(
         owner,
         admitted,
         "oteryn:creature.hydra",
-        650,
+        if part == Part::HydraProgress {
+            HYDRA_CHECKPOINT
+        } else {
+            HYDRA_TOTAL - HYDRA_CHECKPOINT
+        },
         command,
         Some(h),
         HunterRefresh::OncePerHunt,
     )
     .await?;
-    assert_eq!(
-        value(owner, authority, quest::KILL_COUNTER_BASE + 32).await?,
-        650
-    );
+    if part == Part::HydraProgress {
+        let checkpoint = i64::from(HYDRA_CHECKPOINT);
+        assert_eq!(value(owner, authority, hydra_kill_track).await?, checkpoint);
+        let campaign_count: i64 = sqlx::query_scalar("SELECT value FROM game_character_quest_tracks WHERE character_id=encode($1,'hex')::uuid AND track_key=$2")
+            .bind(id(41).as_slice()).bind(quest::campaign::COUNT).fetch_one(&h.pool).await?;
+        assert_eq!(campaign_count, checkpoint);
+        return Ok(());
+    }
+    assert_eq!(value(owner, authority, hydra_kill_track).await?, 650);
     journal_count(owner, admitted, journal, "Hydras", 650).await?;
     eprintln!("HUNTING_CAMPAIGN hydras=650 journal_verified=true");
     let before_xp = experience(h).await?;
