@@ -3,9 +3,8 @@
 
 use super::*;
 use crate::gameplay_transport::actor_spell::ChannelSpellStates;
-use oteryn_gameplay_combat_rules::resolution::equipped_offence::{
-    EquippedOffence, FATAL_ROLL_MAX, leech_amount,
-};
+use oteryn_gameplay_combat_rules::resolution::equipped_offence::{EquippedOffence, leech_amount};
+pub(super) use oteryn_gameplay_dispatch_attack::equipped_offence::critical_swing;
 
 /// The attacker's installed offence; zero for an actor without spell state.
 pub(super) fn attacker_offence(
@@ -18,46 +17,6 @@ pub(super) fn attacker_offence(
         .get(runtime, actor, session)
         .map(crate::spell::cast::PlayerSpellState::equipped_offence)
         .unwrap_or_default()
-}
-
-/// `Combat::applyExtensions` (`combat.cpp:2724-2742`): a drawn swing meets the critical roll
-/// before the target's defence, armor or the PvP halving. The caller supplies the attack's
-/// shared tagged critical draw; target-specific damage draws remain independent. EQMOD2 then
-/// draws the tier/amplified fatal hit and adds its rounded 60% bonus. `None` when a required draw cannot be made (fail closed).
-pub(super) fn critical_swing(
-    offence: &EquippedOffence,
-    root: &GameplayDecisionRoot,
-    attacker: ExactActorRef,
-    lineage: CommandRef,
-    ordinal: u16,
-    damage: i64,
-    critical_roll: u64,
-) -> Option<i64> {
-    if damage <= 0 || (!offence.rolls_critical() && offence.weapon_tier == 0) {
-        return Some(damage);
-    }
-    let damage = u32::try_from(damage).ok()?;
-    let damage = if offence.rolls_critical() {
-        offence.critical(damage, critical_roll)
-    } else {
-        damage
-    };
-    let damage = if offence.weapon_tier > 0 {
-        let roll = swing_draw(
-            root,
-            attacker,
-            lineage,
-            ordinal,
-            b"fatal-hit",
-            "attack.fatal-hit",
-            0,
-            FATAL_ROLL_MAX,
-        )?;
-        offence.fatal(damage, u64::try_from(roll).ok()?)
-    } else {
-        damage
-    };
-    Some(i64::from(damage))
 }
 
 /// Only an applied owner receipt permits leech. The admitted attack supplies
@@ -91,7 +50,6 @@ pub(super) fn leech_hit(
     }
 }
 
-/// Reuse target admission for each occupied flank tile; no generic radius or chain.
 pub(super) fn cleave_targets(
     entry: &ActorAttack,
     selected: &drain::SelectedSwing,
@@ -104,57 +62,13 @@ pub(super) fn cleave_targets(
     {
         return Vec::new();
     }
-    let Ok(from) = runtime.read_actor_position(entry.actor) else {
-        return Vec::new();
-    };
-    let Ok(to) = runtime.read_actor_position(selected.target) else {
-        return Vec::new();
-    };
-    let (from, to) = (from.position(), to.position());
-    let Some(tiles) = oteryn_gameplay_combat_rules::resolution::equipped_offence::cleave_tiles(
-        (from.x, from.y),
-        (to.x, to.y),
-    ) else {
-        return Vec::new();
-    };
-    let visible = runtime.visible_entities();
-    let mut targets = Vec::new();
-    for tile in tiles {
-        for row in visible.creatures.iter().chain(if entry.modes.secure {
-            [].iter()
-        } else {
-            visible.players.iter()
-        }) {
-            if row.actor == entry.actor || row.actor == selected.target {
-                continue;
-            }
-            let Ok(position) = runtime.read_actor_position(row.actor) else {
-                continue;
-            };
-            let at = position.position();
-            if at.floor != to.floor || (at.x, at.y) != tile {
-                continue;
-            }
-            let Some(facts) =
-                target_facts(runtime, room, entry.actor, entry.session, row.actor, now)
-            else {
-                continue;
-            };
-            if facts.present_and_visible
-                && facts.attackable_kind
-                && facts.alive
-                && facts.same_floor
-                && facts.distance <= 1
-                && !facts.attacker_in_protection_zone
-                && !facts.target_in_protection_zone
-                && !facts.attacker_reentry_protected
-                && !facts.target_reentry_protected
-            {
-                targets.push(row.actor);
-            }
-        }
-    }
-    targets
+    oteryn_gameplay_dispatch_attack::equipped_offence::cleave_targets(
+        (entry.actor, entry.session, selected.target),
+        entry.modes.secure,
+        runtime,
+        room,
+        now,
+    )
 }
 
 #[cfg(test)]

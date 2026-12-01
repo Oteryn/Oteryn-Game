@@ -21,7 +21,7 @@ use sqlx::{Postgres, Transaction};
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-pub(super) const POISON_ARROW_CONDITION: &str = "oteryn:weapon.poison_arrow";
+use oteryn_gameplay_dispatch_attack::ranged::POISON_ARROW_CONDITION;
 
 pub(super) fn is_poison_arrow(
     provenance: &oteryn_gameplay_foundation::foundation::condition::ConditionProvenance<String>,
