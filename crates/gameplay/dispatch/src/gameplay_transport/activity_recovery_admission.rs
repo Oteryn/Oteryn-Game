@@ -197,6 +197,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     },
                     &mut wrote,
                     None,
+                    None,
                 )
                 .await?;
             self.activity_runtimes

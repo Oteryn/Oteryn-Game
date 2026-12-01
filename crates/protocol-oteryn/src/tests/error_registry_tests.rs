@@ -125,6 +125,11 @@ fn error_codes_match_the_registry() {
         ),
         (E::ReconnectProofInvalid, "RECONNECT_PROOF_INVALID"),
         (E::ReconnectPreparedExpired, "RECONNECT_PREPARED_EXPIRED"),
+        (E::ReconnectHealthyBindingPresent, "RECONNECT_HEALTHY_BINDING_PRESENT"),
+        (E::ReconnectNotEligible, "RECONNECT_NOT_ELIGIBLE"),
+        (E::ReconnectPreparedStale, "RECONNECT_PREPARED_STALE"),
+        (E::ReconnectReconciliationUnavailable, "RECONNECT_RECONCILIATION_UNAVAILABLE"),
+        (E::ReconnectGraceExpired, "RECONNECT_GRACE_EXPIRED"),
     ]
     .into_iter()
     .map(|(error, name)| {
@@ -192,7 +197,7 @@ fn admission_refusal_classes_match_the_registry() {
         );
         admission.push(code);
     }
-    assert_eq!(admission, (1100..=1120).collect::<Vec<_>>());
+    assert_eq!(admission, (1100..=1125).collect::<Vec<_>>());
     assert_eq!(
         ADMISSION_REFUSAL_ROWS
             .map(|(error, _, _)| error.code())
@@ -228,12 +233,17 @@ fn admission_refusal_class_table() {
         (1118, T, ClientUpdateRequired),
         (1119, S, AuthenticationRequired),
         (1120, T, TemporarilyUnavailable),
+        (1121, T, CharacterAlreadyActive),
+        (1122, T, SessionUnavailable),
+        (1123, T, SessionUnavailable),
+        (1124, R, TemporarilyUnavailable),
+        (1125, T, SessionUnavailable),
     ];
     for (code, progression, class) in rows {
         assert_eq!(admission_refusal_class(code), Some((progression, class)));
     }
     // Unassigned in range: generic, no retry. Outside the range: not an admission refusal.
-    for code in [1121, 1150, 1199] {
+    for code in [1126, 1150, 1199] {
         assert_eq!(
             admission_refusal_class(code),
             Some((T, TemporarilyUnavailable))

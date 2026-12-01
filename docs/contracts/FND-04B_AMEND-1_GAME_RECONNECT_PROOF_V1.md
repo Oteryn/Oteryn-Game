@@ -193,8 +193,15 @@ For Game-side qualification, each participating node reads a 32-byte Ed25519
 seed from the file named by `OTERYN_GAME_RECONNECT_SIGNING_KEY_FILE`.
 The key ID is base64url without padding of the SHA-256 digest of its public key.
 A node without a key omits proof delivery. Replacing the configured key revokes
-proofs signed by the former key. The proof lifetime is 24 hours. The durable
-session keeps its SHA-256 proof digest, expiry, ChannelId, and proof generation.
+proofs signed by the former key. On a running node, replace the key under an
+exclusive file lock on the configured file's parent directory (for example,
+`flock --exclusive -- "$key_directory" mv -T -- "$new_key" "$key_file"` on Linux).
+Use a stable directory on a filesystem that supports shared and exclusive file
+locks. Game holds the corresponding shared lock from the final key-generation
+check through the controller transaction. A node that cannot acquire that
+lock or re-read the signing generation refuses the switch. The proof lifetime is
+24 hours. The durable session keeps its SHA-256 proof digest, expiry, ChannelId,
+and proof generation.
 
 Logout, kick, death, and shutdown leave the stored proof to expire. The terminal
 session fence blocks reuse after logout or kick. Death retains the proof on an
@@ -204,6 +211,11 @@ The winning TLS connection can repeat the exact successor echo and receive the
 original acceptance during the bounded reconciliation window. The server checks
 the controller fence again before replaying acceptance. The registered public
 refusals are `RECONNECT_PROOF_INVALID` (1119, authentication required),
-`RECONNECT_PREPARED_EXPIRED` (1120, temporarily unavailable), and
+`RECONNECT_PREPARED_EXPIRED` (1120, temporarily unavailable),
+`RECONNECT_HEALTHY_BINDING_PRESENT` (1121, character already active),
+`RECONNECT_NOT_ELIGIBLE` (1122, session unavailable),
+`RECONNECT_PREPARED_STALE` (1123, session unavailable),
+`RECONNECT_RECONCILIATION_UNAVAILABLE` (1124, temporarily unavailable),
+`RECONNECT_GRACE_EXPIRED` (1125, session unavailable), and
 `RECONNECT_CAPABILITY_REQUIRED` (1117, client update required). Reauthenticated
 recovery retains `RECOVERY_CAPABILITY_REQUIRED` (1118).

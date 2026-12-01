@@ -40,6 +40,10 @@ impl ConnectionIdentifiers for Identifiers {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Case {
     Issue,
+    Unauthenticated,
+    Healthy,
+    GraceExpired,
+    PreparedStale,
     Reconnect,
     Replay,
     Expiry,
@@ -47,11 +51,13 @@ enum Case {
     OtherChannel,
     RecoveryDenied,
     KeyRotated,
+    KeyRotatedWhileDeciding,
     PreparedShutdown,
     PreparedExpiry,
     OptionalIssuance,
     CommitRetry,
     Competing,
+    ActiveCompeting,
     Capability,
     Rotate,
     Logout,
@@ -63,6 +69,26 @@ enum Case {
 #[test]
 fn fresh_acceptance_issues_fast_reconnect_material_postgres() -> TestResult {
     scenario(Case::Issue)
+}
+
+#[test]
+fn fast_reconnect_invalid_signature_is_independent_of_session_state_postgres() -> TestResult {
+    scenario(Case::Unauthenticated)
+}
+
+#[test]
+fn fast_reconnect_authenticated_healthy_incumbent_reports_conflict_postgres() -> TestResult {
+    scenario(Case::Healthy)
+}
+
+#[test]
+fn fast_reconnect_authenticated_elapsed_grace_reports_expiry_postgres() -> TestResult {
+    scenario(Case::GraceExpired)
+}
+
+#[test]
+fn fast_reconnect_authenticated_superseded_prepare_reports_stale_postgres() -> TestResult {
+    scenario(Case::PreparedStale)
 }
 
 #[test]
@@ -101,6 +127,11 @@ fn fast_reconnect_key_rotation_between_prepare_and_commit_postgres() -> TestResu
 }
 
 #[test]
+fn fast_reconnect_key_rotation_inside_commit_fences_controller_postgres() -> TestResult {
+    scenario(Case::KeyRotatedWhileDeciding)
+}
+
+#[test]
 fn fast_reconnect_shutdown_drains_while_candidate_waits_postgres() -> TestResult {
     scenario(Case::PreparedShutdown)
 }
@@ -128,6 +159,11 @@ fn fast_reconnect_rejects_inactive_successor_on_competing_stream_postgres() -> T
 #[test]
 fn fast_and_platform_resume_report_distinct_capability_refusals_postgres() -> TestResult {
     scenario(Case::Capability)
+}
+
+#[test]
+fn fast_reconnect_active_proof_contender_preserves_winning_fence_postgres() -> TestResult {
+    scenario(Case::ActiveCompeting)
 }
 
 #[test]
@@ -160,6 +196,9 @@ struct SigningFixture(std::path::PathBuf);
 impl Drop for SigningFixture {
     fn drop(&mut self) {
         let _ = std::fs::remove_file(&self.0);
+        if let Some(directory) = self.0.parent() {
+            let _ = std::fs::remove_dir(directory);
+        }
     }
 }
 
@@ -168,13 +207,22 @@ impl SigningFixture {
         let stamp = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)?
             .as_nanos();
-        let path = std::env::temp_dir().join(format!(
+        let directory = std::env::temp_dir().join(format!(
             "oteryn-reconnect-test-{}-{stamp}",
             std::process::id()
         ));
-        std::fs::write(&path, [79; 32])?;
-        Ok(Self(path))
+        std::fs::create_dir(&directory)?;
+        let fixture = Self(directory.join("signing-key"));
+        std::fs::write(&fixture.0, [79; 32])?;
+        Ok(fixture)
     }
+}
+
+fn rotate_fixture_key(path: &std::path::Path) -> std::io::Result<()> {
+    let directory = path.parent().ok_or(std::io::ErrorKind::InvalidInput)?;
+    let lock = std::fs::File::open(directory)?;
+    lock.lock()?;
+    std::fs::write(path, [80; 32])
 }
 
 fn scenario(case: Case) -> TestResult {
@@ -183,7 +231,7 @@ fn scenario(case: Case) -> TestResult {
     }
     run(async move |admin| {
         let harness =
-            Harness::create_with_admission_seed(admin, "spine_reconnect_issue", true, false)
+            Harness::create_with_admission_seed(admin, "spine_reconnect_issue", case != Case::Death, false)
                 .await?;
         let result: TestResult = async {
             let evidence = RecoverySource::start(&harness).await?;
@@ -195,6 +243,13 @@ fn scenario(case: Case) -> TestResult {
             let seal = harness.recovery.seal_current().map_err(debug)?;
             let authority = harness.root.open_character_authority(&seal).await.map_err(debug)?;
             let dependencies = Dependencies::new()?;
+            // Use the real death policy for this case. The shared synthetic progression
+            // seed has a different policy revision.
+            let death_content = (case == Case::Death).then(|| {
+                super::death_ml_loss_composed_fixtures::production_generation_with_pin(
+                    dependencies.admitted.world_id, "content-1",
+                )
+            }).transpose()?;
             let mut owner = dependencies.owner(&harness, &authority);
             owner.evidence = &evidence.evidence;
             let signing_file = SigningFixture::new()?;
@@ -215,7 +270,7 @@ fn scenario(case: Case) -> TestResult {
                 supported_capabilities: supported,
             }).map_err(debug)?;
             let (mut server, mut client) = tokio::io::duplex(1 << 20);
-            let admitted = admit_frame(&mut server, &bootstrap, &owner, &Identifiers(FRESH_TRANSPORT))
+            let mut admitted = admit_frame(&mut server, &bootstrap, &owner, &Identifiers(FRESH_TRANSPORT))
                 .await
                 .map_err(debug)?;
             let bytes = read_frame(&mut client).await?;
@@ -235,18 +290,50 @@ fn scenario(case: Case) -> TestResult {
             if case == Case::Issue {
                 return Ok(());
             }
-            if !matches!(case, Case::Logout | Case::Kick | Case::Death) {
+            if !matches!(case, Case::Logout | Case::Kick | Case::Death | Case::Unauthenticated | Case::Healthy) {
                 record_loss(&owner, admitted).await;
             }
             match case {
+                Case::Unauthenticated => {
+                    let mut invalid = material.to_vec();
+                    let last = invalid.last_mut().ok_or("fixture proof")?;
+                    *last = if *last == b'A' { b'B' } else { b'A' };
+                    expect_refusal_code(&owner, admitted, &invalid, 92, 1119).await?;
+                    expect_refusal_code(&owner, AdmittedSession {
+                        game_session_id: GameSessionId::decode(&id(97)).map_err(debug)?,
+                        ..admitted
+                    }, &invalid, 93, 1119).await?;
+                    record_loss(&owner, admitted).await;
+                    expect_refusal_code(&owner, admitted, &invalid, 94, 1119).await?;
+                }
+                Case::Healthy => {
+                    expect_refusal_code(&owner, admitted, material, 92, 1121).await?;
+                    assert!(owner.reconnect_controller_current(admitted).await);
+                }
+                Case::GraceExpired => {
+                    sqlx::query("UPDATE game_durability_reconnect_sessions
+                        SET original_grace_deadline = floor(extract(epoch FROM clock_timestamp()))::bigint - 1
+                        WHERE game_session_id = encode($1,'hex')::uuid")
+                        .bind(admitted.game_session_id.as_bytes().as_slice())
+                        .execute(&harness.pool).await?;
+                    expect_refusal_code(&owner, admitted, material, 92, 1125).await?;
+                }
                 Case::Logout => {
                     let _ = owner.logout(admitted).await;
                     assert_eq!(assert_stored_hash(&harness, admitted, material).await?, expiry);
                     refused_in_state(&harness, &owner, admitted, material, 92, GameSessionState::Terminal).await?;
+                    expect_refusal_code(&owner, admitted, material, 93, 1122).await?;
                 }
                 Case::Kick => {
                     let signing = super::staff_fixtures::Signing::new()?;
                     harness.seed_pvp_target().await?;
+                    let now = crate::gameplay_transport::unix_seconds().ok_or("admission clock")?;
+                    let mut trust = super::fresh_fixture::fresh::Source::new(now)?;
+                    trust.rows.retain(|row| matches!(row.key, AdmissionAuthorityGuardKeyV1::SigningTrust { .. }));
+                    let publication = AdmissionAuthorityPublicationV1::prepare(&trust, now).map_err(debug)?;
+                    let guards = crate::durability::admission_authority_guards::AdmissionGuardStore::from_root(harness.root.clone());
+                    assert_eq!(guards.publish(&publication).await.map_err(debug)?,
+                        crate::durability::admission_authority_guards::GuardPublicationDisposition::Applied);
                     super::appearance_change_postgres_fixtures::observer_visibility_tests::admit(&harness).await?;
                     signing.bootstrap(&harness).await?;
                     let issuer = super::FreshAdmissionStore::from_root(harness.root.clone())
@@ -263,8 +350,16 @@ fn scenario(case: Case) -> TestResult {
                         crate::gameplay_transport::connection::GraceExpiryResult::Released);
                     assert_eq!(assert_stored_hash(&harness, admitted, material).await?, expiry);
                     refused_in_state(&harness, &owner, admitted, material, 92, GameSessionState::Terminal).await?;
+                    expect_refusal_code(&owner, admitted, material, 93, 1122).await?;
+                    eprintln!("PG_EXECUTED spine_reconnect_kick_terminal");
                 }
                 Case::Death => {
+                    // This entry uses the synthetic equipment fixture. Install the
+                    // production progression policy after its fresh positioning.
+                    let (controller, _) = death_content.as_ref().ok_or("death fixture content")?;
+                    owner.active_generation = Some(controller.active().ok_or("death fixture active generation")?);
+                    owner.admit_progression_session(&mut admitted).await;
+                    assert!(owner.progression_binding(admitted.game_session_id).is_some());
                     let actor = admitted.runtime_actor.ok_or("admitted actor")?;
                     let session = admitted.game_session_id;
                     let death = {
@@ -286,7 +381,7 @@ fn scenario(case: Case) -> TestResult {
                         ).bind(id(41).as_slice()).bind(death.occurrence.as_bytes().as_slice()).fetch_one(&harness.pool).await
                     };
                     let revision = durable_death.await?;
-                    let _ = owner.respawn_after_death(actor, session, death).await;
+                    assert!(owner.respawn_after_death(actor, session, death).await.is_some());
                     record_loss(&owner, admitted).await;
                     reconnect_and_logout(&owner, admitted, material, false).await?;
                     let after: String = sqlx::query_scalar(
@@ -294,6 +389,7 @@ fn scenario(case: Case) -> TestResult {
                          WHERE character_id=encode($1,'hex')::uuid AND death_occurrence_id=encode($2,'hex')::uuid"
                     ).bind(id(41).as_slice()).bind(death.occurrence.as_bytes().as_slice()).fetch_one(&harness.pool).await?;
                     assert_eq!(after, revision);
+                    eprintln!("PG_EXECUTED spine_reconnect_death_reconnected");
                 }
                 Case::Shutdown => {
                     let flush = crate::gameplay_transport::last_position::LastPositionFlush::default();
@@ -323,8 +419,13 @@ fn scenario(case: Case) -> TestResult {
                     assert_eq!(super::FreshAdmissionStore::from_root(harness.root.clone())
                         .current_session(admitted.game_session_id).await?, current);
                 }
-                Case::KeyRotated | Case::PreparedShutdown | Case::PreparedExpiry | Case::Competing => {
+                Case::KeyRotated | Case::KeyRotatedWhileDeciding | Case::PreparedShutdown | Case::PreparedExpiry | Case::Competing | Case::PreparedStale => {
                     prepared_case(&harness, &owner, admitted, material, &signing_file, case).await?;
+                }
+                Case::ActiveCompeting => {
+                    let (resumed, active_successor) = reconnect(&owner, admitted, material, 90).await?;
+                    record_loss(&owner, resumed).await;
+                    prepared_case(&harness, &owner, resumed, &active_successor, &signing_file, case).await?;
                 }
                 Case::CommitRetry => {
                     reconnect_and_logout(&owner, admitted, material, true).await?;
@@ -341,7 +442,7 @@ fn scenario(case: Case) -> TestResult {
                 }
                 Case::RecoveryDenied => {
                     evidence.deny_recovery.store(true, std::sync::atomic::Ordering::SeqCst);
-                    refused(&harness, &owner, admitted, material, 92).await?;
+                    expect_refusal_code(&owner, admitted, material, 92, 1122).await?;
                     evidence.deny_recovery.store(false, std::sync::atomic::Ordering::SeqCst);
                     reconnect(&owner, admitted, material, 93).await?;
                 }
@@ -557,14 +658,32 @@ async fn prepared_case(
 ) -> TestResult {
     let first = resume_frame(admitted, proof)?;
     let (mut server, mut client) = tokio::io::duplex(1 << 20);
-    let serve = async move { admit_frame(&mut server, &first, owner, &Identifiers(92)).await };
+    let rotated = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let serve = async {
+        let serve = async move {
+            admit_frame(&mut server, &first, owner, &Identifiers(92)).await
+        };
+        if case == Case::KeyRotatedWhileDeciding {
+            let path = signing_file.0.clone();
+            let rotated = rotated.clone();
+            let rotate = std::sync::Arc::new(move || {
+                let result = rotate_fixture_key(&path).is_ok();
+                rotated.store(result, std::sync::atomic::Ordering::Relaxed);
+                result
+            });
+            crate::gameplay_transport::resume::COMMIT_CAPABILITY_TEST_HOOK.scope(rotate, serve).await
+        } else {
+            serve.await
+        }
+    };
     let exchange = async {
         let bytes = read_frame(&mut client).await?;
         let frame = decode_wire_envelope(&bytes).map_err(debug)?;
         assert_eq!(frame.message_type(), MessageType::ServerResumePrepared);
         let prepared = decode_resume_prepared(frame.payload()).map_err(debug)?;
         match case {
-            Case::KeyRotated => std::fs::write(&signing_file.0, [80; 32])?,
+            Case::KeyRotated => rotate_fixture_key(&signing_file.0)?,
+            Case::KeyRotatedWhileDeciding => {}
             Case::PreparedShutdown => {
                 tokio::time::timeout(Duration::from_secs(1), owner.states.input_gate.quiesce())
                     .await?;
@@ -577,6 +696,16 @@ async fn prepared_case(
             Case::Competing => {
                 refused(harness, owner, admitted, prepared.reconnect_material, 93).await?;
             }
+            Case::ActiveCompeting => {
+                // The predecessor is still the active proof until COMMIT.
+                refused(harness, owner, admitted, proof, 93).await?;
+            }
+            Case::PreparedStale => {
+                sqlx::query("UPDATE game_durability_reconnect_sessions SET prepared_attempt_ref = NULL
+                    WHERE game_session_id = encode($1,'hex')::uuid")
+                    .bind(admitted.game_session_id.as_bytes().as_slice())
+                    .execute(&harness.pool).await?;
+            }
             _ => return Err("unexpected prepared test mode".into()),
         }
         write_frame(
@@ -584,8 +713,10 @@ async fn prepared_case(
             &resume_frame(admitted, prepared.reconnect_material)?,
         )
         .await?;
-        if case == Case::KeyRotated {
+        if matches!(case, Case::KeyRotated | Case::KeyRotatedWhileDeciding) {
             assert_eq!(read_refusal(&mut client).await?, 1119);
+        } else if case == Case::PreparedStale {
+            assert_eq!(read_refusal(&mut client).await?, 1123);
         }
         Ok(())
     };
@@ -594,7 +725,10 @@ async fn prepared_case(
     })
     .await?;
     exchange?;
-    if case == Case::Competing {
+    if case == Case::KeyRotatedWhileDeciding {
+        assert!(rotated.load(std::sync::atomic::Ordering::Relaxed), "rotation reached inside COMMIT");
+    }
+    if matches!(case, Case::Competing | Case::ActiveCompeting) {
         let resumed = outcome.map_err(debug)?;
         assert_eq!(
             resumed.continuity.connection_generation,
@@ -665,15 +799,19 @@ async fn reconnect_and_logout(
         assert_eq!(fields.next_command_id, admitted.continuity.next_command_id);
         assert!(fields.current_server_sequence >= admitted.continuity.server_sequence);
         if repeat_commit {
-            loop {
-                let next = read_frame(&mut client).await?;
-                let envelope = decode_wire_envelope(&next).map_err(debug)?;
-                assert_ne!(envelope.message_type(), MessageType::ProtocolError);
-                if envelope.message_type() == MessageType::ServerResumeAccepted {
-                    assert!(next == acceptance);
-                    break;
-                }
-            }
+            read_repeated_acceptance(&mut client, &acceptance).await?;
+            let other_session = oteryn_protocol_oteryn::encode_client_command_for_session(
+                fields.connection_generation,
+                &oteryn_protocol_oteryn::ClientCommandValue {
+                    command_id: fields.next_command_id,
+                    command_type: oteryn_protocol_oteryn::logout::COMMAND_TYPE_LOGOUT_INTENT,
+                    payload: &[],
+                },
+                &id(97),
+            ).map_err(debug)?;
+            write_frame(&mut client, &other_session).await?;
+            write_frame(&mut client, &commit).await?;
+            read_repeated_acceptance(&mut client, &acceptance).await?;
         }
         let logout = oteryn_protocol_oteryn::encode_client_command_for_session(
             fields.connection_generation,
@@ -706,4 +844,19 @@ async fn reconnect_and_logout(
         tokio::time::timeout(Duration::from_secs(20), async { tokio::join!(serve, peer) }).await?;
     server?;
     peer
+}
+
+async fn read_repeated_acceptance(
+    client: &mut tokio::io::DuplexStream,
+    acceptance: &[u8],
+) -> TestResult {
+    loop {
+        let next = read_frame(client).await?;
+        let envelope = decode_wire_envelope(&next).map_err(debug)?;
+        assert_ne!(envelope.message_type(), MessageType::ProtocolError);
+        if envelope.message_type() == MessageType::ServerResumeAccepted {
+            assert!(next == acceptance);
+            return Ok(());
+        }
+    }
 }

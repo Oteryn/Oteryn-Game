@@ -57,6 +57,53 @@ impl FreshAdmissionStore {
         })).await
     }
 
+    /// Match a signature-verified bearer against its durable current binding before
+    /// disclosing state-specific diagnostics. Terminal rows retain their proof.
+    pub async fn match_reconnect_proof(
+        &self,
+        session: GameSessionId,
+        character: CharacterId,
+        route: (WorldId, ChannelId),
+        generation: ConnectionGeneration,
+        proof: ReconnectProofDigestV1,
+    ) -> Result<Option<(GameSessionState, Option<i64>, i64)>> {
+        let backend = self.guards.backend.clone();
+        let issued = backend.try_issue_root()?;
+        backend.run_pass(issued, move |holder, deadline| Box::pin(async move {
+            let mut tx = super::super::admission_journal::begin_pass_transaction(holder, deadline).await?;
+            let row: Option<(i16, Option<i64>, i64)> = sqlx::query_as(
+                "SELECT session_state, original_grace_deadline,
+                        floor(extract(epoch FROM statement_timestamp()))::bigint
+                 FROM game_durability_reconnect_sessions
+                 WHERE game_session_id=encode($1,'hex')::uuid
+                   AND character_id=encode($2,'hex')::uuid AND world_id=encode($3,'hex')::uuid
+                   AND reconnect_proof_channel_id=encode($4,'hex')::uuid
+                   AND (runtime_scope_kind<>1 OR runtime_scope_channel_id=encode($4,'hex')::uuid)
+                   AND current_generation=$5::text::numeric AND reconnect_proof_generation=current_generation
+                   AND reconnect_proof_hash=$6 AND reconnect_proof_expires_at=$7
+                   AND reconnect_proof_expires_at>floor(extract(epoch FROM statement_timestamp()))::bigint",
+            )
+            .bind(session.as_bytes().as_slice())
+            .bind(character.as_bytes().as_slice())
+            .bind(route.0.as_bytes().as_slice())
+            .bind(route.1.as_bytes().as_slice())
+            .bind(generation.get().to_string())
+            .bind(proof.digest.as_slice())
+            .bind(proof.expires_at)
+            .fetch_optional(&mut *tx).await?;
+            super::super::admission_journal::commit_pass_read(tx, deadline).await?;
+            row.map(|(state, grace, now)| {
+                let state = match state {
+                    1 => GameSessionState::Reconnectable,
+                    2 => GameSessionState::Active,
+                    3 => GameSessionState::Terminal,
+                    _ => return Err(DurabilityError::InvalidStoredState),
+                };
+                Ok((state, grace, now))
+            }).transpose()
+        })).await
+    }
+
     /// Publish one proof for the exact controller accepted by the authoritative owner.
     /// A duplicate call never overwrites an already-published generation.
     pub async fn issue_reconnect_proof(
@@ -120,13 +167,19 @@ pub struct FastReconnectAuthorityV1 {
     pub accepted_deadline: i64,
 }
 
+pub enum FastReconnectRefusalV1 {
+    ProofNoLongerCurrent,
+    SecurityDenied,
+    SecurityUnavailable,
+}
+
 impl FreshAdmissionStore {
     pub async fn observe_reconnect_proof(
         &self,
         custody: &NodeIncarnationProof,
         owner: ReconnectProofOwnerV1,
         proof: ReconnectProofDigestV1,
-    ) -> Result<Option<(FastReconnectAuthorityV1, i64)>> {
+    ) -> Result<std::result::Result<(FastReconnectAuthorityV1, i64), FastReconnectRefusalV1>> {
         let backend = self.guards.backend.clone();
         let issued = backend.try_issue_root()?;
         let custody = custody.clone();
@@ -186,6 +239,7 @@ impl FreshAdmissionStore {
         };
         Ok(observe_locked(tx, custody, &owner, proof, now)
             .await?
+            .ok()
             .filter(|evidence| {
                 evidence.security_generation == binding.compatibility.account_security_generation()
                     && &evidence.account_security
@@ -202,9 +256,9 @@ async fn observe_locked(
     owner: &ReconnectProofOwnerV1,
     proof: ReconnectProofDigestV1,
     now: i64,
-) -> Result<Option<FastReconnectAuthorityV1>> {
+) -> Result<std::result::Result<FastReconnectAuthorityV1, FastReconnectRefusalV1>> {
     if proof.expires_at <= now {
-        return Ok(None);
+        return Ok(Err(FastReconnectRefusalV1::ProofNoLongerCurrent));
     }
     let generation: Option<String> = sqlx::query_scalar(
         "SELECT admission_security_generation::text FROM game_durability_reconnect_sessions s
@@ -232,7 +286,7 @@ async fn observe_locked(
     .fetch_optional(&mut **tx)
     .await?;
     let Some(generation) = generation else {
-        return Ok(None);
+        return Ok(Err(FastReconnectRefusalV1::ProofNoLongerCurrent));
     };
     let security_generation: u64 = generation
         .parse()
@@ -243,12 +297,11 @@ async fn observe_locked(
         &owner.account,
     )
     .await?;
-    Ok(account_evidence(
-        security,
-        security_generation,
-        now,
-        proof.expires_at,
-    ))
+    if !security.allowed || security.minimum_generation > security_generation {
+        return Ok(Err(FastReconnectRefusalV1::SecurityDenied));
+    }
+    Ok(account_evidence(security, security_generation, now, proof.expires_at)
+        .ok_or(FastReconnectRefusalV1::SecurityUnavailable))
 }
 
 fn account_evidence(
@@ -258,10 +311,7 @@ fn account_evidence(
     expires_at: i64,
 ) -> Option<FastReconnectAuthorityV1> {
     let provenance = security.provenance;
-    if !security.allowed
-        || security.minimum_generation > security_generation
-        || now < provenance.source_observed_at
-    {
+    if now < provenance.source_observed_at {
         return None;
     }
     let uncertainty = i64::try_from(provenance.clock_uncertainty_seconds).ok()?;

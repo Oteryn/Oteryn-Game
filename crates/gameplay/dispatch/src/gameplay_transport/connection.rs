@@ -916,14 +916,19 @@ where
             };
             let game_proof = super::game_reconnect_key::is_game_proof(resume.reconnect_material);
             let (resumed, fast_proof) = if game_proof {
+                let mut progress = fast_reconnect_exchange::Progress::default();
                 join_stage(
                     Some(deadline),
                     Box::pin(fast_reconnect_exchange::resume(
-                        stream, authority, attempt, deadline,
+                        stream,
+                        authority,
+                        attempt,
+                        deadline,
+                        &mut progress,
                     )),
                 )
                 .await
-                .unwrap_or((Err(AdmissionRefusal::Unavailable), None))
+                .unwrap_or_else(|| (Err(progress.timed_out()), None))
             } else {
                 (
                     join_stage(Some(deadline), Box::pin(authority.resume(attempt)))
@@ -948,12 +953,16 @@ where
                         _ => None,
                     };
                     if let Some(code) = code {
-                        let _ = tokio::time::timeout_at(
-                            deadline
-                                .min(tokio::time::Instant::now() + ADMISSION_REFUSAL_WRITE_BOUND),
-                            send_error(stream, code, 0),
-                        )
-                        .await;
+                        let refusal_deadline =
+                            tokio::time::Instant::now() + ADMISSION_REFUSAL_WRITE_BOUND;
+                        let refusal_deadline = if game_proof {
+                            refusal_deadline
+                        } else {
+                            deadline.min(refusal_deadline)
+                        };
+                        let _ =
+                            tokio::time::timeout_at(refusal_deadline, send_error(stream, code, 0))
+                                .await;
                         return Err(ConnectionEnd::AdmissionRefused(refusal));
                     }
                     report_admission_refusal(refusal);

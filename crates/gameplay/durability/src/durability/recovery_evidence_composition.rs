@@ -319,7 +319,7 @@ async fn resolve_recovery_account(
         &NativeSourceSubject::account_security(account_id.to_owned())?,
         &Request::Account {
             recovery: true,
-            account_id: account_id,
+            account_id,
             purpose: "platform_security",
             scope: RECOVERY,
         },

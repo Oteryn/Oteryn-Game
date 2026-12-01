@@ -53,6 +53,12 @@ pub(super) struct ProofSession {
     pub generation: ConnectionGeneration,
 }
 
+pub(super) struct VerifiedGameProof {
+    pub(super) key: std::sync::Arc<GameReconnectKey>,
+    pub(super) session: ProofSession,
+    pub(super) expires_at: i64,
+}
+
 pub(super) struct IssuedProof {
     pub bytes: Vec<u8>,
     pub expires_at: i64,
@@ -103,6 +109,27 @@ impl GameReconnectKey {
             .is_ok_and(|key| key.key_id == self.key_id)
     }
 
+    /// Keep key rotation excluded through the deciding database transaction.
+    pub(super) fn lock_current(&self) -> std::io::Result<Box<dyn Send>> {
+        let lock = self
+            .path
+            .as_ref()
+            .map(|path| {
+                let directory = path
+                    .parent()
+                    .filter(|parent| !parent.as_os_str().is_empty())
+                    .unwrap_or_else(|| std::path::Path::new("."));
+                let lock = std::fs::File::open(directory)?;
+                lock.try_lock_shared().map_err(std::io::Error::from)?;
+                Ok::<_, std::io::Error>(lock)
+            })
+            .transpose()?;
+        if !self.is_current() {
+            return Err(std::io::ErrorKind::InvalidData.into());
+        }
+        Ok(Box::new(lock))
+    }
+
     pub(super) fn key_id(&self) -> &str {
         &self.key_id
     }
@@ -143,6 +170,20 @@ impl GameReconnectKey {
     }
 
     pub(super) fn verify(&self, material: &[u8], session: ProofSession, now: i64) -> Option<i64> {
+        let (claimed, expires_at) = self.authenticate(material, session.session, session.world)?;
+        (claimed.character == session.character
+            && claimed.generation == session.generation
+            && (expires_at - VALIDITY_SECONDS..expires_at).contains(&now))
+        .then_some(expires_at)
+    }
+
+    /// Authenticate the signed subject before consulting any session-dependent state.
+    pub(super) fn authenticate(
+        &self,
+        material: &[u8],
+        session: GameSessionId,
+        world: WorldId,
+    ) -> Option<(ProofSession, i64)> {
         if material.len() > oteryn_protocol_oteryn::MAX_GAME_RECONNECT_MATERIAL_BYTES {
             return None;
         }
@@ -165,19 +206,37 @@ impl GameReconnectKey {
             || claims.aud != ISSUER
             || claims.profile != PROFILE
             || claims.purpose != PURPOSE
-            || claims.game_session_id != canonical_uuid(session.session.as_bytes())
-            || claims.character_id != canonical_uuid(session.character.as_bytes())
-            || claims.world_id != canonical_uuid(session.world.as_bytes())
-            || claims.connection_generation != session.generation.get().to_string()
+            || claims.game_session_id != canonical_uuid(session.as_bytes())
+            || claims.world_id != canonical_uuid(world.as_bytes())
             || URL_SAFE_NO_PAD.decode(&claims.jti).ok()?.len() != 32
             || claims.iat <= 0
             || claims.nbf != claims.iat
             || claims.exp != claims.iat.checked_add(VALIDITY_SECONDS)?
-            || !(claims.nbf..claims.exp).contains(&now)
         {
             return None;
         }
-        Some(claims.exp)
+        let character = CharacterId::decode(
+            sqlx::types::Uuid::parse_str(&claims.character_id)
+                .ok()?
+                .as_bytes(),
+        )
+        .ok()?;
+        let generation =
+            ConnectionGeneration::new(claims.connection_generation.parse().ok()?).ok()?;
+        if claims.character_id != canonical_uuid(character.as_bytes())
+            || claims.connection_generation != generation.get().to_string()
+        {
+            return None;
+        }
+        Some((
+            ProofSession {
+                session,
+                character,
+                world,
+                generation,
+            },
+            claims.exp,
+        ))
     }
 }
 

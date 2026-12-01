@@ -4814,6 +4814,13 @@ pub trait CompleteReconnectSourceV1: super::fnd04_verifier::recovery_source_seal
     ) -> Result<CompleteFastReconnectBindingV1, ReconnectDurabilityErrorV1> {
         Err(ReconnectDurabilityErrorV1::StaleAuthority)
     }
+    /// Pin the verified Game signing generation until the controller transaction finishes.
+    fn lock_fast_reconnect_key(
+        &self,
+        _binding: &CompleteFastReconnectBindingV1,
+    ) -> Result<Box<dyn Send>, ReconnectDurabilityErrorV1> {
+        Err(ReconnectDurabilityErrorV1::StaleAuthority)
+    }
     fn recovery_v1_authority(&self) -> Option<&dyn super::fnd04_verifier::Fnd04EvidenceAuthority> {
         None
     }

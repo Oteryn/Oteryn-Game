@@ -1,4 +1,7 @@
-use super::{AdmissionRefusal, AdmittedSession, FreshAdmissionAuthority, ResumeAttempt};
+use super::{
+    AdmissionRefusal, AdmittedSession, FoundationProtocolError, FreshAdmissionAuthority,
+    ResumeAttempt,
+};
 use crate::foundation::decode_wire_envelope;
 use crate::gameplay_transport::tcp_tls::{read_frame, write_frame};
 use oteryn_protocol_oteryn::recovery::{ServerResumePrepared, encode_resume_prepared};
@@ -9,7 +12,7 @@ use tokio::time::{Instant, timeout_at};
 
 pub(super) struct Confirmation {
     pub(super) material: Vec<u8>,
-    digest: [u8; 32],
+    pub(super) digest: [u8; 32],
 }
 
 pub(super) struct AcceptanceReplay {
@@ -58,7 +61,6 @@ pub(super) fn replay_for(
                 return None;
             }
             if crate::gameplay_transport::game_reconnect_key::digest(frame) != replay.digest {
-                *slot = None;
                 return None;
             }
             if replay.remaining == 0 {
@@ -147,11 +149,33 @@ pub(in crate::gameplay_transport) fn prepared_expired() -> AdmissionRefusal {
     )
 }
 
+#[derive(Default)]
+pub(super) enum Progress {
+    #[default]
+    Waiting,
+    WritingPrepared,
+    Prepared,
+    Confirmed,
+}
+
+impl Progress {
+    pub(super) fn timed_out(&self) -> AdmissionRefusal {
+        match self {
+            Self::Prepared => prepared_expired(),
+            Self::Confirmed => AdmissionRefusal::Classified(
+                FoundationProtocolError::ReconnectReconciliationUnavailable,
+            ),
+            Self::Waiting | Self::WritingPrepared => AdmissionRefusal::Unavailable,
+        }
+    }
+}
+
 pub(super) async fn resume(
     stream: &mut (impl AsyncRead + AsyncWrite + Unpin),
     authority: &impl FreshAdmissionAuthority,
     attempt: ResumeAttempt<'_>,
     deadline: Instant,
+    progress: &mut Progress,
 ) -> (
     Result<AdmittedSession, AdmissionRefusal>,
     Option<Confirmation>,
@@ -178,7 +202,7 @@ pub(super) async fn resume(
         let candidate = timeout_at(deadline, prepared).await.ok()?.ok()?;
         let digest = timeout_at(
             candidate.deadline.min(deadline),
-            confirm_on_candidate(stream, &attempt, &candidate, commit),
+            confirm_on_candidate(stream, &attempt, &candidate, commit, progress),
         )
         .await
         .ok()??;
@@ -187,7 +211,11 @@ pub(super) async fn resume(
             digest,
         })
     };
-    tokio::join!(owner, client)
+    let (result, confirmation) = tokio::join!(owner, client);
+    if matches!(progress, Progress::WritingPrepared) {
+        return (Err(AdmissionRefusal::Unavailable), None);
+    }
+    (result, confirmation)
 }
 
 async fn confirm_on_candidate(
@@ -195,6 +223,7 @@ async fn confirm_on_candidate(
     attempt: &ResumeAttempt<'_>,
     candidate: &Prepared,
     mut commit: oneshot::Sender<()>,
+    progress: &mut Progress,
 ) -> Option<[u8; 32]> {
     let frame = encode_resume_prepared(&ServerResumePrepared {
         game_session_id: attempt.game_session_id,
@@ -204,7 +233,9 @@ async fn confirm_on_candidate(
     })
     .ok()?;
     for _ in 0..3 {
+        *progress = Progress::WritingPrepared;
         write_frame(stream, &frame).await.ok()?;
+        *progress = Progress::Prepared;
         let input = tokio::select! {
             () = commit.closed() => return None,
             input = read_frame(stream) => input.ok()?,
@@ -222,6 +253,7 @@ async fn confirm_on_candidate(
         }
         if resume.reconnect_material == candidate.material {
             commit.send(()).ok()?;
+            *progress = Progress::Confirmed;
             return Some(crate::gameplay_transport::game_reconnect_key::digest(
                 &input,
             ));

@@ -243,6 +243,11 @@ pub enum FoundationProtocolError {
     RecoveryCapabilityRequired = 1118,
     ReconnectProofInvalid = 1119,
     ReconnectPreparedExpired = 1120,
+    ReconnectHealthyBindingPresent = 1121,
+    ReconnectNotEligible = 1122,
+    ReconnectPreparedStale = 1123,
+    ReconnectReconciliationUnavailable = 1124,
+    ReconnectGraceExpired = 1125,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -270,6 +275,11 @@ impl FoundationProtocolError {
             | Self::SessionJoinUnavailable
             | Self::ReconnectProofInvalid
             | Self::ReconnectPreparedExpired
+            | Self::ReconnectHealthyBindingPresent
+            | Self::ReconnectNotEligible
+            | Self::ReconnectPreparedStale
+            | Self::ReconnectReconciliationUnavailable
+            | Self::ReconnectGraceExpired
             | Self::AdmissionGrantMalformed
             | Self::AdmissionGrantAuthenticationFailed
             | Self::AdmissionGrantBindingMismatch
@@ -364,6 +374,15 @@ impl Display for FoundationProtocolError {
             Self::RecoveryCapabilityRequired => "a required recovery capability is missing",
             Self::ReconnectProofInvalid => "reconnect proof authentication failed",
             Self::ReconnectPreparedExpired => "prepared reconnect candidate expired",
+            Self::ReconnectHealthyBindingPresent => {
+                "current playable controller remains authoritative"
+            }
+            Self::ReconnectNotEligible => "session is not eligible for same-session reconnect",
+            Self::ReconnectPreparedStale => "prepared reconnect candidate no longer current",
+            Self::ReconnectReconciliationUnavailable => {
+                "reconnect authority outcome requires reconciliation"
+            }
+            Self::ReconnectGraceExpired => "same-session reconnect window expired",
         })
     }
 }
@@ -371,7 +390,7 @@ impl Display for FoundationProtocolError {
 impl Error for FoundationProtocolError {}
 
 /// The codes FND-04A §11 fresh-admission refusals use (ARCH-LOGIN-FIRST-PACKETS-V1 §1.2), and
-/// the ADMIT0 §5 reconnect (1117) and recovery (1118) rows; 1121..1199 are reserved for later
+/// the ADMIT0 §5 reconnect (1117) and recovery (1118) rows; 1126..1199 are reserved for later
 /// admission rows and never reused.
 pub const ADMISSION_REFUSAL_CODES: std::ops::RangeInclusive<u32> = 1100..=1199;
 
@@ -402,7 +421,7 @@ const ADMISSION_REFUSAL_ROWS: [(
     FoundationProtocolError,
     AdmissionProgression,
     AdmissionPublicClass,
-); 21] = {
+); 26] = {
     use AdmissionProgression::{Retryable, SecurityTerminal, Terminal};
     use AdmissionPublicClass::{
         AuthenticationRequired, CharacterAlreadyActive, ClientUpdateRequired, RetryLogin,
@@ -499,6 +518,19 @@ const ADMISSION_REFUSAL_ROWS: [(
             Terminal,
             TemporarilyUnavailable,
         ),
+        (
+            E::ReconnectHealthyBindingPresent,
+            Terminal,
+            CharacterAlreadyActive,
+        ),
+        (E::ReconnectNotEligible, Terminal, SessionUnavailable),
+        (E::ReconnectPreparedStale, Terminal, SessionUnavailable),
+        (
+            E::ReconnectReconciliationUnavailable,
+            Retryable,
+            TemporarilyUnavailable,
+        ),
+        (E::ReconnectGraceExpired, Terminal, SessionUnavailable),
     ]
 };
 

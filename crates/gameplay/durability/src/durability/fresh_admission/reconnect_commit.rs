@@ -172,6 +172,7 @@ impl FreshAdmissionStore {
             && !super::platform_streams::revocation_fresh_in_transaction(&mut tx).await? {
             return Ok(CompleteReconnectOutcomeV1::Rejected);
         }
+        let mut key_fence = None;
         if commit {
             if !store.complete_prepare_exists(&mut tx, identity, epoch, &encoded).await? {
                 return Ok(CompleteReconnectOutcomeV1::Rejected);
@@ -184,8 +185,14 @@ impl FreshAdmissionStore {
                     return Ok(CompleteReconnectOutcomeV1::Rejected);
                 }
             }
+            if let CompleteReconnectCredentialV1::Fast(binding) = &recovery.credential {
+                let Ok(fence) = source.lock_fast_reconnect_key(binding) else {
+                    return Ok(CompleteReconnectOutcomeV1::Rejected);
+                };
+                key_fence = Some(fence);
+            }
             let next = effect.session();
-            let switched = sqlx::query("UPDATE game_durability_reconnect_sessions SET session_state = 2, current_generation = $2::text::numeric(20,0), current_transport_ref = $3, prepared_attempt_ref = NULL, reconnect_proof_hash=$6, reconnect_proof_expires_at=$7, reconnect_proof_channel_id=encode($8,'hex')::uuid, reconnect_proof_generation=CASE WHEN $6::bytea IS NOT NULL THEN $2::text::numeric(20,0) END WHERE game_session_id = encode($1,'hex')::uuid AND session_state = 1 AND current_transport_ref IS NULL AND prepared_attempt_ref = $4 AND current_generation = $5::text::numeric(20,0)")
+            let switched = sqlx::query("UPDATE game_durability_reconnect_sessions SET session_state = 2, current_generation = $2::text::numeric(20,0), current_transport_ref = $3, prepared_attempt_ref = NULL, reconnect_proof_hash=$6, reconnect_proof_expires_at=$7, reconnect_proof_channel_id=encode($8,'hex')::uuid, reconnect_proof_generation=CASE WHEN $6::bytea IS NOT NULL THEN $2::text::numeric(20,0) END WHERE game_session_id = encode($1,'hex')::uuid AND session_state = 1 AND current_transport_ref IS NULL AND prepared_attempt_ref = $4 AND current_generation = $5::text::numeric(20,0) AND ($9::bigint IS NULL OR floor(extract(epoch FROM clock_timestamp()))::bigint <= $9)")
                 .bind(session_id.as_bytes().as_slice())
                 .bind(next.current_connection_generation().get().to_string())
                 .bind(transport.as_slice())
@@ -194,8 +201,12 @@ impl FreshAdmissionStore {
                 .bind(fast_digests.as_ref().map(|proof| proof.successor_hash.as_slice()))
                 .bind(fast_digests.as_ref().map(|proof| proof.successor_expires_at))
                 .bind(fast_digests.as_ref().map(|proof| proof.channel.as_bytes().as_slice()))
+                .bind(fast_digests.as_ref().map(|_| candidate.prepared_deadline()))
                 .execute(&mut *tx).await?;
             if switched.rows_affected() != 1 {
+                if fast_digests.is_some() {
+                    return Ok(CompleteReconnectOutcomeV1::Rejected);
+                }
                 return Err(DurabilityError::InvalidStoredState);
             }
             if store.current_session_locked(&mut tx, session_id).await? != next {
@@ -232,6 +243,7 @@ impl FreshAdmissionStore {
         if super::admission_journal::commit_pass_transaction(tx, deadline).await.is_err() {
             return Ok(CompleteReconnectOutcomeV1::Ambiguous);
         }
+        drop(key_fence);
         Ok(if commit {
             CompleteReconnectOutcomeV1::Committed { decided_at }
         } else {

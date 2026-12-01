@@ -55,19 +55,30 @@ where
             super::super::fast_reconnect_exchange::replay_for(frame, session.admitted)
         {
             if let Some((acceptance, deadline)) = replay {
-                let replay = async {
-                    if !authority
-                        .reconnect_controller_current(session.admitted)
-                        .await
-                    {
-                        return Err(ServeEnd::Disconnected);
-                    }
-                    crate::gameplay_transport::tcp_tls::write_frame(stream, &acceptance)
-                        .await
-                        .map_err(|_| ServeEnd::Disconnected)
-                };
-                if let Ok(outcome) = tokio::time::timeout_at(deadline, replay).await {
-                    outcome?;
+                match tokio::time::timeout_at(
+                    deadline,
+                    authority.reconnect_controller_current(session.admitted),
+                )
+                .await
+                {
+                    Ok(true) => {}
+                    Ok(false) => return Err(ServeEnd::Disconnected),
+                    Err(_) => return Ok(None),
+                }
+                let mut started = false;
+                match tokio::time::timeout_at(
+                    deadline,
+                    crate::gameplay_transport::tcp_tls::write_frame_with_progress(
+                        stream,
+                        &acceptance,
+                        &mut started,
+                    ),
+                )
+                .await
+                {
+                    Ok(Ok(())) => {}
+                    Err(_) if !started => {}
+                    _ => return Err(ServeEnd::Disconnected),
                 }
             }
             return Ok(None);
