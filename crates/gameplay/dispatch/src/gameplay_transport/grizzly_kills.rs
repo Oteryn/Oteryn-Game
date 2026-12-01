@@ -189,8 +189,7 @@ pub(super) fn participants(source: &PartySnapshot, principal: [u8; 16]) -> Optio
 
 fn freeze_at(
     source: Option<PartySnapshot>,
-    principal: [u8; 16],
-    principal_present: bool,
+    principal: Option<[u8; 16]>,
     creature: &str,
     corpse: Option<crate::foundation::MovementLocalPosition>,
     raid: Option<oteryn_gameplay_entities::RaidSpawnIdentity>,
@@ -199,9 +198,9 @@ fn freeze_at(
 ) -> FrozenGrizzlyDeath {
     let death_position =
         corpse.map(|position| [position.x, position.y, i32::from(position.floor).abs()]);
-    if !principal_present {
+    let Some(principal) = principal else {
         return FrozenGrizzlyDeath::default();
-    }
+    };
     let Some(source) = source else {
         return FrozenGrizzlyDeath::default();
     };
@@ -337,7 +336,13 @@ fn freeze(
     snapshots: &[TaskSnapshot],
 ) -> FrozenGrizzlyDeath {
     freeze_at(
-        source, principal, present, creature, None, None, snapshots, None,
+        source,
+        present.then_some(principal),
+        creature,
+        None,
+        None,
+        snapshots,
+        None,
     )
 }
 
@@ -448,8 +453,7 @@ pub(super) fn capture(
                 .collect();
             let mut frozen = freeze_at(
                 source,
-                *principal.character.as_bytes(),
-                principal_present,
+                principal_present.then_some(*principal.character.as_bytes()),
                 &entry.creature,
                 Some(entry.facts.corpse),
                 runtime.raid_identity_for_actor_including_dead(entry.target).ok().flatten(),
