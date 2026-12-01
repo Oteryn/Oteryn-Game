@@ -752,6 +752,7 @@ const DOCUMENTS: &[&str] = &[
     include_str!("../../../../../content/quests/npc-callbacks/classic-quest-rewards.json"),
     include_str!("../../../../../content/quests/npc-callbacks/classic-quests.json"),
     include_str!("../../../../../content/quests/npc-callbacks/fibula.json"),
+    include_str!("../../../../../content/quests/npc-callbacks/frosty-sleighs.json"),
     include_str!("../../../../../content/quests/npc-callbacks/gnome-dailies.json"),
     include_str!("../../../../../content/quests/npc-callbacks/hunting-tasks.json"),
     include_str!("../../../../../content/quests/npc-callbacks/l13-outfits.json"),

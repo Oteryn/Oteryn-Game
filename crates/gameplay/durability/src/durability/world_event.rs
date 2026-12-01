@@ -50,6 +50,24 @@ async fn seasonal_for_epoch(
     )
 }
 
+/// Winterlight is active from the December 22 reset up to the January 10 reset.
+pub(super) async fn winterlight_active(
+    tx: &mut Transaction<'_, Postgres>,
+    world: WorldId,
+) -> Result<bool, DurabilityError> {
+    Ok(sqlx::query_scalar::<_, bool>(
+        "SELECT to_char(e.activated_at AT TIME ZONE 'Europe/Berlin', 'MM-DD') >= '12-22'
+                OR to_char(e.activated_at AT TIME ZONE 'Europe/Berlin', 'MM-DD') < '01-10'
+         FROM game_world_reset_active a JOIN game_world_reset_epochs e USING(world_id,reset_epoch)
+         WHERE a.world_id=encode($1,'hex')::uuid AND e.calendar='TIBIA_SERVER_SAVE_BERLIN_06'
+         FOR SHARE OF a",
+    )
+    .bind(world.as_bytes().as_slice())
+    .fetch_optional(&mut **tx)
+    .await?
+    .unwrap_or(false))
+}
+
 fn announcement(base: String, seasonal: &[String]) -> String {
     let mut parts = Vec::new();
     if !base.is_empty() {

@@ -1,0 +1,44 @@
+{
+  "schema": 1,
+  "offers": [
+    {
+      "npc": "oteryn:npc.frosty",
+      "keywords": [
+        "bright percht sleigh"
+      ],
+      "topic": 0,
+      "any_topic": true,
+      "next_topic": 1,
+      "storage": [],
+      "reply": [
+        "For a bright percht sleigh you will need 1 Percht Skull. Do you have it with you?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.frosty",
+      "keywords": [
+        "cold percht sleigh"
+      ],
+      "topic": 0,
+      "any_topic": true,
+      "next_topic": 2,
+      "storage": [],
+      "reply": [
+        "For a cold percht sleigh you will need 1 Percht Skull. Do you have it with you?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.frosty",
+      "keywords": [
+        "dark percht sleigh"
+      ],
+      "topic": 0,
+      "any_topic": true,
+      "next_topic": 3,
+      "storage": [],
+      "reply": [
+        "For a dark percht sleigh you will need 1 Percht Skull. Do you have it with you?"
+      ]
+    }
+  ]
+}

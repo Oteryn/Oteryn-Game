@@ -14,6 +14,7 @@ SNAPSHOT = HERE / 's06-wiki-catalogue.json'
 OUTPUT = ROOT / 'docs/reference/content-prep/s06-cosmetic-population.json'
 AUTHORING = 'content/cosmetics/outfits/authoring.json'
 FANDOM = HERE / 's06-fandom-catalogue.json'
+MONK_ADDONS = 'docs/reference/content-prep/outfits-content-1/source-correction-check.json'
 TAMING = 'content/cosmetics/taming-native.json'
 STORE = 'rulesets/economy/store/cosmetics.json'
 ITEMS = 'tools/content-schema/native-gameplay/item-cosmetic-actions-native.json'
@@ -79,8 +80,12 @@ def capture_fandom(database):
                                if values.get(k)}
             else:
                 looks = [int(values[field]) for field in ('male_id', 'female_id')]
-                acquisition = {k: values[k] for k in ('primarytype', 'outfit', 'addons', 'store', 'fulloutfitprice')
+                acquisition = {k: values[k] for k in
+                               ('primarytype', 'outfit', 'addons', 'store', 'fulloutfitprice', 'status')
                                if values.get(k)}
+                notes = values.get('notes', '')
+                if 'Invite New Players' in notes and '[[Store]]' in notes:
+                    acquisition['commerce'] = 'invitee Store purchases'
             catalogue[kind].append(dict(page=page, title=title, revised=revision,
                                         looks=looks, acquisition=acquisition))
     FANDOM.write_text(render_rows({}, catalogue), encoding='utf-8')
@@ -224,6 +229,7 @@ def generate():
     routes = acquisition_routes(document)
     parts = []
     fandom = read(FANDOM)
+    monk_addons = read(MONK_ADDONS)
     outfit_pages = {name_key(row['title']): row for row in fandom['outfit']}
     mount_pages = {name_key(row['title']): row for row in fandom['mount']}
 
@@ -239,7 +245,10 @@ def generate():
 
     def append(family, name, refs, identity, part, archived):
         matching = routes.get((identity, part)) if identity is not None else None
-        if archived and part and 'unavailable' in archived['acquisition'].get('addons', '').lower():
+        if archived and part and archived['page'] == 108263 and not archived['acquisition'].get('addons'):
+            availability = 'UNAVAILABLE'
+            refs = [*refs, monk_addons['source_url'], monk_addons['official_reference']]
+        elif archived and part and 'unavailable' in archived['acquisition'].get('addons', '').lower():
             availability = 'UNAVAILABLE'
         elif archived and part and not archived['acquisition'].get('addons'):
             availability = 'UNCONFIRMED'
@@ -251,14 +260,14 @@ def generate():
             r"(?:This mount (?:is|was) )?[Nn]o longer (?:obtainable|available)[.!]?", method
         ):
             status = 'UNAVAILABLE'
-        elif acquisition.get('store', '').lower() == 'yes' or method.lower().startswith(
+        elif acquisition.get('commerce') or acquisition.get('store', '').lower() == 'yes' or method.lower().startswith(
             ('buying it on tibia.com', 'buying it via the [[store]]',
-             'buying it in the [[store]]', 'buying it from the [[store]]')
+             'buying it in the [[store]]', 'buying it from the [[store]]', 'buy it from the [[store]]')
         ):
             status = 'STORE'
         elif matching:
             status = 'GAME' if any(kind != 'store' for kind, _, _ in matching) else 'STORE'
-        elif (method or acquisition.get('event')
+        elif (method or acquisition.get('event') or acquisition.get('status') == 'event'
               or 'see [[' in acquisition.get('addons' if part else 'outfit', '')):
             status = 'UNIMPLEMENTED'
         else:

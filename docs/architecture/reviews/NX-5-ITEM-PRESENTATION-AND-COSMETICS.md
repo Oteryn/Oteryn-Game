@@ -50,6 +50,17 @@ a successful grant, and a duplicate attempt.
 [Canary dialogue](https://github.com/opentibiabr/canary/blob/47dfd51f45280a59a1d3e50ba7edd573d7234446/data-otservbr-global/npc/chondur.lua#L153-L179)
 [Crystal dialogue](https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/chondur.lua#L151-L180)
 
+Rift Runner uses the exact carried Mysterious Scroll after completion of
+Ferumbras' Ascension. The command receipt retains the selected scroll and its
+USE intent. The mount and Running the Rift achievement join that transaction.
+Frosty takes one Percht Skull per basic sleigh during the Winterlight reset
+window. The three basic colours share the No Horse Open Sleigh achievement.
+The six upgrade variants still need their year-separated eligibility rules.
+[Mysterious Scroll](https://tibia.fandom.com/?curid=76999)
+[Rift Runner source action](https://github.com/opentibiabr/canary/blob/47dfd51f45280a59a1d3e50ba7edd573d7234446/data-otservbr-global/scripts/quests/ferumbras_ascension/actions_mysterious_scroll.lua)
+[Winterlight Solstice](https://tibia.fandom.com/?curid=87276)
+[Frosty dialogue](https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/frosty.lua#L46-L118)
+
 ## Evidence and admission decisions
 
 Crystal is `zimbadev/crystalserver`, revision

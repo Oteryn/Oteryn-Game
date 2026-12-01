@@ -39,6 +39,13 @@ class CosmeticPopulation(unittest.TestCase):
                          'UNAVAILABLE')
         self.assertEqual(by_slot['addon', 'Retro Citizen Outfits', 1]['status'], 'UNAVAILABLE')
         self.assertEqual(by_slot['addon', 'Ceremonial Garb Outfits', 2]['status'], 'STORE')
+        self.assertEqual(by_slot['outfit', 'Recruiter Outfits', None]['status'], 'STORE')
+        self.assertEqual(by_slot['addon', 'Monk Outfits', 1]['status'], 'UNAVAILABLE')
+        for colour in ('Bright', 'Cold', 'Dark'):
+            sleigh = by_slot['mount', f'{colour} Percht Sleigh', None]
+            self.assertEqual(sleigh['status'], 'GAME')
+            self.assertEqual(sleigh['oteryn'][0]['key'],
+                             f'oteryn:quest-reward/frosty-{colour.lower()}-sleigh')
         stampor = by_slot['mount', 'Stampor (Mount)', None]
         self.assertIn('[[Chondur]]', stampor['global_acquisition']['taming_method'])
         self.assertEqual(stampor['status'], 'GAME')

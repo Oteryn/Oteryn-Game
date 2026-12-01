@@ -171,6 +171,21 @@ struct SourceMountGrant {
 
 const SOURCE_MOUNT_GRANTS: &[SourceMountGrant] = &[
     SourceMountGrant {
+        mount: "oteryn:content.mount.bright_percht_sleigh",
+        grant: "oteryn:content.mount.bright_percht_sleigh/quest-grant",
+        look: 1164,
+    },
+    SourceMountGrant {
+        mount: "oteryn:content.mount.cold_percht_sleigh",
+        grant: "oteryn:content.mount.cold_percht_sleigh/quest-grant",
+        look: 1163,
+    },
+    SourceMountGrant {
+        mount: "oteryn:content.mount.dark_percht_sleigh",
+        grant: "oteryn:content.mount.dark_percht_sleigh/quest-grant",
+        look: 1165,
+    },
+    SourceMountGrant {
         mount: "oteryn:content.mount.rift_runner",
         grant: "oteryn:content.mount.rift_runner/quest-grant",
         look: 848,

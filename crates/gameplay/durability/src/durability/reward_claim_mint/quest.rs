@@ -537,6 +537,12 @@ pub(crate) async fn apply(
     } else {
         callback
     };
+    if callback.npc == "oteryn:npc.frosty"
+        && callback.mount.is_some()
+        && !super::super::world_event::winterlight_active(tx, fence.runtime_scope.world_id()).await?
+    {
+        return Ok(Err(QuestRefusal::StageMismatch));
+    }
     // Crystal places Gnomally's equipment while the payment still occupies its slots.
     // A missing payment rolls the mint back in this same fenced transaction.
     let equipment_exchange = callback.npc == "oteryn:npc.gnomally" && callback.give.is_some();
