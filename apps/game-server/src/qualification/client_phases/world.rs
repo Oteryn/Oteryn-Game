@@ -504,10 +504,14 @@ fn route_around_blocker(
     from: TilePos,
     center: TilePos,
     occupied: TilePos,
+    visible_blockers: &std::collections::BTreeSet<TilePos>,
     remaining: &VecDeque<StepDirection>,
     available: impl Fn(TilePos) -> bool,
     landing: impl Fn(TilePos, StepDirection) -> Option<TilePos>,
 ) -> Option<Vec<StepDirection>> {
+    if !visible_blockers.contains(&occupied) {
+        return None;
+    }
     let goal = remaining
         .iter()
         .try_fold(occupied, |at, &direction| landing(at, direction))?;
@@ -516,8 +520,11 @@ fn route_around_blocker(
         |at| at == goal,
         |at, direction| {
             let next = landing(at, direction)?;
-            (map_journey::in_town(next, center) && next != occupied && available(next))
-                .then_some(next)
+            (map_journey::in_town(next, center)
+                && next != occupied
+                && !visible_blockers.contains(&next)
+                && available(next))
+            .then_some(next)
         },
     )
     .ok()
@@ -827,6 +834,26 @@ async fn walk_with_landings(
     walk_with_landing_budget(client, path, landing, None, None).await
 }
 
+fn visible_blocking_tiles(
+    client: &oteryn_dev_client::DevClientSession,
+) -> std::collections::BTreeSet<TilePos> {
+    use oteryn_dev_client::EntityKind;
+    client
+        .world_entities()
+        .into_iter()
+        .flat_map(|entities| {
+            entities.iter().filter(move |entity| {
+                &entity.entity.identity != entities.own_identity()
+                    && matches!(
+                        entity.kind,
+                        EntityKind::Creature | EntityKind::Npc | EntityKind::Player
+                    )
+            })
+        })
+        .filter_map(|entity| tile(entity.position).ok())
+        .collect()
+}
+
 async fn walk_with_landing_budget(
     client: &mut oteryn_dev_client::DevClientSession,
     path: &[StepDirection],
@@ -876,34 +903,20 @@ async fn walk_with_landing_budget(
             && client.world_spatial().actor_position == before
             && let Some(occupied) = expected
         {
-            use oteryn_dev_client::EntityKind;
-            let visible_blockers: std::collections::BTreeSet<_> = client
-                .world_entities()
-                .into_iter()
-                .flat_map(|entities| {
-                    entities.iter().filter(move |entity| {
-                        &entity.entity.identity != entities.own_identity()
-                            && matches!(
-                                entity.kind,
-                                EntityKind::Creature | EntityKind::Npc | EntityKind::Player
-                            )
-                    })
-                })
-                .filter_map(|entity| tile(entity.position).ok())
-                .collect();
-            // The STEP refusal is authoritative even if the blocker hasn't
-            // appeared in the client's spatial entity projection yet.
+            let visible_blockers = visible_blocking_tiles(client);
             if blocked.len() < 8
-                && blocked.insert(occupied)
+                && !blocked.contains(&occupied)
                 && let Some(detour) = route_around_blocker(
                     from,
                     detour_center.unwrap_or(from),
                     occupied,
+                    &visible_blockers,
                     &path,
-                    |at| !blocked.contains(&at) && !visible_blockers.contains(&at),
+                    |at| !blocked.contains(&at),
                     &landing,
                 )
             {
+                blocked.insert(occupied);
                 path = detour.into();
                 continue;
             }
@@ -3569,6 +3582,14 @@ fn hunt_approach_route(
     }
 }
 
+fn rat_followup_route(
+    world: &BundleWorld,
+    from: TilePos,
+    goal: impl Fn(TilePos) -> bool,
+) -> Option<Vec<TownAction>> {
+    town_action_route(world, from, goal, true)
+}
+
 async fn travel_to_spawn(
     client: &mut oteryn_dev_client::DevClientSession,
     world: &BundleWorld,
@@ -3835,22 +3856,81 @@ fn check_walker_town_bundle() -> TestResult {
         |action| matches!(action, TownAction::ChangeFloor { landing, .. } if landing.floor == -8)
     ));
 
-    let rat_position = hunt
-        .iter()
-        .try_fold(TOWN, |at, action| match *action {
+    let land = |start, actions: &[TownAction]| {
+        actions.iter().try_fold(start, |at, action| match *action {
             TownAction::Step(direction) => destination(&world, at, direction),
             TownAction::OpenDoor { key, .. } => {
                 crate::map::view::placement_of(key).map(|(door, _)| door)
             }
             TownAction::ChangeFloor { landing, .. } => Some(landing),
         })
-        .ok_or("rat route has no predicted landing")?;
+    };
+    let grate = hunt
+        .iter()
+        .find_map(|action| match *action {
+            TownAction::ChangeFloor { landing, .. } if landing.floor == -8 => Some(landing),
+            _ => None,
+        })
+        .ok_or("rat route has no grate landing")?;
+    let rat_position = land(TOWN, &hunt).ok_or("rat route has no predicted landing")?;
     assert_eq!(rat_position.floor, -8);
-    let back = town_action_route(&world, rat_position, |at| at == TOWN, true)
-        .ok_or("rat route must have a return from the sewers")?;
-    assert!(back.iter().any(
-        |action| matches!(action, TownAction::ChangeFloor { landing, .. } if landing.floor == -7)
-    ));
+    let spawn = rats
+        .iter()
+        .map(|&(at, _)| at)
+        .find(|&at| full_row_w01b::distance(rat_position, at) == 1)
+        .ok_or("rat route did not approach an authored spawn")?;
+    let mut missing = Vec::new();
+    for start in [grate, rat_position] {
+        if let Some((away, back)) =
+            rat_followup_route(&world, start, |at| full_row_w01b::distance(at, spawn) >= 20)
+                .and_then(|away| land(start, &away))
+                .and_then(|away| {
+                    rat_followup_route(&world, away, |at| full_row_w01b::distance(at, spawn) == 1)
+                        .and_then(|back| land(away, &back))
+                        .map(|back| (away, back))
+                })
+        {
+            assert!(full_row_w01b::distance(away, spawn) >= 20);
+            assert_eq!(full_row_w01b::distance(back, spawn), 1);
+        } else {
+            missing.push(("W01b.full and W01b.client leave interest and return", start));
+        }
+        if let Some(home) = rat_followup_route(&world, start, |at| at == TOWN) {
+            assert_eq!(land(start, &home), Some(TOWN));
+            assert!(home.iter().any(|action| matches!(action, TownAction::ChangeFloor { landing, .. } if landing.floor == -7)));
+            let reobserve =
+                rat_followup_route(&world, TOWN, |at| full_row_w01b::distance(at, spawn) <= 2)
+                    .ok_or("W01a.full cannot reobserve the sewer rat from town")?;
+            let observed =
+                land(TOWN, &reobserve).ok_or("W01a.full reobserve route has no landing")?;
+            let home = rat_followup_route(&world, observed, |at| at == TOWN)
+                .ok_or("W01a.full cannot return after reobserving the rat")?;
+            assert_eq!(land(observed, &home), Some(TOWN));
+        } else {
+            missing.push(("W01a.full return to town", start));
+        }
+    }
+    for start in [grate, rat_position] {
+        if let Some((step, observer)) =
+            client_row_c17b::observer_route(&world, TOWN, start, |_| true)
+        {
+            let caster = match step {
+                Some(step) => destination(&world, start, step)
+                    .ok_or("C17b.client caster cannot clear the grate")?,
+                None => start,
+            };
+            let observed =
+                land(TOWN, &observer).ok_or("C17b.client observer route has no landing")?;
+            assert_eq!(full_row_w01b::distance(observed, caster), 1);
+            assert!(observer.iter().any(|action| matches!(action, TownAction::ChangeFloor { landing, .. } if *landing == grate)));
+        } else {
+            missing.push(("C17b.client observer joins caster", start));
+        }
+    }
+    assert!(
+        missing.is_empty(),
+        "unreachable sewer follow-up routes {missing:?}"
+    );
 
     for key in ["oteryn:npc.frodo", "oteryn:npc.messenger_of_santa"] {
         let npc = manifest
@@ -3899,8 +3979,16 @@ fn check_walker_town_bundle() -> TestResult {
     assert_eq!(blocked, TilePos { x: 32378, ..from });
     let remaining = VecDeque::from([StepDirection::East]);
     let goal = landing(blocked, StepDirection::East).ok_or("P03 corridor continuation")?;
-    let detour = route_around_blocker(from, from, blocked, &remaining, |_| true, landing)
-        .ok_or("stationary server refusal must allow a detour without entity data")?;
+    let detour = route_around_blocker(
+        from,
+        from,
+        blocked,
+        &[blocked].into(),
+        &remaining,
+        |_| true,
+        landing,
+    )
+    .ok_or("an observed occupant must allow a detour")?;
     let end = detour.into_iter().try_fold(from, |at, direction| {
         landing(at, direction).filter(|&next| next != blocked)
     });
@@ -4083,9 +4171,30 @@ fn qualification_town_route_detours_around_live_wolf() -> TestResult {
         route_with_landings(from, |at| at == goal, |_| true, landing),
         Some(vec![East, East])
     );
-    let detour = route_around_blocker(from, from, wolf, &VecDeque::from([East]), |_| true, landing)
+    let remaining = VecDeque::from([East]);
+    let elsewhere = TilePos { y: 32160, ..wolf };
+    for visible in [Default::default(), [elsewhere].into()] {
+        assert_eq!(
+            route_around_blocker(from, from, wolf, &visible, &remaining, |_| true, landing),
+            None,
+            "a detour requires an occupant on the refused tile"
+        );
+    }
+    let visible = [wolf].into();
+    let detour = route_around_blocker(from, from, wolf, &visible, &remaining, |_| true, landing)
         .ok_or("missing wolf detour")?;
     assert_eq!(detour, [North, East, East, South]);
-    assert!(route_around_blocker(from, from, wolf, &VecDeque::new(), |_| true, landing).is_none());
+    assert!(
+        route_around_blocker(
+            from,
+            from,
+            wolf,
+            &visible,
+            &VecDeque::new(),
+            |_| true,
+            landing
+        )
+        .is_none()
+    );
     Ok(())
 }
