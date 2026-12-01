@@ -45,11 +45,16 @@ fn w19_event_containers_music_box_soft_boots_mint_equip_and_replay() -> TestResu
 
 #[test]
 fn w19_event_containers_nested_christmas_wire_atomic_replay_and_refusals() -> TestResult {
-    run_scenario_source("oteryn:item.tibia.i6506", 1, 7, true)
+    run_scenario_source("oteryn:item.tibia.i6506", 1, 7, true, false)
+}
+
+#[test]
+fn rune_capable_reward_bag_use_recovers_pending_receipt_after_lost_commit_ack() -> TestResult {
+    run_scenario_source("oteryn:item.tibia.i6506", 1, 7, false, true)
 }
 
 fn run_scenario(bag_key: &'static str, source_quantity: u32, output_count: usize) -> TestResult {
-    run_scenario_source(bag_key, source_quantity, output_count, false)
+    run_scenario_source(bag_key, source_quantity, output_count, false, false)
 }
 
 fn run_scenario_source(
@@ -57,6 +62,7 @@ fn run_scenario_source(
     source_quantity: u32,
     output_count: usize,
     nested: bool,
+    lost_ack: bool,
 ) -> TestResult {
     if crate::bestiary_postgres_harness::configured_admin().is_none() {
         eprintln!(
@@ -67,7 +73,8 @@ fn run_scenario_source(
     std::thread::Builder::new()
         .stack_size(256 << 20)
         .spawn(move || {
-            scenario(bag_key, source_quantity, output_count, nested).map_err(|e| e.to_string())
+            scenario(bag_key, source_quantity, output_count, nested, lost_ack)
+                .map_err(|e| e.to_string())
         })?
         .join()
         .map_err(|_| "event container e2e panic")??;
@@ -75,7 +82,13 @@ fn run_scenario_source(
     Ok(())
 }
 
-fn scenario(bag_key: &str, source_quantity: u32, output_count: usize, nested: bool) -> TestResult {
+fn scenario(
+    bag_key: &str,
+    source_quantity: u32,
+    output_count: usize,
+    nested: bool,
+    lost_ack: bool,
+) -> TestResult {
     run(async |admin| {
         let harness =
             Harness::create_with_admission_seed(admin, "w19_event_container", true, false).await?;
@@ -451,6 +464,38 @@ fn scenario(bag_key: &str, source_quantity: u32, output_count: usize, nested: bo
                 reference(bag_key).ok_or("nested reward definition")?,
             )
             .await?
+        } else if lost_ack {
+            use super::event_object_uncertainty::exchange_item_uncertain;
+            use crate::durability::item_craft::lose_item_craft_ack;
+
+            assert!(owner.root.maintain_ready_once().await.map_err(debug)?);
+            let mut disconnected = lose_item_craft_ack(exchange_item_uncertain(
+                &owner,
+                admitted,
+                &payload,
+                reference(bag_key).ok_or("reward bag reference")?,
+            ))
+            .await?;
+            // PostgreSQL committed even though the socket closed without a result.
+            assert_eq!(craft_count().await?, 1);
+            let ingress = &owner.states.command_ingress;
+            assert!(!ingress.resumable(&disconnected));
+            let (retained, wire, _) = ingress
+                .pending_use_receipt(disconnected.game_session_id)
+                .flatten()
+                .ok_or("lost reward-bag acknowledgement must retain a pending USE receipt")?;
+            assert_eq!(retained.command_id().get(), command_id);
+            // The unknown COMMIT outcome retires the holder used by the write.
+            assert!(owner.root.maintain_ready_once().await.map_err(debug)?);
+            owner
+                .recover_pending_use_receipt(&disconnected)
+                .await
+                .ok_or("reward bag recovery")?;
+            ingress
+                .recover_trade_continuity(&mut disconnected)
+                .ok_or("recovered continuity")?;
+            assert!(ingress.resumable(&disconnected));
+            exchange(&owner, disconnected, command_id, &wire, None).await?
         } else {
             exchange(&owner, admitted, command_id, &payload, reference(bag_key)).await?
         };
