@@ -64,6 +64,7 @@ type Result<T> = std::result::Result<T, DurabilityError>;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ActivityRefusal {
+    Busy,
     InvalidInput,
     AuthorityRejected,
     NoCapacity,

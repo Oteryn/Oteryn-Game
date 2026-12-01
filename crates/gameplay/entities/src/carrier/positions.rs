@@ -758,13 +758,19 @@ impl ChannelRuntimeV1 {
         &mut self,
         actor: ExactActorRef,
     ) -> Result<FirstEntryPosition, CarrierError> {
+        self.initialize_first_entry_position_at(actor, self.content.entry_start())
+    }
+
+    pub(super) fn initialize_first_entry_position_at(
+        &mut self,
+        actor: ExactActorRef,
+        position: LocalPosition,
+    ) -> Result<FirstEntryPosition, CarrierError> {
         let context = self.pinned_position_context();
-        match self.carrier.initialize_position(
-            &self.continuity,
-            actor.0,
-            context,
-            self.content.entry_start(),
-        ) {
+        match self
+            .carrier
+            .initialize_position(&self.continuity, actor.0, context, position)
+        {
             Ok(snapshot) => Ok(FirstEntryPosition::Initialized(MovementPositionSnapshot(
                 snapshot,
             ))),

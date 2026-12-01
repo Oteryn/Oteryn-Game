@@ -166,13 +166,11 @@ fn scenario() -> TestResult {
             .execute(&h.pool)
             .await?;
         {
-            let permit = owner.spell_lane_permit().await.ok_or("boost lane")?;
             let choice = h
                 .root
                 .prepare_daily_boost(
                     &authority,
                     &h.node,
-                    &permit,
                     crate::durability::daily_boost::DailyBoostBinding {
                         scope: fence.runtime_scope,
                         generation: 1,

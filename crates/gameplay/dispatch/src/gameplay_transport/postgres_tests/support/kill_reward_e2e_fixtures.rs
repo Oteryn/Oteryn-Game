@@ -641,13 +641,11 @@ fn scenario_with_creature_observed(
                 .bind(world.as_bytes().as_slice())
                 .execute(&harness.pool)
                 .await?;
-            let permit = owner.spell_lane_permit().await.ok_or("daily permit")?;
             let selection = owner
                 .root
                 .prepare_daily_boost(
                     &authority,
                     &harness.node,
-                    &permit,
                     crate::durability::daily_boost::DailyBoostBinding {
                         scope: crate::foundation::RuntimeScopeRefV1::channel(world, channel),
                         generation: 1,

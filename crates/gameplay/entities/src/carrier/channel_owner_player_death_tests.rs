@@ -129,6 +129,43 @@ fn at(x: i32, y: i32) -> MovementLocalPosition {
 /// NPC-0 §6.1: the recorded cell, then each ring out to Chebyshev 3 from its north cell
 /// clockwise, on the same floor.
 #[test]
+fn a_reserved_entry_start_allows_a_saved_cell_but_cannot_be_the_fallback()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (mut runtime, _, _) = owner();
+    let session = GameSessionId::decode(&uuid_v7(0x23))?;
+    let reservation = runtime.reserve_fresh_session(session)?;
+    let player = runtime.commit_fresh_session(reservation)?;
+    let safe = at(20, 20);
+    for recorded in [None, Some(safe)] {
+        assert!(matches!(
+            runtime
+                .initialize_admitted_player_position(player, session, recorded, false, |_| false),
+            Err(CarrierError::PositionUnavailable)
+        ));
+        assert!(matches!(
+            runtime.read_actor_position(player),
+            Err(CarrierError::PositionUnavailable)
+        ));
+    }
+    let placed = runtime.initialize_admitted_player_position(
+        player,
+        session,
+        Some(safe),
+        false,
+        |cell| cell == safe,
+    )?;
+    assert!(
+        matches!(placed, FirstEntryPosition::Initialized(snapshot) if snapshot.position() == safe)
+    );
+    let retry =
+        runtime.initialize_admitted_player_position(player, session, None, false, |_| false)?;
+    assert!(
+        matches!(retry, FirstEntryPosition::Reconciled(snapshot) if snapshot.position() == safe)
+    );
+    Ok(())
+}
+
+#[test]
 fn the_respawn_fallback_spirals_from_north_clockwise_out_to_three() {
     let cells: Vec<_> = respawn_fallback_cells(at(10, 10)).collect();
     assert_eq!(cells.len(), 1 + 8 + 16 + 24);
