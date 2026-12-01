@@ -99,7 +99,19 @@ fn scenario(case:Case)->TestResult {
         let customize=|name:Option<&str>|wire::StoreHirelingCustomization{hireling_id:Some(hireling),name:name.map(str::to_owned),sex:None};
         match case {
             Case::Modal=>modal::scenario(&harness,&owner,&mut admitted,&ledger).await?,
-            Case::PendingFeatherweight => pending_featherweight::scenario(&harness, &owner, admitted, &ledger).await?,
+            Case::PendingFeatherweight => {
+                owner
+                    .runtime
+                    .lock()
+                    .await
+                    .bind_attacker_lease(
+                        deps.actor,
+                        current.current_game_session_id(),
+                        current.current_character_lease(),
+                    )
+                    .map_err(debug)?;
+                pending_featherweight::scenario(&harness, &owner, admitted, &ledger).await?;
+            }
             Case::RetryLockOrder => {
                 let command = command(52, 25440, 150, Some(new_hire("Taylor Moon")))?;
                 ledger.lock().expect("ledger").lose_next_answer = true;
