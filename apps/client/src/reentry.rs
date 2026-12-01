@@ -123,7 +123,7 @@ impl Reentry {
         mut config: crate::NativeLoginConfig,
         require_character_picker: bool,
     ) -> crate::NativeLoginConfig {
-        // Explicit character IDs must be validated by the selector before ticket issuance.
+        // Route explicit sign-in to the selector for automatic entry.
         config.require_character_picker = require_character_picker
             || (!config.character_id.is_empty() && config.channel_switch.is_none());
         if require_character_picker {

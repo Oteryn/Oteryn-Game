@@ -4,7 +4,7 @@ use oteryn_client_runtime::ClientRuntime;
 use rustls::pki_types::PrivatePkcs8KeyDer;
 use std::io::{Read as _, Write as _};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -31,6 +31,7 @@ pub(crate) struct Stack {
     http_url: String,
     requests: Arc<Mutex<Vec<String>>>,
     login_refusal: Arc<Mutex<LoginRefusal>>,
+    training_roster: Arc<AtomicBool>,
     pub(crate) admissions: Arc<AtomicUsize>,
     pub(super) root_path: PathBuf,
     _fixture: tempfile::TempDir,
@@ -144,6 +145,8 @@ impl Stack {
         let login_refusal = Arc::new(Mutex::new(None));
         let refusal = Arc::clone(&login_refusal);
         let http_node = two_channels.then(|| Arc::clone(&node));
+        let training_roster = Arc::new(AtomicBool::new(hold_joined));
+        let roster = Arc::clone(&training_roster);
         servers.spawn(async move {
             let mut verifier = challenge.then(MockChallengeVerifier::default);
             while let Ok((stream, _peer)) = http.accept().await {
@@ -152,7 +155,7 @@ impl Stack {
                     game_port,
                     &log,
                     empty,
-                    hold_joined,
+                    roster.load(Ordering::SeqCst),
                     verifier.as_mut(),
                     (http_node.as_deref(), &refusal),
                 )
@@ -164,6 +167,7 @@ impl Stack {
             http_url,
             requests,
             login_refusal,
+            training_roster,
             admissions,
             root_path,
             _fixture: fixture,
@@ -180,7 +184,12 @@ impl Stack {
             gateway_url: self.http_url.clone(),
             oauth_client_id: "oteryn-native".to_owned(),
             world_ref: WORLD_REF.to_owned(),
-            character_id: CHARACTER.to_owned(),
+            // Batch training uses an unpinned roster across entries.
+            character_id: if self.training_roster.load(Ordering::SeqCst) {
+                String::new()
+            } else {
+                CHARACTER.to_owned()
+            },
             dev_root: self.root_path.clone(),
             client_build: "oteryn-client/test".to_owned(),
             preference_path: None,
@@ -201,6 +210,11 @@ impl Stack {
                 }
             }),
         }
+    }
+
+    #[cfg(bevy_shell)]
+    pub(crate) fn set_training_roster(&self, enabled: bool) {
+        self.training_roster.store(enabled, Ordering::SeqCst);
     }
 
     pub(super) fn refuse_login(
