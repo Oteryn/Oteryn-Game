@@ -20,6 +20,14 @@ from appearance_membership import ADMITTED, IN_REPO_SOURCES
 COVERAGE = 'docs/reference/content-prep/season-20261107/house-decoration-rotation-coverage.json'
 CATALOGUE = 'tools/content-schema/native-gameplay/house-decoration-actions.json'
 FURNITURE = 'crates/gameplay/dispatch/src/gameplay_transport/furniture_catalog.rs'
+ROTATION_EXCEPTIONS = {
+    (9034, 9039): 'requires_dracoyle_decay_owner',
+    (9039, 9035): 'requires_dracoyle_decay_owner',
+    (9040, 9034): 'requires_dracoyle_decay_owner',
+    (17358, 17356): 'changes_container_capacity',
+    (26096, 23398): 'changes_static_walkability',
+    (26098, 23396): 'changes_static_walkability_and_container_capacity',
+}
 PINS = {'crystal': '201189f871d23597b82caf88fd611454a2ddefb8',
         'canary': '47dfd51f45280a59a1d3e50ba7edd573d7234446'}
 SOURCE_HASHES = {
@@ -74,6 +82,15 @@ def donor_rotations(name, xml_raw, appearances):
     return rotations
 
 
+def current_appearances():
+    spec = next(spec for spec in ADMITTED if spec['label'] == 'client-15.30')
+    raw = IN_REPO_SOURCES[spec['label']].read_bytes()
+    digest = hashlib.sha256(raw).hexdigest()
+    if digest != spec['sha256']:
+        raise ValueError('HOUSE_DECORATION_CLIENT_APPEARANCES_DRIFT')
+    return engine_items.load_appearance_objects(raw), digest
+
+
 def rotation_coverage(donor_rows):
     """Compare independently extracted donor edges to the active House catalogue."""
     catalogue = json.loads((ROOT / CATALOGUE).read_bytes())
@@ -86,12 +103,7 @@ def rotation_coverage(donor_rows):
             raise ValueError(f'duplicate admitted House rotation for {item}')
         rules[item] = row
 
-    client_spec = next(spec for spec in ADMITTED if spec['label'] == 'client-15.30')
-    client_raw = IN_REPO_SOURCES[client_spec['label']].read_bytes()
-    client_digest = hashlib.sha256(client_raw).hexdigest()
-    if client_digest != client_spec['sha256']:
-        raise ValueError('HOUSE_DECORATION_CLIENT_APPEARANCES_DRIFT')
-    client = engine_items.load_appearance_objects(client_raw)
+    client, client_digest = current_appearances()
     result = []
     seen, matched = set(), set()
     for evidence in sorted(donor_rows, key=lambda row: (row['source'], row['donor'])):
@@ -111,6 +123,8 @@ def rotation_coverage(donor_rows):
               and not evidence['target_in_donor_appearances']):
             status = 'existing_noop_for_missing_target'
             matched.add(source)
+        elif not rule and (source, target) in ROTATION_EXCEPTIONS:
+            status = 'documented_exception'
         elif target == source and not rule:
             status = 'donor_self_target'
         elif evidence['source_has_rotate_flag']:
@@ -121,6 +135,8 @@ def rotation_coverage(donor_rows):
         result.append({**evidence, 'target_in_client_15_30': target_in_client,
                        'source_has_client_15_30_rotate_flag': bool(client_flags.get('flags.rotate')),
                        'admitted_target': effective, 'status': status})
+        if status == 'documented_exception':
+            result[-1]['exception'] = ROTATION_EXCEPTIONS[source, target]
 
     return {'schema': 'OTERYN_HOUSE_DECORATION_ROTATION_COVERAGE/v1',
             'sources': [{'donor': donor, 'revision': PINS[donor], 'path': path, 'sha256': digest}

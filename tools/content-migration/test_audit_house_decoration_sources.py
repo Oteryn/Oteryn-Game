@@ -4,7 +4,9 @@ import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from audit_house_decoration_sources import COVERAGE, ROOT, capture, rotation_coverage, unavailable_targets
+from audit_house_decoration_sources import (
+    COVERAGE, ROOT, ROTATION_EXCEPTIONS, capture, rotation_coverage, unavailable_targets,
+)
 
 
 class HouseDecorationSourceClosure(unittest.TestCase):
@@ -32,6 +34,12 @@ class HouseDecorationSourceClosure(unittest.TestCase):
         manifest = json.loads(path.read_bytes())
         self.assertEqual(manifest, rotation_coverage(manifest['donor_rotations']))
         self.assertEqual(manifest['unmatched_catalogue_sources'], [])
+        self.assertEqual(manifest['counts'].get('missing_pair', 0), 0)
+        self.assertEqual(manifest['counts'].get('different_pair', 0), 0)
+        exceptions = {(row['source'], row['target']): row['exception']
+                      for row in manifest['donor_rotations']
+                      if row['status'] == 'documented_exception'}
+        self.assertEqual(exceptions, ROTATION_EXCEPTIONS)
 
         closure = json.loads(path.with_name('house-decoration-source-closure.json').read_bytes())
         expected_noops = {(row['donor'], row['source'], row['target'], row['target_in_xml'])
