@@ -34,19 +34,17 @@ receipts remain readable. Source-only tests/catalogue entries remain evidence.
 
 The [S06 acquisition census](../../reference/content-prep/s06-cosmetic-population.json)
 tracks 138 outfit entries, 276 addon slots and 270 mount entries from the
-TibiaWiki BR category capture and the retained Fandom MediaWiki export. It
-identifies Oteryn acquisition bindings for 125 outfits, 238 addon slots and 219
-mounts. It records remaining rows as `MISSING`, including 18 addon slots whose
-archived pages mark them unavailable and two whose archive leaves availability
-unconfirmed. The manifest counts bindings. End-to-end reachability also depends
-on native placement, item supply, and quest or event eligibility.
+TibiaWiki BR category capture and the retained Fandom MediaWiki export.
+`STORE` and `UNAVAILABLE` identify known exclusions. `UNIMPLEMENTED` identifies
+a known source with no verified binding, and `MISSING` identifies an unconfirmed
+source. End-to-end reachability also depends on native placement, item supply,
+and quest or event eligibility.
 
-Chondur's Stampor exchange remains open. The archive specifies 30 Hollow Stampor
-Hooves, 50 Stampor Horns and 100 Stampor Talons. Canary and Crystal corroborate
-the dialogue and amounts. Oteryn needs a fenced NPC transaction that consumes
-the three inputs and grants the mount together, including rollback on shortage
-and replay handling. The archived Thick-Skinned achievement page also ties
-the award to obtaining the Stampor from Chondur.
+Chondur's Stampor exchange uses the quest reward receipt to consume 30 Hollow
+Stampor Hooves, 50 Stampor Horns and 100 Stampor Talons and grant the mount
+and Thick-Skinned achievement in the same transaction. The account unlock
+prevents a second charge. The dispatch case covers insufficient payment,
+a successful grant, and a duplicate attempt.
 [Stampor archive page](https://tibia.fandom.com/?curid=50260)
 [Thick-Skinned archive page](https://tibia.fandom.com/?curid=75144)
 [Canary dialogue](https://github.com/opentibiabr/canary/blob/47dfd51f45280a59a1d3e50ba7edd573d7234446/data-otservbr-global/npc/chondur.lua#L153-L179)

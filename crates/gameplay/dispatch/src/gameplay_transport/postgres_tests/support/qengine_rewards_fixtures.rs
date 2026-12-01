@@ -1061,6 +1061,9 @@ pub(super) async fn exercise(
     name: &str,
 ) -> TestResult {
     // Keep each route's future state out of this shared dispatcher's inline state.
+    if name == "qengine-rewards-stampor" {
+        return Box::pin(super::s06_stampor_fixtures::exercise(owner, admitted, h)).await;
+    }
     if name == "qengine-rewards-cartography-held" {
         return Box::pin(super::qengine_level_stories_fixtures::cartography_held(
             owner, admitted, h,

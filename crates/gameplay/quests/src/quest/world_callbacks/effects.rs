@@ -21,7 +21,7 @@ pub struct MountReward {
 
 impl MountReward {
     pub fn grant_key(&self) -> String {
-        format!("{}/quest-grant", self.mount)
+        super::super::reward_callbacks::mount_grant_key(&self.mount)
     }
 }
 

@@ -379,6 +379,8 @@ pub struct RewardCallback {
     #[serde(default, skip_serializing_if = "is_false")]
     pub per_occurrence_mint: bool,
     pub outfit: Option<OutfitReward>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mount: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub outfits: Vec<OutfitReward>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -779,6 +781,7 @@ const DOCUMENTS: &[&str] = &[
     include_str!("../../../../../content/quests/npc-callbacks/rookgaard-exchanges.json"),
     include_str!("../../../../../content/quests/npc-callbacks/rottin-wood.json"),
     include_str!("../../../../../content/quests/npc-callbacks/sinatuki.json"),
+    include_str!("../../../../../content/quests/npc-callbacks/stampor.json"),
     include_str!("../../../../../content/quests/npc-callbacks/travora-tickets.json"),
     WARRIOR_COMPLETIONS,
     include_str!("../../../../../content/quests/native-reward-callbacks/nrwicked.json"),
@@ -1428,7 +1431,17 @@ fn validate_document_with_capacity(
         }
     }
     for c in &document.callbacks {
-        if c.requirements.as_ref().is_some_and(|r| !r.valid())
+        if c.mount.as_ref().is_some_and(|mount| {
+            !slug(mount, "oteryn:content.mount.", b"_", 160)
+                || c.repeatable
+                || c.storage.is_empty()
+                || c.take.is_empty()
+                || c.world_claim.is_some()
+                || c.carried_item.is_some()
+                || c.cosmetic_targets().next().is_some()
+                || c.give.is_some()
+                || c.per_occurrence_mint
+        }) || c.requirements.as_ref().is_some_and(|r| !r.valid())
             || c.give.as_ref().is_some_and(|g| !g.valid())
             || !c.valid_weighted_rewards()
         {
@@ -1859,6 +1872,7 @@ pub fn gated_binding(callback: &RewardCallback) -> Result<Option<[u8; 32]>, Stri
         && callback.peer_requires.is_none()
         && callback.creature_target.is_none()
         && callback.map_mark.is_none()
+        && callback.mount.is_none()
         && callback.weighted_rewards.is_empty()
         && !(callback.repeatable && callback.is_paid_exchange() && !callback.storage.is_empty())
         && callback.carried_target.is_none()
@@ -1913,6 +1927,10 @@ pub fn durable_plan(callback: &RewardCallback) -> Result<serde_json::Value, Stri
         }));
     }
     Ok(value)
+}
+
+pub fn mount_grant_key(mount: &str) -> String {
+    format!("{mount}/quest-grant")
 }
 
 pub fn participant_key(callback: &str, index: usize) -> String {

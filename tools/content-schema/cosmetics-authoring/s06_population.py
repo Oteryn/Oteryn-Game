@@ -178,6 +178,8 @@ def acquisition_routes(document):
     for path in registered_quest_documents(REWARDS):
         for callback in read(path).get('callbacks', []):
             kind = 'quest' if callback.get('world_claim') or callback.get('carried_item') else 'npc'
+            if mount := callback.get('mount'):
+                add(mounts[mount], 0, kind, path, callback['key'])
             for reward in [callback.get('outfit'), *callback.get('outfits', [])]:
                 outfit_reward(reward, not callback.get('addon_only'), kind, path, callback['key'])
 
@@ -243,6 +245,24 @@ def generate():
             availability = 'UNCONFIRMED'
         else:
             availability = None
+        acquisition = archived['acquisition'] if archived else {}
+        method = acquisition.get('taming_method', '')
+        if availability == 'UNAVAILABLE' or re.fullmatch(
+            r"(?:This mount (?:is|was) )?[Nn]o longer (?:obtainable|available)[.!]?", method
+        ):
+            status = 'UNAVAILABLE'
+        elif acquisition.get('store', '').lower() == 'yes' or method.lower().startswith(
+            ('buying it on tibia.com', 'buying it via the [[store]]',
+             'buying it in the [[store]]', 'buying it from the [[store]]')
+        ):
+            status = 'STORE'
+        elif matching:
+            status = 'GAME' if any(kind != 'store' for kind, _, _ in matching) else 'STORE'
+        elif (method or acquisition.get('event')
+              or 'see [[' in acquisition.get('addons' if part else 'outfit', '')):
+            status = 'UNIMPLEMENTED'
+        else:
+            status = 'MISSING'
         parts.append({
             'kind': 'addon' if part else family,
             'name': name,
@@ -253,8 +273,9 @@ def generate():
             **({'archive_looks': archived['looks']} if archived and archived['looks'] else {}),
             **({'reference_availability': availability} if availability else {}),
             **({'global_acquisition': archived['acquisition']} if archived and archived['acquisition'] else {}),
+            'status': status,
             'oteryn': ([dict(kind=kind, file=path, key=key) for kind, path, key in sorted(matching)]
-                       if matching else 'MISSING'),
+                       if matching else status),
         })
 
     def append_page(family, name, refs, archived):
@@ -294,8 +315,9 @@ def generate():
         rows = [row for row in parts if row['kind'] == kind]
         counts[kind] = {
             'rows': len(rows),
-            'bindings_found': sum(row['oteryn'] != 'MISSING' for row in rows),
-            'missing': sum(row['oteryn'] == 'MISSING' for row in rows),
+            'bindings_found': sum(isinstance(row['oteryn'], list) for row in rows),
+            **{status.lower(): sum(row['status'] == status for row in rows)
+               for status in ('STORE', 'UNAVAILABLE', 'UNIMPLEMENTED', 'MISSING')},
         }
     return {
         'counts': counts,
@@ -305,7 +327,7 @@ def generate():
                   'Addon rows audit slots 1 and 2, including slots whose availability is unverified. '
                   'A listed route is an authored Oteryn acquisition binding. World access, upstream '
                   'item supply and per-character eligibility require separate verification. '
-                  'MISSING means no binding verified by this audit.'),
+                  'MISSING means the source is unconfirmed. UNIMPLEMENTED means a source is known but has no verified binding.'),
         'rows': sorted(parts, key=lambda r: (r['kind'], r['name'].casefold(), r.get('addon', 0))),
     }
 

@@ -37,14 +37,17 @@ class CosmeticPopulation(unittest.TestCase):
         self.assertEqual(by_slot['outfit', 'Gamemaster Outfits', None]['oteryn'], 'MISSING')
         self.assertEqual(by_slot['addon', 'Retro Citizen Outfits', 1]['reference_availability'],
                          'UNAVAILABLE')
+        self.assertEqual(by_slot['addon', 'Retro Citizen Outfits', 1]['status'], 'UNAVAILABLE')
+        self.assertEqual(by_slot['addon', 'Ceremonial Garb Outfits', 2]['status'], 'STORE')
         stampor = by_slot['mount', 'Stampor (Mount)', None]
         self.assertIn('[[Chondur]]', stampor['global_acquisition']['taming_method'])
-        self.assertEqual(stampor['oteryn'], 'MISSING')
+        self.assertEqual(stampor['status'], 'GAME')
+        self.assertEqual(stampor['oteryn'][0]['key'], 'oteryn:quest-reward/chondur-stampor')
         gloothomotive = by_slot['mount', 'Gloothomotive', None]
         self.assertTrue(any(route['kind'] == 'construction' for route in gloothomotive['oteryn']))
 
         for row in rows:
-            if row['oteryn'] != 'MISSING':
+            if isinstance(row['oteryn'], list):
                 self.assertTrue(row['oteryn'])
                 for route in row['oteryn']:
                     self.assertTrue((audit.ROOT / route['file']).is_file(), route)

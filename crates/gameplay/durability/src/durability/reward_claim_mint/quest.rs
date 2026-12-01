@@ -559,6 +559,16 @@ pub(crate) async fn apply(
         return Ok(Err(QuestRefusal::StageMismatch));
     }
     let mut grant_keys = Vec::new();
+    if let Some(mount) = &callback.mount {
+        let Some(_) = super::super::quest_mount_rewards::grant_mount(
+            tx, fence, request, &callback.key, mount, admission.native,
+        )
+        .await?
+        else {
+            return Ok(Err(QuestRefusal::StageMismatch));
+        };
+        grant_keys.push(oteryn_gameplay_quests::quest::reward_callbacks::mount_grant_key(mount));
+    }
     for reward in callback.cosmetic_targets() {
         let occurrence = serde_json::to_vec(&(
             command.game_session_id().as_bytes(),

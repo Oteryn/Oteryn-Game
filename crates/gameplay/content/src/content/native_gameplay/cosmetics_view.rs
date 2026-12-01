@@ -50,6 +50,9 @@ impl AppearanceContent<String> for NativeCosmeticsView {
             );
         }
         keys.push(MARRIAGE_GRANT_KEY.into());
+        if self.stampor_admitted() {
+            keys.push(STAMPOR_GRANT.into());
+        }
         keys.sort();
         keys.dedup();
         keys
@@ -64,6 +67,16 @@ impl AppearanceContent<String> for NativeCosmeticsView {
             crate::content::store_cosmetics::unlock(self, grant_key, provenance, target)
         {
             return fact;
+        }
+        if grant_key == STAMPOR_GRANT {
+            let compatible = provenance == "crystal-9f5a72c-quest-rewards-v1"
+                && target == EarnedCosmetic::Mount(STAMPOR_MOUNT)
+                && self.stampor_admitted();
+            return if compatible {
+                UnlockFact::Compatible
+            } else {
+                UnlockFact::Incompatible
+            };
         }
         if grant_key == MARRIAGE_GRANT_KEY {
             let compatible = provenance == MARRIAGE_PROVENANCE
@@ -108,6 +121,7 @@ impl AppearanceContent<String> for NativeCosmeticsView {
         sex: crate::domain::appearance::Sex,
     ) -> UnlockFact {
         if grant_key == MARRIAGE_GRANT_KEY
+            || grant_key == STAMPOR_GRANT
             || provenance == DROME_PROVENANCE
             || provenance == crate::content::store_cosmetics::PROVENANCE
         {
@@ -141,6 +155,16 @@ impl AppearanceContent<String> for NativeCosmeticsView {
 
 // Crystal 201189f data/XML/mounts.xml:211; data/XML/outfits.xml:112,244.
 // These are explicit grant mappings against already admitted native definitions.
+const STAMPOR_MOUNT: &str = "oteryn:content.mount.stampor_mount";
+const STAMPOR_GRANT: &str = "oteryn:content.mount.stampor_mount/quest-grant";
+
+impl NativeCosmeticsView {
+    fn stampor_admitted(&self) -> bool {
+        self.mount_metadata(STAMPOR_MOUNT)
+            .is_some_and(|(look, _, _)| look == 378)
+    }
+}
+
 pub const DROME_PROVENANCE: &str = "crystal-201189f-tibiadrome-v1";
 const DROME_PHANT: &str = "oteryn:appearance-grant/tibiadrome/phant";
 const DROME_LION: &str = "oteryn:appearance-grant/tibiadrome/lion-of-war-base";
