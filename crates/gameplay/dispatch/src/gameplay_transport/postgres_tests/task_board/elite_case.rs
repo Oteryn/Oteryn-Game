@@ -116,7 +116,7 @@ pub(super) async fn run_case(
             platinum.dust,
             platinum.points
         ),
-        ("oteryn:creature.rat", 3, 40, 24)
+        ("oteryn:creature.rat", 3, 8, 24)
     );
     save(harness, &data).await?;
     let selected = full_board(owner, admitted, 8, 0, "").await?;
@@ -190,7 +190,7 @@ pub(super) async fn run_case(
 
     // Premium is an input authenticated by the existing kill owner. Exercise both frozen decisions
     // through that owner's actual transaction and forge ledger, with independent death receipts.
-    for (premium, serial, expected_dust) in [(false, 64001_u16, 0_u32), (true, 64002, 40)] {
+    for (premium, serial, expected_dust) in [(false, 64001_u16, 0_u32), (true, 64002, 8)] {
         let mut current = fixture_board_data(harness).await?;
         current.bounty.selection_serial += 1;
         current.bounty.state = rules::BountyStatus::Active;
@@ -224,9 +224,14 @@ pub(super) async fn run_case(
                 .credit_task_board_kill(fence, &platinum.race, death_occurrence(serial))
                 .await
         );
+        let before_points = elite_balance(harness).await?;
         let before_xp = experience(harness).await?;
         let claim = full_board(owner, admitted, 9, 0, "").await?;
         assert_eq!(claim.refusal, 0);
+        assert_eq!(elite_balance(harness).await?, before_points + 8);
+        let repeated = full_board(owner, admitted, 9, 0, "").await?;
+        assert_eq!(repeated.refusal, 2);
+        assert_eq!(elite_balance(harness).await?, before_points + 8);
         assert_eq!(
             experience(harness).await?,
             before_xp + i64::try_from(platinum.experience)?
@@ -238,6 +243,17 @@ pub(super) async fn run_case(
     }
     println!("<T201> POSTGRES_CASE_COMPLETED: platinum_claim_real_xp_and_premium_only_dust_replay");
     Ok(())
+}
+
+async fn elite_balance(harness: &Harness) -> TestResult<i64> {
+    let value: Option<i64> = sqlx::query_scalar(
+        "SELECT value FROM game_character_quest_tracks WHERE character_id=encode($1,'hex')::uuid AND track_key=$2",
+    )
+    .bind(id(41).as_slice())
+    .bind(oteryn_gameplay_quests::quest::task_board::ELITE_BOUNTY_POINTS)
+    .fetch_optional(&harness.pool)
+    .await?;
+    Ok(value.unwrap_or_default())
 }
 
 async fn dust(harness: &Harness) -> TestResult<u32> {

@@ -187,13 +187,17 @@ Elite task creatures deal twice the damage to their task owner and receive half
 that owner's damage. The generated bounty XP reward doubles. Silver, Gold and
 Platinum multiply the usual task rewards by 2, 4 and 8, respectively.
 
-The single bounded content table `content/combat/bounty_elite_v1.json` is
-`PARITY_PENDING`. The Winter Update 2026 test server (thread 560) publishes the
-caps 75%/20%/5% and the Elite dust examples Beginner 5, Silver Adept 30 and
-Platinum Master 560, so dust by difficulty is 5/15/3/70 and the caps are
-7500/2000/500 basis points (sum 10000: a creature at the caps always rolls at
-least Silver). Expert dust (3), the base weights 500/100/0 and the per-miss
-increments 100/50/10 are unpublished owner-approved provisional values, not
+A completed Elite bounty pays a separate `oteryn:taskboard/bounty/elite-points`
+balance when claimed, for Free and Premium accounts. Newly rolled offers grant
+1/10/30/60 Elite points and (Premium only) dust at Beginner/Adept/Expert/Master;
+Silver, Gold and Platinum multiply both by 2, 4 and 8. Previously selected Elite
+tasks retain their frozen dust award. The claim owner credits points in the same
+fenced quest receipt as the original bounty points and XP obligation.
+
+The bounded table `content/combat/bounty_elite_v1.json` keeps `PARITY_PENDING`
+for rarity rolls. The caps are 7500/2000/500 basis points (sum 10000: a creature
+at the caps always rolls at least Silver). The base weights 500/100/0 and the
+per-miss increments 100/50/10 are unpublished owner-approved provisional values, not
 assertions of measured Global probabilities. Platinum base 0 means a creature
 must have been passed over at least once before it can roll Platinum. A single 1..10000 draw partitions
 Platinum, Gold, Silver, then ordinary outcomes. Selecting an improved offer resets

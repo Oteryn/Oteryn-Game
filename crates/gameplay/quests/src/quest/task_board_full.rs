@@ -7,7 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
-use super::{BOUNTY_POINTS, POINTS, TALISMAN_PATHS};
+use super::{BOUNTY_POINTS, ELITE_BOUNTY_POINTS, POINTS, TALISMAN_PATHS};
 
 #[path = "task_board_catalogue.rs"]
 mod catalogue;
@@ -161,6 +161,8 @@ pub struct BountyTask {
 pub struct TaskBoardBalances {
     pub points: i64,
     pub bounty_points: i64,
+    #[serde(default)]
+    pub elite_bounty_points: i64,
     pub soulseals: i64,
     pub talisman_levels: [i64; 4],
 }
@@ -172,6 +174,7 @@ impl TaskBoardBalances {
         Self {
             points: value(POINTS),
             bounty_points: value(BOUNTY_POINTS),
+            elite_bounty_points: value(ELITE_BOUNTY_POINTS),
             soulseals: value(SOULSEALS),
             talisman_levels: TALISMAN_PATHS.map(value),
         }
@@ -181,6 +184,7 @@ impl TaskBoardBalances {
         for (key, value) in [
             (POINTS, self.points),
             (BOUNTY_POINTS, self.bounty_points),
+            (ELITE_BOUNTY_POINTS, self.elite_bounty_points),
             (SOULSEALS, self.soulseals),
         ] {
             tracks.insert(key.to_owned(), value);
@@ -422,6 +426,7 @@ pub fn apply_action(
         || context.period < 0
         || balances.points < 0
         || balances.bounty_points < 0
+        || balances.elite_bounty_points < 0
         || balances.soulseals < 0
         || balances.talisman_levels.iter().any(|level| *level < 0)
     {
@@ -559,6 +564,14 @@ fn apply_inner(
                 .as_ref()
                 .ok_or(TaskBoardRefusal::WrongState)?;
             effects.experience = task.experience;
+            if task.elite {
+                let award = elite::Policy::checked_in()?.point_reward(task)?;
+                balances.elite_bounty_points = balances
+                    .elite_bounty_points
+                    .checked_add(i64::from(award))
+                    .filter(|sum| *sum <= i64::from(MAX_BOUNTY_POINTS))
+                    .ok_or(TaskBoardRefusal::ArithmeticOverflow)?;
+            }
             balances.bounty_points = balances
                 .bounty_points
                 .checked_add(i64::from(task.points))
@@ -807,13 +820,14 @@ fn generate_bounty(
         } else {
             required_kills(board.difficulty, draw)?
         };
-        let (min, max, points) = match board.difficulty {
-            0 => (30, 50, 3_u32),
-            1 => (70, 100, 7),
-            2 => (150, 200, 16),
-            3 => (300, 400, 27),
+        let (min, max) = match board.difficulty {
+            0 => (30, 50),
+            1 => (70, 100),
+            2 => (150, 200),
+            3 => (300, 400),
             _ => return Err(TaskBoardRefusal::InvalidInput),
         };
+        let points = elite::BASE_BOUNTY_POINTS[usize::from(board.difficulty)];
         let experience_multiplier = random(draw, min, max)?;
         let grade = policy.grade(
             board.rarity.get(&creature.race).copied().unwrap_or(0),

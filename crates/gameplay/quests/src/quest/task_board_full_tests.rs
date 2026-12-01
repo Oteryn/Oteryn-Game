@@ -1440,6 +1440,7 @@ fn balances_round_trip_existing_quest_tracks_without_overwriting_other_quests() 
     let balances = TaskBoardBalances {
         points: 42,
         bounty_points: 7,
+        elite_bounty_points: 31,
         soulseals: 3,
         talisman_levels: [1, 2, 3, 4],
     };
@@ -1606,7 +1607,7 @@ fn elite_offers_freeze_rewards_and_rarity_survives_serialization_and_resets_per_
         && task.grade == 3
         && task.points == 24
         && task.experience == 48000
-        && task.dust == 40));
+        && task.dust == 8));
     let selected = data.bounty.offers[0].clone();
     let other = data.bounty.offers[1].race.clone();
     let loaded: TaskBoardData = serde_json::from_slice(&serde_json::to_vec(&data)?)?;
@@ -1660,13 +1661,50 @@ fn elite_offer_rewards(
 }
 
 #[test]
+fn elite_claim_uses_frozen_tier_and_preserves_a_completed_reward_on_overflow()
+-> Result<(), TaskBoardRefusal> {
+    let catalogue = creatures();
+    let ctx = context(&catalogue);
+    let mut data = TaskBoardData::default();
+    let mut funds = TaskBoardBalances::default();
+    data.bounty.elite = true;
+    apply(&mut data, &mut funds, TaskBoardAction::OpenBounty, &ctx)?;
+    let offer = data.bounty.offers[0].clone();
+    assert_eq!((offer.grade, offer.points), (2, 12));
+    data.bounty.difficulty = 3;
+    apply(
+        &mut data,
+        &mut funds,
+        TaskBoardAction::SelectBounty { slot: 0 },
+        &ctx,
+    )?;
+    data.bounty.state = BountyStatus::Completed;
+    funds.elite_bounty_points = i64::from(MAX_BOUNTY_POINTS) - 3;
+    let pending = (data.clone(), funds.clone());
+    assert_eq!(
+        apply(&mut data, &mut funds, TaskBoardAction::ClaimBounty, &ctx),
+        Err(TaskBoardRefusal::ArithmeticOverflow)
+    );
+    assert_eq!((&data, &funds), (&pending.0, &pending.1));
+    funds.elite_bounty_points = 0;
+    apply(&mut data, &mut funds, TaskBoardAction::ClaimBounty, &ctx)?;
+    assert_eq!((funds.bounty_points, funds.elite_bounty_points), (12, 4));
+    assert_eq!(
+        apply(&mut data, &mut funds, TaskBoardAction::ClaimBounty, &ctx),
+        Err(TaskBoardRefusal::WrongState)
+    );
+    assert_eq!(funds.elite_bounty_points, 4);
+    Ok(())
+}
+
+#[test]
 fn elite_dust_matches_published_examples() -> Result<(), TaskBoardRefusal> {
-    // Regular Beginner 5, Silver Adept 30, Platinum Master 560 (thread 560).
-    assert_eq!(elite_offer_rewards(0, 0, 10_000)?, vec![(0, 5); 3]);
-    assert_eq!(elite_offer_rewards(1, 70, 5_000)?, vec![(1, 30); 3]);
-    assert_eq!(elite_offer_rewards(3, 70, 1)?, vec![(3, 560); 3]);
+    // Winter 2026 release values; Silver, Gold and Platinum multiply the base award.
+    assert_eq!(elite_offer_rewards(0, 0, 10_000)?, vec![(0, 1); 3]);
+    assert_eq!(elite_offer_rewards(1, 70, 5_000)?, vec![(1, 20); 3]);
+    assert_eq!(elite_offer_rewards(3, 70, 1)?, vec![(3, 480); 3]);
     // Gold Master: x4 of the base, Platinum is twice Gold.
-    assert_eq!(elite_offer_rewards(3, 70, 501)?, vec![(2, 280); 3]);
+    assert_eq!(elite_offer_rewards(3, 70, 501)?, vec![(2, 240); 3]);
     Ok(())
 }
 
@@ -1700,7 +1738,7 @@ fn bounty_rarity_caps_75_20_5_and_always_at_least_silver() -> Result<(), TaskBoa
             "roll {roll} rolled ordinary"
         );
     }
-    assert_eq!(elite_offer_rewards(0, stored, 10_000)?, vec![(1, 10); 3]);
+    assert_eq!(elite_offer_rewards(0, stored, 10_000)?, vec![(1, 2); 3]);
     Ok(())
 }
 
