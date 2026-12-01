@@ -88,6 +88,16 @@ pub(super) async fn exercise(
             )
             .await?;
         }
+        let handed_in: Vec<u8> = sqlx::query_scalar(
+            "SELECT uuid_send(i.item_instance_id) FROM game_item_container_entries e
+             JOIN game_item_instances i USING (item_instance_id)
+             WHERE e.character_id=encode($1,'hex')::uuid AND i.lifecycle=1
+               AND i.definition_production_key=$2",
+        )
+        .bind(id(41).as_slice())
+        .bind(format!("oteryn:item.tibia.i{source}"))
+        .fetch_one(&h.pool)
+        .await?;
         super::classic_quests_fixtures::talk(owner, admitted, tereban, command + 2, "no").await?;
         super::classic_quests_fixtures::talk(owner, admitted, tereban, command + 3, keyword)
             .await?;
@@ -116,6 +126,14 @@ pub(super) async fn exercise(
             experience(h).await?,
             initial_xp + 2500 * i64::try_from(index + 1)?
         );
+        let retired: bool = sqlx::query_scalar(
+            "SELECT lifecycle=2 FROM game_item_instances
+             WHERE item_instance_id=encode($1,'hex')::uuid",
+        )
+        .bind(&handed_in)
+        .fetch_one(&h.pool)
+        .await?;
+        assert!(retired, "the handed-in instance must be retired");
         assert_eq!(
             carried(h, source).await?,
             0,

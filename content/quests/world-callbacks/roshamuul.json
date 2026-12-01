@@ -914,10 +914,23 @@
       "failure_message": null,
       "completes": false,
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/roshamuul_quest/actions_resonance_chamber.lua:1-24",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/roshamuul_quest/actions_resonance_chamber.lua:1-108",
         "https://www.tibiawiki.com.br/index.php?oldid=428136"
       ],
-      "success_message": "You sound the resonance chamber on Silencer Plateau."
+      "effects": {
+        "direct_use_area": [
+          {
+            "x": 33637,
+            "y": 32516,
+            "floor": -5
+          },
+          {
+            "x": 33663,
+            "y": 32538,
+            "floor": -5
+          }
+        ]
+      }
     },
     {
       "key": "oteryn:quest-callback/roshamuul-upper-passage",

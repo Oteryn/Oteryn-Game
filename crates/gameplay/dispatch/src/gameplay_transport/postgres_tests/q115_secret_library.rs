@@ -222,9 +222,24 @@ fn scenario(name: &'static str, health_percent: i64) -> TestResult {
             let mut placement = world.base().digest().to_vec();
             placement.extend_from_slice(&key.to_be_bytes());
             assert_eq!(
-                use_lever(&owner, &admitted, &placement, 0, 1).await,
+                super::questpc8_authored_programmes_fixtures::use_target(
+                    &mut owner,
+                    &mut admitted,
+                    1,
+                    &WorldObjectTarget { placement, expected_revision: 0 },
+                ).await?,
                 UseDisposition::Committed
             );
+            let paid: bool = sqlx::query_scalar(
+                "SELECT EXISTS (
+                    SELECT 1 FROM game_character_boss_cooldowns c
+                    JOIN game_source_boss_admissions a USING (admission,boss_key)
+                    WHERE c.character_id=encode($1,'hex')::uuid AND c.boss_key=$2
+                      AND c.available_at > floor(extract(epoch FROM statement_timestamp())*1000)::bigint
+                )",
+            ).bind(fence.character_id.as_bytes().as_slice()).bind(format!("oteryn:boss.{name}"))
+            .fetch_one(&h.pool).await?;
+            assert!(paid, "wire admission charges each staged participant");
             let boss = &encounter.monsters.first().ok_or("room boss")?.creature;
             let mut runtime = owner.runtime.lock().await;
             let target: ExactActorRef = runtime

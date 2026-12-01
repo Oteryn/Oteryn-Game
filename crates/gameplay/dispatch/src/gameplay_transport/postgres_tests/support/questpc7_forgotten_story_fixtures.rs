@@ -79,8 +79,10 @@ pub(super) fn objects() -> TestResult<Vec<(Position, u16)>> {
         .iter()
         .filter(|o| o.quest == QUEST)
     {
-        let p = o.guardian.as_ref().ok_or("guardian")?.position;
-        cells.entry((p.x, p.y, p.floor)).or_insert(100);
+        if let Some(guardian) = &o.guardian {
+            let p = guardian.position;
+            cells.entry((p.x, p.y, p.floor)).or_insert(100);
+        }
     }
     for x in 32324..=32336 {
         for y in 32088..=32096 {
@@ -526,6 +528,27 @@ pub(super) async fn exercise(
     eprintln!("QUESTPC7_FORGOTTEN_STORY POSTGRES_STARTED version={version}");
     super::questpc7_native_deaths_fixtures::prepare_native_hunter(owner, a).await?;
     let rows = callbacks()?;
+    let expected = [
+        "egg",
+        "energy-entry",
+        "father-passage",
+        "fire-entry",
+        "lloyd-lever",
+        "passage-0",
+        "passage-1",
+        "passage-2",
+        "passage-3",
+        "passage-4",
+        "passage-5",
+        "replica-diamond",
+        "replica-golden",
+        "replica-portal",
+        "tome",
+    ];
+    assert_eq!(rows.len(), expected.len());
+    for name in expected {
+        callback(&rows, name)?;
+    }
 
     walk(
         owner,

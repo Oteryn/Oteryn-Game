@@ -67,6 +67,7 @@ enum Fight {
     BossForms {
         actor: Option<ExactActorRef>,
         next: usize,
+        until_us: u64,
         completed: std::sync::Arc<std::sync::atomic::AtomicBool>,
     },
     WardWaves(Box<ward_waves::FightState>),
@@ -319,23 +320,37 @@ impl Registry {
         })
     }
 
+    pub(super) fn boss_form_room_leased(&self, room: &Encounter, key: u64, now_us: u64) -> bool {
+        self.active.lock().map_or(true, |phases| {
+            phases.iter().any(|phase| {
+                matches!(phase.fight, Fight::BossForms { until_us, .. } if now_us < until_us)
+                    && (phase.key == key || phase.room.overlaps_room(room))
+            })
+        })
+    }
+
     pub(super) fn blocks_channel_switch(
         &self,
         runtime: &ChannelRuntimeV1,
         actor: ExactActorRef,
         session: GameSessionId,
         position: MovementLocalPosition,
+        now_us: u64,
     ) -> bool {
         self.active.lock().map_or(true, |phases| {
             phases.iter().any(|phase| {
-                !matches!(phase.fight, Fight::BossForms { .. })
-                    && phase.participants.contains(&(actor, session))
+                phase.participants.contains(&(actor, session))
                     && super::quest_callbacks::room_contains(&phase.room, position)
-                    && phase.fight.is_current(runtime)
-                    && phase
-                        .fight
-                        .victors(runtime, &phase.participants)
-                        .is_ok_and(|victors| victors.is_none())
+                    && match phase.fight {
+                        Fight::BossForms { until_us, .. } => now_us < until_us,
+                        _ => {
+                            phase.fight.is_current(runtime)
+                                && phase
+                                    .fight
+                                    .victors(runtime, &phase.participants)
+                                    .is_ok_and(|victors| victors.is_none())
+                        }
+                    }
             })
         })
     }
@@ -350,6 +365,9 @@ impl Registry {
     ) -> Result<std::sync::MutexGuard<'a, Vec<ActivePhase>>, CarrierError> {
         let mut active = self.active.lock().map_err(|_| CarrierError::PlanConflict)?;
         active.retain_mut(|phase| {
+            if let Fight::BossForms { until_us, .. } = phase.fight {
+                return now_us < until_us;
+            }
             match phase.retire_abandoned_arbaziloth(runtime, states, now_us) {
                 Ok(true) => return false,
                 Err(_) => return true,
@@ -410,15 +428,21 @@ impl Registry {
         &'a self,
         runtime: &ChannelRuntimeV1,
         key: u64,
+        now_us: u64,
     ) -> Result<std::sync::MutexGuard<'a, Vec<ActivePhase>>, CarrierError> {
         let mut active = self.active.lock().map_err(|_| CarrierError::PlanConflict)?;
+        active.retain(
+            |phase| !matches!(phase.fight, Fight::BossForms { until_us, .. } if now_us >= until_us),
+        );
         active.retain(|phase| {
             !matches!(phase.fight, Fight::BossForms { .. }) || phase.fight.is_current(runtime)
         });
         if active.len() >= MAX_ENCOUNTERS
-            || active
-                .iter()
-                .any(|phase| phase.key == key && phase.fight.is_current(runtime))
+            || active.iter().any(|phase| {
+                phase.key == key
+                    && (matches!(phase.fight, Fight::BossForms { .. })
+                        || phase.fight.is_current(runtime))
+            })
         {
             return Err(CarrierError::PlanConflict);
         }
@@ -471,6 +495,7 @@ impl Registry {
             if let Fight::BossForms {
                 actor: current,
                 next,
+                until_us,
                 completed,
             } = &mut phase.fight
             {
@@ -478,12 +503,17 @@ impl Registry {
                     continue;
                 };
                 *current = None;
+                if now_us >= *until_us {
+                    continue;
+                }
                 let Some(form) = phase
                     .room
                     .group_lease
                     .as_ref()
                     .and_then(|group| group.boss_forms.get(*next))
                 else {
+                    // Crystal releases the arena when the final form dies.
+                    *until_us = 0;
                     completed.store(true, std::sync::atomic::Ordering::Relaxed);
                     continue;
                 };
@@ -498,9 +528,19 @@ impl Registry {
                         policy.maximum_health,
                         at,
                     )])
+                    && let Some(&replacement) = spawned.first()
                 {
-                    *current = spawned.first().copied();
+                    *current = Some(replacement);
                     *next += 1;
+                    if let Some(text) = payback_form_speech(form)
+                        && let Some(line) = crate::map::facts::MovementSpeech::capture_monster(
+                            runtime, replacement, 36, text,
+                        )
+                        && let crate::content::native_cell_lookup::NativeMovementCollisionIndex::Bundle(index) =
+                            phase.cells.index()
+                    {
+                        index.map().facts.emit_movement_speech(line);
+                    }
                     if let Some(speaker) = *current {
                         payback_form_speech(runtime, &phase.cells, speaker, *next - 2);
                     }
@@ -939,13 +979,10 @@ pub(super) fn bind(
             library_deadline: None,
         });
     }
-    if let Some(forms) = encounter
-        .group_lease
-        .as_ref()
-        .map(|group| &group.boss_forms)
-        && let Some(first) = forms.first()
+    if let Some(group) = &encounter.group_lease
+        && let Some(first) = group.boss_forms.first()
     {
-        for form in forms {
+        for form in &group.boss_forms {
             runtime.companion_policy(form)?;
         }
         let actor = actors
@@ -958,6 +995,7 @@ pub(super) fn bind(
             fight: Fight::BossForms {
                 actor: Some(actor),
                 next: 1,
+                until_us: now_us.saturating_add(u64::from(group.duration_ms) * 1_000),
                 completed: Default::default(),
             },
             room: encounter.clone(),
@@ -1667,6 +1705,9 @@ fn tick_phases(
             }
             Ok(false) => {}
         }
+        if let Fight::BossForms { until_us, .. } = phase.fight {
+            return now_us < until_us;
+        }
         if !phase.fight.is_current(runtime) {
             return !phase.clear_terrain();
         }
@@ -1853,6 +1894,32 @@ fn tick_phases(
             .is_ok_and(|victors| victors.is_none())
     });
     feedback
+}
+
+fn payback_form_speech(form: &str) -> Option<&'static str> {
+    static RULES: std::sync::OnceLock<Option<Vec<serde_json::Value>>> = std::sync::OnceLock::new();
+    let role = form.strip_prefix("oteryn:creature.")?;
+    let rules = RULES
+        .get_or_init(|| {
+            let definitions: serde_json::Value = serde_json::from_str(include_str!(
+                "../../../../../content/encounters/definitions/encounters-00000-00107.json"
+            ))
+            .ok()?;
+            let zalamon = definitions["records"].as_array()?.iter().find(|record| {
+                record["declaration"]["identity"]["key"] == "oteryn:encounter.zalamon"
+            })?;
+            zalamon["authoring"]["profile"]["details"]["rules"]
+                .as_array()
+                .cloned()
+        })
+        .as_ref()?;
+    rules
+        .iter()
+        .filter_map(|rule| rule["actions"].as_array())
+        .flatten()
+        .find(|action| action["kind"] == "say" && action["subject"]["role"] == role)?
+        .get("text")?
+        .as_str()
 }
 
 fn tick_court_warlock(

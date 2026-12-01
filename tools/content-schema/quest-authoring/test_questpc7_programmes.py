@@ -979,7 +979,7 @@ class ForgottenProgramme(unittest.TestCase):
         self.assertIsNone(callbacks[gate["entry"]]["requirements"])
         self.assertEqual(len(phase["dormant_forms"]), len(encounter["monsters"]) - 1)
         self.assertEqual(
-            [r["creature"] for r in objectives],
+            [r["creature"] for r in objectives if r.get("guardian")],
             [
                 "oteryn:creature." + n
                 for n in [
@@ -992,9 +992,14 @@ class ForgottenProgramme(unittest.TestCase):
                 ]
             ],
         )
-        self.assertEqual([r["stage_value"] for r in objectives], [2, 3, 5, 7, 8, 9])
-        self.assertEqual(len({r["counter"] for r in objectives}), 6)
-        self.assertTrue(all(r["required"] == 1 for r in objectives))
+        self.assertEqual([r["stage_value"] for r in objectives if r.get("guardian")], [2, 3, 5, 7, 8, 9])
+        self.assertEqual(len({r["counter"] for r in objectives}), 8)
+        self.assertEqual(
+            [(r["creature"], r["counter"], r["required"]) for r in objectives if not r.get("guardian")],
+            [(creature, track, gate["required"]) for creature, track in zip(gate["creatures"], f.SERVANT_COUNTERS)],
+        )
+        self.assertEqual(callbacks[gate["entry"]]["track_initials"], dict.fromkeys(f.SERVANT_COUNTERS, 0))
+        self.assertEqual(callbacks[gate["entry"]]["effects"], {"requires_boss_ready": "oteryn:boss.lloyd"})
         tome = next(r for r in worlds if r["key"].endswith("/questpc7-forgotten-tome"))
         self.assertEqual(
             tome["item_reward"],

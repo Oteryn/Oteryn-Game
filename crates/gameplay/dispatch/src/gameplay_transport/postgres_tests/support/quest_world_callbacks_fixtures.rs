@@ -1167,26 +1167,71 @@ pub(super) async fn wire(
     kind: u32,
     payload: Vec<u8>,
 ) -> TestResult<Vec<u8>> {
+    let (result, _) = wire_command(owner, admitted, id, kind, Some(payload), None).await?;
+    Ok(result)
+}
+
+pub(super) async fn wire_corpse_use(
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    id: u64,
+    corpse: [u8; 16],
+) -> TestResult<(Vec<u8>, Vec<u8>)> {
+    use crate::gameplay_transport::capabilities::{
+        BUNDLE_WORLD_OFFERED_CAPABILITIES, SelectedCapabilities,
+    };
+    use oteryn_protocol_oteryn::{
+        item_view::CAPABILITY_ITEM_VIEW_MOVE_V1,
+        world_object::{CAPABILITY_ITEM_USE_V1, COMMAND_TYPE_USE_INTENT},
+        world_spatial_entities::CAPABILITY_WORLD_SPATIAL_ENTITIES,
+    };
+
+    let mut supported = admitted.continuity.selected_capabilities.as_slice().to_vec();
+    supported.extend([
+        CAPABILITY_WORLD_SPATIAL_ENTITIES,
+        CAPABILITY_ITEM_VIEW_MOVE_V1,
+        CAPABILITY_ITEM_USE_V1,
+    ]);
+    admitted.continuity.selected_capabilities =
+        SelectedCapabilities::select(BUNDLE_WORLD_OFFERED_CAPABILITIES, &supported)
+            .ok_or("corpse USE capability selection")?;
+    wire_command(owner, admitted, id, COMMAND_TYPE_USE_INTENT, None, Some(corpse)).await
+}
+
+async fn wire_command(
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    id: u64,
+    kind: u32,
+    mut payload: Option<Vec<u8>>,
+    corpse: Option<[u8; 16]>,
+) -> TestResult<(Vec<u8>, Vec<u8>)> {
     use crate::gameplay_transport::connection::{ConnectionEnd, IDLE_LIVENESS, serve_admitted};
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
-    let frame = oteryn_protocol_oteryn::encode_client_command(
-        admitted.continuity.connection_generation,
-        &oteryn_protocol_oteryn::ClientCommandValue {
-            command_id: id,
-            command_type: kind,
-            payload: &payload,
-        },
-    )
-    .map_err(debug)?;
+    let generation = admitted.continuity.connection_generation;
+    let selected = admitted.continuity.selected_capabilities;
     let (mut server, mut client) = tokio::io::duplex(1 << 20);
-    client
-        .write_all(&u32::try_from(frame.len())?.to_be_bytes())
-        .await?;
-    client.write_all(&frame).await?;
+    let command = |payload: &[u8]| {
+        oteryn_protocol_oteryn::encode_client_command(
+            generation,
+            &oteryn_protocol_oteryn::ClientCommandValue {
+                command_id: id,
+                command_type: kind,
+                payload,
+            },
+        )
+        .map_err(debug)
+    };
+    if let Some(payload) = &payload {
+        let frame = command(payload)?;
+        client.write_u32(u32::try_from(frame.len())?).await?;
+        client.write_all(&frame).await?;
+    }
     // Keep the transport alive while a paced command is buffered. Closing its write half
     // before the result correctly disconnects a real client before the queued step runs.
     let receiving = async move {
         let mut result = None;
+        let mut corpse_handle = None;
         loop {
             let mut prefix = [0; 4];
             match client.read_exact(&mut prefix).await {
@@ -1197,6 +1242,38 @@ pub(super) async fn wire(
             let mut frame = vec![0; u32::from_be_bytes(prefix) as usize];
             client.read_exact(&mut frame).await?;
             let envelope = decode_wire_envelope(&frame).map_err(debug)?;
+            if let Some(identity) = corpse {
+                use oteryn_protocol_oteryn::{
+                    world_object::{UseIntent, UseTarget, encode_item_use_intent},
+                    world_spatial::STATE_DOMAIN_WORLD_SPATIAL_VISIBILITY,
+                    world_spatial_entities::{EntityDetail, EntityFields, decode_world_spatial_entities_snapshot_with_fields},
+                };
+                if envelope.message_type() == MessageType::SnapshotChunk {
+                    let (_, domains) = oteryn_protocol_oteryn::decode_snapshot_chunk(envelope.payload()).map_err(debug)?;
+                    for domain in domains.into_iter().filter(|domain| domain.domain_id == STATE_DOMAIN_WORLD_SPATIAL_VISIBILITY) {
+                        let (spatial, _) = decode_world_spatial_entities_snapshot_with_fields(domain.payload, EntityFields::selected(selected.as_slice())).map_err(debug)?;
+                        corpse_handle = spatial.entities.iter().find_map(|entity| {
+                            (entity.entity.identity == identity).then_some(entity.detail).and_then(|detail| match detail {
+                                EntityDetail::Object { item_handle, .. } | EntityDetail::ObjectWithAppearance { item_handle, .. } => item_handle,
+                                _ => None,
+                            })
+                        });
+                    }
+                }
+                if envelope.message_type() == MessageType::SnapshotCommit {
+                    let intent = UseIntent {
+                        target: UseTarget::Item(corpse_handle.ok_or("corpse handle in spatial snapshot")?),
+                        use_with: None,
+                        use_with_map_item: None,
+                        use_with_position: None,
+                    };
+                    let encoded = encode_item_use_intent(&intent).map_err(debug)?;
+                    let frame = command(&encoded)?;
+                    client.write_u32(u32::try_from(frame.len())?).await?;
+                    client.write_all(&frame).await?;
+                    payload = Some(encoded);
+                }
+            }
             if envelope.message_type() == MessageType::CommandResult {
                 let command = oteryn_protocol_oteryn::decode_command_result(envelope.payload())
                     .map_err(debug)?;
@@ -1205,7 +1282,7 @@ pub(super) async fn wire(
                 client.shutdown().await?;
             }
         }
-        result.ok_or_else(|| "no command result".into())
+        Ok((result.ok_or("no command result")?, payload.ok_or("no command payload")?))
     };
     let reader = tokio::spawn(async move {
         let result: TestResult<_> = receiving.await;

@@ -452,7 +452,8 @@
           "type": "array",
           "maxItems": 8,
           "items": {
-            "$ref": "#/$defs/input"
+            "$ref": "#/$defs/input",
+            "not": {"required": ["fluid_subtype"]}
           }
         },
         "requires": {
@@ -955,6 +956,23 @@
       "allOf": [
         {
           "if": {
+            "properties": {
+              "key": {"const": "oteryn:quest-reward/unnatural-selection/firewater-return"}
+            }
+          },
+          "then": {
+            "properties": {
+              "take": {
+                "items": {
+                  "if": {"required": ["fluid_subtype"]},
+                  "then": {"properties": {"count": {"const": 1}}}
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
             "required": [
               "blessing_purchase"
             ]
@@ -1334,6 +1352,11 @@
           "type": "integer",
           "minimum": 1,
           "maximum": 65535
+        },
+        "fluid_subtype": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 255
         }
       }
     },

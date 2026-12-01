@@ -157,6 +157,7 @@ class ConvertSpawnsTest(unittest.TestCase):
         self.assertEqual(len(held), 19)
         self.assertEqual(self.index["held_bosses"]["point_count"], 19)
         self.assertTrue(all("boss_policy" not in row["point"] for row in held))
+        self.assertFalse({row["point"]["creature"] for row in held} & cs.ISLE_BOSSES)
 
     def test_public_pharaohs_retain_their_exact_spawn_and_respawn(self):
         points = [

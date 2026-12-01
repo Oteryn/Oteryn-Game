@@ -1,14 +1,12 @@
 //! Exercise ordinary native deaths and the plain Use authority on separate ground corpses.
 use super::fixture::Harness;
 use super::{AdmittedSession, ComposedFreshAdmission, TestResult};
-use crate::gameplay_transport::connection::{FreshAdmissionAuthority, UseCommand};
-use crate::gameplay_transport::item_view::ItemKey;
 use oteryn_gameplay_quests::quest::{
     isle_of_evil::{PREFIX, QUEST},
     reward_callbacks,
     world_callbacks::Position,
 };
-use oteryn_protocol_oteryn::world_object::{UseDisposition, UseIntent, UseTarget};
+use oteryn_protocol_oteryn::world_object::{UseDisposition, decode_use_result};
 
 pub(super) const NAME: &str = "qengine-rewards-isle-of-evil";
 
@@ -56,7 +54,6 @@ pub(super) async fn exercise(
     h: &Harness,
     entry: Position,
 ) -> TestResult {
-    let actor = admitted.runtime_actor.ok_or("claimant actor")?;
     let fence = owner
         .current_quest_fence(admitted.game_session_id)
         .await
@@ -90,36 +87,29 @@ pub(super) async fn exercise(
             .into_iter()
             .find(|corpse| corpse.position == super::quest_world_callbacks_fixtures::local(at))
             .ok_or("fresh corpse on its death tile")?;
-        let intent = UseIntent {
-            target: UseTarget::Item(std::num::NonZeroU64::MIN),
-            use_with: None,
-            use_with_map_item: None,
-            use_with_position: None,
-        };
-        for (offset, expected) in [
-            (1, UseDisposition::Committed),
-            (2, UseDisposition::Rejected),
-        ] {
-            let item_fence = owner
-                .current_quest_fence(admitted.game_session_id)
-                .await
-                .map_err(|()| "current claim fence")?
-                .map(|fence| fence.item_fence());
-            let result = owner
-                .use_map_item(
-                    actor,
-                    UseCommand {
-                        game_session_id: admitted.game_session_id,
-                        command_id: command_id + offset,
-                        item_fence,
-                    },
-                    ItemKey::Entity(corpse.identity),
-                    intent.clone(),
-                )
-                .await
-                .map_err(|()| "direct corpse use")?
-                .ok_or("bound corpse callback")?;
-            assert_eq!(result.disposition, expected);
+        if index == 0 {
+            let coin = super::fixture::id(126);
+            let mut transaction = h.pool.begin().await?;
+            sqlx::query("SET LOCAL session_replication_role=replica")
+                .execute(&mut *transaction).await?;
+            sqlx::raw_sql(sqlx::AssertSqlSafe(crate::durability::item_fee_burn::test_support::item(
+                126, "oteryn:item.tibia.i3031", "definition-r1", 1,
+            ))).execute(&mut *transaction).await?;
+            sqlx::query("INSERT INTO game_item_corpse_container_entries(item_instance_id,world_id,parent_item_instance_id,placement_ordinal,placed_transaction_id)
+                SELECT encode($1,'hex')::uuid,world_id,item_instance_id,
+                    (SELECT coalesce(max(placement_ordinal),0)+1 FROM game_item_corpse_container_entries WHERE parent_item_instance_id=i.item_instance_id),
+                    encode($1,'hex')::uuid
+                FROM game_item_instances i WHERE item_instance_id=encode($2,'hex')::uuid")
+                .bind(coin.as_slice()).bind(corpse.item.item_instance_id.as_slice())
+                .execute(&mut *transaction).await?;
+            transaction.commit().await?;
+        }
+        for action in ["claim quest evidence", "open ordinary corpse loot"] {
+            let id = admitted.continuity.next_command_id;
+            let (result, _) = super::quest_world_callbacks_fixtures::wire_corpse_use(
+                owner, admitted, id, corpse.identity,
+            ).await?;
+            assert_eq!(decode_use_result(&result).map_err(super::fixture::debug)?, UseDisposition::Committed, "{action}");
         }
         let current: i64 = sqlx::query_scalar("SELECT value FROM game_character_quest_tracks WHERE character_id=encode($1,'hex')::uuid AND track_key=$2")
             .bind(fence.character_id.as_bytes().as_slice()).bind(&mission).fetch_one(&h.pool).await?;

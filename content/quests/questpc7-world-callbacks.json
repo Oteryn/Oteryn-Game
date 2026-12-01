@@ -4003,7 +4003,7 @@
       "item_on_target": null,
       "return_on_failure": false,
       "failure_message": null,
-      "success_message": "The conspiracy is ended. You recover the blueprint, four Glooth Bags and five platinum coins.",
+      "success_message": "You recover Maxxen's reward.",
       "sources": [
         "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/58/definition:sha256:9f3bad3dea2329dc3a6374e22d8de2afcc9412876ae0125820c49a359de75fd1",
         "content/world/placements/region-z14-x131-y124.b3:1#selected-physical-dungeon:sha256:b6ae40fc1bfe9a88169aa022cbffcdd04104b301d3b8d64aa6363b2a3547bd8a",
@@ -4035,8 +4035,20 @@
             "count": 1
           },
           {
+            "item": "oteryn:item.tibia.i21203",
+            "count": 1
+          },
+          {
             "item": "oteryn:item.tibia.i3035",
-            "count": 5
+            "count": 4
+          },
+          {
+            "item": "oteryn:item.tibia.i9058",
+            "count": 1
+          },
+          {
+            "item": "oteryn:item.tibia.i836",
+            "count": 1
           }
         ]
       }
@@ -14431,6 +14443,20 @@
           "maximum": 2,
           "set": 2,
           "read_only": true
+        },
+        {
+          "track": "oteryn:quest-progress/questpc7/forgotten/boss_diamond_servants",
+          "minimum": 5,
+          "maximum": 5,
+          "set": 5,
+          "read_only": true
+        },
+        {
+          "track": "oteryn:quest-progress/questpc7/forgotten/boss_golden_servants",
+          "minimum": 5,
+          "maximum": 5,
+          "set": 5,
+          "read_only": true
         }
       ],
       "minimum_level": null,
@@ -14448,7 +14474,14 @@
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/scripts/quests/forgotten_knowledge/creaturescripts_bosses_kill.lua:1-27:sha256:a253bd0bd92d9acba483a5a181998f59a09d48aef91c50b20de2128661599907",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/creaturescripts_replica_servants.lua:1-40:sha256:d891c189f1793170275cd65b479483fe1b61a53eb8960672cf02ec667deda1aa",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/movements_servant_teleport.lua:1-31:sha256:19e626c8ab695ba350366451bcf824098d5518f8cd1b9b6ec77abcabfb88445e"
-      ]
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/questpc7/forgotten/boss_diamond_servants": 0,
+        "oteryn:quest-progress/questpc7/forgotten/boss_golden_servants": 0
+      },
+      "effects": {
+        "requires_boss_ready": "oteryn:boss.lloyd"
+      }
     },
     {
       "key": "oteryn:quest-callback/questpc7-forgotten-lloyd-lever",

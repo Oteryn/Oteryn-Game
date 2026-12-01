@@ -77,6 +77,8 @@ fn quest_log_content_loads_real_journals_and_records_unbound_entries() {
                 "Shrine of Serenity",
                 "Shrine of Eternity",
             ]
+        } else if key == super::super::super::sea_serpent::QUEST {
+            vec!["Fish for a Serpent", "The hunt for the Sea Serpent"]
         } else if key == "oteryn:quest.to_blind_the_enemy_quest" {
             // The donor has no journal mission for the independently bound Eroth route.
             assert!(admitted.shown_in_quest_log);
@@ -104,7 +106,11 @@ fn quest_log_content_loads_real_journals_and_records_unbound_entries() {
                 .filter(|mission| {
                     !loaded.exclusions.iter().any(|entry| {
                         entry.quest == key && entry.mission.as_deref() == mission["key"].as_str()
-                    })
+                    }) && !(key == "oteryn:quest.tibia_tales"
+                        && matches!(
+                            mission["key"].as_str(),
+                            Some("fish_for_a_serpent" | "the_hunt_for_the_sea_serpent")
+                        ))
                 })
                 .map(|mission| mission["name"].as_str().expect("name"))
                 .collect()

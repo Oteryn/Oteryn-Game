@@ -1695,11 +1695,14 @@ pub(super) fn valid(callback: &Callback) -> bool {
     if effects.requires_boss_ready.as_ref().is_some_and(|boss| {
         !boss.starts_with("oteryn:boss.")
             || !super::super::valid_quest_key(boss)
-            || !callback.requires_world_admission
-            || callback.trigger != Trigger::Use
-            || !callback.has_state_writes()
-            || callback.selector.native.is_none()
             || callback.teleport.is_none()
+            || !(callback.trigger == Trigger::StepIn
+                && callback.is_read_only()
+                && callback.selector.position.is_some()
+                || callback.trigger == Trigger::Use
+                    && callback.requires_world_admission
+                    && callback.has_state_writes()
+                    && callback.selector.native.is_some())
     }) {
         return false;
     }

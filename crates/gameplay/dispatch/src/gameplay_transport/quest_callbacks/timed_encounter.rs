@@ -299,22 +299,43 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         revision: u64,
         wake: &tokio::sync::Notify,
     ) {
-        if let Ok(mut pending) = self.states.quest_callbacks.timed.lock()
-            && let Some(memo) = pending.iter_mut().find(|memo| {
+        let reached_threshold = {
+            let Ok(mut pending) = self.states.quest_callbacks.timed.lock() else {
+                return;
+            };
+            let Some(memo) = pending.iter_mut().find(|memo| {
                 memo.key == key
                     && memo.revision == revision
                     && memo.offering_count.is_some()
                     && memo.scope == runtime.encounter_owner_scope()
                     && memo.map == map.overlay.base().digest()
                     && memo.content == runtime.content_pin().server_artifact_digest()
-            })
-        {
+            }) else {
+                return;
+            };
+            // Crystal's globalStorageTable is process-local. An offering credits
+            // this live Channel owner, while its item retirement stays durable.
             memo.contribute(self.owner_now().get());
-            if let Some((pos, _)) = crate::map::view::placement_of(key) {
-                map.facts.emit_movement_effect(pos, 14);
+            memo.offering_count.is_none()
+        };
+        if let Some((pos, _)) = crate::map::view::placement_of(key) {
+            map.facts.emit_movement_effect(pos, 14);
+            if reached_threshold && let Ok(census) = runtime.positioned_melee_census() {
+                for (_, position, session) in census {
+                    if let (Some(session), Some(at)) = (session, native(position.position()))
+                        && at.floor == pos.floor
+                        && at.x.abs_diff(pos.x) <= 5
+                        && at.y.abs_diff(pos.y) <= 5
+                    {
+                        self.states.chat.push_quest_feedback(
+                            session,
+                            "You feel a malevolent aura growing stronger!",
+                        );
+                    }
+                }
             }
-            wake.notify_one();
         }
+        wake.notify_one();
     }
 
     #[allow(
@@ -429,14 +450,147 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
     }
 
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "the selected carried chamber owns one source timer"
+    )]
+    pub(super) fn prepare_resonance_chamber(
+        &self,
+        runtime: &mut ChannelRuntimeV1,
+        actor: ExactActorRef,
+        map: &BundleMap,
+        callback: &Callback,
+        key: u64,
+        revision: u64,
+        cause: QuestCause,
+    ) -> Result<Option<TimedEncounter>, UseDisposition> {
+        let QuestCause::Use(command) = cause else {
+            return Err(UseDisposition::Rejected);
+        };
+        let session = command.game_session_id();
+        let census = runtime
+            .positioned_melee_census()
+            .map_err(|_| UseDisposition::Rejected)?;
+        if census.iter().any(|(who, at, session)| {
+            session.is_none()
+                && runtime
+                    .companion_snapshot(*who)
+                    .is_ok_and(|creature| creature.health > 0)
+                && native(at.position()).is_some_and(|at| {
+                    callback.admits_direct_use(Position {
+                        x: at.x,
+                        y: at.y,
+                        floor: at.floor,
+                    })
+                })
+        }) {
+            self.states
+                .chat
+                .push_quest_feedback(session, "You need kill all monsters");
+            return Err(UseDisposition::Occupied);
+        }
+        let now = self.owner_now().get();
+        let mut pending = self
+            .states
+            .quest_callbacks
+            .timed
+            .lock()
+            .map_err(|_| UseDisposition::Rejected)?;
+        if pending
+            .iter()
+            .any(|memo| memo.holds_source_key(key) && memo.reset_at > now)
+        {
+            self.states
+                .chat
+                .push_quest_feedback(session, "You need to wait");
+            return Err(UseDisposition::Occupied);
+        }
+        let seed = SharedRitual::seed(
+            actor.placement_identity(),
+            session.as_bytes(),
+            command.command_id().get(),
+        );
+        let draw = |wave: u8, index: u8, field: u8, bound: u16| {
+            use sha2::{Digest, Sha256};
+            let hash = Sha256::new()
+                .chain_update(seed)
+                .chain_update([wave, index, field])
+                .finalize();
+            (u32::from_le_bytes([hash[0], hash[1], hash[2], hash[3]]) % u32::from(bound)) as u16
+        };
+        if draw(u8::MAX, 0, 0, 10001) < 7000 {
+            return Ok(None);
+        }
+        let Some(native_content) = self
+            .active_generation
+            .and_then(|active| active.native_gameplay())
+        else {
+            return Err(UseDisposition::Rejected);
+        };
+        if pending.len() >= MAX_TIMED_ENCOUNTERS || pending.try_reserve(1).is_err() {
+            return Err(UseDisposition::Exhausted);
+        }
+        native_content
+            .install_companion_policies(runtime)
+            .map_err(|_| UseDisposition::Rejected)?;
+        let mut waves = VecDeque::new();
+        for (index, (creature, low, high)) in [
+            ("oteryn:creature.silencer", 8, 15),
+            ("oteryn:creature.silencer", 11, 18),
+            ("oteryn:creature.silencer", 8, 15),
+            ("oteryn:creature.sight_of_surrender", 3, 8),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let wave = index as u8;
+            let count = low + draw(wave, 0, 0, high - low + 1);
+            runtime
+                .companion_policy(creature)
+                .map_err(|_| UseDisposition::Rejected)?;
+            waves.push_back((
+                60_000_000 * (index as u64 + 1),
+                (0..count)
+                    .map(|ordinal| EncounterMonster {
+                        position: Position {
+                            x: 33637 + draw(wave, ordinal as u8, 1, 28),
+                            y: 32516 + draw(wave, ordinal as u8, 2, 22),
+                            floor: -5,
+                        },
+                        creature: creature.to_owned(),
+                    })
+                    .collect(),
+            ));
+        }
+        Ok(Some(TimedEncounter {
+            callback: callback.clone(),
+            key,
+            revision,
+            content: runtime.content_pin().server_artifact_digest(),
+            map: map.overlay.base().digest(),
+            scope: runtime.encounter_owner_scope(),
+            participant: None,
+            spawn_at: 0,
+            reset_at: 30 * 60 * 1_000_000,
+            attempted_spawn: true,
+            offering_count: None,
+            despawn_at: None,
+            spawned: Vec::new(),
+            latch: None,
+            merchant_loot: None,
+            ritual_waves: waves,
+        }))
+    }
+
     fn attempt_ritual_spawn(
         &self,
         runtime: &mut ChannelRuntimeV1,
         map: &BundleMap,
         monster: &EncounterMonster,
-        effect: u16,
-    ) {
+        effect: Option<u16>,
+    ) -> Vec<ExactActorRef> {
         let origin = monster.position;
+        let mut spawned = Vec::new();
         if let Ok(policy) = runtime.companion_policy(&monster.creature)
             && let Ok(census) = runtime.positioned_melee_census()
         {
@@ -477,12 +631,19 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         .iter()
                         .any(|(_, occupied, _)| occupied.position() == at)
                 {
-                    let _ = runtime.commit_quest_creature_spawn(&[(&monster.creature, health, at)]);
+                    if let Ok(actors) =
+                        runtime.commit_quest_creature_spawn(&[(&monster.creature, health, at)])
+                    {
+                        spawned = actors;
+                    }
                     break;
                 }
             }
         }
-        map.facts.emit_movement_effect(tile(origin), effect);
+        if let Some(effect) = effect {
+            map.facts.emit_movement_effect(tile(origin), effect);
+        }
+        spawned
     }
 
     #[allow(
@@ -743,7 +904,19 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 }
                 continue;
             }
-            if let Some(ritual) = &memo.callback.effects.shared_ritual {
+            let resonance = memo.callback.starts_resonance_chamber();
+            if resonance || memo.callback.effects.shared_ritual.is_some() {
+                if resonance && now >= memo.reset_at {
+                    super::personal_trial::cleanup(&mut runtime, &mut memo.spawned);
+                    pending.remove(index);
+                    continue;
+                }
+                let ritual_effect = memo
+                    .callback
+                    .effects
+                    .shared_ritual
+                    .as_ref()
+                    .map(|ritual| ritual.spawn_effect);
                 while memo
                     .ritual_waves
                     .front()
@@ -751,12 +924,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 {
                     if let Some((_, monsters)) = memo.ritual_waves.pop_front() {
                         for monster in monsters {
-                            self.attempt_ritual_spawn(
+                            let actors = self.attempt_ritual_spawn(
                                 &mut runtime,
                                 map,
                                 &monster,
-                                ritual.spawn_effect,
+                                ritual_effect,
                             );
+                            if ritual_effect.is_none() {
+                                memo.spawned.extend(actors);
+                            }
                         }
                     }
                 }

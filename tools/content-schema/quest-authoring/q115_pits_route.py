@@ -114,17 +114,17 @@ def callbacks(root, callback, position):
 def npc_documents(pin):
     """Use the donor's paid shortcut through the existing fenced dialogue fee owner."""
     offers, callbacks = [], []
-    for number, first_line in enumerate((124, 77, 97, 107), start=1):
+    for number, (first_line, topic) in enumerate(((124, 6), (77, 1), (97, 4), (107, 4)), start=1):
         npc = f"oteryn:npc.a_dead_bureaucrat_{number}"
         guard = dict(track=TRACK + "throne-pumin", minimum=-1, maximum=8, set=9)
         offers.append(dict(
-            npc=npc, keywords=["bribe"], topic=0, any_topic=True, next_topic=6,
+            npc=npc, keywords=["bribe"], topic=0, any_topic=True, next_topic=topic,
             storage=[dict(guard, set=8, preserve=True)],
-            reply=["For 10,000 gold, I can grant you permission to enter Pumin’s domain. Do we have a deal?"],
+            reply=["Shhh! Lower your voice! So do you want permission to enter huh? How about 10000 gold?"],
         ))
         callbacks.append(dict(
             key=f"oteryn:quest-reward/q115/pits-pumin-bribe-{number}",
-            quest="oteryn:quest." + QUEST, npc=npc, keywords=["yes"], topic=6,
+            quest="oteryn:quest." + QUEST, npc=npc, keywords=["yes"], topic=topic,
             next_topic=0, storage=[guard], take=[], give=None, outfit=None, achievement=None,
             fee=dict(gold=10000, include_bank=False),
             reply=["Have fun at Pumin's Domain!"],

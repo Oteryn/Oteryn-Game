@@ -8,6 +8,7 @@ use super::super::item_transfer::CurrentCharacterItemFence;
 use super::super::runtime_scope_assignment::{NodeIncarnationProof, assignment_scope_key};
 use super::super::{DurabilityError, DurabilityRoot};
 use super::cooldown_storage::{self, BossCooldownAdmissionData, BossCooldownChange, BossRewardKey};
+use crate::foundation::GameSessionId;
 use oteryn_gameplay_quests::quest::world_callbacks::court_warlock as source;
 use sha2::{Digest, Sha256};
 use sqlx::{Postgres, Transaction};
@@ -24,12 +25,23 @@ pub enum SourceBossLever {
     FearFeaster,
     PaleWorm,
     Unwelcome,
+    Lloyd,
+    Lokathmor,
+    Mazzinor,
+    Ghulosh,
+    Gorzindel,
+    Oberon,
+    ScourgeOfOblivion,
+    Brainstealer,
+    KingZelos,
+    FirstDragon,
 }
 
 #[derive(Clone)]
 pub struct SourceBossReservation {
     pub id: [u8; 16],
     pub lever: SourceBossLever,
+    pub initiator: GameSessionId,
     pub party: Vec<CurrentCharacterItemFence>,
 }
 
@@ -56,6 +68,16 @@ impl SourceBossLever {
             Self::FearFeaster => "oteryn:boss.the_fear_feaster",
             Self::PaleWorm => "oteryn:boss.the_pale_worm",
             Self::Unwelcome => "oteryn:boss.the_unwelcome",
+            Self::Lloyd => "oteryn:boss.lloyd",
+            Self::Lokathmor => "oteryn:boss.lokathmor",
+            Self::Mazzinor => "oteryn:boss.mazzinor",
+            Self::Ghulosh => "oteryn:boss.ghulosh",
+            Self::Gorzindel => "oteryn:boss.gorzindel",
+            Self::Oberon => "oteryn:boss.grand_master_oberon",
+            Self::ScourgeOfOblivion => "oteryn:boss.the_scourge_of_oblivion",
+            Self::Brainstealer => "oteryn:boss.the_brainstealer",
+            Self::KingZelos => "oteryn:boss.king_zelos",
+            Self::FirstDragon => "oteryn:boss.the_first_dragon",
         }
     }
 
@@ -65,7 +87,8 @@ impl SourceBossLever {
 
     fn maximum_party(self) -> usize {
         match self {
-            Self::NightmareBeast | Self::PaleWorm => 10,
+            Self::NightmareBeast | Self::PaleWorm | Self::ScourgeOfOblivion | Self::KingZelos => 10,
+            Self::FirstDragon => 15,
             _ => 5,
         }
     }
@@ -110,10 +133,14 @@ impl DurabilityRoot {
         let SourceBossReservation {
             id: admission,
             lever,
+            initiator,
             mut party,
         } = reservation;
         if !(1..=lever.maximum_party()).contains(&party.len())
             || !cooldown_storage::reward_uuid(&admission)
+            || !party
+                .iter()
+                .any(|member| member.game_session_id == initiator)
         {
             return Ok(false);
         }
@@ -132,6 +159,8 @@ impl DurabilityRoot {
         let recovery = authority
             .record_for(self)
             .map_err(|_| DurabilityError::Unavailable)?;
+        #[cfg(any(test, feature = "test-support"))]
+        let test_clock = self.quest_test_clock_handle();
         let node = node.clone();
         self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
             let mut tx = begin_semantic_transaction(holder, deadline).await?;
@@ -205,6 +234,23 @@ impl DurabilityRoot {
                 return Ok(false);
             }
 
+            let now: i64 = sqlx::query_scalar("SELECT floor(extract(epoch FROM clock_timestamp())*1000)::bigint")
+                .fetch_one(&mut *tx).await?;
+            let dragon_time = if matches!(lever, SourceBossLever::FirstDragon) {
+                let at = now;
+                #[cfg(any(test, feature = "test-support"))]
+                let at = test_clock.as_ref()
+                    .and_then(|clock| clock.load(std::sync::atomic::Ordering::Acquire).checked_mul(1000))
+                    .filter(|&at| at >= 0)
+                    .unwrap_or(at);
+                let date = super::super::world_event::changes::utc_month_day(at);
+                if !( (1, 14)..=(2, 12) ).contains(&date) {
+                    return Ok(false);
+                }
+                Some(at)
+            } else {
+                None
+            };
             for fence in &party {
                 let quest_gate = match lever {
                     SourceBossLever::CourtWarlock => Some((source::QUEST, source::TRACK, 11)),
@@ -212,10 +258,7 @@ impl DurabilityRoot {
                         use oteryn_gameplay_quests::quest::hero_of_bounac as lion;
                         Some((lion::QUEST, lion::MISSION, 4))
                     }
-                    SourceBossLever::Arbaziloth | SourceBossLever::Cradle
-                    | SourceBossLever::FacelessBane | SourceBossLever::NightmareBeast
-                    | SourceBossLever::DreadMaiden | SourceBossLever::FearFeaster
-                    | SourceBossLever::PaleWorm | SourceBossLever::Unwelcome => None,
+                    _ => None,
                 };
                 if let Some((quest, track, minimum)) = quest_gate {
                     let stage: Option<i64> = sqlx::query_scalar(
@@ -232,6 +275,11 @@ impl DurabilityRoot {
                                     WHERE character_id=encode($1,'hex')::uuid)",
                 ).bind(fence.character_id.as_bytes().as_slice()).fetch_one(&mut *tx).await?;
                 if pending {
+                    return Ok(false);
+                }
+                if let Some(at) = dragon_time
+                    && !first_dragon_admits(&mut tx, fence, at, initiator).await?
+                {
                     return Ok(false);
                 }
             }
@@ -275,6 +323,34 @@ impl DurabilityRoot {
             Ok(true)
         })).await
     }
+}
+
+async fn first_dragon_admits(
+    tx: &mut Transaction<'_, Postgres>,
+    fence: &CurrentCharacterItemFence,
+    now: i64,
+    initiator: GameSessionId,
+) -> Result<bool, DurabilityError> {
+    // Published characters may still carry the former activator-only cooldown.
+    let allowed = sqlx::query_scalar(
+        "SELECT (NOT $3 OR EXISTS (
+            SELECT 1 FROM game_character_quest_tracks
+            WHERE character_id=encode($1,'hex')::uuid
+              AND track_key='oteryn:quest-progress/quest/u11_02/the_first_dragon/questline'
+              AND value=1
+         )) AND NOT EXISTS (
+            SELECT 1 FROM game_character_quest_tracks
+            WHERE character_id=encode($1,'hex')::uuid
+              AND track_key='oteryn:quest-progress/quest/u11_02/the_first_dragon/source_finale_entered_at'
+              AND value > $2
+         )",
+    )
+    .bind(fence.character_id.as_bytes().as_slice())
+    .bind(now / 1000 - 72_000)
+    .bind(fence.game_session_id == initiator)
+    .fetch_one(&mut **tx)
+    .await?;
+    Ok(allowed)
 }
 
 async fn exact_cooldowns(

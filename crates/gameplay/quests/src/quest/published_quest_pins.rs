@@ -574,9 +574,10 @@ const GAMEPLAY_PREDECESSORS: &[GameplayPredecessors] = &[
     (
         "oteryn:quest.hero_of_rathleton_quest",
         hash(b"64adbc090f3a6fb5d23717f20df5a460637154420ef736f9c01d710d5f4a0867"),
-        &[hash(
-            b"a124f146976b28bfedba9bf73d43e425fed9267ba60e7c23a523faba0bd11b38",
-        )],
+        &[
+            hash(b"a124f146976b28bfedba9bf73d43e425fed9267ba60e7c23a523faba0bd11b38"),
+            hash(b"f8ff19d70263a9ff55e179bd0147b862d6ed07b1ecd087948a718161849a2f95"),
+        ],
     ),
     (
         "oteryn:quest.grimvale_quest",
@@ -775,7 +776,7 @@ const GAMEPLAY_PREDECESSORS: &[GameplayPredecessors] = &[
     ),
     (
         "oteryn:quest.tibia_tales",
-        hash(b"8d57876f51450399a161496c4b34d1ab16ccf7f57b3102302774cd5f05585e45"),
+        TIBIA_TALES_MAIN_SUCCESSOR,
         &[hash(
             b"8d75517e41359a25abea653c8fd44fa5b4d2768c1470d9acaa9442b73f543065",
         )],
@@ -876,15 +877,19 @@ const GAMEPLAY_PREDECESSORS: &[GameplayPredecessors] = &[
     (
         "oteryn:quest.troll_sabotage_quest",
         hash(b"1592abf19802f1656e1955f09ab70ae45c3b78ada620ea4374e38791b2fb2151"),
-        &[hash(
-            b"2f409e8112005dd200f7c6dcb80bbb77b756e32555b8acc0ce56f25c65d3bb7f",
-        )],
+        &[
+            hash(b"2f409e8112005dd200f7c6dcb80bbb77b756e32555b8acc0ce56f25c65d3bb7f"),
+            hash(b"f20fac3b939f0dbc0553079fd2894eb82c2e098e82944370cfecf0c150c49d96"),
+        ],
     ),
 ];
 
 // Published by the production loader on main at 95e63dc1c, before Dread Lord.
 pub(super) const BROTHERHOOD_BEFORE_DREAD_LORD: DefinitionHash =
     hash(b"4269816e523e2daa58821cadf770d45b98da24e8d149800499f151904dee2905");
+
+const TIBIA_TALES_MAIN_SUCCESSOR: DefinitionHash =
+    hash(b"8d57876f51450399a161496c4b34d1ab16ccf7f57b3102302774cd5f05585e45");
 
 // The pkq2 Tibia Tales and Cursed Crystal source cohorts extend this successor.
 const TIBIA_TALES_TRAIN_SUCCESSOR: DefinitionHash =
@@ -902,6 +907,167 @@ const TIBIA_TALES_WITH_ARITO_ENTRANCE: DefinitionHash =
 // Exact successors captured from the integrated production loader. The unit
 // hashes remain valid predecessors for their own quest.
 const CONTENT_TRAIN_SUCCESSORS: &[(&str, DefinitionHash, DefinitionHash)] = &[
+    // Exact composed q115 definitions retain the admitted unit predecessors.
+    (
+        "oteryn:quest.forgotten_knowledge_quest",
+        hash(b"4c96930f43d73c762b1f0e546c0f71aa11a24a504fbde760e03327b4e0db74ce"),
+        hash(b"a4a9cce3c356d9aa27b549d0242f31411ce31a960abd4770635e938bdc1b55ab"),
+    ),
+    (
+        "oteryn:quest.forgotten_knowledge_quest",
+        hash(b"cbc0d3c2dfe847aa97daad45f4d322331ea90416ed774d5dddfc4cc7b4567281"),
+        hash(b"a4a9cce3c356d9aa27b549d0242f31411ce31a960abd4770635e938bdc1b55ab"),
+    ),
+    (
+        "oteryn:quest.forgotten_knowledge_quest",
+        hash(b"8e18724c1c487c209d08b109e7c969829502ef936d72b4f84aab58bd6f1f679a"),
+        hash(b"a4a9cce3c356d9aa27b549d0242f31411ce31a960abd4770635e938bdc1b55ab"),
+    ),
+    (
+        "oteryn:quest.formogar_mine_hoist",
+        hash(b"17d1d5c6239e5a9b23e4fdaa6ee89231368e507ced80608c055b9f66ede55ebb"),
+        hash(b"150b9479ea524f1cbfe97d86a41587b7ba825215cdbd30e5900a5ca8d9c5d552"),
+    ),
+    (
+        "oteryn:quest.giant_smithhammer_quest",
+        hash(b"02d322ad993f1194f9b16fab996570c08b8d23b29d85d1cc39c19f1473e5c3e4"),
+        hash(b"b3be6781e4fb0c448884b6e0736fb8f45876d8a00a94aaadc5eec39dea13a294"),
+    ),
+    (
+        "oteryn:quest.giant_smithhammer_quest",
+        hash(b"50bcf5c02dbbbd3a4ac6326dcd43ea563fa96fc8b1ca5d9274d3aa989a04d215"),
+        hash(b"b3be6781e4fb0c448884b6e0736fb8f45876d8a00a94aaadc5eec39dea13a294"),
+    ),
+    (
+        "oteryn:quest.goblin_merchant_quest",
+        hash(b"6a7abf586d279cd807c0ebd03967cab2116fc3bb036e72072a9ac1fccf81129b"),
+        hash(b"d070e05f1a48b24244a50affa0b2cb6e2a83e77ac6e6b2feee289a1b74b24d4c"),
+    ),
+    (
+        "oteryn:quest.goblin_merchant_quest",
+        hash(b"75ed65085049b76c051ac4d92a8af8d59a3d015fa4cf1c0a973d0c5287f661f2"),
+        hash(b"d070e05f1a48b24244a50affa0b2cb6e2a83e77ac6e6b2feee289a1b74b24d4c"),
+    ),
+    (
+        "oteryn:quest.heart_of_destruction_quest",
+        hash(b"4d4d919cff9c211b7996f838cf149b5ce8ea2437509eb323b65eaf8535d3cb5f"),
+        hash(b"9748a1b1916b6daa1fc7b4c592fbe3b38d7ac147cc0562d5f3721449afd27582"),
+    ),
+    (
+        "oteryn:quest.heart_of_destruction_quest",
+        hash(b"faab6766a35836e4f9ee56374c2d111e262375ea8fbe03da6c6f531ac98e1bfa"),
+        hash(b"9748a1b1916b6daa1fc7b4c592fbe3b38d7ac147cc0562d5f3721449afd27582"),
+    ),
+    (
+        "oteryn:quest.hero_of_rathleton_quest",
+        hash(b"a124f146976b28bfedba9bf73d43e425fed9267ba60e7c23a523faba0bd11b38"),
+        hash(b"8dcf42e15ec22e0a91ba8e2aef6eb3ed4781b9696eba94addce090621378174f"),
+    ),
+    (
+        "oteryn:quest.hidden_threats_quest",
+        hash(b"0863383d44e7c74131f8d5424156f50df17a5ceb675eeb1be02218b288ebeadc"),
+        hash(b"64ba750d23cbe52ae1b37f7f90e3798343a0028b5714c1787d986a059d6b627a"),
+    ),
+    (
+        "oteryn:quest.outfit_and_addon_quests",
+        hash(b"f9785be106728cc026d6515c8e092eb08965d3d8e65bcb3a54f0816041a4d9dc"),
+        hash(b"f0b4cbc2acec82d985f26f7ce7da2cca5bd2cb2f28d6417fafef368a7b3d175d"),
+    ),
+    (
+        "oteryn:quest.roshamuul_quest",
+        hash(b"412c05125eccfa1d849ebc9ea6d95071fb14cb892c07707668d6c728f0b48177"),
+        hash(b"b29e4c98fbb686e7d188d9476a378479fe639a0de1aed1a1a32e0aba287aef3c"),
+    ),
+    (
+        "oteryn:quest.the_queen_of_the_banshees_quest",
+        hash(b"32cdd6f504fc316133423cac07489eb9164f00ea9cd93e0c550eeb5efc66f488"),
+        hash(b"63cba0e4ca19cd51b1619cd4a5e05d7148e7dc214eea2ba856005a36b4b8b928"),
+    ),
+    (
+        "oteryn:quest.the_secret_library_quest",
+        hash(b"a929c96c2d53600c966d585531e1ab3a674ab394740697b53fe30f884c0630d4"),
+        hash(b"ba625d6cd4737b02c9a88de4a4e1aec1b047460318249793735322fe8c8ed2c6"),
+    ),
+    (
+        "oteryn:quest.the_thieves_guild_quest",
+        hash(b"33d25a33aa923a7ef18664d529e7dbfb87bef7a00a32cd696d5ffb4fefc5b616"),
+        hash(b"a2e3b069b6005d6d045d784a662a7a48e30954355cc8d97af44f6b4f39926a5d"),
+    ),
+    (
+        "oteryn:quest.tibia_tales",
+        hash(b"3e47096ea96ec29008c3666724672aeea3489bcd8e02ce3131c5be0a2837f05f"),
+        hash(b"e6575a9b58c06d622bf4f32e9dce8f67a91407b02ce83b221bd939458d270512"),
+    ),
+    (
+        "oteryn:quest.tibia_tales",
+        hash(b"4bc3fe57d6e18a10a467d3944a6cbebcf592554d1ac35c7722db35973ddedd92"),
+        hash(b"e6575a9b58c06d622bf4f32e9dce8f67a91407b02ce83b221bd939458d270512"),
+    ),
+    (
+        "oteryn:quest.tibia_tales",
+        hash(b"7c8efa7c7c9a9e179c8d3f8690b8a41ce8b3ebc27b6365912f8384a04a9d8b8e"),
+        hash(b"e6575a9b58c06d622bf4f32e9dce8f67a91407b02ce83b221bd939458d270512"),
+    ),
+    (
+        "oteryn:quest.tibia_tales",
+        hash(b"8d57876f51450399a161496c4b34d1ab16ccf7f57b3102302774cd5f05585e45"),
+        hash(b"e6575a9b58c06d622bf4f32e9dce8f67a91407b02ce83b221bd939458d270512"),
+    ),
+    (
+        "oteryn:quest.tibia_tales",
+        hash(b"ee6d7df9c7235fce3f2b97df303fd9b53e1ed46dc6585a437c93df8acc2256d7"),
+        hash(b"e6575a9b58c06d622bf4f32e9dce8f67a91407b02ce83b221bd939458d270512"),
+    ),
+    (
+        "oteryn:quest.authored.chakoya_iceberg_mini_world_change",
+        CHAKOYA_ICEBERG_PREDECESSORS.1,
+        hash(b"44d0d22226d5e668428f3aebedd43aeb80f9f7ae12d59e026c29c00f7db33fa9"),
+    ),
+    (
+        "oteryn:quest.demon_oak",
+        hash(b"4a22d6fc365d36435dd7805abddc6c90fd88ac273cd39fb3d2f4aa98e5aa7201"),
+        hash(b"92fd5c588ad988a33bcd5712874c665d5e8d35ee0c05aa5057223d2c4cddaf4a"),
+    ),
+    (
+        "oteryn:quest.ferumbras_ascension_quest",
+        hash(b"69a1b3cfaa0d7f3b921da0ea7bb3bafd1de62a22e484e4c333541ba29c9b2a79"),
+        hash(b"f1c9dafd5f4fdb8692d429dd29e6a4bc5a58c141cba8e4edcd40b845c7d37f59"),
+    ),
+    (
+        "oteryn:quest.forgotten_knowledge_quest",
+        hash(b"cbc0d3c2dfe847aa97daad45f4d322331ea90416ed774d5dddfc4cc7b4567281"),
+        hash(b"8e18724c1c487c209d08b109e7c969829502ef936d72b4f84aab58bd6f1f679a"),
+    ),
+    (
+        "oteryn:quest.grave_danger_quest",
+        hash(b"9f8957002452ecfe907a4be7430a5910db697ac88b74efe8dfaeab0dce568531"),
+        hash(b"5a72d8226379792c85e600f598be36c5ef9f80f13942db1159d28b88f9922419"),
+    ),
+    (
+        "oteryn:quest.grave_danger_quest",
+        hash(b"d1cdf6655a94744e239e485b9051f8e7d073be20d228a64e2fd1e19eda40840a"),
+        hash(b"5a72d8226379792c85e600f598be36c5ef9f80f13942db1159d28b88f9922419"),
+    ),
+    (
+        "oteryn:quest.grimvale_quest",
+        GRIMVALE_ANCIENT_FEUD,
+        hash(b"6800b978859279b04c2e8a86b694ae3b49b6611f17a1131cf62b7614ca65094f"),
+    ),
+    (
+        "oteryn:quest.grimvale_quest",
+        GRIMVALE_INVESTIGATION_UNIT,
+        hash(b"6800b978859279b04c2e8a86b694ae3b49b6611f17a1131cf62b7614ca65094f"),
+    ),
+    (
+        "oteryn:quest.hero_of_rathleton_quest",
+        hash(b"64adbc090f3a6fb5d23717f20df5a460637154420ef736f9c01d710d5f4a0867"),
+        hash(b"8dcf42e15ec22e0a91ba8e2aef6eb3ed4781b9696eba94addce090621378174f"),
+    ),
+    (
+        "oteryn:quest.hydra_egg_quest",
+        hash(b"c2247451fc15ba29360c581a59805205a6b8d3a606392342f1c99660cfdea6fa"),
+        hash(b"605ef93107240055cdbc3850fe790acb8a0dae4aa7176b3c0afdc469bc3bee0e"),
+    ),
     (
         "oteryn:quest.grimvale_quest",
         GRIMVALE_ANCIENT_FEUD,
@@ -1072,9 +1238,11 @@ fn is_successor(quest: &str, current: DefinitionHash, active: Option<DefinitionH
                 && active == Some(TIBIA_TALES_WITH_ARITO_ENTRANCE))
                 || (current != TIBIA_TALES_WITH_ARITO_ENTRANCE
                     && active == Some(TIBIA_TALES_WITH_PHYSICAL_JOURNEYS))
-                || active == Some(TIBIA_TALES_WITHOUT_ARITO_REFERRAL)
-                || (current != TIBIA_TALES_WITHOUT_ARITO_REFERRAL
-                    && active == Some(TIBIA_TALES_TRAIN_SUCCESSOR))))
+                || (current == TIBIA_TALES_MAIN_SUCCESSOR
+                    && matches!(
+                        active,
+                        Some(TIBIA_TALES_WITHOUT_ARITO_REFERRAL | TIBIA_TALES_TRAIN_SUCCESSOR)
+                    ))))
         || is_content_train_successor(quest, current, active)
 }
 
@@ -1173,6 +1341,18 @@ fn before_hidden_threats(catalogue: &QuestStateCatalogue) -> Option<DefinitionHa
 }
 
 pub(super) fn retain_predecessors(catalogue: &mut QuestStateCatalogue) {
+    for &(quest, predecessor, active) in CONTENT_TRAIN_SUCCESSORS {
+        if catalogue.definition_hash(quest) != Some(active) {
+            continue;
+        }
+        let aliases = catalogue.predecessors.entry(quest.into()).or_default();
+        if !aliases.iter().any(|entry| entry.hash == predecessor) {
+            aliases.push(NpcDefinitionPredecessor {
+                hash: predecessor,
+                defaults: Default::default(),
+            });
+        }
+    }
     let prior = before_hidden_threats(catalogue);
     let composed = prior == Some(TIBIA_TALES_BEFORE_HIDDEN_THREATS);
     retain(
@@ -1318,7 +1498,13 @@ mod tests {
         let state =
             loader::load_embedded_quest_state("content-1").map_err(|error| format!("{error:?}"))?;
         let (quest, current, previous) = CHAKOYA_ICEBERG_PREDECESSORS;
-        assert_eq!(state.catalogue().definition_hash(quest), Some(current));
+        assert_eq!(
+            state.catalogue().definition_hash(quest),
+            Some(hash(
+                b"44d0d22226d5e668428f3aebedd43aeb80f9f7ae12d59e026c29c00f7db33fa9"
+            ))
+        );
+        assert!(npc_rules::legacy_defaults(state.catalogue(), quest, &current).is_some());
         assert!(npc_rules::legacy_defaults(state.catalogue(), quest, &previous[0]).is_some());
         Ok(())
     }

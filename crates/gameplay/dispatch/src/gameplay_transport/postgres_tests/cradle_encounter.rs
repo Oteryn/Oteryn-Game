@@ -2,7 +2,7 @@
 use super::fixture::{Harness, debug, id, run};
 use super::{Dependencies, TestResult, prepare_current_session, reset};
 use crate::foundation::{ChannelRuntimeV1, CommandId, CommandRef, MovementLocalPosition, OwnerDamageCommand};
-use crate::gameplay_transport::connection::{FirstEntryOutcome, FreshAdmissionAuthority, UseCommand};
+use crate::gameplay_transport::connection::FirstEntryOutcome;
 use oteryn_gameplay_entities::content_adapters::NativeGameplayRuntimeExt;
 use oteryn_gameplay_quests::quest::world_callbacks::{Position, cradle as source};
 use oteryn_protocol_oteryn::world_object::{UseDisposition, WorldObjectTarget};

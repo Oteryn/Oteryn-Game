@@ -4,7 +4,7 @@ import hashlib
 import json
 from functools import lru_cache
 
-from questpc7_hero_programme import QUEST, TRACK
+from questpc7_hero_programme import QUEST, TRACK, maxxen_reward
 
 PROGRESS = "oteryn:quest-progress/questpc7/hero/shared-trials"
 DONOR = "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/hero_of_rathleton/"
@@ -206,16 +206,13 @@ def build(root, load_module):
         reward_at, reward_item = next(p for p in nearby(chest, 8) if 2023 in stack(p)[0]), 2023
     else:
         reward_item = 1855
-    outputs = [dict(item="oteryn:item.tibia.i21203", count=1) for _ in range(5)]
-    outputs += [dict(item=f"oteryn:item.tibia.i{item}", count=count)
-                for item, count in [(3035, 4), (9058, 1), (836, 1)]]
     row("reward", "use", reward_at, reward_item, ["actions_reward"],
         storage=[gate(PROGRESS, 3, 4), gate(TRACK, 3, 4),
                  dict(track="oteryn:quest-progress/hero_rathleton/access_door", minimum=-1, maximum=1, set=1)],
         completes=True, achievements=["oteryn:achievement/the_professor_s_nut",
                                       "oteryn:achievement/go_with_da_lava_flow"],
         requirements=dict(min_level=0, premium=True, completed_quests=[]),
-        item_reward=dict(item="oteryn:item.tibia.i21897", count=1, contents=[], backpack_outputs=outputs),
+        item_reward=maxxen_reward(),
         success_message="You opened Maxxen's chest and read the secret codes.")
     for i, (anchor, to) in enumerate(zip(
         [(33705, 32107, 15), (33707, 32107, 15), (33709, 32107, 15)],

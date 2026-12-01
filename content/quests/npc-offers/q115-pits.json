@@ -19,7 +19,7 @@
         }
       ],
       "reply": [
-        "For 10,000 gold, I can grant you permission to enter Pumin’s domain. Do we have a deal?"
+        "Shhh! Lower your voice! So do you want permission to enter huh? How about 10000 gold?"
       ]
     },
     {
@@ -29,7 +29,7 @@
       ],
       "topic": 0,
       "any_topic": true,
-      "next_topic": 6,
+      "next_topic": 1,
       "storage": [
         {
           "track": "oteryn:quest-progress/crystalserver/pits-of-inferno/throne-pumin",
@@ -40,7 +40,7 @@
         }
       ],
       "reply": [
-        "For 10,000 gold, I can grant you permission to enter Pumin’s domain. Do we have a deal?"
+        "Shhh! Lower your voice! So do you want permission to enter huh? How about 10000 gold?"
       ]
     },
     {
@@ -50,7 +50,7 @@
       ],
       "topic": 0,
       "any_topic": true,
-      "next_topic": 6,
+      "next_topic": 4,
       "storage": [
         {
           "track": "oteryn:quest-progress/crystalserver/pits-of-inferno/throne-pumin",
@@ -61,7 +61,7 @@
         }
       ],
       "reply": [
-        "For 10,000 gold, I can grant you permission to enter Pumin’s domain. Do we have a deal?"
+        "Shhh! Lower your voice! So do you want permission to enter huh? How about 10000 gold?"
       ]
     },
     {
@@ -71,7 +71,7 @@
       ],
       "topic": 0,
       "any_topic": true,
-      "next_topic": 6,
+      "next_topic": 4,
       "storage": [
         {
           "track": "oteryn:quest-progress/crystalserver/pits-of-inferno/throne-pumin",
@@ -82,7 +82,7 @@
         }
       ],
       "reply": [
-        "For 10,000 gold, I can grant you permission to enter Pumin’s domain. Do we have a deal?"
+        "Shhh! Lower your voice! So do you want permission to enter huh? How about 10000 gold?"
       ]
     }
   ]
