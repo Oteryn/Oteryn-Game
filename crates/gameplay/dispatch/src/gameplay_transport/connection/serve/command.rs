@@ -413,22 +413,7 @@ where
             autowalk::WalkOutcome::NoPath => no_path = true,
         }
     }
-    // These routes use a typed refusal internally to stop legacy fallback.
-    // An in-doubt mutation keeps its reservation for receipt recovery.
-    if matches!(
-        command.command_type,
-        oteryn_protocol_oteryn::world_object::COMMAND_TYPE_USE_INTENT
-            | oteryn_protocol_oteryn::item_rotate::COMMAND_TYPE_ITEM_ROTATE
-            | oteryn_protocol_oteryn::house_rotation::COMMAND
-    ) && let Some(ledger) = authority.session_commands()
-        && let Ok(id) = crate::foundation::CommandId::new(command.command_id)
-        && ledger.awaiting_use_receipt(crate::foundation::CommandRef::new(
-            session.admitted.game_session_id,
-            id,
-        ))
-    {
-        return Err(ServeEnd::Disconnected);
-    }
+    check_pending_use_receipt(authority, session.admitted.game_session_id, command)?;
     if before_use.is_some()
         && matches!(&dispatch, Dispatch::Use(outcome) if outcome.disposition == UseDisposition::Committed)
     {
@@ -598,6 +583,27 @@ where
             other => other,
         },
     )
+}
+
+pub(super) fn check_pending_use_receipt<A: FreshAdmissionAuthority>(
+    authority: &A,
+    session: GameSessionId,
+    command: oteryn_protocol_oteryn::ClientCommandView<'_>,
+) -> Result<(), ServeEnd> {
+    // These routes use a typed refusal internally to stop legacy fallback.
+    // An in-doubt mutation keeps its reservation for receipt recovery.
+    if matches!(
+        command.command_type,
+        oteryn_protocol_oteryn::world_object::COMMAND_TYPE_USE_INTENT
+            | oteryn_protocol_oteryn::item_rotate::COMMAND_TYPE_ITEM_ROTATE
+            | oteryn_protocol_oteryn::house_rotation::COMMAND
+    ) && let Some(ledger) = authority.session_commands()
+        && let Ok(id) = crate::foundation::CommandId::new(command.command_id)
+        && ledger.awaiting_use_receipt(crate::foundation::CommandRef::new(session, id))
+    {
+        return Err(ServeEnd::Disconnected);
+    }
+    Ok(())
 }
 
 /// Keep holder contention distinct from lost authority in both command loops.
