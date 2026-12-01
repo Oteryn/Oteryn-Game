@@ -20,6 +20,8 @@ pub(super) struct RaidCalendarClock {
     pub month_day: u8,
     pub epoch_month: u8,
     pub epoch_month_day: u8,
+    pub save_day: (u8, u8),
+    pub save_started_at_ms: i64,
     pub server_save_at_ms: i64,
 }
 
@@ -30,9 +32,32 @@ pub(super) async fn clock(
     world: WorldId,
     now_ms: i64,
 ) -> Result<RaidCalendarClock, DurabilityError> {
-    let row = sqlx::query("WITH c AS (SELECT to_timestamp($2::double precision/1000.0) AT TIME ZONE 'Europe/Berlin' AS t) SELECT (c.t::date-DATE '1970-01-01')::bigint AS day,(extract(hour FROM c.t)::int*60+extract(minute FROM c.t)::int)::int AS minute_of_day,floor(extract(epoch FROM date_trunc('minute',to_timestamp($2::double precision/1000.0)))*1000)::bigint AS minute_started_at_ms,extract(isodow FROM c.t)::smallint AS weekday,extract(month FROM c.t)::smallint AS month,extract(day FROM c.t)::smallint AS month_day,extract(month FROM e.activated_at AT TIME ZONE 'Europe/Berlin')::smallint AS epoch_month,extract(day FROM e.activated_at AT TIME ZONE 'Europe/Berlin')::smallint AS epoch_month_day,floor(extract(epoch FROM ((date_trunc('day',c.t-interval '6 hours')+interval '1 day 6 hours') AT TIME ZONE 'Europe/Berlin'))*1000)::bigint AS server_save FROM c,game_world_reset_active a JOIN game_world_reset_epochs e USING(world_id,reset_epoch) WHERE a.world_id=encode($1,'hex')::uuid AND e.calendar='TIBIA_SERVER_SAVE_BERLIN_06'")
-        .bind(world.as_bytes().as_slice()).bind(now_ms).fetch_optional(&mut **tx).await?
-        .ok_or(DurabilityError::InvalidStoredState)?;
+    let row = sqlx::query(
+        "WITH c AS (
+            SELECT to_timestamp($2::double precision/1000.0) AT TIME ZONE 'Europe/Berlin' AS t
+         ), local_clock AS (
+            SELECT t, date_trunc('day', t - interval '6 hours') AS save_date FROM c
+         )
+         SELECT (t::date - DATE '1970-01-01')::bigint AS day,
+                (extract(hour FROM t)::int * 60 + extract(minute FROM t)::int) AS minute_of_day,
+                floor(extract(epoch FROM date_trunc('minute', to_timestamp($2::double precision/1000.0)))*1000)::bigint AS minute_started_at_ms,
+                extract(isodow FROM t)::smallint AS weekday,
+                extract(month FROM t)::smallint AS month,
+                extract(day FROM t)::smallint AS month_day,
+                extract(month FROM e.activated_at AT TIME ZONE 'Europe/Berlin')::smallint AS epoch_month,
+                extract(day FROM e.activated_at AT TIME ZONE 'Europe/Berlin')::smallint AS epoch_month_day,
+                extract(month FROM save_date)::smallint AS save_month,
+                extract(day FROM save_date)::smallint AS save_month_day,
+                floor(extract(epoch FROM ((save_date + interval '6 hours') AT TIME ZONE 'Europe/Berlin'))*1000)::bigint AS save_started,
+                floor(extract(epoch FROM ((save_date + interval '1 day 6 hours') AT TIME ZONE 'Europe/Berlin'))*1000)::bigint AS server_save
+           FROM local_clock, game_world_reset_active a JOIN game_world_reset_epochs e USING(world_id, reset_epoch)
+          WHERE a.world_id = encode($1,'hex')::uuid AND e.calendar = 'TIBIA_SERVER_SAVE_BERLIN_06'",
+    )
+    .bind(world.as_bytes().as_slice())
+    .bind(now_ms)
+    .fetch_optional(&mut **tx)
+    .await?
+    .ok_or(DurabilityError::InvalidStoredState)?;
     let byte = |name| -> Result<u8, DurabilityError> {
         u8::try_from(row.try_get::<i16, _>(name)?).map_err(|_| DurabilityError::InvalidStoredState)
     };
@@ -46,6 +71,8 @@ pub(super) async fn clock(
         month_day: byte("month_day")?,
         epoch_month: byte("epoch_month")?,
         epoch_month_day: byte("epoch_month_day")?,
+        save_day: (byte("save_month")?, byte("save_month_day")?),
+        save_started_at_ms: row.try_get("save_started")?,
         server_save_at_ms: row.try_get("server_save")?,
     })
 }

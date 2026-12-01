@@ -3,8 +3,8 @@
 
 The staged apply-plan is checked byte for byte before any write. Crystal is the
 primary executable source. The archived wiki identities and unresolved observations
-remain in the catalogue; a missing binding or rule is an inactive reason, never a
-replacement coordinate, creature, schedule or broadcast. Run `content --check` for
+remain in the catalogue. Daily seasonal waves have a separate evidence-backed
+projection for values unavailable in the donor. Run `content --check` for
 the focused validator; `content` also registers the family in the content manifests.
 """
 
@@ -910,6 +910,8 @@ def build_records(
             record["inactive_reasons"].append("calendar_firing_rule_unresolved")
         if key in HALLOWEEN:
             halloween_variant(record, facts)
+        if key in seasonal_raids.DAILY_KEYS:
+            seasonal_raids.daily_record(root, record, facts, sources, citation)
         if key.endswith("dryad_invasion"):
             source = sources["data-global/scripts/raids/world_changes/flower_month.lua"]
             record["sources"] = [citation(source, 1)]

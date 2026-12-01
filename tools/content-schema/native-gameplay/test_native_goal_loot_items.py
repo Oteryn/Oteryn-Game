@@ -52,10 +52,10 @@ class NativeGoalLootProof(unittest.TestCase):
 
     def test_selected_source_tables_have_complete_finite_custody(self):
         ids = native.selected()
-        self.assertEqual(len(ids), 120)
+        self.assertTrue(native.JESTER_LOOT <= ids)
+        self.assertEqual(len(ids - native.JESTER_LOOT), 120)
         self.assertTrue({44158, 3082, 2824, 3031, 3035, 13429} <= ids)
         items = definitions()
-        self.assertEqual(len(items), 120)
         self.assertEqual(set(items), {f'oteryn:item.tibia.i{i}' for i in ids})
         self.assertTrue(all(d['materializable'] for d in items.values()))
         amulet = items['oteryn:item.tibia.i3082']

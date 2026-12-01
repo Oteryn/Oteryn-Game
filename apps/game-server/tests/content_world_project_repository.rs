@@ -18,17 +18,17 @@ const DOCUMENTS: [(&str, usize, &str); 11] = [
     (
         "content.lock.json",
         433,
-        "42aebf889255d75c870c0299eeca37858d12b6d9c0d33f8514bd6c69999c3f0f",
+        "4fadc8d40c7652ffe371e57879ad25eb7c571ea8314c958b6abf02779e0e2aa4",
     ),
     (
         "definitions/declarations.json",
-        28_224_461,
-        "81c451b82521c90c4cfb8ec1b4c964602302275b20db81eb3ef2d69be354ec07",
+        28_230_939,
+        "9d78a839764bb3a9f9e73e8a4d5477a1f8fba5eb8b0b32d949f5871e1242f618",
     ),
     (
         "definitions/reference.json",
-        27_557_927,
-        "c2987b5134c6cf78108ddcaaee75bc8885cd35898060ec8e898c3135f44437e3",
+        27_562_203,
+        "ec8c5d57338dc297b725f8939adb989e56a9ff9ebc181a0f289a931ad13a82d0",
     ),
     (
         "editor/author.json",
@@ -38,7 +38,7 @@ const DOCUMENTS: [(&str, usize, &str); 11] = [
     (
         "manifest.json",
         1962,
-        "d6e9e6e00e1b4a9f0fc84876562a1fa244b5b8da0ab8e5118b37d9309b057c49",
+        "62a53a35fe7088783bc2375d8c404dff834e7616bdb4f4ae3b08da2f75018321",
     ),
     (
         "presentations/bindings.json",
@@ -48,17 +48,17 @@ const DOCUMENTS: [(&str, usize, &str); 11] = [
     (
         "project.json",
         413,
-        "80ed45ee8bea5f376413af0577ac8a96983a98e64ddb6b8a793f2d1a675a159c",
+        "09fff34ec5ca233fbf2f655a1b77f83b8e882f5152e6fd534b2ccc9ae11cc104",
     ),
     (
         "provenance/imports.json",
-        6_777_146,
-        "f586dac1552fe9e027dd69a869b9fd2e3f33955f92df04b6efbc006a7bb9cfe7",
+        6_777_790,
+        "f0ae2b4c38f171b04a9a8434e547bc7fc0b47d0bc87fb6a50c9b83f73565f5bd",
     ),
     (
         "provenance/sources.json",
-        1_685_650,
-        "b58230e5e3a52a3714a1c46a1627f7827628f307302c29ddc613dcff7e76313d",
+        1_686_298,
+        "1ba83c4c031a4dd545c1281d1c71471ef0e77c1df455288b8601dce8842764c1",
     ),
     (
         "worlds/world.json",
@@ -144,7 +144,7 @@ const WORLD_CATALOGUE_SHARDS: [(&str, &str); 4] = [
 const TREE_CONTRACT: &str =
     "docs/agents/evidence/OTV2-20260925-full-game-content-ruleset-tree-v1.json";
 const TREE_DIRECTORY_NODES: usize = 97;
-const TREE_SHA256: &str = "5ad0ec43c28a662b0549ce143c552a20a6b89692e98bba56f81a1ece571dab71";
+const TREE_SHA256: &str = "2ac0a598642e5ddeed645b1f1cf3e6181d13e8b3edd8705857c5cd2e5e1fb014";
 /// A12 (ITEM-ID-1b): the protected Item family less the 4,590 D149 records, on Tibia keys,
 /// plus the 404 donor epoch-2 records and the 62 appearance-only records (ITEM-ADD-1, Snowball 53855, r25 40450),
 /// plus the 68 client-only Crystal market Items minted by E06.
@@ -154,11 +154,11 @@ const FULL_FAMILY_MAX_DECODED_FIELDS: usize = 2_400_000;
 const FULL_FAMILY_MAX_STRING_BYTES: usize = 43_000_000;
 /// Canary creature admission pilot (OTERYN_WORLD_PROJECT_V2_CREATURE_ADMISSION_V1 §7 slice 3).
 /// Full generated population, including qualified source proxies and Wiki metadata.
-const CREATURES: usize = 1_893;
+const CREATURES: usize = 1_894;
 // Shared Creature definitions retain every distinct source receipt.
 const CREATURE_SOURCE_BINDINGS: usize = CREATURES + 16;
-const CREATURE_RECORDS: usize = 26_810;
-const CREATURE_PROFILES: usize = 25_657;
+const CREATURE_RECORDS: usize = 26_819;
+const CREATURE_PROFILES: usize = 25_665;
 /// NPC admission wave A (OTERYN_WORLD_PROJECT_V2_NPC_ADMISSION_V1 §7 slice 4).
 const NPCS: usize = 1292;
 const NPC_RECORDS: usize = 2_584;
@@ -192,7 +192,7 @@ fn limits() -> ProjectEvidenceLimits {
         max_locator_bytes: 160,
         max_locator_segments: 8,
         max_reference_records: CW2_B1_FULL_ITEM_FAMILY_COUNT + CREATURE_RECORDS + NPC_RECORDS,
-        max_import_records: 35,
+        max_import_records: 36,
         max_reimport_states: 404,
     }
 }
@@ -398,6 +398,7 @@ fn bed_promotion_is_idempotent_on_the_committed_world() {
 
 #[test]
 fn repository_package_recaptures_and_rewrites_without_identity_or_layer_drift() {
+    const JESTER_BATCH: &str = "forgottenserver-undead-jester-r1";
     let root = project_root();
     let project = capture_world_project(
         root.parent().expect("package has content parent"),
@@ -409,8 +410,8 @@ fn repository_package_recaptures_and_rewrites_without_identity_or_layer_drift() 
         project.project_revision(),
         "cyclopedia-creatures-crystal-201189f-r1"
     );
-    // Both Crystal admissions preserve the historical cohort.
-    assert_eq!(project.imports().len(), 41);
+    // Source successors preserve the historical cohort.
+    assert_eq!(project.imports().len(), 42);
     let legacy_imports: Vec<_> = project
         .imports()
         .iter()
@@ -428,6 +429,7 @@ fn repository_package_recaptures_and_rewrites_without_identity_or_layer_drift() 
                 && b.batch_id != "crystal-spawn-creatures-201189f-r1"
                 && b.batch_id != "creature-parity-crystal-201189f-r1"
                 && b.batch_id != "crystal-spawn-delta-creatures-201189f8-r1"
+                && b.batch_id != JESTER_BATCH
         })
         .collect();
     assert_eq!(legacy_imports.len(), 25);
@@ -1323,7 +1325,7 @@ fn repository_package_recaptures_and_rewrites_without_identity_or_layer_drift() 
     assert!(v2.placements.is_empty());
     assert!(v2.appearance_bindings.is_empty());
     assert!(v2.assets.is_empty());
-    assert_eq!(v2.sources.len(), 35);
+    assert_eq!(v2.sources.len(), 36);
     let source_for = |batch: &str| {
         v2.sources
             .iter()
@@ -1817,6 +1819,24 @@ fn repository_package_recaptures_and_rewrites_without_identity_or_layer_drift() 
             && binding.target.family == ProjectV2Family::Creature
             && v2.source_identity_bindings.contains(binding)
     }));
+    let jester_import = import_for(JESTER_BATCH);
+    let jester_source = source_for(JESTER_BATCH);
+    let jester_bytes = include_bytes!(
+        "../../../docs/reference/content-prep/prey-content-1/creature-source-profiles/undead_jester.json"
+    );
+    assert_eq!(jester_import.source_repository, "otland/forgottenserver");
+    assert_eq!(
+        jester_import.source_artifact_sha256,
+        world_project_sha256(jester_bytes)
+    );
+    assert_eq!(jester_source.sha256, jester_import.source_artifact_sha256);
+    assert_eq!(jester_source.key, "oteryn:source.forgottenserver");
+    assert_eq!(jester_source.revision, jester_import.source_revision);
+    assert_eq!(
+        jester_source.evidence,
+        ProjectV2EvidenceClass::OtsHypothesisOnly
+    );
+    let mut jester_bindings = 0;
     let mut creature_files = BTreeSet::new();
     let mut d44_wiki_bindings = 0;
     let mut thaian_wiki_bindings = 0;
@@ -1918,6 +1938,23 @@ fn repository_package_recaptures_and_rewrites_without_identity_or_layer_drift() 
             continue;
         }
         if binding.target.family == ProjectV2Family::Creature {
+            if binding.source_key == jester_source.key {
+                assert_eq!(binding.source_revision, jester_source.revision);
+                assert_eq!(binding.identity_namespace, "forgottenserver/monster-file");
+                assert_eq!(
+                    binding.external_id,
+                    "data/monster/monsters/undead_jester.xml"
+                );
+                assert_eq!(binding.target.key, "oteryn:creature.undead_jester");
+                assert_eq!(binding.target.revision, "definition-r1");
+                assert_eq!(
+                    binding.disposition,
+                    ProjectV2SourceIdentityDisposition::Exact
+                );
+                assert!(creature_files.insert((&binding.source_revision, &binding.external_id)));
+                jester_bindings += 1;
+                continue;
+            }
             if binding.source_key == "oteryn:source.tibiawiki" {
                 // D44 wiki-authored creature, checked above.
                 assert_eq!(binding.source_revision, wiki_creature_source.revision);
@@ -2057,6 +2094,7 @@ fn repository_package_recaptures_and_rewrites_without_identity_or_layer_drift() 
             _ => panic!("only Item, Outfit, Mount and Creature source bindings are populated"),
         }
     }
+    assert_eq!(jester_bindings, 1);
     assert_eq!(d44_wiki_bindings, 1);
     assert_eq!(thaian_wiki_bindings, 1);
     assert!(spawn_monsters.is_empty());

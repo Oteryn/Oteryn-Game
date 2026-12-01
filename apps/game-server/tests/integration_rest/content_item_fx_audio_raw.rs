@@ -84,7 +84,7 @@ fn existing_all_twenty_six_batches_preserved_idempotently_and_conflict_atomic() 
     // #2673 adds the drown-protection item batch without reimport states.
     // E06 adds the client market mint and the Crystal market parity batches, without states.
     // This count is refreshed by the normal repin_rust_inventory source tool.
-    assert_eq!(batches.len(), 40);
+    assert_eq!(batches.len(), 41);
     let cake = batches
         .iter()
         .filter(|batch| batch.batch_id == "seasonal-cake-creature-crystal-201189f-r1")
@@ -145,12 +145,28 @@ fn existing_all_twenty_six_batches_preserved_idempotently_and_conflict_atomic() 
             "../../../../imports/crystalserver/cyclopedia-creatures-201189f.json"
         ))
     );
+    let jester: Vec<_> = batches
+        .iter()
+        .filter(|batch| batch.batch_id == "forgottenserver-undead-jester-r1")
+        .collect();
+    assert_eq!(
+        jester.len(),
+        1,
+        "one separately qualified Jester source batch"
+    );
+    assert_eq!(
+        jester[0].source_artifact_sha256,
+        world_project_sha256(include_bytes!(
+            "../../../../docs/reference/content-prep/prey-content-1/creature-source-profiles/undead_jester.json"
+        ))
+    );
     assert_eq!(
         batches.len()
             - cake.len()
             - thaian.len()
             - delta_spawn.len()
             - cyclopedia.len()
+            - jester.len()
             - parity.len()
             - raid_spawn.len(),
         34,

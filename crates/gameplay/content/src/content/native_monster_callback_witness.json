@@ -48392,7 +48392,7 @@
     }
   ],
   "schema": "OTERYN_NATIVE_MONSTER_CALLBACKS/v1",
-  "source_definitions_sha256": "7c07e07ad611a986e9916ce0c2d7050687f0f821839bcaa452ef7c766a0ca17a",
+  "source_definitions_sha256": "4ad460a5a4360f1198a92bbf8b31ad18860970075a11a55dd13d5bf05737dce3",
   "source_events": [
     {
       "name": "OutburstCharge",

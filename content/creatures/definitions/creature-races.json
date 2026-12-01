@@ -4,7 +4,7 @@
     "race": "blood",
     "source": "opentibiabr/canary src/creatures/monsters/monsters.hpp MonsterInfo::race = RACE_BLOOD"
   },
-  "record_count": 1893,
+  "record_count": 1894,
   "records": [
     {
       "creature": {
@@ -24413,6 +24413,21 @@
         "path": "data-otservbr-global/monster/undeads/undead_gladiator.lua",
         "repository": "opentibiabr/canary",
         "sha256": "c42187a7f8419b8742da2bb59c6c49403932da232ea7e370bec6681fbdc783bf"
+      }
+    },
+    {
+      "creature": {
+        "family": "Creature",
+        "key": "oteryn:creature.undead_jester",
+        "revision": "definition-r1"
+      },
+      "disposition": "explicit",
+      "race": "blood",
+      "source": {
+        "path": "data/monster/monsters/undead_jester.xml",
+        "repository": "otland/forgottenserver",
+        "revision": "098641981400f8ff89959f427f0e8718d9dd22e2",
+        "sha256": "1e33b008388746ac601882ab7e439ff39bdb876ab54f41abcbdc5db66baba328"
       }
     },
     {

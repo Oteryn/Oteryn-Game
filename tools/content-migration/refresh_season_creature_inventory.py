@@ -179,11 +179,27 @@ def validate_inventory(root, rows, native, schedules):
         if behavior.get(entry["group"], []).count(entry["schedule"]) != 1:
             raise ValueError(f"Crystal schedule inventory mismatch: {key}")
         parity_schedules += 1
+    import undead_jester
+
+    _, jester = undead_jester.stage(root, reference["records"])
+    definition = jester.records["Creature", undead_jester.KEY]
+    jester_key = crystal.identity(definition["identity"])
+    jester_behavior = jester.profiles["Behavior", definition["behavior"]["key"]]
     if (
-        len(rows) - 1 - additions - len(crystal_keys) != 1863 + 1 + parity_creatures
+        canonical[jester_key]["definition"] != definition
+        or canonical[jester_key]["source_bindings"] != jester.bindings
+        or cake.source_profile(active[jester_key]["profile"])
+        != cake.source_profile(jester.profiles["Creature", undead_jester.KEY])
+        or active[jester_key]["behavior"] != jester_behavior
+    ):
+        raise ValueError("Undead Jester source inventory mismatch")
+    jester_schedule = jester_behavior["data"]["profile"]
+    jester_schedules = sum(len(jester_schedule[group]) for group in ("attacks", "defenses"))
+    if (
+        len(rows) - 2 - additions - len(crystal_keys) != 1863 + 1 + parity_creatures
         or len(native) != len(rows) + extra_native
         or schedules - 1 - added_schedules - crystal_schedules
-        != 7201 + 4 + extra_schedules + parity_schedules
+        != 7201 + 4 + extra_schedules + parity_schedules + jester_schedules
     ):
         raise ValueError(
             "Non-seasonal canonical inventory changed; review its source first"
@@ -348,12 +364,14 @@ def generated(root):
         raise ValueError("Regenerate the source-qualified raid index first")
     raids = json.loads(outputs[raid_catalogue.CATALOGUE])["records"]
     active = sum(row["active"] for row in raids)
+    daily = {row["key"] for row in raids if row["active"] and row["key"] in raid_catalogue.seasonal_raids.DAILY_KEYS}
     held = raid_catalogue.GLOBAL_RAID_HOLDS.keys() | raid_catalogue.HALLOWEEN.keys()
     inactive = {row["key"] for row in raids if not row["active"]}
     backpack_raid = [row for row in raids if row["key"] == "raid:venore.orcsambackpack"]
     if (
         len(raids) != 239 + 1
-        or active != 136 + 1 + 1
+        or daily != raid_catalogue.seasonal_raids.DAILY_KEYS.keys()
+        or active - len(daily) != 136 + 1 + 1
         or not held <= inactive
         or len(backpack_raid) != 1
         or not backpack_raid[0]["active"]

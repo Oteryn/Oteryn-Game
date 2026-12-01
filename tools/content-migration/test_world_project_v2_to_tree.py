@@ -492,7 +492,7 @@ def test_package_tree_contract():
         family: sum(row["identity"]["family"] == family for row in reference["records"])
         for family in creature_families
     }
-    assert family_counts['Creature'] == 1_893
+    assert family_counts['Creature'] == 1_894
     # One Crystal 201189f8 star-herb handler extends the frozen129 conversion cohort.
     # The alternate tainted-antler key was a duplicate of the same whole-stack transform.
     conversion_keys = {
@@ -526,7 +526,7 @@ def test_package_tree_contract():
         "item_conversion": 130,
         **{family: value["records"] for family, value in quest_families.items()},
     }
-    assert lock["source_binding_counts"] == {"Item": 476, "Mount": 252, "Creature": 1_909, "Encounter": 108, "NPC": 2747}
+    assert lock["source_binding_counts"] == {"Item": 476, "Mount": 252, "Creature": 1_910, "Encounter": 108, "NPC": 2747}
     assert lock["editor_entry_counts"] == {"Item": 165, "Mount": 252}
 
     paths = [row["path"] for row in manifest["managed_files"]]
@@ -560,6 +560,11 @@ def test_package_tree_contract():
     assert any(path.startswith("content/services/travel/travel-") for path in paths)
     assert "imports/canary/bindings/creatures.json" in paths
     assert "imports/tibiawiki/bindings/creatures.json" in paths
+    assert {
+        "imports/forgottenserver/sources.json",
+        "imports/forgottenserver/batches.json",
+        "imports/forgottenserver/bindings/creatures.json",
+    } <= set(paths)
     assert all(not path.startswith("content/world/") for path in paths)
 
     assert manifest["families"]["NPC"] == {

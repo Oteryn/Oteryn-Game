@@ -7,7 +7,8 @@ declarations, so a hand-added field would not survive their round trip.
 The race comes from the monster file each Creature's source binding names, at that binding's
 revision: `monster.race = "<race>"`, or Canary's MonsterType default `RACE_BLOOD`
 (src/creatures/monsters/monsters.hpp) when the file sets none. A Creature without a monster file
-(a wiki-authored one) takes the same default. Players are blood (hit-table.json).
+(a wiki-authored one) takes the same default. Undead Jester uses its retained
+Forgotten Server XML capture. Players are blood (hit-table.json).
 """
 import argparse
 import hashlib
@@ -78,12 +79,17 @@ def build(checkouts):
     sys.path.insert(0, str(ROOT / 'tools/content-migration'))
     from crystal_creature_parity import identity as identity_key
     from crystal_creature_parity import read_packet, reviewed_race_records
+    from undead_jester import KEY as JESTER, race_record
 
     packet, _ = read_packet(ROOT)
     reviewed = reviewed_race_records(ROOT, packet['definitions'])
     records = []
     for record in creature_records():
         identity = record['definition']['identity']
+        if identity['key'] == JESTER:
+            binding, = record['source_bindings']
+            records.append(race_record(ROOT, binding))
+            continue
         bindings = [b for b in record['source_bindings'] if b['identity_namespace'] in SOURCES]
         current = reviewed.pop(identity_key(identity), None)
         if current is not None:
