@@ -16,6 +16,16 @@ pub struct ReconnectProofDigestV1 {
     pub expires_at: i64,
 }
 
+pub(super) async fn lock_active_signing_key(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    fingerprint: &str,
+) -> Result<bool> {
+    Ok(sqlx::query_scalar("SELECT public.game_lock_reconnect_signing_key($1)")
+        .bind(fingerprint)
+        .fetch_one(&mut **tx)
+        .await?)
+}
+
 impl FreshAdmissionStore {
     /// Observe the exact active controller under the admission fence before
     /// sending an acceptance without a proof or replaying an acceptance.
@@ -66,11 +76,16 @@ impl FreshAdmissionStore {
         route: (WorldId, ChannelId),
         generation: ConnectionGeneration,
         proof: ReconnectProofDigestV1,
+        signing_fingerprint: &str,
     ) -> Result<Option<(GameSessionState, Option<i64>, i64)>> {
+        let signing_fingerprint = signing_fingerprint.to_owned();
         let backend = self.guards.backend.clone();
         let issued = backend.try_issue_root()?;
         backend.run_pass(issued, move |holder, deadline| Box::pin(async move {
             let mut tx = super::super::admission_journal::begin_pass_transaction(holder, deadline).await?;
+            if !lock_active_signing_key(&mut tx, &signing_fingerprint).await? {
+                return Ok(None);
+            }
             let row: Option<(i16, Option<i64>, i64)> = sqlx::query_as(
                 "SELECT session_state, original_grace_deadline,
                         floor(extract(epoch FROM statement_timestamp()))::bigint
@@ -111,7 +126,9 @@ impl FreshAdmissionStore {
         owner: ReconnectProofOwnerV1,
         transport: AuthenticatedTransportRefV1,
         proof: ReconnectProofDigestV1,
+        signing_fingerprint: &str,
     ) -> Result<bool> {
+        let signing_fingerprint = signing_fingerprint.to_owned();
         let backend = self.guards.backend.clone();
         let issued = backend.try_issue_root()?;
         backend
@@ -147,8 +164,13 @@ impl FreshAdmissionStore {
                     .bind(owner.generation.get().to_string())
                     .execute(&mut *tx)
                     .await?;
+                    if updated.rows_affected() != 1
+                        || !lock_active_signing_key(&mut tx, &signing_fingerprint).await?
+                    {
+                        return Ok(false);
+                    }
                     super::super::admission_journal::commit_pass_transaction(tx, deadline).await?;
-                    Ok(updated.rows_affected() == 1)
+                    Ok(true)
                 })
             })
             .await

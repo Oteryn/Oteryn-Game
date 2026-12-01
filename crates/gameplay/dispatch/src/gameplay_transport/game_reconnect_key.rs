@@ -109,27 +109,6 @@ impl GameReconnectKey {
             .is_ok_and(|key| key.key_id == self.key_id)
     }
 
-    /// Keep key rotation excluded through the deciding database transaction.
-    pub(super) fn lock_current(&self) -> std::io::Result<Box<dyn Send>> {
-        let lock = self
-            .path
-            .as_ref()
-            .map(|path| {
-                let directory = path
-                    .parent()
-                    .filter(|parent| !parent.as_os_str().is_empty())
-                    .unwrap_or_else(|| std::path::Path::new("."));
-                let lock = std::fs::File::open(directory)?;
-                lock.try_lock_shared().map_err(std::io::Error::from)?;
-                Ok::<_, std::io::Error>(lock)
-            })
-            .transpose()?;
-        if !self.is_current() {
-            return Err(std::io::ErrorKind::InvalidData.into());
-        }
-        Ok(Box::new(lock))
-    }
-
     pub(super) fn key_id(&self) -> &str {
         &self.key_id
     }
@@ -338,7 +317,7 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
                     return Ok(false);
                 }
                 store
-                    .issue_reconnect_proof(owner.clone(), controller.transport, proof)
+                    .issue_reconnect_proof(owner.clone(), controller.transport, proof, key.key_id())
                     .await
                     .map_err(|_| Unavailable)
             })

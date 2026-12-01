@@ -1,4 +1,5 @@
 use crate::play::PlayView;
+use oteryn_client_ui::minimap::{COLUMNS, ROWS, TILE_PX};
 
 impl PlayView {
     /// Intentionally captures every click in the overlay rectangle before world selection.
@@ -8,20 +9,16 @@ impl PlayView {
             return false;
         }
         // Even an unrepresentable goal at the world edge belongs to the overlay.
-        if !(0.0..f64::from(
-            oteryn_client_ui::minimap::COLUMNS * oteryn_client_ui::minimap::TILE_PX,
-        ))
-            .contains(&x)
-            || !(0.0..f64::from(
-                oteryn_client_ui::minimap::ROWS * oteryn_client_ui::minimap::TILE_PX,
-            ))
-                .contains(&y)
+        if !(0.0..f64::from(COLUMNS * TILE_PX)).contains(&x)
+            || !(0.0..f64::from(ROWS * TILE_PX)).contains(&y)
         {
             return false;
         }
         let goal = {
             let map = super::state::lock(&self.minimap);
-            map.position((x / 4.0) as i32, (y / 4.0) as i32)
+            map.marker_at_pixel(x as i32, y as i32).or_else(|| {
+                map.position((x / f64::from(TILE_PX)) as i32, (y / f64::from(TILE_PX)) as i32)
+            })
         };
         if let Some((x, y, floor)) = goal
             && floor == self.floor

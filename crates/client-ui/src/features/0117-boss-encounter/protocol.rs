@@ -100,7 +100,10 @@ pub fn request(panel: &mut BossEncounterPanel, intent: Intent) -> Option<Feature
     }
     panel.pending_catalogue = None;
     if matches!(intent, Intent::Enter | Intent::Defeated | Intent::Timeout) {
-        let Ok(payload) = boss_encounter::encode_boss_key(&panel.fields[0]) else {
+        let key = boss_encounter::soul_war_room_key(&panel.fields[0])
+            .or_else(|| super::catalogue_view::cooldown_key(panel, &panel.fields[0]))
+            .unwrap_or(&panel.fields[0]);
+        let Ok(payload) = boss_encounter::encode_boss_key(key) else {
             panel.feedback = Some(tr!("Enter a valid boss key"));
             return None;
         };
@@ -243,6 +246,10 @@ pub fn apply_result(panel: &mut BossEncounterPanel, result: &GatedCommandResult)
             panel.feedback = Some(tr!("The server refused the boss request"));
             return false;
         }
+        if !accepted && result.payload == boss_encounter::COMMAND_BUSY_REFUSAL {
+            panel.feedback = Some(tr!("Arena busy; retry"));
+            return true;
+        }
         if !accepted && result.payload.is_empty() {
             panel.feedback = Some(tr!("The server refused the boss request"));
             return false;
@@ -279,7 +286,13 @@ pub fn apply_result(panel: &mut BossEncounterPanel, result: &GatedCommandResult)
                     }
                     _ => format!("Boss request refused: {reason:?}"),
                 };
-                panel.feedback = Some("The server refused the boss request");
+                panel.feedback = Some(
+                    if reason == boss_encounter::BossActivityRefusal::ContentUnavailable {
+                        tr!("Arena content unavailable")
+                    } else {
+                        "The server refused the boss request"
+                    },
+                );
             }
             _ => {
                 panel.feedback = Some("The server returned invalid boss activity data");

@@ -32,7 +32,7 @@ impl FreshAdmissionStore {
             let mut holder = root.try_acquire_ready()?;
             let task_root = root.clone();
             let task = root.spawn_task(async move {
-                let (outcome, failed_commit_fence) = match tokio::time::timeout_at(
+                let (outcome, retire_holder) = match tokio::time::timeout_at(
                     deadline,
                     store.stage_complete_reconnect(
                         &mut holder,
@@ -45,32 +45,31 @@ impl FreshAdmissionStore {
                 )
                 .await
                 {
-                    Ok(Ok(StagedCompleteReconnect::Write {
-                        transaction,
-                        key_fence: Some(key_fence),
-                        outcome,
-                    })) if tokio::time::Instant::now() < deadline => {
-                        // The socket and pass deadlines may stop waiting for a reply.
-                        // This task owns the transaction and keeps the signing key pinned
-                        // until SQLx completes COMMIT.
-                        match commit_under_reconnect_fence(key_fence, transaction.commit()).await {
-                            None => (Ok(outcome), None),
-                            Some(fence) => (Ok(CompleteReconnectOutcomeV1::Ambiguous), Some(fence)),
+                    Ok(Ok(StagedCompleteReconnect::Write { transaction, outcome })) => {
+                        if super::admission_journal::commit_pass_transaction(transaction, Some(deadline))
+                            .await
+                            .is_ok()
+                        {
+                            (Ok(outcome), false)
+                        } else {
+                            (Ok(CompleteReconnectOutcomeV1::Ambiguous), true)
                         }
                     }
-                    Ok(Ok(StagedCompleteReconnect::Done(outcome))) => (Ok(outcome), None),
+                    Ok(Ok(StagedCompleteReconnect::Done(outcome))) => (Ok(outcome), false),
                     Ok(Ok(StagedCompleteReconnect::Rejected)) => {
-                        (Ok(CompleteReconnectOutcomeV1::Rejected), None)
+                        (Ok(CompleteReconnectOutcomeV1::Rejected), false)
                     }
-                    Ok(Ok(StagedCompleteReconnect::Write {
-                        key_fence: None, ..
-                    })) => (Err(DurabilityError::InvalidStoredState), None),
-                    Ok(Err(error)) => (Err(error), None),
-                    _ => (Err(DurabilityError::RootPassDeadlineExceeded), None),
+                    Ok(Err(DurabilityError::CommitOutcomeUnknown)) => {
+                        (Ok(CompleteReconnectOutcomeV1::Ambiguous), true)
+                    }
+                    Ok(Err(error)) => (Err(error), false),
+                    Err(_) => (Err(DurabilityError::RootPassDeadlineExceeded), true),
                 };
-                if let Some(key_fence) = failed_commit_fence {
-                    let _ = holder.close().await;
-                    drop(key_fence);
+                if retire_holder {
+                    // Dropping the close future drops the connection and returns the
+                    // pool permit. PostgreSQL owns the row lock until it ends the
+                    // transaction, including when the client loses the COMMIT result.
+                    let _ = tokio::time::timeout_at(deadline, holder.close()).await;
                     task_root.request_ready();
                     return outcome;
                 }
@@ -109,17 +108,12 @@ impl FreshAdmissionStore {
                         StagedCompleteReconnect::Rejected => {
                             Ok(CompleteReconnectOutcomeV1::Rejected)
                         }
-                        StagedCompleteReconnect::Write {
-                            transaction,
-                            key_fence,
-                            outcome,
-                        } => {
+                        StagedCompleteReconnect::Write { transaction, outcome } => {
                             let result = super::admission_journal::commit_pass_transaction(
                                 transaction,
                                 deadline,
                             )
                             .await;
-                            drop(key_fence);
                             Ok(if result.is_ok() {
                                 outcome
                             } else {
@@ -299,7 +293,6 @@ impl FreshAdmissionStore {
             && !super::platform_streams::revocation_fresh_in_transaction(&mut tx).await? {
             return Ok(StagedCompleteReconnect::Rejected);
         }
-        let mut key_fence = None;
         if commit {
             if !store.complete_prepare_exists(&mut tx, identity, epoch, &encoded).await? {
                 return Ok(StagedCompleteReconnect::Rejected);
@@ -313,10 +306,16 @@ impl FreshAdmissionStore {
                 }
             }
             if let CompleteReconnectCredentialV1::Fast(binding) = &recovery.credential {
-                let Ok(fence) = source.lock_fast_reconnect_key(binding) else {
-                    return Ok(StagedCompleteReconnect::Rejected);
-                };
-                key_fence = Some(fence);
+                let fingerprint = binding.compatibility.proof_trust_evidence().source_revision();
+                // Rotation updates the same row. The shared lock survives loss
+                // of the COMMIT response for as long as the transaction exists.
+                if !source.fast_reconnect_signer_is_current(binding)
+                    || !reconnect_proof_store::lock_active_signing_key(&mut tx, fingerprint).await?
+                {
+                    return Ok(StagedCompleteReconnect::Done(
+                        CompleteReconnectOutcomeV1::SigningKeyInactive,
+                    ));
+                }
             }
             let next = effect.session();
             let switched = sqlx::query("UPDATE game_durability_reconnect_sessions SET session_state = 2, current_generation = $2::text::numeric(20,0), current_transport_ref = $3, prepared_attempt_ref = NULL, reconnect_proof_hash=$6, reconnect_proof_expires_at=$7, reconnect_proof_channel_id=encode($8,'hex')::uuid, reconnect_proof_generation=CASE WHEN $6::bytea IS NOT NULL THEN $2::text::numeric(20,0) END WHERE game_session_id = encode($1,'hex')::uuid AND session_state = 1 AND current_transport_ref IS NULL AND prepared_attempt_ref = $4 AND current_generation = $5::text::numeric(20,0) AND ($9::bigint IS NULL OR floor(extract(epoch FROM clock_timestamp()))::bigint <= $9)")
@@ -369,7 +368,6 @@ impl FreshAdmissionStore {
         }
         Ok(StagedCompleteReconnect::Write {
             transaction: tx,
-            key_fence,
             outcome: reconnect_pass_outcome(commit, decided_at),
         })
     }
@@ -380,7 +378,6 @@ enum StagedCompleteReconnect<'a> {
     Done(CompleteReconnectOutcomeV1),
     Write {
         transaction: sqlx::Transaction<'a, sqlx::Postgres>,
-        key_fence: Option<Box<dyn Send>>,
         outcome: CompleteReconnectOutcomeV1,
     },
 }
@@ -393,20 +390,12 @@ fn reconnect_pass_outcome(commit: bool, decided_at: i64) -> CompleteReconnectOut
     }
 }
 
-/// Return the fence on error so the owner can hold it through connection close.
-async fn commit_under_reconnect_fence(
-    fence: Box<dyn Send>,
-    commit: impl std::future::Future<Output = std::result::Result<(), sqlx::Error>>,
-) -> Option<Box<dyn Send>> {
-    commit.await.err().map(|_| fence)
-}
-
 async fn await_fenced_reconnect(
     task: tokio::task::JoinHandle<Result<CompleteReconnectOutcomeV1>>,
     deadline: tokio::time::Instant,
 ) -> Result<CompleteReconnectOutcomeV1> {
-    // Dropping the join handle detaches the task, so an ambiguous reply cannot
-    // cancel COMMIT or release the signing-key fence.
+    // Socket cancellation detaches the bounded task. PostgreSQL independently
+    // holds the signing-key row lock through the transaction's outcome.
     match tokio::time::timeout_at(deadline, super::db::await_root_task(task)).await {
         Ok(outcome) => outcome,
         Err(_) => Ok(CompleteReconnectOutcomeV1::Ambiguous),
@@ -416,60 +405,52 @@ async fn await_fenced_reconnect(
 #[cfg(test)]
 mod fenced_reconnect_tests {
     use super::*;
-    use std::fs::{self, File};
-    use tokio::sync::oneshot;
+    use std::sync::Arc;
+    use tokio::sync::{RwLock, oneshot};
     use tokio::time::Instant;
 
     #[test]
     fn rotation_waits_for_commit_after_ambiguous_reconnect_reply()
     -> std::result::Result<(), Box<dyn std::error::Error>> {
-        let stamp = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)?
-            .as_nanos();
-        let directory = std::env::temp_dir().join(format!(
-            "oteryn-reconnect-fence-{}-{stamp}",
-            std::process::id()
-        ));
-        fs::create_dir(&directory)?;
-        let result = tokio::runtime::Builder::new_current_thread()
+        tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()?
             .block_on(async {
-                let reader = File::open(&directory)?;
-                let rotation = File::open(&directory)?;
-                reader.try_lock_shared()?;
+                let catalog = Arc::new(RwLock::new(()));
                 let (started, committing) = oneshot::channel();
                 let (resolve, resolution) = oneshot::channel();
-                let (finished, committed) = oneshot::channel();
-                let task = tokio::spawn(async move {
-                    let fence = commit_under_reconnect_fence(Box::new(reader), async {
-                        let _ = started.send(());
-                        resolution.await.map_err(std::io::Error::other)?;
-                        Ok(())
-                    })
-                    .await;
-                    assert!(fence.is_none());
-                    let _ = finished.send(());
-                    Ok(CompleteReconnectOutcomeV1::Committed { decided_at: 1 })
+                let (acknowledge, acknowledgement) = oneshot::channel();
+
+                // Model a backend that owns the row lock and is still committing
+                // after the client connection and its response receiver are gone.
+                let backend_catalog = catalog.clone();
+                let backend = tokio::spawn(async move {
+                    let fence = backend_catalog.read().await;
+                    let _ = started.send(());
+                    let _ = resolution.await;
+                    drop(fence);
+                    assert!(acknowledge.send(()).is_err());
                 });
 
+                let (client_finished, wait_for_client) = oneshot::channel();
+                let task = tokio::spawn(async move {
+                    let _ = tokio::time::timeout_at(Instant::now(), acknowledgement).await;
+                    let _ = client_finished.send(());
+                    Ok(CompleteReconnectOutcomeV1::Ambiguous)
+                });
                 committing.await?;
                 assert_eq!(
                     await_fenced_reconnect(task, Instant::now()).await?,
                     CompleteReconnectOutcomeV1::Ambiguous,
                 );
-                assert!(matches!(
-                    rotation.try_lock(),
-                    Err(std::fs::TryLockError::WouldBlock)
-                ));
+                wait_for_client.await?;
+                assert!(catalog.try_write().is_err());
                 resolve
                     .send(())
-                    .map_err(|_| "COMMIT stopped waiting for its outcome")?;
-                committed.await?;
-                rotation.try_lock()?;
+                    .map_err(|_| "backend stopped waiting for COMMIT")?;
+                backend.await?;
+                assert!(catalog.try_write().is_ok());
                 Ok(())
-            });
-        fs::remove_dir(directory)?;
-        result
+            })
     }
 }

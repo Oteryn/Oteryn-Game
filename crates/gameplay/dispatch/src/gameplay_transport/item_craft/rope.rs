@@ -211,6 +211,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                                 }
                                 LoopMoveResult::Refused(LoopMoveRefusal::NoRoom) => continue,
                                 LoopMoveResult::Retry
+                                | LoopMoveResult::Busy
                                 | LoopMoveResult::TooFar
                                 | LoopMoveResult::Refused(_) => break,
                             }

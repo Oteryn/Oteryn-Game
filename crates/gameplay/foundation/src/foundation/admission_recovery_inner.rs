@@ -4814,12 +4814,9 @@ pub trait CompleteReconnectSourceV1: super::fnd04_verifier::recovery_source_seal
     ) -> Result<CompleteFastReconnectBindingV1, ReconnectDurabilityErrorV1> {
         Err(ReconnectDurabilityErrorV1::StaleAuthority)
     }
-    /// Pin the verified Game signing generation until the controller transaction finishes.
-    fn lock_fast_reconnect_key(
-        &self,
-        _binding: &CompleteFastReconnectBindingV1,
-    ) -> Result<Box<dyn Send>, ReconnectDurabilityErrorV1> {
-        Err(ReconnectDurabilityErrorV1::StaleAuthority)
+    /// Recheck the local signer against the verified proof binding before the database fence.
+    fn fast_reconnect_signer_is_current(&self, _binding: &CompleteFastReconnectBindingV1) -> bool {
+        false
     }
     fn recovery_v1_authority(&self) -> Option<&dyn super::fnd04_verifier::Fnd04EvidenceAuthority> {
         None
@@ -5411,6 +5408,7 @@ pub enum CompleteReconnectOutcomeV1 {
     Prepared { decided_at: i64 },
     Committed { decided_at: i64 },
     Rejected,
+    SigningKeyInactive,
     Ambiguous,
 }
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -5640,7 +5638,7 @@ impl CompleteReconnectFlowV1 {
                     self.phase = CompleteReconnectPhaseV1::AwaitingAdoption;
                 }
             }
-            CompleteReconnectOutcomeV1::Rejected => {
+            CompleteReconnectOutcomeV1::Rejected | CompleteReconnectOutcomeV1::SigningKeyInactive => {
                 if self.receipt.is_some() {
                     return Err(ReconnectDurabilityErrorV1::IdempotencyConflict);
                 }

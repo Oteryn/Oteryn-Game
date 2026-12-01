@@ -56,6 +56,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                                 digest: digest(attempt.recovery_material),
                                 expires_at: proof.expires_at,
                             },
+                            proof.key.key_id(),
                         )
                         .await
                         .map_err(|error| match error {

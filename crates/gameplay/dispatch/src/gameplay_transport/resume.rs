@@ -202,22 +202,16 @@ impl CompleteReconnectSourceV1 for ChannelResumeSource {
         Ok(binding)
     }
 
-    fn lock_fast_reconnect_key(
-        &self,
-        binding: &CompleteFastReconnectBindingV1,
-    ) -> Result<Box<dyn Send>, ReconnectDurabilityErrorV1> {
+    fn fast_reconnect_signer_is_current(&self, binding: &CompleteFastReconnectBindingV1) -> bool {
         let ResumeSourceCredential::Fast(source) = &self.credential else {
-            return Err(ReconnectDurabilityErrorV1::StaleAuthority);
+            return false;
         };
-        if binding.compatibility.proof_trust_evidence()
-            != source.binding.compatibility.proof_trust_evidence()
-        {
-            return Err(ReconnectDurabilityErrorV1::StaleAuthority);
-        }
-        source
-            .key
-            .lock_current()
-            .map_err(|_| ReconnectDurabilityErrorV1::StaleAuthority)
+        binding
+            .compatibility
+            .proof_trust_evidence()
+            .source_revision()
+            == source.key.key_id()
+            && source.key.is_current()
     }
 
     fn recovery_v2_source(&self) -> Option<&dyn RecoveryDurabilityEvidenceSourceV2> {
@@ -1135,6 +1129,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     &capabilities,
                 )
                 .await?;
+            if outcome == CompleteReconnectOutcomeV1::SigningKeyInactive {
+                return Err(invalid_game_proof());
+            }
             if fast_attempt && outcome == CompleteReconnectOutcomeV1::Rejected {
                 if let ResumeSourceCredential::Fast(proof) = &source.credential
                     && !proof.key.is_current()

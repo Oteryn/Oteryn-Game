@@ -92,12 +92,15 @@ class ArchiveAffinityTests(unittest.TestCase):
             "lib-1": {dispatch: ["unit::ordinary", *(f"{mounted}one_{i}" for i in range(31))]},
             "lib-2": {dispatch: ["unit::ordinary", *(f"{mounted}two_{i}" for i in range(29))]},
             "lib-3": {dispatch: ["unit::ordinary", *(f"{mounted}three_{i}" for i in range(37))]},
+            "lib-4": {dispatch: ["unit::ordinary", *(f"{mounted}four_{i}" for i in range(30))]},
+            "lib-5": {dispatch: ["unit::ordinary", *(f"{mounted}five_{i}" for i in range(33))]},
+            "lib-6": {dispatch: ["unit::ordinary", *(f"{mounted}six_{i}" for i in range(32))]},
         }
         fixtures = {name: self.archive(name, suites[name]) for name in ARCHIVES}
         expected = Counter(
             f"--filterset=binary_id(={binary}) & test(={case})"
             for archive, archives in suites.items() for binary, cases in archives.items()
-            for case in cases if archive not in ("lib-2", "lib-3") or case.startswith(mounted)
+            for case in cases if archive not in ("lib-2", "lib-3", "lib-4", "lib-5", "lib-6") or case.startswith(mounted)
         )
         actual = Counter()
         for index in range(TOTAL):

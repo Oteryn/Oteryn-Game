@@ -12,13 +12,9 @@ import shutil
 import tempfile
 
 
-# Calibrated from the hosted 36-worker PostgreSQL runs (run 45369833403: lane totals
-# lib-1 142, lib-2 101, lib-3 76, e2e 42 and lib 22 job-minutes) and spread over 55
-# workers in proportion to each lane's test time, so a worker takes about eight
-# minutes. Single-archive workers keep their four nextest threads, so each lane
-# needs enough parallel workers even when the duration table underestimates its
-# short cases.
-SLOTS = {"lib-1": 20, "lib-2": 15, "lib-3": 11, "e2e": 6, "lib": 3}
+# Keep the 55-worker budget from run 45369833403. Dispatch's 46 slots are
+# spread across six source-size-balanced archives pending six-shard timings.
+SLOTS = {"lib-1": 8, "lib-2": 8, "lib-3": 8, "lib-4": 8, "lib-5": 7, "lib-6": 7, "e2e": 6, "lib": 3}
 TOTAL = sum(SLOTS.values())
 
 

@@ -20,7 +20,7 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[2]
 GATE = ROOT / ".github/workflows/merge-group-gate.yml"
 LIFECYCLE = ROOT / "tools/agents/tests/test_governance_lifecycle_discovery.py"
-APPROVED = "a64a1a0ad2fdbdd6f8d3bdf470c66e5659b29faf"
+APPROVED = "01996c95db48b519c752467bb7315a47a74e2f5c"
 LIFECYCLE_COMMAND = "python tools/agents/tests/test_governance_lifecycle_discovery.py"
 REGISTERED_POSTGRES_TARGETS = (
     ("durability_postgres", "apps/game-server/tests/durability_postgres.rs"),
@@ -41,6 +41,36 @@ WINDOWS_REQUIRED_FRAGMENTS = (
     "cargo +1.100.0 run --locked -p oteryn-synthetic-client-harness --target x86_64-pc-windows-msvc",
     "cargo +1.100.0 test --locked -p oteryn-input-platform --target x86_64-pc-windows-msvc",
 )
+
+
+def _dispatch_archive_execution(workflow: str) -> None:
+    step = workflow.split("      - name: Run PostgreSQL-backed library tests\n", 1)[1]
+    script = textwrap.dedent(step.split("        run: |\n", 1)[1].split("\n      #", 1)[0])
+    stub = """cargo-nextest() {
+      printf '%s\\n' "$@" > "$RUNNER_TEMP/called"
+      return "$NEXT_EXIT"
+    }
+    """
+    for archive in ("lib", *(f"lib-{n}" for n in range(1, 7)), "lib-7"):
+        for case, code in (("selected", "0"), ("empty", "0"), ("selected", "4")):
+            with tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                plan = root / "pg-plan"
+                plan.mkdir()
+                exact_filter = "--filterset=binary_id(=dispatch) & test(=postgres_case)"
+                (plan / f"pg-{archive}.filters").write_text(exact_filter + "\n" if case == "selected" else "")
+                env = dict(os.environ, RUNNER_TEMP=directory, GITHUB_WORKSPACE=str(ROOT),
+                           SELECTED_ARCHIVE=archive, NEXT_EXIT=code)
+                result = subprocess.run(["bash", "-c", textwrap.dedent(stub) + script],
+                                        env=env, text=True, capture_output=True)
+                called = root / "called"
+                if archive == "lib-7" or case == "empty":
+                    assert result.returncode != 0 and not called.exists(), (archive, case, result)
+                else:
+                    assert result.returncode == int(code), (archive, case, result)
+                    args = called.read_text().splitlines()
+                    assert str(root / "pg-archives" / f"pg-{archive}.tar.zst") in args, args
+                    assert "--no-tests=fail" in args and exact_filter in args, args
 
 
 def _powershell_native_canaries() -> None:
@@ -431,7 +461,7 @@ def main() -> int:
         assert postgres.count(marker) == 1, marker
     # The only dynamic matrix selects between two fixed producer sets. E2E
     # target custody and all route-less unit consumers remain in both.
-    trusted_matrix = """fromJSON(needs.candidate.outputs.postgres == 'false' && '["e2e","lib-1","lib-2","lib-3"]' || '["e2e","lib","lib-1","lib-2","lib-3"]')"""
+    trusted_matrix = """fromJSON(needs.candidate.outputs.postgres == 'false' && '["e2e","lib-1","lib-2","lib-3","lib-4","lib-5","lib-6"]' || '["e2e","lib","lib-1","lib-2","lib-3","lib-4","lib-5","lib-6"]')"""
     assert postgres.count(trusted_matrix) == 1
     target_routing = postgres.replace(trusted_matrix, "")
     for forbidden in ("glob(", "rglob(", "fnmatch", "TARGETS_JSON", "fromJSON(", "postgres-target-manifest"):
@@ -519,6 +549,7 @@ def main() -> int:
     )
     assert lifecycle.returncode == 0, lifecycle.stdout + lifecycle.stderr
     assert "Ran 2 tests" in lifecycle.stderr and "OK" in lifecycle.stderr, lifecycle.stderr
+    _dispatch_archive_execution(original)
     _powershell_native_canaries()
 
     read_text = Path.read_text
@@ -695,7 +726,7 @@ def main() -> int:
 
     print(
         "Queue credibility regressions PASS: approved blob, protected-base exact-consumer routing, "
-        f"4 native failure positions, {mutations} workflow mutations, full fan-in failures, "
+        f"4 native failure positions, 24 stubbed archive execution cases, {mutations} workflow mutations, full fan-in failures, "
         "docs-only skipped-lane success and fail-closed docs negatives"
     )
     return 0

@@ -218,7 +218,7 @@ impl DurabilityRoot {
         slot: Option<u32>,
     ) -> Result<Result<LoopMoveReceipt, LoopMoveRefusal>, DurabilityError> {
         self.commit_loop_with_depot(
-            permit,
+            Some(permit),
             recovery,
             node,
             &context.fence(),
@@ -229,6 +229,7 @@ impl DurabilityRoot {
             Some(HouseLoopContext::new(context.clone(), house_capacity_v2)),
             slot,
             &[],
+            None,
             None,
         )
         .await

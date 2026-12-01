@@ -54,6 +54,8 @@ enum Case {
     RecoveryDenied,
     KeyRotated,
     KeyRotatedWhileDeciding,
+    CatalogRotated,
+    RotationWaitsForCommit,
     PreparedShutdown,
     PreparedExpiry,
     OptionalIssuance,
@@ -141,6 +143,16 @@ fn fast_reconnect_key_rotation_between_prepare_and_commit_postgres() -> TestResu
 #[test]
 fn fast_reconnect_key_rotation_inside_commit_fences_controller_postgres() -> TestResult {
     scenario(Case::KeyRotatedWhileDeciding)
+}
+
+#[test]
+fn fast_reconnect_catalog_rotation_before_commit_refuses_old_key_postgres() -> TestResult {
+    scenario(Case::CatalogRotated)
+}
+
+#[test]
+fn fast_reconnect_catalog_rotation_waits_for_commit_postgres() -> TestResult {
+    scenario(Case::RotationWaitsForCommit)
 }
 
 #[test]
@@ -271,6 +283,7 @@ fn scenario(case: Case) -> TestResult {
             owner.evidence = &evidence.evidence;
             let signing_file = SigningFixture::new()?;
             let key = crate::gameplay_transport::game_reconnect_key::GameReconnectKey::from_file(signing_file.0.clone())?;
+            publish_signing_fingerprint(&harness.pool, key.key_id()).await?;
             std::sync::Arc::get_mut(&mut owner.states).ok_or("unique test Channel state")?
                 .game_reconnect_key = Some(std::sync::Arc::new(key));
             if case == Case::OptionalIssuance {
@@ -462,7 +475,7 @@ fn scenario(case: Case) -> TestResult {
                         .execute(&harness.pool).await?;
                     refusal?;
                 }
-                Case::KeyRotated | Case::KeyRotatedWhileDeciding | Case::PreparedShutdown | Case::PreparedExpiry | Case::Competing | Case::PreparedStale => {
+                Case::KeyRotated | Case::KeyRotatedWhileDeciding | Case::CatalogRotated | Case::RotationWaitsForCommit | Case::PreparedShutdown | Case::PreparedExpiry | Case::Competing | Case::PreparedStale => {
                     prepared_case(&harness, &owner, admitted, material, &signing_file, case).await?;
                 }
                 Case::ActiveCompeting => {
@@ -695,6 +708,80 @@ async fn expect_refusal_code(
     Ok(())
 }
 
+async fn publish_signing_fingerprint(pool: &sqlx::PgPool, fingerprint: &str) -> TestResult {
+    let changed = sqlx::query(
+        "UPDATE game_reconnect_signing_key SET active_fingerprint = $1 WHERE singleton",
+    )
+    .bind(fingerprint)
+    .execute(pool)
+    .await?;
+    assert_eq!(changed.rows_affected(), 1);
+    Ok(())
+}
+
+const COMMIT_GATE: i64 = 3652;
+
+async fn install_commit_gate(pool: &sqlx::PgPool) -> TestResult {
+    sqlx::raw_sql(
+        "CREATE FUNCTION test_reconnect_commit_gate() RETURNS trigger LANGUAGE plpgsql AS $$
+             BEGIN
+                 PERFORM pg_advisory_xact_lock(3652);
+                 RETURN NULL;
+             END;
+         $$;
+         CREATE CONSTRAINT TRIGGER test_reconnect_commit_gate
+             AFTER UPDATE ON game_durability_reconnect_sessions
+             DEFERRABLE INITIALLY DEFERRED FOR EACH ROW
+             WHEN (OLD.session_state = 1 AND NEW.session_state = 2)
+             EXECUTE FUNCTION test_reconnect_commit_gate();",
+    )
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
+async fn assert_rotation_waits_at_commit(
+    pool: &sqlx::PgPool,
+    gate: sqlx::Transaction<'_, sqlx::Postgres>,
+    replacement: &str,
+) -> TestResult {
+    // Wait until the real COMMIT is in the deferred trigger, then try to take the
+    // same exclusive row lock the rotation procedure uses.
+    tokio::time::timeout(Duration::from_secs(1), async {
+        loop {
+            let waiting: bool = sqlx::query_scalar(
+                "SELECT EXISTS (
+                    SELECT FROM pg_locks
+                    WHERE locktype = 'advisory' AND classid = 0 AND objid = $1::oid
+                      AND objsubid = 1 AND NOT granted AND database =
+                        (SELECT oid FROM pg_database WHERE datname = current_database())
+                 )",
+            )
+            .bind(i32::try_from(COMMIT_GATE)?)
+            .fetch_one(pool)
+            .await?;
+            if waiting {
+                return Ok::<_, Box<dyn std::error::Error>>(());
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await??;
+    let lock = sqlx::query(
+        "SELECT 1 FROM game_reconnect_signing_key WHERE singleton FOR UPDATE NOWAIT",
+    )
+    .execute(pool)
+    .await;
+    assert_eq!(
+        lock.err()
+            .and_then(|err| err.as_database_error()?.code().map(|code| code.into_owned()))
+            .as_deref(),
+        Some("55P03"),
+    );
+    gate.rollback().await?;
+    publish_signing_fingerprint(pool, replacement).await
+}
+
 async fn prepared_case(
     harness: &Harness,
     owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
@@ -728,7 +815,21 @@ async fn prepared_case(
         let frame = decode_wire_envelope(&bytes).map_err(debug)?;
         assert_eq!(frame.message_type(), MessageType::ServerResumePrepared);
         let prepared = decode_resume_prepared(frame.payload()).map_err(debug)?;
+        let replacement = crate::gameplay_transport::game_reconnect_key::GameReconnectKey::from_seed([80; 32]);
+        let gate = if case == Case::RotationWaitsForCommit {
+            install_commit_gate(&harness.pool).await?;
+            let mut gate = harness.pool.begin().await?;
+            sqlx::query("SELECT pg_advisory_xact_lock($1)")
+                .bind(COMMIT_GATE)
+                .execute(&mut *gate)
+                .await?;
+            Some(gate)
+        } else {
+            None
+        };
         match case {
+            Case::CatalogRotated => publish_signing_fingerprint(&harness.pool, replacement.key_id()).await?,
+            Case::RotationWaitsForCommit => {}
             Case::KeyRotated => rotate_fixture_key(&signing_file.0)?,
             Case::KeyRotatedWhileDeciding => {}
             Case::PreparedShutdown => {
@@ -760,7 +861,10 @@ async fn prepared_case(
             &resume_frame(admitted, prepared.reconnect_material)?,
         )
         .await?;
-        if matches!(case, Case::KeyRotated | Case::KeyRotatedWhileDeciding) {
+        if let Some(gate) = gate {
+            assert_rotation_waits_at_commit(&harness.pool, gate, replacement.key_id()).await?;
+        }
+        if matches!(case, Case::KeyRotated | Case::KeyRotatedWhileDeciding | Case::CatalogRotated) {
             assert_eq!(read_refusal(&mut client).await?, 1119);
         } else if case == Case::PreparedStale {
             assert_eq!(read_refusal(&mut client).await?, 1123);
@@ -775,7 +879,7 @@ async fn prepared_case(
     if case == Case::KeyRotatedWhileDeciding {
         assert!(rotated.load(std::sync::atomic::Ordering::Relaxed), "rotation reached inside COMMIT");
     }
-    if matches!(case, Case::Competing | Case::ActiveCompeting) {
+    if matches!(case, Case::Competing | Case::ActiveCompeting | Case::RotationWaitsForCommit) {
         let resumed = outcome.map_err(debug)?;
         assert_eq!(
             resumed.continuity.connection_generation,

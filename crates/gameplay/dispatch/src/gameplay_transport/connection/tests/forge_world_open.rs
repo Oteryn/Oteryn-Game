@@ -58,6 +58,7 @@ struct ForgeAuthority {
     input_calls: Cell<usize>,
     calls: Cell<usize>,
     training_calls: Cell<usize>,
+    terminalized: Cell<Option<u64>>,
     walk: Option<WalkProbe>,
 }
 
@@ -76,6 +77,10 @@ impl FreshAdmissionAuthority for ForgeAuthority {
 
     fn session_commands(&self) -> Option<&SessionCommands> {
         Some(&self.commands)
+    }
+
+    fn player_trade_terminalized(&self, _: GameSessionId, command_id: u64) {
+        self.terminalized.set(Some(command_id));
     }
 
     async fn enter_input(&self, _: GameSessionId) -> Option<InputPermit<'_>> {
@@ -273,6 +278,7 @@ fn forge_world_open_real_dispatch() -> Result<(), Box<dyn Error + Send + Sync>> 
                         input_calls: Cell::new(0),
                         calls: Cell::new(0),
                         training_calls: Cell::new(0),
+                        terminalized: Cell::new(None),
                         walk: None,
                     };
                     let mut admitted = positioned()?;
@@ -367,6 +373,7 @@ fn resumed_malformed_forge(
                         input_calls: Cell::new(0),
                         calls: Cell::new(0),
                         training_calls: Cell::new(0),
+                        terminalized: Cell::new(None),
                         walk: None,
                     };
                     let mut admitted = resumed_positioned()?;
@@ -416,6 +423,7 @@ fn resumed_malformed_forge(
                         );
                     }
                     assert!(results.next().is_none());
+                    assert_eq!(authority.terminalized.get(), Some(command_id));
                     assert_eq!(authority.input_calls.get(), 0, "entered gameplay input");
                     assert_eq!(authority.training_calls.get(), 0);
                     assert_eq!(authority.calls.get(), 0);
@@ -501,6 +509,7 @@ fn forge_world_open_cancels_target_walk() -> Result<(), Box<dyn Error + Send + S
                         input_calls: Cell::new(0),
                         calls: Cell::new(0),
                         training_calls: Cell::new(0),
+                        terminalized: Cell::new(None),
                         walk: Some(WalkProbe {
                             position,
                             steps: Cell::new(0),
@@ -602,7 +611,7 @@ fn forge_world_open_lookup_returns_busy_without_running_recovery()
         .spawn(move || {
             run(async {
                 let harness = Harness::create(admin, "forge_world_open").await?;
-                let result = check_forge_projection(&harness).await;
+                let result = check_forge_projection(&harness, false).await;
                 let cleanup = harness.cleanup().await;
                 result.and(cleanup)
             })
@@ -613,7 +622,7 @@ fn forge_world_open_lookup_returns_busy_without_running_recovery()
     Ok(())
 }
 
-async fn check_forge_projection(harness: &Harness) -> TestResult {
+async fn check_forge_projection(harness: &Harness, cold_only: bool) -> TestResult {
     use crate::content::channel_content_pin::ChannelContentPin;
     use crate::foundation::{
         CharacterId, CharacterLease, CommandId, CommandRef, MovementLocalPosition,
@@ -809,6 +818,10 @@ async fn check_forge_projection(harness: &Harness) -> TestResult {
         Ok(())
     };
     lookup(Status::Busy, "cold projection").await?;
+    assert!(owner.spell_lane.try_acquire_unparked().is_some());
+    if cold_only {
+        return Ok(());
+    }
 
     sqlx::query("INSERT INTO game_control_scope_grants VALUES (session_user, encode($1,'hex')::uuid, encode($2,'hex')::uuid, 4)")
         .bind(world_id.as_bytes().as_slice()).bind(channel_id.as_bytes().as_slice()).execute(&harness.pool).await?;
@@ -846,5 +859,27 @@ async fn check_forge_projection(harness: &Harness) -> TestResult {
     };
     let (_, parked) = unresolved.into_resolution();
     assert_eq!(parked.downcast_ref(), Some(&attempt));
+    Ok(())
+}
+
+#[test]
+fn forge_world_open_does_not_exclude_item_moves_during_ground_read()
+-> Result<(), Box<dyn Error + Send + Sync>> {
+    let Some(admin) = fixture::configured_admin() else {
+        return Ok(());
+    };
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(move || {
+            run(async {
+                let harness = Harness::create(admin, "forge_world_open_cold").await?;
+                let result = check_forge_projection(&harness, true).await;
+                let cleanup = harness.cleanup().await;
+                result.and(cleanup)
+            })
+            .map_err(|error| error.to_string())
+        })?
+        .join()
+        .map_err(|_| "Forge cold projection thread")??;
     Ok(())
 }
