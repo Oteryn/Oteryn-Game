@@ -113,7 +113,11 @@ pub(super) fn build(
     } else {
         for (field, caption, value) in [
             (Field::Search, "Search", &panel.query),
-            (Field::Category, "Category", &panel.category),
+            (
+                Field::Category,
+                "Category (delivery or imbuement; prefix with ! to exclude)",
+                &panel.category,
+            ),
             (Field::Trader, "Trader", &panel.trader),
         ] {
             label(commands, skins, root, caption);
