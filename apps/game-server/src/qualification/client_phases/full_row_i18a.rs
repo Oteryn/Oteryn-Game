@@ -136,15 +136,6 @@ fn here(client: &DevClientSession) -> WorldTilePosition {
     WorldTilePosition {
         x: at.x,
         y: at.y,
-        floor: -at.floor,
-    }
-}
-
-fn ground(client: &DevClientSession) -> WorldTilePosition {
-    let at = client.world_spatial().actor_position;
-    WorldTilePosition {
-        x: at.x,
-        y: at.y,
         floor: at.floor,
     }
 }
@@ -168,7 +159,7 @@ async fn drop_first(
         })
         .copied()
         .ok_or("step=drop observed=no-backpack-item;needed:player-acquired-item")?;
-    let at = ground(client);
+    let at = here(client);
     let before = quantity(client, item.item_definition_ref)?;
     client.take_events();
     let moved = client

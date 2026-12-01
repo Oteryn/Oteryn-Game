@@ -1,5 +1,5 @@
 #[test]
-fn browse_field_moves_both_directions_and_up_receives_field_delta() -> Result<(), BoxError> {
+fn node_boot_codec_browse_field_moves_both_directions_and_up_receives_field_delta() -> Result<(), BoxError> {
     std::thread::Builder::new().stack_size(64<<20).spawn(||block_on(async {
         let selected:&[u32]=&[4,6,12,14,18,230];
         let position=item_view::WorldTilePosition {x:100,y:200,floor:0};
@@ -29,7 +29,7 @@ fn browse_field_moves_both_directions_and_up_receives_field_delta() -> Result<()
         let mut admission=item_admission()?;admission.supported_capabilities=selected;
         let mut session=Session::admit(client,admission).await?;
         for destination in [ItemMoveDestination::Ground(position),ItemMoveDestination::MainBackpack] {
-            assert_eq!(session.move_item_counted(item_movement::MoveRequest {source:handle(51),destination,count:None}).await?.outcome,ItemMoveOutcome::Moved);
+            assert_eq!(session.move_item(&ItemMoveIntent {source:handle(51),destination}).await?.outcome,ItemMoveOutcome::Moved);
         }
         let payload=container_tree::encode_container_view_intent(&container_tree::ContainerViewIntent::Up {view_id:3}).map_err(|e|format!("{e:?}"))?;
         session.gated_command(14,21,&payload).await?;
