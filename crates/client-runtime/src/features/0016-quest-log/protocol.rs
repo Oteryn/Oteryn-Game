@@ -47,6 +47,7 @@ pub async fn send<S: SessionStream>(
     };
     let result = session.gated_command(capability, command, payload).await?;
     let valid = if command == COMMAND_TYPE_QUEST_MISSION_TRACK {
+        // Earlier servers could send a typed refusal before negotiating capability 676.
         result.payload.is_empty()
             || (result.status == CommandStatus::Rejected
                 && QuestMissionTrackRefusal::decode(&result.payload).is_ok())

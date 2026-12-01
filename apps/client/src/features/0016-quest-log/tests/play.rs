@@ -263,53 +263,106 @@ fn disabling_auto_add_discards_discoveries_for_both_trackers() -> Result<(), Box
 }
 
 #[test]
-fn native_manual_tracking_stops_at_allowance_with_legacy_peer() -> Result<(), Box<dyn std::error::Error>> {
+fn native_manual_tracking_stops_at_allowance_with_legacy_peer()
+-> Result<(), Box<dyn std::error::Error>> {
     use mailbox::lock;
-    use oteryn_client_runtime::quest_log::{QuestLine, QuestMission};
+    use oteryn_client_runtime::quest_log::{
+        MAX_FREE_TRACKED_MISSIONS, MAX_PREMIUM_TRACKED_MISSIONS, QuestLine, QuestMission,
+        QuestRefusal, encode_quest_log_missions,
+    };
+
+    for (observed, limit) in [
+        (None, MAX_FREE_TRACKED_MISSIONS),
+        (Some(MAX_FREE_TRACKED_MISSIONS), MAX_FREE_TRACKED_MISSIONS),
+        (Some(MAX_PREMIUM_TRACKED_MISSIONS), MAX_PREMIUM_TRACKED_MISSIONS),
+    ] {
+        let line = |quest_index| QuestLine {
+            quest_index,
+            completed: false,
+            missions: vec![QuestMission {
+                mission_index: 1,
+                name: "Mission".into(),
+                text: String::new(),
+                done: false,
+            }],
+        };
+        let candidate = limit as u32 + 1;
+        let log = QuestLog {
+            tracked: (1..candidate).map(line).collect(),
+            view: Some(QuestLogView::Line(line(candidate))),
+            ..QuestLog::default()
+        };
+        let snapshot = GatedSnapshot {
+            domain_id: 16,
+            snapshot_type: 1,
+            revision: 1,
+            payload: encode_quest_log_missions(&log).map_err(|error| format!("{error:?}"))?,
+        };
+        let state = QuestState::from_snapshot(&[16, 577], Some(&snapshot))
+            .map_err(|error| format!("{error:?}"))?;
+        let (link, mut commands, outbox) = play_channel();
+        outbox.quest_initialize(state);
+        link.quest_set_open(true);
+        assert!(link.quest_select_mission(candidate, 1));
+        {
+            let mut mailbox = lock(&outbox.0);
+            mailbox.quest.mission_tracking_cap = observed;
+            mailbox.quest.mission_tracking_cap_observed =
+                observed.map(|_| std::time::Instant::now());
+        }
+        assert!(!link.quest_toggle_tracking(Some(candidate), Some(1)));
+        assert!(commands.try_recv().is_err());
+        let panel = link.quest_panel();
+        assert_eq!(panel.state.refusal, Some(QuestRefusal::TrackingCapReached { cap: limit as u32 }));
+        assert_eq!(panel.state.log.tracked, log.tracked);
+    }
+    Ok(())
+}
+
+#[test]
+fn native_auto_add_with_unknown_legacy_allowance_stops_at_five()
+-> Result<(), Box<dyn std::error::Error>> {
+    use mailbox::lock;
+    use oteryn_client_runtime::quest_log::{
+        MAX_FREE_TRACKED_MISSIONS, QuestLine, QuestLogQuery, QuestMission, TrackedMission,
+        decode_quest_log_query,
+    };
     let (link, mut commands, outbox) = play_channel();
-    let mut mailbox = lock(&outbox.0);
-    let quest = &mut mailbox.quest;
-    quest.state.selected = true;
-    quest.state.mission_tracking = true;
-    quest.open = true;
-    let line = |quest_index| QuestLine {
-        quest_index,
-        completed: false,
-        missions: vec![QuestMission {
+    let limit = MAX_FREE_TRACKED_MISSIONS as u32;
+    {
+        let mut mailbox = lock(&outbox.0);
+        let quest = &mut mailbox.quest;
+        quest.state.selected = true;
+        quest.state.mission_tracking = true;
+        quest.state.log.tracked = (1..=limit)
+            .map(|quest_index| QuestLine {
+                quest_index,
+                completed: false,
+                missions: vec![QuestMission {
+                    mission_index: 1,
+                    name: "Mission".into(),
+                    text: String::new(),
+                    done: false,
+                }],
+            })
+            .collect();
+        quest.tracker.auto_add = true;
+        quest.tracker.observe(&[]);
+        quest.tracker.observe(&[QuestListEntry {
+            quest_index: limit + 1,
+            completed: false,
+        }]);
+        quest.tracker.observe_candidate(limit + 1, Some(TrackedMission {
+            quest_index: limit + 1,
             mission_index: 1,
-            name: "Mission".into(),
-            text: String::new(),
-            done: false,
-        }],
-    };
-    quest.state.log.tracked = (1..=5).map(line).collect();
-    quest.state.log.view = Some(QuestLogView::Line(line(6)));
-    quest.mission = Some(1);
-    drop(mailbox);
-
+        }));
+    }
     assert_eq!(link.quest_panel().mission_tracking_cap, None);
-    assert!(link.quest_toggle_tracking(Some(6), Some(1)));
-    let PlayCommand::Feature(command) = commands.try_recv()? else {
-        return Err("expected mission tracking command".into());
+    link.quest_tracker_tick(std::time::Instant::now());
+    let PlayCommand::QuestLog(payload) = commands.try_recv()? else {
+        return Err("automation submitted a sixth mission with an unknown allowance".into());
     };
-    assert_eq!(command.kind, 6318);
-    use oteryn_client_runtime::quest_log::{QuestMissionTrackRefusal, QuestRefusal};
-    outbox.quest_tracking_result(&oteryn_session::GatedCommandResult {
-        command_id: 1,
-        server_sequence: 1,
-        status: oteryn_session::CommandStatus::Rejected,
-        payload: QuestMissionTrackRefusal::TrackingCapReached { cap: 5 }.encode(),
-    });
-    let panel = link.quest_panel();
-    assert_eq!(panel.state.refusal, Some(QuestRefusal::TrackingCapReached { cap: 5 }));
-    assert_eq!(panel.state.log.tracked.len(), 5);
-    assert_eq!(panel.mission_tracking_cap, Some(5));
-
-    // A manual retry asks the server to check its current allowance again.
-    assert!(link.quest_toggle_tracking(Some(6), Some(1)));
-    let PlayCommand::Feature(retry) = commands.try_recv()? else {
-        return Err("expected mission tracking retry".into());
-    };
-    assert_eq!(retry, command);
+    assert_eq!(decode_quest_log_query(&payload), Ok(QuestLogQuery::ListOnly));
+    assert!(commands.try_recv().is_err());
     Ok(())
 }

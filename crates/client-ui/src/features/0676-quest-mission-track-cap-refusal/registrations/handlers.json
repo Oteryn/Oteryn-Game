@@ -1,0 +1,22 @@
+{
+  "mechanic": "0676-quest-mission-track-cap-refusal",
+  "kind": "handlers",
+  "id": "0676-quest-mission-track-cap-refusal-handler",
+  "status": "supported",
+  "commands": [],
+  "direction": "client_to_server",
+  "capability": 676,
+  "entry_owner": "native",
+  "entry": "features/0016-quest-log/protocol.rs::Outbox::quest_tracking_result",
+  "test": "bevy_shell/game_ui/journal/mission_tracking_tests.rs::gap_0577_quest_mission_tracking",
+  "shared_commands": [
+    6318
+  ],
+  "not_applicable": {
+    "state": "The existing Quest Log records the current allowance.",
+    "protocol": "The capability extends refusals for the existing mission tracking command.",
+    "view": "The existing tracker displays the refusal.",
+    "input": "The existing mission tracking controls start the exchange.",
+    "settings": "Cap refusals follow session negotiation."
+  }
+}

@@ -831,11 +831,7 @@ mod connection {
             .map_err(|_| "mission tracker test panicked".to_owned())?
     }
 
-    fn run_cap_scenario(
-        premium: bool,
-        cap: u8,
-        continuity: SessionContinuity,
-    ) -> Result<CapScenario, Box<dyn Error>> {
+    fn mission_tracker_authority(premium: bool, cap: u8) -> Result<QuestAuthority, Box<dyn Error>> {
         let mut authority = QuestAuthority::new(Some(listed()));
         authority.premium = premium;
         let missions = (0..=cap)
@@ -846,6 +842,15 @@ mod connection {
                 .map_err(|error| format!("{error:?}"))?;
         authority.content =
             QuestLogLines::new(QuestLogContent::new(catalogue, vec![])).ok_or("mission lines")?;
+        Ok(authority)
+    }
+
+    fn run_cap_scenario(
+        premium: bool,
+        cap: u8,
+        continuity: SessionContinuity,
+    ) -> Result<CapScenario, Box<dyn Error>> {
+        let authority = mission_tracker_authority(premium, cap)?;
         let track = |id, count| {
             let payload = (0..count)
                 .flat_map(|index| [10, 4, 8, 0, 16, index])
@@ -878,13 +883,14 @@ mod connection {
             PRODUCTION_OFFERED_CAPABILITIES,
         };
         use oteryn_protocol_oteryn::quest_log::{
-            CAPABILITY_QUEST_LOG_V1, CAPABILITY_QUEST_MISSION_TRACKING_V1,
-            MAX_FREE_TRACKED_MISSIONS, MAX_PREMIUM_TRACKED_MISSIONS,
+            CAPABILITY_QUEST_LOG_V1, CAPABILITY_QUEST_MISSION_TRACK_CAP_REFUSAL_V1,
+            CAPABILITY_QUEST_MISSION_TRACKING_V1, MAX_FREE_TRACKED_MISSIONS,
+            MAX_PREMIUM_TRACKED_MISSIONS,
         };
         let supported = [
             CAPABILITY_QUEST_LOG_V1,
             CAPABILITY_QUEST_MISSION_TRACKING_V1,
-            676,
+            CAPABILITY_QUEST_MISSION_TRACK_CAP_REFUSAL_V1,
         ];
         for offered in [
             PRODUCTION_OFFERED_CAPABILITIES,
@@ -897,7 +903,8 @@ mod connection {
                 selection.as_slice(),
                 &[
                     CAPABILITY_QUEST_LOG_V1,
-                    CAPABILITY_QUEST_MISSION_TRACKING_V1
+                    CAPABILITY_QUEST_MISSION_TRACKING_V1,
+                    CAPABILITY_QUEST_MISSION_TRACK_CAP_REFUSAL_V1,
                 ]
             );
             for (premium, cap) in [
@@ -969,14 +976,47 @@ mod connection {
 
     #[test]
     fn quest_tracker_over_cap_is_empty_for_legacy_clients() -> TestResult {
+        for (premium, cap) in [(false, 5), (true, 20)] {
+            let (frames, tracked) = track_at_and_over_cap(premium, cap, selected(&[16, 577]))?;
+            assert!(
+                frames.contains(&result(3, 2, CommandStatus::Rejected)),
+                "legacy 577 peer must receive an empty refusal at {cap}"
+            );
+            assert_eq!(tracked, usize::from(cap));
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn quest_tracker_negotiates_cap_refusal_for_lapsed_premium_client() -> TestResult {
+        use crate::gameplay_transport::capabilities::BUNDLE_WORLD_OFFERED_CAPABILITIES;
+        const PRIOR_NATIVE_CAPABILITIES: &[u32] = &[16, 577, 676];
+        let selection = SelectedCapabilities::select(
+            BUNDLE_WORLD_OFFERED_CAPABILITIES,
+            PRIOR_NATIVE_CAPABILITIES,
+        )
+        .ok_or("fixture selection")?;
         std::thread::Builder::new()
             .stack_size(64 << 20)
-            .spawn(|| {
+            .spawn(move || {
                 run(async {
-                    let authority = QuestAuthority::new(Some(listed()));
-                    let payload: Vec<_> =
-                        (0..6).flat_map(|index| [10, 4, 8, 0, 16, index]).collect();
-                    let request = encode_client_command(
+                    let cap = oteryn_protocol_oteryn::quest_log::MAX_FREE_TRACKED_MISSIONS as u8;
+                    let mut continuity = SessionContinuity {
+                        selected_capabilities: selection,
+                        ..SessionContinuity::FRESH
+                    };
+                    let pairs = (0..cap + 2)
+                        .map(|index| TrackedMission {
+                            quest_index: RATS_INDEX,
+                            mission_index: u32::from(index),
+                        })
+                        .collect::<Vec<_>>();
+                    continuity.quest_log.missions =
+                        TrackedMissions::new(&pairs).ok_or("persisted Premium selection")?;
+                    let payload = (1..cap + 2)
+                        .flat_map(|index| [10, 4, 8, 0, 16, index])
+                        .collect::<Vec<_>>();
+                    let command = encode_client_command(
                         1,
                         &ClientCommandValue {
                             command_id: 1,
@@ -984,24 +1024,43 @@ mod connection {
                             payload: &payload,
                         },
                     )?;
-                    let (end, frames) =
-                        serve(&authority, session(selected(&[16]))?, &[request]).await?;
-                    assert_eq!(ended(end)?.quest_log.missions.len, 0);
-                    assert!(frames.contains(&result(1, 1, CommandStatus::Rejected)));
+                    let authority = mission_tracker_authority(false, cap + 1)?;
+                    let (end, frames) = serve(&authority, session(continuity)?, &[command]).await?;
+                    let refusal =
+                        encode_command_result(1, 1, 1, CommandStatus::Rejected, &[8, cap])?;
+                    assert_eq!(ended(end)?.quest_log.missions.len, pairs.len());
+                    // The older native decoder only reads typed refusals after selecting 676.
+                    assert!(
+                        selection.contains(676) && frames.contains(&refusal),
+                        "the lapsed client must negotiate and receive the remaining allowance"
+                    );
                     Ok(())
                 })
                 .map_err(|error| error.to_string())
             })?
             .join()
-            .map_err(|_| "legacy mission tracker test panicked")??;
+            .map_err(|_| "lapsed mission tracker test panicked")??;
         Ok(())
     }
 
     #[test]
     fn quest_tracker_over_cap_returns_typed_refusal() -> TestResult {
+        use crate::gameplay_transport::capabilities::BUNDLE_WORLD_OFFERED_CAPABILITIES;
+        use oteryn_protocol_oteryn::quest_log::{
+            CAPABILITY_QUEST_MISSION_TRACK_CAP_REFUSAL_V1, CAPABILITY_QUEST_MISSION_TRACKING_V1,
+        };
         use oteryn_protocol_oteryn::{
             PROTOCOL_OTERYN_V1_REGISTRY_JSON, quest_log::COMMAND_TYPE_QUEST_MISSION_TRACK,
         };
+        let selection = SelectedCapabilities::select(
+            BUNDLE_WORLD_OFFERED_CAPABILITIES,
+            &[
+                CAPABILITY_QUEST_LOG_V1,
+                CAPABILITY_QUEST_MISSION_TRACKING_V1,
+                CAPABILITY_QUEST_MISSION_TRACK_CAP_REFUSAL_V1,
+            ],
+        )
+        .ok_or("fixture selection")?;
         let registry: serde_json::Value = serde_json::from_str(PROTOCOL_OTERYN_V1_REGISTRY_JSON)?;
         let bound = registry["command_types"]
             .as_array()
@@ -1013,7 +1072,14 @@ mod connection {
             .and_then(|entry| entry["max_result_payload_bytes"].as_u64())
             .ok_or("missing mission tracking result bound")?;
         for (premium, cap) in [(false, 5), (true, 20)] {
-            let (frames, _) = track_at_and_over_cap(premium, cap, selected(&[16, 577]))?;
+            let (frames, _) = track_at_and_over_cap(
+                premium,
+                cap,
+                SessionContinuity {
+                    selected_capabilities: selection,
+                    ..SessionContinuity::FRESH
+                },
+            )?;
             let payload = [8, cap];
             let refusal = encode_command_result(1, 3, 2, CommandStatus::Rejected, &payload)?;
             assert!(
