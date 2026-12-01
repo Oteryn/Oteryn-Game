@@ -508,6 +508,9 @@ pub(super) async fn initialize_transfer_source_for_owner(
     use crate::gameplay_transport::connection::FreshAdmissionAuthority;
 
     deps.initialize(owner).await;
+    let (current, _) = FreshAdmissionStore::from_root(h.root.clone())
+        .current_session_at(deps.admitted.game_session_id)
+        .await?;
     {
         let mut runtime = owner.runtime.lock().await;
         runtime
@@ -524,11 +527,7 @@ pub(super) async fn initialize_transfer_source_for_owner(
             .bind_attacker_lease(
                 deps.actor,
                 deps.admitted.game_session_id,
-                crate::foundation::CharacterLease::new(
-                    crate::foundation::CharacterId::decode(&id(41)).map_err(debug)?,
-                    2,
-                )
-                .map_err(debug)?,
+                current.current_character_lease(),
             )
             .map_err(debug)?;
     }
@@ -556,9 +555,6 @@ pub(super) async fn initialize_transfer_source_for_owner(
             .map_err(debug)?,
         HouseScopeAssignmentOutcome::Committed(_)
     ));
-    let (current, _) = FreshAdmissionStore::from_root(h.root.clone())
-        .current_session_at(deps.admitted.game_session_id)
-        .await?;
     let mut admitted = deps.admitted;
     admitted.first_entry = FirstEntryOutcome::Positioned;
     admitted.item_fence = crate::gameplay_transport::item_fence_of(current);

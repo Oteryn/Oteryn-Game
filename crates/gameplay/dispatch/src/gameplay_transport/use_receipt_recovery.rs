@@ -80,7 +80,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         let actor = lost.runtime_actor?;
         let fence = lost.item_fence?;
-        let permit = self.spell_lane_permit().await?;
         if !ingress.pending_reconciliation(reference) {
             return Some(());
         }
@@ -88,12 +87,49 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             decode_use_intent_target(lost.continuity.selected_capabilities.as_slice(), &wire)
                 .ok()?;
         let encoded = encode_item_use_intent(&intent).ok()?;
+        // A terminal result can complete the ledger without lane-owned gameplay cleanup.
+        let probe = async || {
+            Some(match receipt {
+                UseReceipt::MountTaming => self
+                    .root
+                    .read_mount_taming_receipt(
+                        self.character,
+                        fence,
+                        reference,
+                        Sha256::digest(&encoded).into(),
+                    )
+                    .await
+                    .ok()?
+                    .map(|_| UseDisposition::Committed),
+                UseReceipt::Coin => self
+                    .root
+                    .read_coin_use_receipt(self.character, fence, reference)
+                    .await
+                    .ok()?
+                    .map(|committed| {
+                        if committed {
+                            UseDisposition::Committed
+                        } else {
+                            UseDisposition::NotPossible
+                        }
+                    }),
+                UseReceipt::CrystalOutcome(disposition) => Some(disposition),
+                _ => None,
+            })
+        };
+        if let Some(disposition) = probe().await? {
+            return ingress.complete_item_use(reference, disposition);
+        }
+
+        let permit = self.spell_lane_permit().await?;
+        if !ingress.pending_reconciliation(reference) {
+            return Some(());
+        }
         let disposition = match receipt {
             UseReceipt::Drome => {
                 self.recover_drome_use(actor, fence, reference, &encoded)
                     .await?
             }
-            UseReceipt::CrystalOutcome(disposition) => disposition,
             UseReceipt::CrystalPackage => {
                 let native = self.active_generation?.native_gameplay()?;
                 self.root
@@ -217,17 +253,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .await
                 .ok()?
                 .unwrap_or(UseDisposition::Rejected),
-            UseReceipt::MountTaming => self
-                .root
-                .read_mount_taming_receipt(
-                    self.character,
-                    fence,
-                    reference,
-                    Sha256::digest(&encoded).into(),
-                )
-                .await
-                .ok()?
-                .map_or(UseDisposition::Rejected, |_| UseDisposition::Committed),
+            UseReceipt::MountTaming | UseReceipt::Coin | UseReceipt::CrystalOutcome(_) => {
+                // A write can commit after the first probe while we wait for the lane.
+                probe().await?.unwrap_or(UseDisposition::Rejected)
+            }
             UseReceipt::PromotionScroll(key) => {
                 let committed = AdmissionRetryBudget::for_command(self.root)
                     .retry_unavailable(async || {
@@ -242,18 +271,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     UseDisposition::Committed
                 } else {
                     UseDisposition::Rejected
-                }
-            }
-            UseReceipt::Coin => {
-                match self
-                    .root
-                    .read_coin_use_receipt(self.character, fence, reference)
-                    .await
-                    .ok()?
-                {
-                    Some(true) => UseDisposition::Committed,
-                    Some(false) => UseDisposition::NotPossible,
-                    None => UseDisposition::Rejected,
                 }
             }
         };

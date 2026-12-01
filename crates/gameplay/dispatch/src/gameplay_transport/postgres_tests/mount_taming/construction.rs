@@ -2,7 +2,8 @@
 use super::super::house_transfer_fixtures::RecoverySource;
 use super::*;
 use crate::domain::appearance::{AccountUnlocks, AppearanceContent, EarnedCosmetics, UnlockFact};
-use crate::foundation::{AuthenticatedTransportRefV1, CharacterId, CharacterLease};
+use crate::durability::fresh_admission::FreshAdmissionStore;
+use crate::foundation::AuthenticatedTransportRefV1;
 use crate::gameplay_transport::connection::{ControlLossResult, ControllerBinding, ResumeAttempt};
 use crate::map::boot::{BootPins, BundleWorld, boot, tests::bundle_with_item_ids};
 use crate::map::facts::ItemDefinition;
@@ -69,18 +70,22 @@ pub(super) async fn run(
     session: GameSessionId,
     index: &ItemDefinitionIndex,
 ) -> TestResult {
+    let (current, _) = FreshAdmissionStore::from_root(h.root.clone())
+        .current_session_at(session)
+        .await?;
     let mut retained = admitted(owner, actor, session)?;
+    let fence = crate::gameplay_transport::item_fence_of(current).ok_or("admitted item fence")?;
+    retained.item_fence = Some(fence);
+    retained.continuity.connection_generation = fence.connection_generation.get();
     retained.controller = Some(ControllerBinding {
         account_id: id(40),
         transport: AuthenticatedTransportRefV1::decode(&[9; 16]).map_err(debug)?,
     });
-    let lease =
-        CharacterLease::new(CharacterId::decode(&id(41)).map_err(debug)?, 1).map_err(debug)?;
     owner
         .runtime
         .lock()
         .await
-        .bind_attacker_lease(actor, session, lease)
+        .bind_attacker_lease(actor, session, current.current_character_lease())
         .map_err(debug)?;
     owner.states.command_ingress.admit(session);
     let wire_owner = WireOwner {
@@ -192,16 +197,32 @@ pub(super) async fn run(
         );
         let transport = u8::try_from(count + 1)?;
         let token = RecoverySource::token(transport)?;
-        retained = owner
-            .resume(ResumeAttempt {
+        // Hold the lane through reconnect and direct USE replay. Neither needs
+        // to wait for an unrelated spell once the machine receipt has committed.
+        let permit = owner.spell_lane_permit().await.ok_or("test spell lane")?;
+        retained = tokio::time::timeout(
+            Duration::from_secs(15),
+            owner.resume(ResumeAttempt {
                 game_session_id: session,
                 recovery_material: token.as_bytes(),
                 transport: AuthenticatedTransportRefV1::decode(&[transport; 16]).map_err(debug)?,
                 last_applied_server_sequence: lost.continuity.server_sequence,
                 supported_capabilities: lost.continuity.selected_capabilities.as_slice(),
-            })
-            .await
-            .map_err(debug)?;
+            }),
+        )
+        .await
+        .map_err(|_| {
+            format!(
+                "{} resume timed out with the spell lane held",
+                rule.mount_key
+            )
+        })?
+        .map_err(|refusal| {
+            format!(
+                "{} resume with the spell lane held: {refusal:?}",
+                rule.mount_key
+            )
+        })?;
         assert_eq!(retained.continuity.next_command_id, command + 1);
         let (results, next) = wire::exchange_with(
             &wire_owner,
@@ -213,18 +234,18 @@ pub(super) async fn run(
         assert_eq!(results, [UseDisposition::Committed], "{}", rule.mount_key);
         retained = next;
         assert_eq!(quantity(h, &rule.item_key).await?, before - 1);
+        let appearance_fence = crate::gameplay_transport::character_gameplay_fence::current_once(
+            owner, session, false,
+        )
+        .await?
+        .ok_or("resumed appearance fence")?;
+        assert_eq!(Some(appearance_fence.item_fence()), retained.item_fence);
         let state = owner
             .root
             .read_current_character_appearance_state(
                 owner.character,
                 owner.holder,
-                crate::durability::character_progression::CurrentCharacterGameplayFence {
-                    connection_generation: retained
-                        .item_fence
-                        .ok_or("resumed item fence")?
-                        .connection_generation,
-                    ..postgres_fixture::fence(1)?
-                },
+                appearance_fence,
                 cosmetics.earned_grant_keys(),
             )
             .await
@@ -239,7 +260,6 @@ pub(super) async fn run(
         );
         // Probe the durable owner with the original intent and ordinal. The
         // transport ledger would answer a duplicate before routing it to USE.
-        let permit = owner.spell_lane_permit().await.ok_or("test spell lane")?;
         assert_eq!(
             wire::exchange(owner, replay, std::slice::from_ref(&payload))
                 .await?
