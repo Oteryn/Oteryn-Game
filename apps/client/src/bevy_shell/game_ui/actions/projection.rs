@@ -201,10 +201,9 @@ pub(super) fn project(
         .collect::<std::collections::BTreeMap<_, _>>();
     artwork.extend(
         play.link
-            .slot_spell_names()
+            .slot_spell_cells()
             .into_iter()
-            .filter_map(|(slot, name)| {
-                let cell = spell_art::cell(&name)?;
+            .filter_map(|(slot, cell)| {
                 let sheet = ui
                     .spell_sheet
                     .get_or_insert_with(|| ui.assets.load(spell_art::SHEET));

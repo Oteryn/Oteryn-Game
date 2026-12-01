@@ -1039,15 +1039,29 @@ fn action_slot_spell_art_waits_for_a_loaded_in_bounds_cell() -> TestResult {
         cooldown_groups: vec![1],
         rune_item: None,
     };
-    let catalog =
-        encode_catalog(std::slice::from_ref(&spell)).map_err(|error| format!("{error:?}"))?;
+    let light_healing = SpellCatalogEntry {
+        cast_index: 2,
+        name: "Light Healing".into(),
+        words: "exura".into(),
+        ..spell.clone()
+    };
+    let blank_rune = SpellCatalogEntry {
+        cast_index: 3,
+        name: "Blank Rune".into(),
+        words: "adori blank".into(),
+        ..spell.clone()
+    };
+    let catalog = encode_catalog(&[spell.clone(), light_healing, blank_rune])
+        .map_err(|error| format!("{error:?}"))?;
     crate::play::feature_0287_actor_spell_catalog::protocol::bevy_catalog_fixture(
         &outbox, catalog,
     )?;
     for (slot, name, words) in [
-        (0, "Unmapped spell", spell.words.as_str()),
+        (0, "Blank Rune", "adori blank"),
         (1, spell.name.as_str(), spell.words.as_str()),
         (2, spell.name.as_str(), "wrong incantation"),
+        (3, "Light Healing", "exura"),
+        (4, "Strong Haste", "utani gran hur"),
     ] {
         assert!(link.assign_bar_action(
             slot,
@@ -1104,6 +1118,8 @@ fn action_slot_spell_art_waits_for_a_loaded_in_bounds_cell() -> TestResult {
     }
     assert_slot(app.world(), 0, None);
     assert_slot(app.world(), 2, None);
+    assert_slot(app.world(), 3, Some(Rect::new(5. * 32., 0., 6. * 32., 32.)));
+    assert_slot(app.world(), 4, None);
     app.world_mut()
         .resource_mut::<Assets<Image>>()
         .remove(sheet.id());

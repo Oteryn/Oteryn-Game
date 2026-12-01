@@ -1,4 +1,4 @@
-//! Cells identified by the existing vocation preview.
+//! Shared spell sheet rendering and vocation preview cells.
 use bevy::prelude::*;
 
 pub(super) const SHEET: &str = "images/game/spells/spell-icons-32x32.png";
@@ -12,13 +12,6 @@ pub(super) const fn vocation_spells(vocation: u8) -> Option<[(&'static str, u8);
         5 => [("Greater Flurry of Blows", 177), ("Focus Serenity", 169)],
         _ => return None,
     })
-}
-
-pub(super) fn cell(name: &str) -> Option<u8> {
-    (1..=5)
-        .filter_map(vocation_spells)
-        .flatten()
-        .find_map(|(spell, cell)| spell.eq_ignore_ascii_case(name).then_some(cell))
 }
 
 pub(super) fn cell_fits(image: &Image, cell: u8) -> bool {
