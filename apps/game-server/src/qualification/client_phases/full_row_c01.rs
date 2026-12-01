@@ -21,6 +21,7 @@ use super::*;
 use oteryn_dev_client::{DevClientSession, EntityDetail, EntityKind, SessionEvent};
 use oteryn_protocol_oteryn::attack::{AttackIntentDisposition, ChaseMode, FightMode, FightModes};
 use oteryn_protocol_oteryn::item_view::{EquipmentSlot, ItemMoveOutcome};
+use oteryn_protocol_oteryn::presentation::{PresentationEventKind, PresentationSource};
 use std::collections::BTreeSet;
 
 const MELEE_KIT: [(u32, EquipmentSlot); 2] = [
@@ -91,7 +92,7 @@ async fn progress(client: &mut DevClientSession) -> TestResult<(u64, u32)> {
     Ok((u64::from_le_bytes(reply.payload[1..9].try_into()?), u32::from_le_bytes(reply.payload[9..13].try_into()?)))
 }
 
-async fn mode_attack(client: &mut DevClientSession, world: &BundleWorld, modes: FightModes) -> TestResult<(u32, u32)> {
+async fn mode_attack(client: &mut DevClientSession, world: &BundleWorld, modes: FightModes) -> TestResult<(u32, bool)> {
     let creature = target(client)?;
     let EntityDetail::Actor { health_percent: before, .. } = client.world_entities()
         .and_then(|entities| entities.get(&creature)).ok_or("step=mode observed=target-vanished")?.detail
@@ -109,6 +110,7 @@ async fn mode_attack(client: &mut DevClientSession, world: &BundleWorld, modes: 
     let deadline = tokio::time::Instant::now() + Duration::from_secs(35);
     let mut target_damage = false;
     let mut attributed = None;
+    let mut armor_block = false;
     loop {
         client.service_liveness(Duration::from_millis(50)).await?;
         for event in client.take_events() {
@@ -117,10 +119,13 @@ async fn mode_attack(client: &mut DevClientSession, world: &BundleWorld, modes: 
                     && matches!(entry.detail, EntityDetail::Actor { health_percent, .. } if health_percent < before));
             }
             if let SessionEvent::Presentation(delta) = event {
-                use oteryn_protocol_oteryn::presentation::PresentationEventKind;
                 for shown in delta.value {
                     if let PresentationEventKind::ValueText { target, attacker: Some(attacker), primary, .. } = shown.kind
                         && target == own && attacker == creature && primary.value > 0 { attributed = Some(primary.value); }
+                    // Crystal's CONST_ME_BLOCKHIT marks a hit fully absorbed by armor.
+                    armor_block |= matches!(shown.kind, PresentationEventKind::MagicEffect {
+                        position, effect_id: 4, source: PresentationSource::Creatures,
+                    } if position == client.world_spatial().actor_position);
                 }
             }
         }
@@ -138,7 +143,7 @@ async fn mode_attack(client: &mut DevClientSession, world: &BundleWorld, modes: 
     chase_or_stand(client, world, creature, modes.chase).await?;
     let cleared = client.session_mut().attack_target(None).await?;
     if cleared.disposition != AttackIntentDisposition::Ok { return Err(format!("step=disengage observed={cleared:?}").into()); }
-    Ok((shown, starting_hp - ending_hp))
+    Ok((shown, armor_block))
 }
 
 /// Step two tiles away from the held target, then watch the player's own position with no
@@ -225,20 +230,20 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
             client.service_liveness(Duration::from_millis(25)).await?;
         }
     }
-    let mut defenses = Vec::new();
+    let mut armor_block = false;
     for (name, fight) in [("offensive", FightMode::Offensive), ("balanced", FightMode::Balanced), ("defensive", FightMode::Defensive)] {
         for (suffix, chase) in [("stand", ChaseMode::Stand), ("chase", ChaseMode::Chase)] {
             travel_to_spawn(&mut client, world, &metadata.spawns, "oteryn:creature.rat").await
                 .map_err(|error| { verdict::record_error(verdict::IndexedError::as_error(&error)); verdict::context(format!("step={name}-{suffix} observed={error} need=walk-to-live-rat"), error) })?;
-            let observed = mode_attack(&mut client, world, FightModes { fight_mode: fight, chase, secure: true }).await?;
-            defenses.push(observed);
+            let (incoming, blocked) = mode_attack(&mut client, world, FightModes { fight_mode: fight, chase, secure: true }).await?;
+            armor_block |= blocked;
             let case = CASES.iter().copied().find(|case| *case == format!("{name}-{suffix}")).ok_or("mode case registry")?;
-            row.pass(case, format!("accepted-state-and-target-hp-delta incoming={observed:?}"));
+            row.pass(case, format!("accepted-state-and-target-hp-delta incoming={incoming}"));
         }
     }
-    // Equal shown and HP deltas say nothing about mitigation: only a server mark on a blocked or
-    // armor-reduced hit proves the defence, and the attributed frames carry none.
-    evidence(&format!("C01_GAP step=armor-defence equipment=club-and-chain-armor attributed-hp-deltas={defenses:?} need=server-mark-on-blocked-or-armor-reduced-hit"));
+    if armor_block {
+        row.pass("armor-defence", "creature-block-hit-effect-at-armored-player");
+    }
     let me = own(&client)?;
     let before_vitals = *client.actor_vitals().ok_or("step=refusal observed=no-vitals")?;
     let refused = client.session_mut().attack_target(Some(&me)).await?;
@@ -285,7 +290,10 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     }
     row.pass("relog-xp-loot", "fresh-session-identical-xp-and-loot");
     let _ = fresh.session_mut().logout().await;
-    Err("step=armor-defence observed=unlabelled-hp-deltas need=server-attributed-block-or-armor-reduction".into())
+    if !armor_block {
+        return Err("step=armor-defence observed=no-block-hit-effect need=server-attributed-armor-block".into());
+    }
+    Ok(())
 }
 
 pub(super) fn admission_error(
