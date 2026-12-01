@@ -1435,6 +1435,16 @@ fn m10_move_yellow_pillow_postgres_real_dispatch() -> TestResult {
     })
 }
 
+#[test]
+fn troll_sabotage_retained_dive_uses_published_step_callback() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    let name = "troll-sabotage/dive-north";
+    let dive = super::retained_dive_fixtures::dive(name).ok_or("retained Troll Sabotage dive")?;
+    super::retained_dive_fixtures::run(name, dive)
+}
+
 mod troll_sabotage_steps {
     use super::*;
     use crate::gameplay_transport::connection::AdmittedSession;

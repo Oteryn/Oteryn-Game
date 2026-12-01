@@ -23,6 +23,7 @@ pub(super) async fn exercise(
         .and_then(|generation| generation.native_gameplay())
         .ok_or("native content")?;
     let death_at = owner.owner_now();
+    let queue = owner.states.attack.lock().await.kills().clone();
     {
         let mut runtime = owner.runtime.lock().await;
         native
@@ -32,8 +33,7 @@ pub(super) async fn exercise(
             .bound_attacker_lease(actor, session)
             .map_err(debug)?;
         let pin = runtime.content_pin().clone();
-        let attack = owner.states.attack.lock().await;
-        let states = owner.states.spell_states.lock().await;
+        let states = owner.states.spell_states.try_lock().map_err(|_| "fixture spell state is busy")?;
         let count = if variant == "one" {
             1
         } else {
@@ -75,7 +75,7 @@ pub(super) async fn exercise(
                 KillSink {
                     prey: Some(&states),
                     activity: &[],
-                    queue: attack.kills(),
+                    queue: &queue,
                     rewards: native.reward_table(),
                     charms: None,
                 },

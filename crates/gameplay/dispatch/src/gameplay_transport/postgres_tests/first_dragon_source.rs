@@ -53,6 +53,7 @@ fn first_dragon_source_victory_fences_and_replays_eligibility_postgres() -> Test
                     dealt_damage: false,
                     protected_victory: None,
                     top_damage_character: None,
+                    protected_victory: None,
                 }),
             };
             let mut slot = owner.revision_sequencer.acquire(fence.character_id).await;

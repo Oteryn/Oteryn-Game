@@ -164,7 +164,7 @@ async fn drive_ritual(
     assert_eq!(owner.runtime.lock().await.read_actor_position(actor).map_err(debug)?.position(), outside);
     if variant == Some("ritual-timeout") {
         let mut runtime = owner.runtime.lock().await;
-        let states = owner.states.spell_states.lock().await;
+        let states = owner.states.spell_states.try_lock().map_err(|_| "fixture spell state is busy")?;
         encounter_phases::tick(&mut runtime, &states, started + ATTEMPT_US);
         assert_eq!(runtime.read_actor_position(actor).map_err(debug)?.position(), EXIT);
         assert!(!runtime.contains_live_creature(king));
@@ -176,7 +176,7 @@ async fn drive_ritual(
     ritual_damage(owner, nargol, "nargol_the_impaler", i64::MAX, started).await?;
     {
         let mut runtime = owner.runtime.lock().await;
-        let states = owner.states.spell_states.lock().await;
+        let states = owner.states.spell_states.try_lock().map_err(|_| "fixture spell state is busy")?;
         encounter_phases::tick(&mut runtime, &states, started);
         encounter_phases::tick(&mut runtime, &states, started + 30_000_000);
     }
@@ -188,7 +188,7 @@ async fn drive_ritual(
     ritual_damage(owner, magnor, "magnor_mournbringer", i64::MAX, started).await?;
     {
         let mut runtime = owner.runtime.lock().await;
-        let states = owner.states.spell_states.lock().await;
+        let states = owner.states.spell_states.try_lock().map_err(|_| "fixture spell state is busy")?;
         encounter_phases::tick(&mut runtime, &states, started + 30_000_000);
     }
     let shard = ritual_actor(owner, "shard_of_magnor").await?;
@@ -213,7 +213,7 @@ async fn drive_ritual(
         let now = started + 31_000_000 + round * 10_000_000;
         {
             let mut runtime = owner.runtime.lock().await;
-            let states = owner.states.spell_states.lock().await;
+            let states = owner.states.spell_states.try_lock().map_err(|_| "fixture spell state is busy")?;
             encounter_phases::tick(&mut runtime, &states, now);
             if !runtime.contains_live_creature(red) {
                 break;
@@ -256,7 +256,7 @@ async fn ritual_damage(
     now: u64,
 ) -> TestResult {
     let mut runtime = owner.runtime.lock().await;
-    let states = owner.states.spell_states.lock().await;
+    let states = owner.states.spell_states.try_lock().map_err(|_| "fixture spell state is busy")?;
     let occurrence = format!("zelos-fixture-{now}-{creature}-{damage}");
     let binding = format!("{occurrence}\0native");
     let key = format!("oteryn:creature.{creature}");

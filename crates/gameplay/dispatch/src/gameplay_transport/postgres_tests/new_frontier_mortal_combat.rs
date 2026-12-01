@@ -162,7 +162,7 @@ async fn arena(admin: String, timeout: bool) -> TestResult {
         let mut runtime = owner.runtime.lock().await;
         runtime.initialize_first_entry_position(first).map_err(debug)?;
         runtime.bind_attacker_lease(first, session, first_lease).map_err(debug)?;
-        owner.states.spell_states.lock().await.initialize(
+        owner.states.spell_states.try_lock().map_err(|_| "fixture spell state is busy")?.initialize(
             &runtime, first, session, crate::gameplay_transport::actor_spell::tests::FACTS, (0, 0), owner.owner_now(),
         ).ok_or("first spell state")?;
     }
@@ -182,7 +182,7 @@ async fn arena(admin: String, timeout: bool) -> TestResult {
         let actor = runtime.commit_fresh_session(reservation).map_err(debug)?;
         runtime.initialize_pinned_test_position(actor, local(room.players[1].from)).map_err(debug)?;
         runtime.bind_attacker_lease(actor, peer, second_lease).map_err(debug)?;
-        owner.states.spell_states.lock().await.initialize(
+        owner.states.spell_states.try_lock().map_err(|_| "fixture spell state is busy")?.initialize(
             &runtime, actor, peer, crate::gameplay_transport::actor_spell::tests::FACTS, (0, 0), owner.owner_now(),
         ).ok_or("peer spell state")?;
         actor
@@ -195,7 +195,7 @@ async fn arena(admin: String, timeout: bool) -> TestResult {
     if timeout {
         {
             let mut runtime = owner.runtime.lock().await;
-            let states = owner.states.spell_states.lock().await;
+            let states = owner.states.spell_states.try_lock().map_err(|_| "fixture spell state is busy")?;
             encounter_phases::tick(&mut runtime, &states, sequence.timeout(after).ok_or("timeout")?);
             for actor in [first, second] {
                 assert_eq!(runtime.read_actor_position(actor).map_err(debug)?.position(), local(sequence.timeout_exit));
@@ -208,9 +208,10 @@ async fn arena(admin: String, timeout: bool) -> TestResult {
         drop(seal);
         return h.cleanup().await;
     }
+    let queue = owner.states.attack.lock().await.kills().clone();
     {
         let mut runtime = owner.runtime.lock().await;
-        let states = owner.states.spell_states.lock().await;
+        let states = owner.states.spell_states.try_lock().map_err(|_| "fixture spell state is busy")?;
         for (actor, pad) in [first, second].into_iter().zip(&room.players) {
             assert_eq!(runtime.read_actor_position(actor).map_err(debug)?.position(), local(pad.to));
         }
@@ -239,7 +240,6 @@ async fn arena(admin: String, timeout: bool) -> TestResult {
         }
         let terminal = runtime.current_live_creature_census().map_err(debug)?.into_iter()
             .find(|actor| runtime.matches_live_creature_identity(*actor, rule.creature.as_bytes())).ok_or("Tirecz")?;
-        let queue = owner.states.attack.lock().await.kills().clone();
         let health = runtime.companion_snapshot(terminal).map_err(debug)?.health;
         let observed = oteryn_simulation_determinism::SemanticTimeMicros::from_micros(
             sequence.wave_deadline(after, sequence.waves.len() - 1).ok_or("last wave clock")?,
@@ -259,7 +259,7 @@ async fn arena(admin: String, timeout: bool) -> TestResult {
     assert_eq!(owner.drain_kill_rewards(session).await, DrainOutcome::Drained);
     {
         let mut runtime = owner.runtime.lock().await;
-        let states = owner.states.spell_states.lock().await;
+        let states = owner.states.spell_states.try_lock().map_err(|_| "fixture spell state is busy")?;
         encounter_phases::tick(&mut runtime, &states, sequence.timeout(after).ok_or("timeout")?);
         for actor in [first, second] {
             assert_eq!(runtime.read_actor_position(actor).map_err(debug)?.position(), local(sequence.victory_exit));

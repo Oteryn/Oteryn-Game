@@ -24,6 +24,7 @@ fn qbind_terminal_pilgrimage_final_report_completes() -> TestResult {
     journey(
         "qbind_terminal_pilgrimage_final_report_completes",
         24,
+        20,
         false,
     )
 }
@@ -33,6 +34,7 @@ fn qbind_terminal_pilgrimage_replay_no_second_reward_or_receipt() -> TestResult 
     journey(
         "qbind_terminal_pilgrimage_replay_no_second_reward_or_receipt",
         24,
+        20,
         true,
     )
 }
@@ -42,11 +44,12 @@ fn qbind_terminal_pilgrimage_level_25_completes_without_refund() -> TestResult {
     journey(
         "qbind_terminal_pilgrimage_level_25_completes_without_refund",
         25,
+        0,
         false,
     )
 }
 
-fn journey(name: &'static str, level: i64, replay: bool) -> TestResult {
+fn journey(name: &'static str, level: i64, expected_platinum: i64, replay: bool) -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
@@ -55,7 +58,7 @@ fn journey(name: &'static str, level: i64, replay: bool) -> TestResult {
         run(async move |admin| {
             let h = Harness::create_quest_reward(admin, "qbind_terminal", false).await?;
             eprintln!("qbindplan-marker: {name} db ready");
-            let result = exercise(&h, level, replay).await;
+            let result = exercise(&h, level, expected_platinum, replay).await;
             h.cleanup().await?;
             result
         })
@@ -68,7 +71,7 @@ fn journey(name: &'static str, level: i64, replay: bool) -> TestResult {
     result
 }
 
-async fn exercise(h: &Harness, level: i64, replay: bool) -> TestResult {
+async fn exercise(h: &Harness, level: i64, expected_platinum: i64, replay: bool) -> TestResult {
     let report: Value = serde_json::from_str(include_str!(concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/../../../tools/content-schema/quest-authoring/samples/server-completion/qbind-admission.json"
@@ -88,6 +91,7 @@ async fn exercise(h: &Harness, level: i64, replay: bool) -> TestResult {
         .collect::<Result<Vec<_>, _>>()?;
     let (terminal, visits) = callbacks.split_last().ok_or("terminal callback")?;
     let reward = terminal.give.as_ref().ok_or("terminal reward")?;
+    assert_eq!(reward.item, "oteryn:item.tibia.i3035");
     let track = quest.tracks.first().ok_or("route track")?;
     let turn_in = terminal
         .blessing_turn_in
@@ -417,12 +421,7 @@ async fn exercise(h: &Harness, level: i64, replay: bool) -> TestResult {
     );
     assert_eq!(completed.2, before.2 + 1);
     assert_eq!(completed.3, 1);
-    let refund = if turn_in.refund_applies(level) {
-        i64::from(reward.count)
-    } else {
-        0
-    };
-    assert_eq!(completed.4, before.4 + refund);
+    assert_eq!(completed.4, before.4 + expected_platinum);
     if replay {
         // Repeat the same command, then report again with a fresh command ID.
         for command in [report_command, report_command + 1] {

@@ -280,7 +280,7 @@ async fn source_damage(
     let now = observed.get() / 1000;
     {
         let mut runtime = owner.runtime.lock().await;
-        let states = owner.states.spell_states.lock().await;
+        let states = owner.states.spell_states.try_lock().map_err(|_| "fixture spell state is busy")?;
         let player = a.runtime_actor.ok_or("player")?;
         let lease = runtime
             .bound_attacker_lease(player, a.game_session_id)
@@ -450,7 +450,7 @@ async fn energy(
                 runtime.read_actor_position(boss).map_err(debug)?.position(),
                 super::quest_world_callbacks_fixtures::local(phase.refuge)
             );
-            let states = owner.states.spell_states.lock().await;
+            let states = owner.states.spell_states.try_lock().map_err(|_| "fixture spell state is busy")?;
             let started = runtime
                 .encounter_rebirth_started(boss)
                 .ok_or("pending window")?;
@@ -495,7 +495,7 @@ async fn energy(
         .await?;
         {
             let mut runtime = owner.runtime.lock().await;
-            let states = owner.states.spell_states.lock().await;
+            let states = owner.states.spell_states.try_lock().map_err(|_| "fixture spell state is busy")?;
             encounter_phases::tick(&mut runtime, &states, owner.owner_now().get());
         }
     }
