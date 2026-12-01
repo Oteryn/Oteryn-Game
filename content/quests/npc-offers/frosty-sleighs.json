@@ -39,6 +39,70 @@
       "reply": [
         "For a dark percht sleigh you will need 1 Percht Skull. Do you have it with you?"
       ]
+    },
+    {
+      "npc": "oteryn:npc.frosty",
+      "keywords": [
+        "skull"
+      ],
+      "topic": 0,
+      "any_topic": true,
+      "next_topic": 4,
+      "storage": [],
+      "reply": [
+        "So, you got one? Well, give it to me then! Come on! Don't you want your reward...? Just tell me which type of sleigh you want: dark, bright or cold."
+      ]
+    },
+    {
+      "npc": "oteryn:npc.frosty",
+      "keywords": [
+        "bright"
+      ],
+      "topic": 4,
+      "next_topic": 0,
+      "storage": [],
+      "transition": "oteryn:quest-reward/frosty-bright-sleigh",
+      "reply": [
+        "Here you are."
+      ],
+      "failure_reply": [
+        "You do not have needed items!"
+      ],
+      "failure_topic": 0
+    },
+    {
+      "npc": "oteryn:npc.frosty",
+      "keywords": [
+        "cold"
+      ],
+      "topic": 4,
+      "next_topic": 0,
+      "storage": [],
+      "transition": "oteryn:quest-reward/frosty-cold-sleigh",
+      "reply": [
+        "Here you are."
+      ],
+      "failure_reply": [
+        "You do not have needed items!"
+      ],
+      "failure_topic": 0
+    },
+    {
+      "npc": "oteryn:npc.frosty",
+      "keywords": [
+        "dark"
+      ],
+      "topic": 4,
+      "next_topic": 0,
+      "storage": [],
+      "transition": "oteryn:quest-reward/frosty-dark-sleigh",
+      "reply": [
+        "Here you are."
+      ],
+      "failure_reply": [
+        "You do not have needed items!"
+      ],
+      "failure_topic": 0
     }
   ]
 }

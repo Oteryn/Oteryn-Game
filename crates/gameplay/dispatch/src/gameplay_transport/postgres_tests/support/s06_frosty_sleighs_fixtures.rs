@@ -43,11 +43,12 @@ pub(super) async fn exercise(
     for (topic, reply, selection) in [
         (123, 124, "bright percht sleigh"),
         (125, 126, "cold percht sleigh"),
-        (127, 128, "dark percht sleigh"),
     ] {
         assert_eq!(talk(owner, admitted, npc, topic, selection).await?, NpcIntentDisposition::Ok);
         assert_eq!(talk(owner, admitted, npc, reply, "yes").await?, NpcIntentDisposition::Ok);
     }
+    assert_eq!(talk(owner, admitted, npc, 127, "skull").await?, NpcIntentDisposition::Ok);
+    assert_eq!(talk(owner, admitted, npc, 128, "dark").await?, NpcIntentDisposition::Ok);
     assert_eq!(super::questpc7_outfit_items_fixtures::quantity(h, 30192).await?, 0);
     let appearance = owner
         .appearance_observation(admitted.runtime_actor.ok_or("actor")?, admitted.game_session_id, vec![])
