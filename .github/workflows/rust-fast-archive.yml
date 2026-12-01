@@ -26,6 +26,9 @@ on:
       archive:
         required: true
         type: string
+      dispatch_shards:
+        required: true
+        type: string
       native_entry_required:
         default: false
         type: boolean
@@ -176,6 +179,7 @@ jobs:
         env:
           RUST_SELECTION: ${{ inputs.rust_selection }}
           ARCHIVE: ${{ inputs.archive }}
+          DISPATCH_SHARDS: ${{ inputs.dispatch_shards }}
           EXPECTED_SHA: ${{ inputs.target_sha }}
           CARGO_BUILD_JOBS: "2"
           LD_PRELOAD: ${{ env.MOLD_PRELOAD }}
@@ -207,7 +211,7 @@ jobs:
               export OTERYN_DISPATCH_TEST_ARCHIVE=common
               target_args=(--lib -E 'not package(=oteryn-gameplay-dispatch)')
               ;;
-            dispatch-1|dispatch-2|dispatch-3)
+            dispatch-1|dispatch-2|dispatch-3|dispatch-4|dispatch-5|dispatch-6)
               # One canonical feature/profile build is shared with the real PG lane.
               # This helper owns all manifest-bound files in the role directory.
               if [[ -f tools/ci/shared_dispatch_archive.py ]]; then
@@ -232,11 +236,11 @@ jobs:
                 exit "$status"
               fi
               # Exact older PR heads still have the original dedicated target.
-              export OTERYN_DISPATCH_TEST_ARCHIVE=dedicated OTERYN_DISPATCH_PG_SHARD="${ARCHIVE#dispatch-}/3"
+              export OTERYN_DISPATCH_TEST_ARCHIVE=dedicated OTERYN_DISPATCH_PG_SHARD="${ARCHIVE#dispatch-}/$DISPATCH_SHARDS"
               target_args=(--test oteryn-gameplay-dispatch)
               ;;
-            lib-1|lib-2|lib-3)
-              export OTERYN_DISPATCH_PG_SHARD="${ARCHIVE#lib-}/3"
+            lib-1|lib-2|lib-3|lib-4|lib-5|lib-6)
+              export OTERYN_DISPATCH_PG_SHARD="${ARCHIVE#lib-}/$DISPATCH_SHARDS"
               target_args=(--lib)
               if [[ "$ARCHIVE" != lib-1 ]]; then
                 target_args+=(-E 'package(=oteryn-gameplay-dispatch)')
@@ -285,6 +289,7 @@ jobs:
         env:
           RUST_SELECTION: ${{ inputs.rust_selection }}
           ARCHIVE: ${{ inputs.archive }}
+          DISPATCH_SHARDS: ${{ inputs.dispatch_shards }}
           LD_PRELOAD: ${{ env.MOLD_PRELOAD }}
           CARGO_BUILD_JOBS: '2'
         run: |
@@ -292,7 +297,7 @@ jobs:
           unset OTERYN_DISPATCH_PG_SHARD OTERYN_DISPATCH_TEST_ARCHIVE
           case "$ARCHIVE" in
             lib) export OTERYN_DISPATCH_TEST_ARCHIVE=common ;;
-            lib-1) export OTERYN_DISPATCH_PG_SHARD=1/3 ;;
+            lib-1) export OTERYN_DISPATCH_PG_SHARD="1/$DISPATCH_SHARDS" ;;
           esac
           started=$SECONDS
           code=0
@@ -383,8 +388,7 @@ jobs:
       - name: Verify checked-out SHA
         run: test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
 
-      - name: Load worker helper for an older candidate
-        if: hashFiles('tools/repository/run_rust_fast_archive.py') == ''
+      - name: Load worker helper from the workflow revision
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.workflow_sha }}
@@ -398,12 +402,14 @@ jobs:
           EXPECTED_WORKFLOW_SHA: ${{ github.workflow_sha }}
         run: |
           set -euo pipefail
-          helper="$GITHUB_WORKSPACE/tools/repository/run_rust_fast_archive.py"
-          if [[ ! -f "$helper" ]]; then
-            test "$(git -C _ci-control rev-parse HEAD)" = "$EXPECTED_WORKFLOW_SHA"
-            helper="$GITHUB_WORKSPACE/_ci-control/tools/repository/run_rust_fast_archive.py"
-          fi
-          [[ -f "$helper" && ! -L "$helper" ]]
+          test "$(git -C _ci-control rev-parse HEAD)" = "$EXPECTED_WORKFLOW_SHA"
+          source="$GITHUB_WORKSPACE/_ci-control/tools/repository/run_rust_fast_archive.py"
+          [[ -f "$source" && ! -L "$source" ]]
+          # Keep the candidate tree clean for the Dispatch archive source check.
+          helper="$RUNNER_TEMP/ci-control/run_rust_fast_archive.py"
+          install -D -m 0644 "$source" "$helper"
+          rm -rf "$GITHUB_WORKSPACE/_ci-control"
+          test -z "$(git status --porcelain --untracked-files=normal)"
           echo "FAST_ARCHIVE_HELPER=$helper" >> "$GITHUB_ENV"
 
       - name: Select crates without a passed result

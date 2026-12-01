@@ -141,7 +141,18 @@ fn equipment_effects_inner(
                 use crate::content::ReferenceResistanceKind as Kind;
                 use oteryn_gameplay_content::content::item_abilities::ItemAbility;
                 // Durable categories are the native catalogue family minus one, not Canary's
-                // XML category ids. Only the six admitted protection families contribute.
+                // XML category ids. Swiftness is hosted by the worn feet slot.
+                if installed.category == 9 && slot == EquipmentSlot::Feet {
+                    let tier = usize::from(installed.tier.checked_sub(1)?);
+                    input
+                        .profile
+                        .abilities
+                        .push(ItemAbility::Speed(*[10, 15, 30].get(tier)?));
+                    continue;
+                }
+                if require_known_speed {
+                    continue;
+                }
                 let element = match installed.category {
                     2 => Kind::Death,
                     3 => Kind::Earth,
@@ -649,6 +660,14 @@ fn equipped_offence_inner(
     Some(offence)
 }
 
+pub(in crate::gameplay_transport) fn speed_term_with_imbuements(
+    equipment: &EquipmentSnapshot,
+    content: &NativeGameplayState,
+    imbuements: &[crate::durability::imbuement::EquippedImbuement],
+) -> Option<i32> {
+    i32::try_from(equipment_effects_inner(equipment, content, true, imbuements)?.speed).ok()
+}
+
 /// The 413 equippable production profiles have known zero raw speed. The two potion profiles
 /// (i266, i285) have unknown native attributes and are never equippable, so never contribute.
 /// Preserve unavailable speed on contributors; the raw value never supplies a sum.
@@ -656,7 +675,7 @@ pub(in crate::gameplay_transport) fn speed_term(
     equipment: &EquipmentSnapshot,
     content: &NativeGameplayState,
 ) -> Option<i32> {
-    i32::try_from(equipment_effects_inner(equipment, content, true, &[])?.speed).ok()
+    speed_term_with_imbuements(equipment, content, &[])
 }
 
 /// Equipment effects and the owner snapshot one admission installs.

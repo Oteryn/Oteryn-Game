@@ -631,6 +631,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             )
             .is_ok_and(|step| special_movement::swimming_at(map, step.destination()))
         {
+            self.states.tutorial_sessions.notice(
+                session,
+                oteryn_protocol_oteryn::tutorial_notices::TutorialNotice::StatusText(
+                    "You cannot enter the water while in ghost mode.".into(),
+                ),
+            );
             drop((states, runtime, objects, permit));
             let _ = Self::return_unused_field_step_pass(field_pass).await;
             return (

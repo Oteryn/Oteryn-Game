@@ -1,11 +1,14 @@
 //! Logout cleanup through the real TLS/session command owner and native codecs.
 use super::*;
+use native::zones_nologout::{
+    CAPABILITY_ZONES_NOLOGOUT_V1, SERVER_MESSAGES_EMPTY_SNAPSHOT, STATE_DOMAIN_SERVER_MESSAGES,
+};
 
-const FIRST_COMMAND_ID: u64 = 7;
-const JOIN_SEQUENCE: u64 = 40;
-type ServerStream = tokio_rustls::server::TlsStream<TcpStream>;
+pub(in crate::qualification) const FIRST_COMMAND_ID: u64 = 7;
+pub(in crate::qualification) const JOIN_SEQUENCE: u64 = 40;
+pub(in crate::qualification) type ServerStream = tokio_rustls::server::TlsStream<TcpStream>;
 
-fn run_transport<F, Fut>(scenario: F) -> TestResult
+pub(in crate::qualification) fn run_transport<F, Fut>(scenario: F) -> TestResult
 where
     F: FnOnce() -> Fut + Send + 'static,
     Fut: std::future::Future<Output = TestResult>,
@@ -32,13 +35,25 @@ where
     }
 }
 
-async fn send(stream: &mut ServerStream, frame: &[u8]) -> TestResult {
+pub(in crate::qualification) async fn send(stream: &mut ServerStream, frame: &[u8]) -> TestResult {
     stream.write_all(&framed(frame)).await?;
     stream.flush().await?;
     Ok(())
 }
 
 async fn connect_peer<F, Fut>(
+    script: F,
+) -> TestResult<(DevClientSession, tokio::task::JoinHandle<TestResult>)>
+where
+    F: FnOnce(ServerStream) -> Fut + 'static,
+    Fut: std::future::Future<Output = TestResult> + 'static,
+{
+    connect_peer_from(ActorPosition { x: 0, y: 0, floor: 0 }, None, script).await
+}
+
+pub(in crate::qualification) async fn connect_peer_from<F, Fut>(
+    position: ActorPosition,
+    other: Option<spatial::WorldSpatialEntity>,
     script: F,
 ) -> TestResult<(DevClientSession, tokio::task::JoinHandle<TestResult>)>
 where
@@ -64,7 +79,7 @@ where
         let bootstrap = light_read(&mut stream).await?;
         let envelope = native::decode_wire_envelope(&bootstrap)?;
         let bootstrap = envelope.client_bootstrap()?;
-        let selected = [6, 13, 21, 64];
+        let selected = [6, 13, 21, 64, CAPABILITY_ZONES_NOLOGOUT_V1];
         assert!(
             selected
                 .iter()
@@ -84,32 +99,28 @@ where
             })?,
         )
         .await?;
-        let position = ActorPosition {
-            x: 0,
-            y: 0,
-            floor: 0,
-        };
         let own = v7(4, 4);
+        let player = spatial::WorldSpatialEntity {
+            motion: None,
+            display_name: None,
+            kind: spatial::EntityKind::Player,
+            entity: spatial::EntityRef {
+                identity: own,
+                generation: 1,
+            },
+            position,
+            detail: spatial::EntityDetail::Actor {
+                direction: StepDirection::South,
+                appearance_ref: 1,
+                health_percent: 100,
+            },
+        };
         let entities = spatial::encode_world_spatial_entities_snapshot(
             &spatial::WorldSpatialEntitiesSnapshot {
                 content_generation: [0x11; 32],
                 actor_position: position,
                 own_identity: own,
-                entities: vec![spatial::WorldSpatialEntity {
-                    motion: None,
-                    display_name: None,
-                    kind: spatial::EntityKind::Player,
-                    entity: spatial::EntityRef {
-                        identity: own,
-                        generation: 1,
-                    },
-                    position,
-                    detail: spatial::EntityDetail::Actor {
-                        direction: StepDirection::South,
-                        appearance_ref: 1,
-                        health_percent: 100,
-                    },
-                }],
+                entities: std::iter::once(player).chain(other).collect(),
             },
         )
         .map_err(|error| format!("cleanup entities snapshot: {error:?}"))?;
@@ -132,6 +143,12 @@ where
                     snapshot_type: native::world_object::SNAPSHOT_TYPE_WORLD_OBJECT_OVERLAY_V1,
                     payload: &overlay,
                 },
+                DomainSnapshot {
+                    domain_id: STATE_DOMAIN_SERVER_MESSAGES,
+                    revision: 0,
+                    snapshot_type: 1,
+                    payload: SERVER_MESSAGES_EMPTY_SNAPSHOT,
+                },
             ],
         )? {
             send(&mut stream, &frame).await?;
@@ -152,7 +169,7 @@ where
     Ok((client, server))
 }
 
-async fn expect_command(
+pub(in crate::qualification) async fn expect_command(
     stream: &mut ServerStream,
     command_id: u64,
     kind: u32,

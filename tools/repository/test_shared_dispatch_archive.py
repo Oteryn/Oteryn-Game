@@ -383,8 +383,7 @@ class SharedDispatchArchiveTests(unittest.TestCase):
     def dependencies(self, status="completed"):
         return [{"id": 10 + index, "run_id": 71, "run_attempt": 2, "head_sha": "a" * 40,
                  "name": name, "status": status, "conclusion": "success" if status == "completed" else None}
-                for index, name in enumerate(("Merge gate / scope", "Merge gate / trusted-base risk lanes",
-                                      "Merge gate / Molehill runner routing"))]
+                for index, name in enumerate(("Merge gate / scope", "Merge gate / Molehill runner routing"))]
 
     def test_producer_appearing_after_the_old_grace_is_reused(self):
         api = self.api()
@@ -624,7 +623,7 @@ class SharedDispatchArchiveTests(unittest.TestCase):
         def compile_archive(command, **kwargs):
             self.assertEqual(command, ["cargo", "+1.100.0", *shared.CARGO_ARGS,
                                        "--archive-file", str(output / "unit-tests.tar.zst")])
-            expected = {"OTERYN_DISPATCH_TEST_ARCHIVE": "dedicated", "OTERYN_DISPATCH_PG_SHARD": "2/3",
+            expected = {"OTERYN_DISPATCH_TEST_ARCHIVE": "dedicated", "OTERYN_DISPATCH_PG_SHARD": "2/6",
                         "CARGO_BUILD_JOBS": "2", "CARGO_INCREMENTAL": "0"}
             for name, value in expected.items():
                 self.assertEqual(kwargs["env"][name], value)

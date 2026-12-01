@@ -45,10 +45,10 @@ class Unavailable(RuntimeError):
 
 
 def recipe(role):
-    if not re.fullmatch(r"dispatch-[123]", role):
+    if not re.fullmatch(r"dispatch-[1-6]", role):
         raise ValueError("invalid Dispatch archive role")
     return {"version": 2, "toolchain": "1.100.0", "nextest": "0.9.146", "mold": "2.42.1",
-            "cargo_args": list(CARGO_ARGS), "shard": f"{role[-1]}/3", "mode": "dedicated",
+            "cargo_args": list(CARGO_ARGS), "shard": f"{role[-1]}/6", "mode": "dedicated",
             "jobs": 2, "incremental": False, "linker_proof": "archived-elf-comment-mold-2.42.1"}
 
 
@@ -504,8 +504,7 @@ def extract(bundle, directory, role):
                 shutil.copyfileobj(source, target, 1 << 20)
 
 
-PRODUCER_DEPENDENCIES = ("Merge gate / scope", "Merge gate / trusted-base risk lanes",
-                         "Merge gate / Molehill runner routing")
+PRODUCER_DEPENDENCIES = ("Merge gate / scope", "Merge gate / Molehill runner routing")
 
 
 def dependencies_concluded(jobs):
@@ -554,8 +553,8 @@ def restore(role, output, *, root=ROOT, env=None, api=None, clock=time.monotonic
                                       head_sha=identity["source"]["head"], max_attempt=attempt)
         if job is None or job.get("status") == "queued":
             if run.get("status") in ("queued", "in_progress") and clock() < discovery_deadline:
-                # merge-gate.yml rust_fast_build `needs: [scope, lanes, runner_route]`: once
-                # all three concluded, a missing producer job will never be scheduled, so
+                # merge-gate.yml rust_fast_build `needs: [scope, runner_route]`: once
+                # both concluded, a missing producer job will never be scheduled, so
                 # stop waiting (seen on two polls, so a lagging jobs listing cannot bail early).
                 if job is None and dependencies_concluded(jobs):
                     concluded_since = clock() if concluded_since is None else concluded_since
