@@ -214,7 +214,73 @@ pub(super) async fn exercise(
     if list {
         super::depot_list::exercise(owner, admitted).await?;
     }
-    if mode == Mode::MailCapacity {
+    if matches!(mode, Mode::Inbox | Mode::InboxParcel | Mode::InboxLetter | Mode::InboxWithdraw) {
+        admitted.continuity.selected_capabilities = inbox_capabilities(owner)?;
+        match mode {
+            Mode::Inbox => {
+                exercise_inbox_container(owner, admitted, pool, letter, parcel, &name).await?
+            }
+            Mode::InboxParcel => {
+                let observed = crate::gameplay_transport::loop_move::observe_container(
+                    owner,
+                    actor,
+                    Some(fence),
+                    ItemKey::InboxEntry(parcel),
+                )
+                .await;
+                let Some(
+                    crate::gameplay_transport::container_view::ContainerObservation::Container {
+                        entries,
+                        ..
+                    },
+                ) = observed
+                else {
+                    return Err("the delivered parcel must open in the Inbox".into());
+                };
+                assert!(
+                    entries
+                        .iter()
+                        .any(|entry| entry.key == ItemKey::InboxEntry(label))
+                );
+                assert_eq!(state(pool, parcel).await?.1, 1);
+            }
+            Mode::InboxLetter => {
+                assert!(
+                    admitted.controller.is_some(),
+                    "the inscription route requires a controller"
+                );
+                let bytes = owner
+                    .item_inscription_read(admitted, Some(ItemKey::InboxEntry(letter)), false)
+                    .await
+                    .ok_or("the delivered letter must be readable in the Inbox")?;
+                let inscription = oteryn_protocol_oteryn::item_inscription::Reply::decode(&bytes)
+                    .ok_or("letter inscription")?;
+                assert_eq!(inscription.text, name);
+                assert!(!inscription.writable);
+                assert_eq!(state(pool, letter).await?.1, 1);
+            }
+            Mode::InboxWithdraw => {
+                let take = LoopMove {
+                    item: ItemKey::InboxEntry(letter),
+                    count: None,
+                    target: LoopTarget::MainBackpack,
+                    slot: None,
+                };
+                assert_eq!(
+                    owner.move_loop_item(actor, command(610), take).await,
+                    LoopMoveResult::Committed,
+                    "the item loop must withdraw the exact delivered letter",
+                );
+                assert_eq!(
+                    owner.committed_loop_move(actor, command(610)).await,
+                    Some(crate::durability::item_loop_move::LoopMoveReplay::Moved),
+                );
+                assert_eq!(state(pool, letter).await?.1, 0);
+                assert_eq!(state(pool, parcel).await?.1, 1);
+            }
+            _ => return Err("unexpected inbox scenario".into()),
+        }
+    } else if mode == Mode::MailCapacity {
         super::mail_capacity::exercise(
             owner,
             admitted,
@@ -232,6 +298,195 @@ pub(super) async fn exercise(
         assert_eq!(sqlx::query_scalar::<_,i64>("SELECT count(*) FROM game_item_timed_state_writes WHERE item_instance_id=encode($1,'hex')::uuid").bind(item.as_slice()).fetch_one(pool).await?,0);
         eprintln!("SRX1_PG partially used keg: parcel/Inbox/retrieval/replay preserves 441 charges");
     }
+    Ok(())
+}
+
+fn inbox_capabilities(
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+) -> TestResult<SelectedCapabilities> {
+    let selected = SelectedCapabilities::select(
+        owner.offered_capabilities(),
+        &[4, 6, 12, 14, 18, 37, 62, 115, 153, 499, 511, 694],
+    )
+    .ok_or("inbox capabilities")?;
+    assert!(selected.contains(694));
+    Ok(selected)
+}
+
+async fn exercise_inbox_container(
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    admitted: crate::gameplay_transport::connection::AdmittedSession,
+    pool: &sqlx::PgPool,
+    letter: [u8; 16],
+    parcel: [u8; 16],
+    expected_text: &str,
+) -> TestResult {
+    use crate::gameplay_transport::{
+        connection::serve_admitted,
+        tcp_tls::{read_frame, write_frame},
+    };
+    use oteryn_protocol_oteryn::{
+        ClientCommandValue, CommandStatus, MessageType, container_tree as tree,
+        decode_command_result, decode_state_delta, decode_wire_envelope, encode_client_command,
+        item_inscription as text, item_view as items,
+    };
+    use tokio::io::AsyncWriteExt;
+
+    let (mut server, mut client) = tokio::io::duplex(1 << 20);
+    let serving = async {
+        serve_admitted(&mut server, admitted, owner, SCENARIO_LIVENESS).await;
+        drop(server);
+    };
+    let driving = async {
+        let command = async |client: &mut tokio::io::DuplexStream, id, kind, payload: &[u8]| {
+            let frame = encode_client_command(
+                admitted.continuity.connection_generation,
+                &ClientCommandValue {
+                    command_id: id,
+                    command_type: kind,
+                    payload,
+                },
+            )
+            .map_err(debug)?;
+            write_frame(client, &frame).await?;
+            loop {
+                let frame = read_frame(client).await?;
+                let envelope = decode_wire_envelope(&frame).map_err(debug)?;
+                if envelope.message_type() == MessageType::CommandResult {
+                    let result = decode_command_result(envelope.payload()).map_err(debug)?;
+                    assert_eq!(result.command_id, id);
+                    return Ok::<_, Box<dyn std::error::Error>>((
+                        result.status,
+                        result.payload.to_vec(),
+                    ));
+                }
+            }
+        };
+        let views = async |client: &mut tokio::io::DuplexStream| -> TestResult<tree::ContainerViews> {
+            loop {
+                let frame = read_frame(client).await?;
+                let envelope = decode_wire_envelope(&frame).map_err(debug)?;
+                if envelope.message_type() == MessageType::StateDelta {
+                    let delta = decode_state_delta(envelope.payload()).map_err(debug)?;
+                    if delta.domain_id == tree::STATE_DOMAIN_CONTAINER_VIEWS {
+                        return tree::decode_container_views_with_appearances(
+                            delta.payload, false, false, true,
+                        )
+                        .map_err(debug);
+                    }
+                }
+            }
+        };
+        loop {
+            let frame = read_frame(&mut client).await?;
+            if decode_wire_envelope(&frame).map_err(debug)?.message_type()
+                == MessageType::SnapshotCommit
+            {
+                break;
+            }
+        }
+        let id = admitted.continuity.next_command_id;
+        let (status, result) = command(&mut client, id, 6467, &[]).await?;
+        assert_eq!(status, CommandStatus::Accepted, "open the locker inbox");
+        assert_eq!(
+            tree::decode_container_view_result(&result).map_err(debug)?,
+            tree::ContainerViewOutcome::Opened
+        );
+        let view = views(&mut client).await?;
+        let inbox = view.views.first().ok_or("inbox domain 14 view")?;
+        let handle = |appearance_id| {
+            inbox
+                .entries
+                .iter()
+                .find(|entry| entry.appearance_id == appearance_id)
+                .map(|entry| entry.handle)
+                .ok_or("inbox item handle")
+        };
+        let letter = handle(3506)?;
+        let parcel = handle(3504)?;
+        let open = tree::encode_container_view_intent(&tree::ContainerViewIntent::Open {
+            handle: parcel,
+            replace_view: None,
+        })
+        .map_err(debug)?;
+        let (status, result) = command(
+            &mut client,
+            id + 1,
+            tree::COMMAND_TYPE_CONTAINER_VIEW_INTENT,
+            &open,
+        )
+        .await?;
+        assert_eq!(status, CommandStatus::Accepted);
+        assert_eq!(
+            tree::decode_container_view_result(&result).map_err(debug)?,
+            tree::ContainerViewOutcome::Opened
+        );
+        let view = views(&mut client).await?;
+        let parcel_view = view
+            .views
+            .iter()
+            .find(|view| view.container_handle == parcel)
+            .ok_or("parcel still in inbox has a container view")?;
+        assert_eq!(parcel_view.parent_handle, Some(inbox.container_handle));
+        assert!(
+            parcel_view
+                .entries
+                .iter()
+                .any(|entry| entry.appearance_id == 3507)
+        );
+        let read = text::Request {
+            item_handle: letter.get(),
+        }
+        .encode()
+        .ok_or("read letter")?;
+        let (status, result) = command(
+            &mut client,
+            id + 2,
+            text::COMMAND_TYPE_ITEM_INSCRIPTION_READ,
+            &read,
+        )
+        .await?;
+        assert_eq!(status, CommandStatus::Accepted);
+        let inscription = text::LegacyReply::decode(&result).ok_or("inbox letter text")?;
+        assert_eq!(inscription.text, expected_text);
+        assert!(!inscription.writable);
+        let take = items::encode_item_move_intent(&items::ItemMoveIntent {
+            source: letter,
+            destination: items::ItemMoveDestination::MainBackpack,
+        })
+        .map_err(debug)?;
+        let (status, result) = command(
+            &mut client,
+            id + 3,
+            items::COMMAND_TYPE_ITEM_MOVE_INTENT,
+            &take,
+        )
+        .await?;
+        assert_eq!(status, CommandStatus::Accepted);
+        assert_eq!(
+            items::decode_item_move_result(&result).map_err(debug)?,
+            items::ItemMoveOutcome::Moved
+        );
+        assert_eq!(
+            command(
+                &mut client,
+                id + 3,
+                items::COMMAND_TYPE_ITEM_MOVE_INTENT,
+                &take
+            )
+            .await?,
+            (CommandStatus::DuplicateReplay, result),
+        );
+        client.shutdown().await?;
+        Ok::<_, Box<dyn std::error::Error>>(())
+    };
+    let (_, result) = tokio::time::timeout(std::time::Duration::from_secs(30), async {
+        tokio::join!(serving, driving)
+    })
+    .await?;
+    result?;
+    assert_eq!(state(pool, letter).await?.1, 0);
+    assert_eq!(state(pool, parcel).await?.1, 1);
     Ok(())
 }
 

@@ -123,6 +123,38 @@ fn mail_dispatch_posts_a_carried_letter_into_a_mailbox_once() -> TestResult {
 }
 
 #[test]
+fn inbox_container_dispatch_opens_delivered_mail_and_withdraws_exact_root() -> TestResult {
+    run_inbox_case(Mode::Inbox)
+}
+
+#[test]
+fn inbox_parcel_observer_projects_nested_contents_without_withdrawal() -> TestResult {
+    run_inbox_case(Mode::InboxParcel)
+}
+
+#[test]
+fn inbox_letter_inscription_reads_stored_text_without_withdrawal() -> TestResult {
+    run_inbox_case(Mode::InboxLetter)
+}
+
+#[test]
+fn inbox_item_move_withdraws_delivered_letter_with_current_fence() -> TestResult {
+    run_inbox_case(Mode::InboxWithdraw)
+}
+
+fn run_inbox_case(mode: Mode) -> TestResult {
+    std::thread::Builder::new()
+        .stack_size(256 << 20)
+        .spawn(move || {
+            scenario_with_premium(false, false, false, false, false, None, mode)
+                .map_err(|e| e.to_string())
+        })?
+        .join()
+        .map_err(|_| "inbox container e2e panicked")?
+        .map_err(Into::into)
+}
+
+#[test]
 fn mail_dispatch_posting_a_parcel_refreshes_sender_capacity() -> TestResult {
     std::thread::Builder::new()
         .stack_size(256 << 20)
@@ -267,6 +299,10 @@ enum Mode {
     ManagedArmor,
     StashContainer,
     List,
+    Inbox,
+    InboxParcel,
+    InboxLetter,
+    InboxWithdraw,
     Mail,
     MailCapacity,
     MailPostCapacity,
@@ -330,7 +366,7 @@ fn scenario_with_premium(
 ) -> TestResult {
     let mail = matches!(
         mode,
-        Mode::Mail | Mode::MailCapacity | Mode::MailPostCapacity | Mode::List
+        Mode::Inbox | Mode::InboxParcel | Mode::InboxLetter | Mode::InboxWithdraw | Mode::Mail | Mode::MailCapacity | Mode::MailPostCapacity | Mode::List
     );
     let retrieve = mode == Mode::Retrieve;
     let two_towns = matches!(mode, Mode::CrossTown | Mode::CrossTownFull | Mode::StashEligibility);

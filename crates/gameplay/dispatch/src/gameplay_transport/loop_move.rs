@@ -1144,7 +1144,7 @@ pub(super) async fn move_loop_item_with_house_capacity(
     if !admission.states.player_trades.physical(
         command.game_session_id,
         match request.item {
-            ItemKey::Instance(id) => Some(id),
+            ItemKey::Instance(id) | ItemKey::InboxEntry(id) => Some(id),
             _ => None,
         },
     ) {
@@ -1183,8 +1183,10 @@ pub(super) async fn move_loop_item_with_house_capacity(
         }
         return result;
     }
-    let ItemKey::Instance(item) = request.item else {
-        return refused(LoopMoveRefusal::NotSupported);
+    let (item, inbox_entry) = match request.item {
+        ItemKey::Instance(item) => (item, false),
+        ItemKey::InboxEntry(item) => (item, true),
+        _ => return refused(LoopMoveRefusal::NotSupported),
     };
     let (native, pins, index, mailbox, ring_target, seed_target, assembly_target) = {
         let (mut runtime, states) = ground_teleport::move_guards(admission).await;
@@ -1245,6 +1247,37 @@ pub(super) async fn move_loop_item_with_house_capacity(
     let Ok(command_id) = CommandId::new(command.command_id) else {
         return refused(LoopMoveRefusal::Rejected);
     };
+    if inbox_entry {
+        if request.target != LoopTarget::MainBackpack
+            || request.count.is_some()
+            || request.slot.is_some()
+        {
+            return refused(LoopMoveRefusal::NotSupported);
+        }
+        if !super::inbox_container::at_locker(admission, actor, fence).await {
+            return LoopMoveResult::TooFar;
+        }
+        use crate::durability::item_loop_move::DepotSearchRetrieval;
+        let result = admission
+            .root
+            .withdraw_mail_root(
+                &permit,
+                admission.character,
+                admission.holder,
+                fence,
+                CommandRef::new(command.game_session_id, command_id),
+                &NativeItemWeights(native).for_admission(admission),
+                item,
+            )
+            .await;
+        return match result {
+            Ok(Ok(DepotSearchRetrieval::NotFound)) => refused(LoopMoveRefusal::Stale),
+            Ok(Ok(DepotSearchRetrieval::Retrieved(0))) => refused(LoopMoveRefusal::NoRoom),
+            Ok(Ok(DepotSearchRetrieval::Retrieved(_))) => LoopMoveResult::Committed,
+            Ok(Err(error)) => refused(error),
+            Err(_) => LoopMoveResult::Unknown,
+        };
+    }
     // ITEM-MOVE-2b: an item the map view shows on the Ground is a pickup from its cell.
     let ground = match &pins {
         Some((base, ..)) => loop_ground(admission, base, index).await,
@@ -1976,6 +2009,16 @@ async fn observe_container_with_house_capacity_inner(
     };
     if named_house {
         return house_container::observe(admission, actor, fence, target, house_capacity_v2).await;
+    }
+    if let Some(requested) = match target {
+        ItemKey::Inbox => Some(crate::durability::item_loop_move::MailInboxRead::Locker),
+        ItemKey::InboxEntry(item) => Some(
+            crate::durability::item_loop_move::MailInboxRead::Parcel(item),
+        ),
+        _ => None,
+    } {
+        let _permit = admission.spell_lane_permit().await?;
+        return super::inbox_container::observe(admission, actor, fence?, requested).await;
     }
     if matches!(target, ItemKey::BrowseField { .. }) {
         return super::browse_field::observe(admission, actor, fence, target).await;

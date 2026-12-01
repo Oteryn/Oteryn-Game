@@ -1,0 +1,21 @@
+{
+  "id": 694,
+  "name": "INBOX_CONTAINER_V1",
+  "constant": "container_tree::CAPABILITY_INBOX_CONTAINER_V1",
+  "requires": [
+    14,
+    62,
+    511
+  ],
+  "acceptance_requires": true,
+  "commands": [
+    6467
+  ],
+  "domains": [],
+  "supersedes": [],
+  "offers": {
+    "production": false,
+    "item_view": false,
+    "bundle_world": true
+  }
+}

@@ -510,6 +510,10 @@ async fn loop_move<A: FreshAdmissionAuthority>(
     let supported = matches!(source, ItemKey::Instance(_))
         || matches!(
             (source, target),
+            (ItemKey::InboxEntry(_), LoopTarget::MainBackpack)
+        )
+        || matches!(
+            (source, target),
             (
                 ItemKey::MapAdded(_),
                 LoopTarget::MainBackpack | LoopTarget::Container(ItemKey::Instance(_))

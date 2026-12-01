@@ -40,6 +40,8 @@ pub(in crate::durability) mod floor_transform;
 pub use floor_assembly::FloorAssemblyTarget;
 
 mod house;
+mod mail_inbox;
+pub use mail_inbox::{MailInboxRead, MailInboxView};
 mod seed_drop;
 mod source_scene;
 mod subtree;
@@ -2603,6 +2605,23 @@ impl DurabilityRoot {
                     .bind(command.command_id().get().to_string())
                     .fetch_optional(&mut *tx)
                     .await?;
+                    // An exact mail withdrawal uses the existing custody batch receipt. Its
+                    // version-zero discriminator separates it from Store item UUIDs even
+                    // after the client loses the original Inbox handle during reconnect.
+                    let row = match row {
+                        Some(row) => Some(row),
+                        None => sqlx::query(
+                            "SELECT character_id::text, NULL::text AS corpse_item_instance_id
+                               FROM game_depot_search_retrieve_receipts
+                              WHERE game_session_id=encode($1,'hex')::uuid AND command_id=$2::text::numeric
+                                AND found AND retrieved>0 AND CASE WHEN octet_length(request)=16
+                                     THEN get_byte(request,6)<16 ELSE FALSE END",
+                        )
+                        .bind(command.game_session_id().as_bytes().as_slice())
+                        .bind(command.command_id().get().to_string())
+                        .fetch_optional(&mut *tx)
+                        .await?,
+                    };
                     let replay = match row {
                         None => (LoopMoveReplay::Absent, None),
                         Some(row) => {

@@ -295,7 +295,7 @@ impl ContainerViewState {
                 entries: entries.clone(),
                 browse: None,
                 browse_lease: None,
-                page: None,
+                page: (container == ItemKey::Inbox).then_some((0, *capacity)),
                 scanned_rows: Vec::new(),
             }),
             ContainerObservation::BrowseField {
@@ -576,7 +576,7 @@ impl ContainerViewState {
                 iter::once(view.container)
                     .chain(
                         view.parent
-                            .filter(|p| matches!(p, ItemKey::BrowseField { .. })),
+                            .filter(|p| matches!(p, ItemKey::BrowseField { .. } | ItemKey::Inbox)),
                     )
                     .chain(view.page_entries().iter().map(|e| e.key))
                     .chain(view.scanned_rows.iter().map(|e| e.key))
