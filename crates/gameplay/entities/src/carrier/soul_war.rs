@@ -237,13 +237,17 @@ impl ChannelRuntimeV1 {
 }
 
 impl ChannelRuntimeV1 {
-    /// The sole permitted native-policy delta here is the exact source immunity
+    /// An activity sapling uses the pinned profile for its exact registered incarnation.
+    /// The permitted Soul War delta is the exact source immunity
     /// vector installed on this current Greed/Malice incarnation. Every other
     /// immutable field must still equal the independently active native type.
     pub(super) fn accepts_source_derived_companion_policy(
         &self,
         current: &runtime_actor_companion::CompanionSnapshot,
     ) -> Result<bool, CarrierError> {
+        if self.accepts_projected_sapling(current) {
+            return Ok(true);
+        }
         let base = self.companion_policy(&current.state.policy.definition_key)?;
         if base.as_ref() == current.state.policy.as_ref() {
             return Ok(true);

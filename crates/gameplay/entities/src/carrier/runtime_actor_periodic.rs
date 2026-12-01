@@ -4,6 +4,7 @@
 type CurrentPlayerPeriodicSource<'a> =
     dyn FnMut(&ChannelRuntimeV1, ExactActorRef, u64) -> Result<Option<u32>, CarrierError> + 'a;
 
+use super::encounter_damage::EncounterDamage;
 use super::runtime_actor_companion::{CompanionSnapshot, CompanionState};
 use super::*;
 #[path = "runtime_actor_periodic/health_events.rs"]
@@ -26,6 +27,7 @@ pub struct CreatureFieldEntry {
 pub struct PreparedCreaturePeriodicTurn {
     impacts: Vec<CreaturePeriodicImpact>,
     health_events: PeriodicHealthEvents,
+    encounter_damage: EncounterDamage,
     activity_boss_forms: Option<super::activity_boss_forms::ActivityBossForms>,
     before: CompanionSnapshot,
     original_slot: Slot,
@@ -209,6 +211,27 @@ impl ChannelRuntimeV1 {
         self.commit_creature_periodic_turn(prepared)
     }
 
+    /// Protection that suspends the field owner for this exact creature turn.
+    pub fn creature_periodic_protected(
+        &self,
+        actor: ExactActorRef,
+        now_us: u64,
+    ) -> Result<bool, CarrierError> {
+        let index = self.carrier.validate_ref(&self.continuity, actor.0)?;
+        let Slot::CreatureOccupied { spell_combat, .. } = &self.carrier.slots[index] else {
+            return Err(CarrierError::NotCreature);
+        };
+        Ok(self.carrier.linked_encounter_roster(actor).is_some()
+            || self
+                .encounter_hooks()
+                .is_some_and(|hooks| hooks.contains(actor))
+            || self.protected_boss_has_barrier(actor)
+            || spell_combat
+                .encounter_vulnerability_ms
+                .as_ref()
+                .is_some_and(|(interval, _)| !interval.contains(&(now_us / 1_000))))
+    }
+
     fn stage_creature_periodic_turn_inner(
         &mut self,
         actor: ExactActorRef,
@@ -220,18 +243,12 @@ impl ChannelRuntimeV1 {
         if self.actor_spell_reserved(actor) {
             return Err(oteryn_gameplay_domain::domain::carrier_values::CarrierError::PlanConflict);
         }
+        if self.creature_periodic_protected(actor, now_us)? {
+            return Err(CarrierError::PositionContextMismatch);
+        }
         let before = self.companion_snapshot(actor)?;
         if !self.accepts_source_derived_companion_policy(&before)? {
-            return Err(oteryn_gameplay_domain::domain::carrier_values::CarrierError::PlanConflict);
-        }
-        if self.carrier.linked_encounter_roster(actor).is_some()
-            || self
-                .encounter_hooks()
-                .is_some_and(|hooks| hooks.contains(actor))
-        {
-            return Err(
-                oteryn_gameplay_domain::domain::carrier_values::CarrierError::PositionContextMismatch,
-            );
+            return Err(CarrierError::PlanConflict);
         }
         if !before.state.conditions.accepts_time(now_us) {
             return Err(oteryn_gameplay_domain::domain::carrier_values::CarrierError::PlanConflict);
@@ -246,13 +263,7 @@ impl ChannelRuntimeV1 {
         else {
             return Err(CarrierError::NotCreature);
         };
-        let minimum_health = match &spell_combat.encounter_vulnerability_ms {
-            Some((interval, minimum_health)) if interval.contains(&(now_us / 1_000)) => {
-                *minimum_health
-            }
-            Some(_) => return Err(CarrierError::PositionContextMismatch),
-            None => 0,
-        };
+        let mut encounter_damage = EncounterDamage::capture(spell_combat);
         let soulpit = spell_combat.soulpit;
         let mut activity_boss_forms = spell_combat.activity_boss_forms.clone();
         let mut encounter_rebirth = spell_combat.encounter_rebirth.clone();
@@ -442,6 +453,8 @@ impl ChannelRuntimeV1 {
                     } else {
                         damage
                     };
+                    let damage =
+                        encounter_damage.resolve(health_after, damage, Some(now_us / 1_000))?;
                     if let Some(rebirth) = &mut encounter_rebirth
                         && let Some(healed) = rebirth.intercept(
                             &self.carrier,
@@ -455,11 +468,6 @@ impl ChannelRuntimeV1 {
                         health_after = healed;
                         continue;
                     }
-                    let damage = if minimum_health > 0 {
-                        damage.min(health_after.saturating_sub(minimum_health).max(0))
-                    } else {
-                        damage
-                    };
                     let damage = if let Some(forms) = &mut activity_boss_forms {
                         forms.limit_damage(health_after, damage, now_us / 1_000)
                     } else {
@@ -534,6 +542,8 @@ impl ChannelRuntimeV1 {
                     } else {
                         damage
                     };
+                    let damage =
+                        encounter_damage.resolve(health_after, damage, Some(now_us / 1_000))?;
                     if let Some(rebirth) = &mut encounter_rebirth
                         && let Some(healed) = rebirth.intercept(
                             &self.carrier,
@@ -760,6 +770,7 @@ impl ChannelRuntimeV1 {
             damage_contributors,
             impacts,
             health_events,
+            encounter_damage,
             activity_boss_forms,
             before,
             original_slot,
@@ -896,6 +907,8 @@ impl ChannelRuntimeV1 {
         *health = prepared.health_after;
         spell_combat.encounter_rebirth = prepared.encounter_rebirth;
         spell_combat.activity_boss_forms = prepared.activity_boss_forms;
+        spell_combat.arbaziloth_shields = prepared.encounter_damage.shields;
+        spell_combat.encounter_damage_rule = prepared.encounter_damage.rule;
         committed.conditions = prepared.conditions_after;
         if prepared.health_after == 0 {
             committed.conditions.die();

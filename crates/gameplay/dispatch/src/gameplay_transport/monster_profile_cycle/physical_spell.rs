@@ -275,6 +275,25 @@ pub(crate) async fn read_reference_parties(
     parties
 }
 
+fn qualify_ghulosh_beam(
+    runtime: &ChannelRuntimeV1,
+    states: &ChannelSpellStates,
+    issuer: ExactActorRef,
+    source: &mut SpellSource,
+) -> Result<bool, ()> {
+    if source.ability.key != crate::content::bosses::activity_template::library::DEATH_BEAM {
+        return Ok(false);
+    }
+    if states
+        .encounter_phases
+        .owns_library_deathgaze(runtime, issuer)
+    {
+        super::native_callbacks::qualify_deathgaze_source(source)
+    } else {
+        states.native_callbacks.qualify_ghulosh_beam(issuer, source)
+    }
+}
+
 pub(super) fn is_detached_ghulosh_beam(
     runtime: &ChannelRuntimeV1,
     states: &ChannelSpellStates,
@@ -300,9 +319,7 @@ pub(super) fn is_detached_ghulosh_beam(
         return Ok(false);
     };
     Ok(proposal.ability == source.ability
-        && states
-            .native_callbacks
-            .qualify_ghulosh_beam(proposal.issuer, &mut source)?)
+        && qualify_ghulosh_beam(runtime, states, proposal.issuer, &mut source)?)
 }
 
 // Runtime, Item transaction and player states stay locked from these independent reads
@@ -345,10 +362,7 @@ pub(super) async fn execute_proposals(
             }
             continue;
         };
-        if states
-            .native_callbacks
-            .qualify_ghulosh_beam(proposal.issuer, &mut parent_source)?
-        {
+        if qualify_ghulosh_beam(runtime, states, proposal.issuer, &mut parent_source)? {
             if proposal.ability != parent_source.ability {
                 continue;
             }
@@ -493,7 +507,19 @@ fn apply_damage_spell(
         spells.retained_activity_time(proposal.issuer, proposal.list, proposal.entry_index);
     states.monster_spells = spells;
     if let Ok(outcome) = result {
-        if ghulosh_beam {
+        if ghulosh_beam
+            && !states
+                .encounter_phases
+                .commit_library_deathgaze_beam(
+                    runtime,
+                    proposal.issuer,
+                    proposal.occurrence.id().as_str(),
+                    &reader.source_visual_positions(),
+                    outcome.requested,
+                    now,
+                )
+                .map_err(|_| ())?
+        {
             states.native_callbacks.commit_ghulosh_beam(
                 runtime,
                 room,

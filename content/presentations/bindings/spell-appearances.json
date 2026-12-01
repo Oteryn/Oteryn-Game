@@ -13002,6 +13002,45 @@
         }
       },
       "qualification_sha256": "18c15a2531baba2fec904a5e6267baaff142d28ca0d5637d65b0cd23a72a1133"
+    },
+    {
+      "outfit_key": "oteryn:outfit.source.crystal.mazzinor.look1065",
+      "outfit_revision": "source-outfit-r1",
+      "look_type": 1065,
+      "colours": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "addons": 0,
+      "mount_key": null,
+      "creature": null,
+      "source": {
+        "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+        "path": "data-global/scripts/quests/the_secret_library_quest/library_area/movements_mazzinor.lua",
+        "git_blob": "aadc75281059da0d9073b4b6d1051999a3ea4397",
+        "sha256": "d90a653a0f351aee84041df8a6087f68658bfa4bcdb5a8bf647bdc14bd3027f4",
+        "explicit_fields": {
+          "lookType": 1065
+        },
+        "defaulted_fields": [
+          "lookAddons",
+          "lookBody",
+          "lookFeet",
+          "lookHead",
+          "lookLegs",
+          "lookMount",
+          "lookTypeEx"
+        ],
+        "default_source": {
+          "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+          "path": "src/creatures/creatures_definitions.hpp",
+          "git_blob": "fc4ae0cf45a56ee7c363b0f452acfb14cbd3c63a",
+          "sha256": "8fbc70bf2416b6e76f17cce3dc1b075f8a5451f0f85b522b0a4ae34cf2cccf94"
+        }
+      },
+      "qualification_sha256": "73ce11440a7101b84e38043735a76551a91990adc86b0f8a4b7a06fd34128c6c"
     }
   ],
   "schema": "OTERYN_NATIVE_SPELL_APPEARANCES/v1"

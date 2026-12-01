@@ -1,5 +1,7 @@
 //! Reset-owned bindings for a selected entrance and an independently selected population.
+use crate::variants::{distinct_positions, valid_position, valid_spawn};
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeSet;
 use std::sync::OnceLock;
 
 pub type Position = (u16, u16, i8);
@@ -41,11 +43,44 @@ struct Recipes {
 pub fn passages() -> &'static [Passage] {
     static RECIPES: OnceLock<Vec<Passage>> = OnceLock::new();
     RECIPES.get_or_init(|| {
-        serde_json::from_str::<Recipes>(include_str!(
+        decode_passages(include_str!(
             "../../../../content/encounters/world-changes/rotating-passages.json"
         ))
-        .map_or_else(|_| Vec::new(), |recipes| recipes.passages)
+        .unwrap_or_default()
     })
+}
+
+fn decode_passages(json: &str) -> Option<Vec<Passage>> {
+    let recipes: Recipes = serde_json::from_str(json).ok()?;
+    let mut keys = BTreeSet::new();
+    let mut layers = BTreeSet::new();
+    ((1..=256).contains(&recipes.passages.len())
+        && recipes.passages.iter().all(|p| {
+            !p.key.is_empty()
+                && keys.insert(&p.key)
+                && !p.closed_layer.is_empty()
+                && layers.insert(&p.closed_layer)
+                && p.marker != 0
+                && valid_position(p.arrival)
+                && valid_position(p.exit)
+                && (1..=256).contains(&p.gates.len())
+                && (1..=256).contains(&p.homes.len())
+                && (1..=256).contains(&p.populations.len())
+                && distinct_positions(p.homes.iter().copied())
+                && distinct_positions(p.gates.iter().map(|gate| gate.entry))
+                && p.gates.iter().all(|gate| {
+                    !gate.layer.is_empty()
+                        && layers.insert(&gate.layer)
+                        && valid_position(gate.return_to)
+                })
+                && {
+                    let mut population = BTreeSet::new();
+                    p.populations
+                        .iter()
+                        .all(|key| valid_spawn(key, p.respawn_ms) && population.insert(key))
+                }
+        }))
+    .then_some(recipes.passages)
 }
 
 pub fn passage(key: &str) -> Option<&'static Passage> {

@@ -1919,7 +1919,6 @@
     "held": false,
     "carpet": false,
     "world_changes": [
-      "awash",
       "steamship"
     ]
   },

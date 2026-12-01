@@ -7,6 +7,7 @@ mod death_items;
 mod eruption;
 mod gaz;
 pub(in crate::gameplay_transport) mod ghulosh;
+pub(in crate::gameplay_transport) use ghulosh::qualify_deathgaze_source;
 mod malice_heal;
 mod omrafir;
 mod outburst_cast;

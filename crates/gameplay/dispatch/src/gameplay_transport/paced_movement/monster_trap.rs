@@ -225,9 +225,10 @@ fn spike_trap_hit(
         lineage: None,
         occurrence,
     };
-    if runtime
-        .commit_creature_field_entry(actor, now, Some(&entry))
-        .is_err()
+    if !matches!(runtime.creature_periodic_protected(actor, now), Ok(false))
+        || runtime
+            .commit_creature_field_entry(actor, now, Some(&entry))
+            .is_err()
     {
         return;
     }

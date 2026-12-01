@@ -14,6 +14,8 @@ use sha2::{Digest, Sha256};
 mod bindings;
 pub mod callbacks;
 pub mod civic;
+#[cfg(test)]
+mod counter_upgrade_tests;
 pub mod counters;
 pub mod encounters;
 pub mod escort;

@@ -501,6 +501,7 @@ pub(super) fn bootstrap_world_changes() -> oteryn_gameplay_world_change::daily::
         thornfire_stage: 0,
         swamp_fever: None,
         poacher_caves: false,
+        roshamuul: false,
         counter_stages: [0; oteryn_gameplay_world_change::counter::COUNTER_COUNT],
         counter_generations: [0; oteryn_gameplay_world_change::counter::COUNTER_COUNT],
         counter_quest_occurrences: [0; oteryn_gameplay_world_change::counter::COUNTER_COUNT],

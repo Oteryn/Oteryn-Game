@@ -430,7 +430,7 @@ mod tests {
                     production_route(&model, npc, destination)?.ok_or("production route")?;
                 let (held, expected): (bool, &[_]) = match (npc, destination) {
                     ("junkar_thais", "kazordoon") => (false, &["steamship"]),
-                    ("junkar_thais", "robsons_isle") => (false, &["awash", "steamship"]),
+                    ("junkar_thais", "robsons_isle") => (false, &["steamship"]),
                     _ => (true, &["awash"]),
                 };
                 assert_eq!(route.held, held, "{npc}/{destination}");
@@ -727,12 +727,13 @@ mod tests {
                 };
                 assert_eq!(gate.track, "oteryn:quest-progress/storage/2500");
                 assert_eq!((gate.minimum, gate.maximum), (20, None));
-            } else if row.key == "oteryn:service.travel.junkar_thais/kazordoon" {
+            } else if matches!(
+                row.key.as_str(),
+                "oteryn:service.travel.junkar_thais/kazordoon"
+                    | "oteryn:service.travel.junkar_thais/robsons_isle"
+            ) {
                 assert!(!row.held);
                 assert_eq!(row.world_changes, ["steamship"]);
-            } else if row.key == "oteryn:service.travel.junkar_thais/robsons_isle" {
-                assert!(!row.held);
-                assert_eq!(row.world_changes, ["awash", "steamship"]);
             } else if facts["quest_requirements"]["value"] != serde_json::json!([])
                 || !facts["travel_guard_conditions"]["value"].is_null()
                 || row.key == "oteryn:service.travel.kendra_thais/nostalgia"

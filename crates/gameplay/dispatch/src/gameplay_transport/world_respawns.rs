@@ -145,7 +145,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     let remaining = expires.checked_sub(now)?;
                     let deadline = std::time::Instant::now()
                         .checked_add(std::time::Duration::from_millis(remaining))?;
-                    Some((rate, deadline))
+                    let expiry_micros = deadline
+                        .checked_duration_since(self.clock_origin)?
+                        .as_micros();
+                    Some((rate, u64::try_from(expiry_micros).ok()?))
                 });
                 let Some(mut runtime) = stopping_first(self.runtime.lock(), shutdown).await else {
                     return;

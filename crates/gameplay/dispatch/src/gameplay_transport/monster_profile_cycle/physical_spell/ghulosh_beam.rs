@@ -88,9 +88,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 return Ok(());
             };
             if proposal.ability != source.ability
-                || !states
-                    .native_callbacks
-                    .qualify_ghulosh_beam(proposal.issuer, &mut source)?
+                || !qualify_ghulosh_beam(&runtime, &states, proposal.issuer, &mut source)?
             {
                 return Ok(());
             }
@@ -243,10 +241,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         };
                         if source.ability != proposal.ability
                             || source.fingerprint != source_fingerprint
-                            || !states
-                                .native_callbacks
-                                .qualify_ghulosh_beam(proposal.issuer, &mut source)
-                                .map_err(|_| DurabilityError::Unavailable)?
+                            || !qualify_ghulosh_beam(
+                                &runtime,
+                                &states,
+                                proposal.issuer,
+                                &mut source,
+                            )
+                            .map_err(|_| DurabilityError::Unavailable)?
                         {
                             return Err(DurabilityError::Unavailable);
                         }

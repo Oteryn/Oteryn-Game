@@ -1229,7 +1229,7 @@ pub struct ScopeRuntimeV1 {
     seasonal_regeneration_multiplier: u8,
     world_loot_exclusion: Option<(&'static str, &'static str)>,
     world_change_cycles: Option<(u64, std::collections::BTreeMap<String, u64>)>,
-    competitive_respawn: Option<(u32, std::time::Instant)>,
+    competitive_respawn: Option<(u32, u64)>,
     creature_cycles: std::collections::BTreeMap<&'static str, raid_spawn::CreatureCycleCursor>,
     daily_boost: Option<oteryn_gameplay_content::content::daily_boost::DailyBoostSelection>,
     echo_wardens: echo_warden::EchoRuntime,
@@ -1673,7 +1673,7 @@ impl ChannelRuntimeV1 {
                 self.spawn_deadlines.pop_first();
                 continue;
             };
-            let timing = self.spawn_timing(point)?;
+            let timing = self.spawn_timing(point, now_micros)?;
             let cell = self.spawn_cell(point)?;
             let outcome = match pending.step {
                 // Crystal spawn_monster.cpp:363–386 checks the period before staging.

@@ -119,6 +119,7 @@ impl NativeDecision {
             world_counters: false,
             thornfire_stage: self.thornfire_stage.unwrap_or_default(),
             poacher_caves: false,
+            roshamuul: false,
             counter_stages: [0; crate::counter::COUNTER_COUNT],
             counter_generations: [0; crate::counter::COUNTER_COUNT],
             counter_quest_occurrences: [0; crate::counter::COUNTER_COUNT],

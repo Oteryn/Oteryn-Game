@@ -174,10 +174,10 @@ impl ChannelRuntimeV1 {
                 definition.creature_initial_health = health;
                 definition.blockable = blockable;
                 if rearm {
-                    let timing = self.spawn_timing(point)?;
                     let now = self.spawn_drive_window.as_ref().map_or(0, |window| {
                         window.window.saturating_mul(spawn::OWNER_WINDOW_MICROS)
                     });
+                    let timing = self.spawn_timing(point, now)?;
                     let immediate = spawn::PointTiming {
                         respawn_delay_micros: 0,
                         ..timing
