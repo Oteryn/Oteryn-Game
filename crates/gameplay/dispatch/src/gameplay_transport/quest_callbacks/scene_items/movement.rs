@@ -10,6 +10,19 @@ struct DownItem {
     appearance: u16,
 }
 
+#[derive(Clone, Copy)]
+pub(super) struct GroundSceneArrival {
+    actor: ExactActorRef,
+    session: GameSessionId,
+    scope: (
+        crate::foundation::RuntimeScopeRefV1,
+        crate::foundation::ScopeOwnershipGeneration,
+    ),
+    destination: Position,
+    effect: Option<u16>,
+    optional_pvp: Option<bool>,
+}
+
 impl ComposedFreshAdmission<'_, '_, '_> {
     #[allow(
         clippy::too_many_arguments,
@@ -26,7 +39,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         key: u64,
     ) -> Option<MovementPositionSnapshot> {
         let session = command.game_session_id();
-        if !self.reconcile_pending_scene_items(map, key).await {
+        if !self
+            .reconcile_pending_scene_items_with_permit(map, key, permit)
+            .await
+        {
             return None;
         }
         let scene = callback.effects.ground_scene.as_ref()?;
@@ -263,11 +279,20 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     return None;
                 }
             }
-            if !self
-                .commit_ground_scene_items(permit, map, key, prepared)
+            let arrival = callback.teleport.map(|destination| GroundSceneArrival {
+                actor,
+                session,
+                scope: (fence.runtime_scope, fence.scope_ownership_generation),
+                destination,
+                effect: callback.effects.teleport_effect,
+                optional_pvp,
+            });
+            if let Some(snapshot) = self
+                .commit_ground_scene_items(permit, map, key, prepared, arrival)
                 .await
+                .ok()?
             {
-                return None;
+                return Some(snapshot);
             }
         }
         let mut runtime = self.runtime.lock().await;
@@ -309,21 +334,85 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         Some(snapshot)
     }
 
+    pub(super) async fn publish_ground_scene_arrival(
+        &self,
+        map: &BundleMap,
+        permit: &SpellLanePermit,
+        arrival: GroundSceneArrival,
+    ) -> Option<MovementPositionSnapshot> {
+        let GroundSceneArrival {
+            actor,
+            session,
+            scope,
+            destination,
+            effect,
+            optional_pvp,
+        } = arrival;
+        let mut runtime = self.runtime.lock().await;
+        let mut states = self.states.spell_states.lock().await;
+        if runtime.encounter_owner_scope() != scope
+            || permit.check_scope(scope.0).is_err()
+            || runtime.present_player_lease(actor).ok()?.0 != session
+        {
+            return None;
+        }
+        let before = runtime.read_actor_position(actor).ok()?;
+        if before.position() == local(destination) {
+            return Some(before);
+        }
+        let doors = crate::map::floor::BundleDoors(&map.facts);
+        let proof = crate::map::floor::prepare_quest_encounter_ejection(
+            &runtime,
+            self.movement_cells(),
+            actor,
+            session,
+            before,
+            local(destination),
+            &doors,
+        )
+        .ok()?;
+        let after = runtime.commit_source_step(proof).ok()?;
+        let now = self.owner_now().get();
+        states.stage_special_movement_step(
+            &runtime,
+            map,
+            actor,
+            session,
+            now,
+            Some(before.position()),
+            after.position(),
+            optional_pvp,
+        );
+        states.stage_underwater_step(
+            &runtime,
+            actor,
+            session,
+            now,
+            underwater(map, before.position()),
+            underwater(map, after.position()),
+        );
+        if let Some(effect) = effect {
+            map.facts.emit_movement_effect(tile(destination), effect);
+        }
+        Some(after)
+    }
+
     async fn commit_ground_scene_items(
         &self,
         permit: &SpellLanePermit,
         map: &BundleMap,
         key: u64,
         prepared: PreparedSceneItems,
-    ) -> bool {
+        arrival: Option<GroundSceneArrival>,
+    ) -> Result<Option<MovementPositionSnapshot>, ()> {
         let Some(native) = self
             .active_generation
             .and_then(|generation| generation.native_gameplay())
         else {
-            return false;
+            return Err(());
         };
         let Some(last) = prepared.moves.last() else {
-            return false;
+            return Err(());
         };
         let intent = SceneReceiptIntent {
             character: prepared.fence.character_id,
@@ -331,6 +420,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             command: last.command,
             request: last.request.clone(),
             projection: None,
+            ground_arrival: arrival,
         };
         let Ok(Some(mut attempt)) = self
             .states
@@ -338,7 +428,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .scene_item_receipts
             .claim(self.scene_receipt_key(map, key), Some(intent))
         else {
-            return false;
+            return Err(());
         };
         let cache = loop_move::GroundChange(Some(&self.states.loop_ground));
         let result = self
@@ -360,15 +450,23 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     Ok(SourceSceneReceipt::Committed) => {}
                     Ok(SourceSceneReceipt::Absent) => {
                         attempt.settled = true;
-                        return false;
+                        return Err(());
                     }
-                    _ => return false,
+                    _ => return Err(()),
                 }
             }
             _ => {
                 attempt.settled = true;
-                return false;
+                return Err(());
             }
+        };
+        let snapshot = match arrival {
+            Some(arrival) => Some(
+                self.publish_ground_scene_arrival(map, permit, arrival)
+                    .await
+                    .ok_or(())?,
+            ),
+            None => None,
         };
         attempt.settled = true;
         for (item, destination) in prepared.destinations {
@@ -376,6 +474,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .browse_fields
                 .committed_move(item, Some(destination));
         }
-        true
+        Ok(snapshot)
     }
 }

@@ -32,6 +32,7 @@ struct SceneReceiptIntent {
     command: CommandRef,
     request: LoopMoveRequest,
     projection: Option<SceneReceiptProjection>,
+    ground_arrival: Option<movement::GroundSceneArrival>,
 }
 
 #[derive(Clone)]
@@ -503,7 +504,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     }
 
     pub(super) async fn reconcile_pending_scene_items(&self, map: &BundleMap, key: u64) -> bool {
-        self.reconcile_parked_scene_items(self.scene_receipt_key(map, key))
+        self.reconcile_parked_scene_items(self.scene_receipt_key(map, key), None)
+            .await
+    }
+
+    async fn reconcile_pending_scene_items_with_permit(
+        &self,
+        map: &BundleMap,
+        key: u64,
+        permit: &SpellLanePermit,
+    ) -> bool {
+        self.reconcile_parked_scene_items(self.scene_receipt_key(map, key), Some(permit))
             .await
     }
 
@@ -520,14 +531,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             Err(_) => return false,
         };
         for key in keys {
-            if !self.reconcile_parked_scene_items(key).await {
+            if !self.reconcile_parked_scene_items(key, None).await {
                 return false;
             }
         }
         true
     }
 
-    async fn reconcile_parked_scene_items(&self, key: SceneKey) -> bool {
+    async fn reconcile_parked_scene_items(
+        &self,
+        key: SceneKey,
+        permit: Option<&SpellLanePermit>,
+    ) -> bool {
         let mut attempt = match self
             .states
             .quest_callbacks
@@ -545,7 +560,39 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         let disposition = match self.read_scene_item_receipt(&attempt.intent).await {
             Ok(SourceSceneReceipt::Committed) if attempt.intent.projection.is_some() => {
-                if !self.republish_scene_projection(key, &attempt.intent).await {
+                if !self
+                    .republish_scene_projection(key, &attempt.intent, permit)
+                    .await
+                {
+                    return false;
+                }
+                UseDisposition::Committed
+            }
+            Ok(SourceSceneReceipt::Committed)
+                if let Some(arrival) = attempt.intent.ground_arrival =>
+            {
+                let Some(map) = self
+                    .bundle_map()
+                    .filter(|map| self.scene_receipt_key(map, key.2) == key)
+                else {
+                    return false;
+                };
+                let acquired;
+                let permit = match permit {
+                    Some(permit) => permit,
+                    None => {
+                        acquired = self.spell_lane_permit().await;
+                        let Some(permit) = &acquired else {
+                            return false;
+                        };
+                        permit
+                    }
+                };
+                if self
+                    .publish_ground_scene_arrival(map, permit, arrival)
+                    .await
+                    .is_none()
+                {
                     return false;
                 }
                 UseDisposition::Committed
@@ -570,7 +617,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
 
     /// The original actor already authorized the durable MOVE. Recovery installs
     /// only the shared map result under the same scope, map and content pins.
-    async fn republish_scene_projection(&self, key: SceneKey, intent: &SceneReceiptIntent) -> bool {
+    async fn republish_scene_projection(
+        &self,
+        key: SceneKey,
+        intent: &SceneReceiptIntent,
+        permit: Option<&SpellLanePermit>,
+    ) -> bool {
         let (Some(projection), Some(map), LoopDestination::Ground(destination)) = (
             &intent.projection,
             self.bundle_map(),
@@ -581,8 +633,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if self.scene_receipt_key(map, key.2) != key {
             return false;
         }
-        let Some(permit) = self.spell_lane_permit().await else {
-            return false;
+        let acquired;
+        let permit = match permit {
+            Some(permit) => permit,
+            None => {
+                acquired = self.spell_lane_permit().await;
+                let Some(permit) = &acquired else {
+                    return false;
+                };
+                permit
+            }
         };
         let mut runtime = self.runtime.lock().await;
         if runtime.owner_fence().is_err()
@@ -735,6 +795,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 generation: prepared.fence.scope_ownership_generation.get(),
                 destinations: prepared.destinations.into(),
             }),
+            ground_arrival: None,
         };
         let Ok(Some(mut attempt)) = self
             .states
