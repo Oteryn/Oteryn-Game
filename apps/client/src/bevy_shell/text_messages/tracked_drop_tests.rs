@@ -29,7 +29,7 @@ impl Hud {
         app.insert_non_send(owner)
             .init_resource::<Time<Real>>()
             .init_resource::<ScreenMessages>()
-            .add_systems(Update, project);
+            .add_systems(Update, (bind_alert_dismissals, project).chain());
         let text = app
             .world_mut()
             .spawn((TrackedDropAlert, Text::default()))
@@ -342,6 +342,37 @@ impl crate::play::Stepper for HandoffPeer {
 
 #[tokio::test]
 async fn analyser_handoff_preserves_a_fresh_hud_alert_after_dismissal() -> TestResult {
+    exercise_analyser_handoff(true).await
+}
+
+#[tokio::test]
+async fn analyser_handoff_and_reinit_preserve_a_fresh_alert_before_hud_projection() -> TestResult {
+    exercise_analyser_handoff(false).await
+}
+
+#[test]
+fn analyser_reinit_preserves_a_fresh_alert_before_hud_projection() -> TestResult {
+    let mut hud = Hud::new()?;
+    hud.outbox.bevy_analyser_initialize();
+    hud.outbox.bevy_drop_tracker_names();
+    let owner = hud.app.world().non_send::<HostOwner>();
+    owner
+        .play
+        .as_ref()
+        .ok_or("play")?
+        .link
+        .analyser_auto_value("100");
+    hud.dismiss()?;
+    hud.deliver(&[NonZeroU32::MIN], 43, 1);
+    hud.app.update();
+    assert_eq!(
+        hud.shown()?,
+        "Tracked drop: Crystal coin from Creature race #43"
+    );
+    Ok(())
+}
+
+async fn exercise_analyser_handoff(project_before_reinit: bool) -> TestResult {
     use oteryn_session::activity_scope::{ActivityScope, ActivityScopeSnapshot};
 
     let mut hud = Hud::new()?;
@@ -393,8 +424,9 @@ async fn analyser_handoff_preserves_a_fresh_hud_alert_after_dismissal() -> TestR
         assert_ne!(play.view.screen_message_controls().3, source_namespace);
         assert!(!play.link.analyser_panel().selected);
     }
-    // Bind the destination view first, then let the session loop replace its analyser.
-    hud.app.update();
+    if project_before_reinit {
+        hud.app.update();
+    }
     resume.send(())?;
     wait_for_idle(tokio::time::timeout(Duration::from_secs(2), ready.recv()).await?)?;
     hud.outbox.bevy_drop_tracker_names();

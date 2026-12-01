@@ -76,7 +76,9 @@ impl crate::play::PlayView {
         // Share the chord's counter so arrivals between input and HUD projection get the new epoch.
         use std::sync::{Arc, atomic::AtomicU64};
         let source: Arc<dyn AsRef<AtomicU64> + Send + Sync> = self.game_notifications.0.clone();
-        lock(&link.mailbox).analyser.pending_drop_alerts.bind_dismissals(Arc::downgrade(&source));
+        let mut mailbox = lock(&link.mailbox);
+        mailbox.connection.analyser_dismissals = Some(Arc::downgrade(&source));
+        mailbox.bind_analyser_dismissals();
     }
 }
 
