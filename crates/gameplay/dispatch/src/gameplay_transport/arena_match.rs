@@ -692,6 +692,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
         };
         let result = wire::decode_match_result(&bytes).ok()?;
+        // The fallback StepIn has no wire caller to publish its result. Publish
+        // before relocation acknowledgement removes the match from recovery.
+        if matches!(cause, durable::MatchCause::Step { .. }) {
+            self.publish_arena_journal(session, action, &result);
+        }
         // The fee owner can refuse the proposed entry atomically. Project only
         // the state it committed, never the unpaid proposal.
         after.reconcile_arena_refusal(&before, result.disposition, &result.state);
@@ -1091,5 +1096,25 @@ fn arena_polls_never_hold_the_command_gate_across_an_await() -> std::io::Result<
                 "{} acquires the arena command gate directly", file.path().display());
         }
     }
+    Ok(())
+}
+
+#[cfg(test)]
+#[test]
+fn arena_fallback_publishes_committed_journal_before_relocation_ack() -> Result<(), &'static str> {
+    let source = include_str!("arena_match.rs");
+    let (_, native) = source
+        .split_once("async fn arena_match_native(")
+        .ok_or("shared arena handler")?;
+    let (native, _) = native
+        .split_once("fn arena_poll_current(")
+        .ok_or("end of shared arena handler")?;
+    let (commit, _) = native
+        .split_once(".acknowledge_arena_relocation(")
+        .ok_or("arena relocation acknowledgement")?;
+    let (_, committed) = commit
+        .split_once("wire::decode_match_result(&bytes).ok()?;")
+        .ok_or("committed arena result")?;
+    assert!(committed.contains("self.publish_arena_journal(session, action, &result);"));
     Ok(())
 }
