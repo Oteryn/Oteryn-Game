@@ -813,9 +813,17 @@ fn master_bounties_require_400_for_new_rolls_and_pay_saved_completions()
     ctx.level = 400;
     apply(&mut data, &mut balances, master, &ctx)?;
     apply(&mut data, &mut balances, TaskBoardAction::OpenBounty, &ctx)?;
+    let roll = apply(
+        &mut data,
+        &mut balances,
+        TaskBoardAction::RerollBounty,
+        &ctx,
+    )?;
+    assert_eq!(roll.reroll_tokens_spent, 1);
+    assert!(data.bounty.offers.iter().all(|offer| offer.difficulty == 3));
     let reward = data.bounty.offers[0].clone();
     ctx.level = 399;
-    let before = data.clone();
+    let before = (data.clone(), balances.clone());
     assert_eq!(
         apply(
             &mut data,
@@ -825,28 +833,83 @@ fn master_bounties_require_400_for_new_rolls_and_pay_saved_completions()
         ),
         Err(TaskBoardRefusal::LevelTooLow)
     );
-    assert_eq!(data, before);
+    assert_eq!((&data, &balances), (&before.0, &before.1));
+    let mut unopened = TaskBoardData::default();
+    unopened.bounty.difficulty = 3;
+    assert_eq!(
+        apply(
+            &mut unopened,
+            &mut balances,
+            TaskBoardAction::OpenBounty,
+            &ctx
+        ),
+        Err(TaskBoardRefusal::LevelTooLow)
+    );
+    assert_eq!(unopened.bounty.state, BountyStatus::None);
+    assert!(unopened.bounty.offers.is_empty());
     apply(
         &mut data,
         &mut balances,
         TaskBoardAction::SelectBounty { slot: 0 },
         &ctx,
     )?;
-    data.bounty.state = BountyStatus::Completed;
-    let claim = apply(&mut data, &mut balances, TaskBoardAction::ClaimBounty, &ctx)?;
-    assert_eq!(claim.experience, reward.experience);
-    assert_eq!(balances.bounty_points, i64::from(reward.points));
-    assert_eq!(claim.reroll_tokens_granted, 1);
-    assert_eq!(data.bounty.state, BountyStatus::None);
-    assert_eq!(data.bounty.difficulty, 2);
-    assert!(data.bounty.active.is_none());
-    assert_eq!(
-        apply(&mut data, &mut balances, TaskBoardAction::ClaimBounty, &ctx),
-        Err(TaskBoardRefusal::WrongState)
-    );
-    apply(&mut data, &mut balances, TaskBoardAction::OpenBounty, &ctx)?;
-    assert_eq!(data.bounty.offers.len(), 3);
-    assert!(data.bounty.offers.iter().all(|offer| offer.difficulty == 2));
+    let task = data
+        .bounty
+        .active
+        .as_mut()
+        .ok_or(TaskBoardRefusal::WrongState)?;
+    task.current = task.required - 1;
+    apply(
+        &mut data,
+        &mut balances,
+        TaskBoardAction::CreditKill {
+            race: reward.race.clone(),
+        },
+        &ctx,
+    )?;
+    assert_eq!(data.bounty.state, BountyStatus::Completed);
+    for (preferred, next) in [(3, 2), (1, 1)] {
+        let mut data = data.clone();
+        let mut balances = balances.clone();
+        if preferred != 3 {
+            apply(
+                &mut data,
+                &mut balances,
+                TaskBoardAction::ChangeBountyDifficulty {
+                    difficulty: preferred,
+                },
+                &ctx,
+            )?;
+        }
+        let claim_context = TaskBoardContext {
+            creatures: &[],
+            ..ctx
+        };
+        let claim = apply(
+            &mut data,
+            &mut balances,
+            TaskBoardAction::ClaimBounty,
+            &claim_context,
+        )?;
+        assert_eq!(claim.experience, reward.experience);
+        assert_eq!(balances.bounty_points, i64::from(reward.points));
+        assert_eq!(claim.reroll_tokens_granted, 1);
+        assert_eq!(data.bounty.state, BountyStatus::None);
+        assert_eq!(data.bounty.difficulty, next);
+        assert!(data.bounty.active.is_none());
+        assert_eq!(
+            apply(&mut data, &mut balances, TaskBoardAction::ClaimBounty, &ctx),
+            Err(TaskBoardRefusal::WrongState)
+        );
+        apply(&mut data, &mut balances, TaskBoardAction::OpenBounty, &ctx)?;
+        assert_eq!(data.bounty.offers.len(), 3);
+        assert!(
+            data.bounty
+                .offers
+                .iter()
+                .all(|offer| offer.difficulty == next)
+        );
+    }
     Ok(())
 }
 

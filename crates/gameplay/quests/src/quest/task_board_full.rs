@@ -565,9 +565,11 @@ fn apply_inner(
                 .filter(|sum| *sum <= i64::from(MAX_BOUNTY_POINTS))
                 .ok_or(TaskBoardRefusal::ArithmeticOverflow)?;
             effects.reroll_tokens_granted = u32::from(context.reroll_tokens < MAX_REROLL_TOKENS);
-            if master_roll_locked(&data.bounty, context.level) {
-                // A saved Master completion still pays in full after level loss.
-                data.bounty.difficulty = (0..3)
+            if master_roll_locked(task.difficulty, context.level)
+                || master_roll_locked(data.bounty.difficulty, context.level)
+            {
+                // Settle the earned reward independently of the next roll after level loss.
+                data.bounty.difficulty = (0..=data.bounty.difficulty.min(2))
                     .rev()
                     .find(|&tier| require_level(context.level, tier).is_ok())
                     .unwrap_or(0);
@@ -780,8 +782,8 @@ fn fill_weekly(
     Ok(())
 }
 
-fn master_roll_locked(board: &BountyBoard, level: u32) -> bool {
-    board.difficulty == 3 && require_level(level, 3).is_err()
+fn master_roll_locked(difficulty: u8, level: u32) -> bool {
+    difficulty == 3 && require_level(level, 3).is_err()
 }
 
 fn generate_bounty(
@@ -789,7 +791,7 @@ fn generate_bounty(
     context: &TaskBoardContext<'_>,
     draw: &mut impl FnMut(u32) -> u32,
 ) -> Result<(), TaskBoardRefusal> {
-    if master_roll_locked(board, context.level) {
+    if master_roll_locked(board.difficulty, context.level) {
         return Err(TaskBoardRefusal::LevelTooLow);
     }
     let mut candidates: Vec<_> = context
