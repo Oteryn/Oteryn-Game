@@ -295,13 +295,16 @@ impl crate::play::PlayLink {
 
     #[cfg(bevy_shell)]
     pub(crate) fn slot_spell_names(&self) -> Vec<(usize, String)> {
+        use crate::play::feature_0287_actor_spell_catalog::view::ArchiveBindings;
         let mailbox = crate::play::mailbox::lock(&self.mailbox);
         let entries = mailbox.spell_catalog.catalog.entries();
         (1..=oteryn_client_runtime::spell::ACTION_BAR_SLOTS)
             .filter_map(|index| {
                 let slot = index - 1;
                 let name = match mailbox.bar_actions.saved.0.get(&slot) {
-                    Some(BarAction::Spell { name, .. }) => name,
+                    Some(BarAction::Spell { name, words, .. }) => {
+                        &ArchiveBindings::matching_spell(name, words, entries)?.name
+                    }
                     Some(action) => &spoken_slot(action, entries)?.0.name,
                     None => {
                         let index = std::num::NonZeroU32::new(u32::try_from(index).ok()?)?;

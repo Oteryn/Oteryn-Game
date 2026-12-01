@@ -46,6 +46,8 @@ pub(super) struct Projection<'w, 's> {
     >,
     icons: Query<'w, 's, (Entity, &'static mut SlotIcon, &'static mut ImageNode)>,
     assets: Res<'w, AssetServer>,
+    images: Res<'w, Assets<Image>>,
+    spell_sheet: Local<'s, Option<Handle<Image>>>,
     labels: Query<
         'w,
         's,
@@ -201,7 +203,14 @@ pub(super) fn project(
         play.link
             .slot_spell_names()
             .into_iter()
-            .filter_map(|(slot, name)| Some((slot, SlotArtwork::Spell(spell_art::cell(&name)?)))),
+            .filter_map(|(slot, name)| {
+                let cell = spell_art::cell(&name)?;
+                let sheet = ui
+                    .spell_sheet
+                    .get_or_insert_with(|| ui.assets.load(spell_art::SHEET));
+                let image = ui.images.get(sheet.id())?;
+                spell_art::cell_fits(image, cell).then_some((slot, SlotArtwork::Spell(cell)))
+            }),
     );
     for (entity, mut icon, mut image) in &mut ui.icons {
         let visual = artwork.get(&icon.0).copied();
