@@ -16,6 +16,9 @@ pub const CENTERS: [(i32, i32); 10] = [
 ];
 pub const KICK: (i32, i32, i16) = (32251, 31098, 6);
 pub const REWARD_ROOM: (i32, i32, i16) = (32222, 31080, 6);
+/// The fixed Svargrond quest roster for Greenhorn, Scrapper and Warlord.
+/// TibiaWiki BR revision 445729 confirms tier membership. The pinned Canary
+/// and Crystal arena tables agree on pit order.
 pub const OPPONENTS: [[&str; 10]; 3] = [
     [
         "frostfur",
