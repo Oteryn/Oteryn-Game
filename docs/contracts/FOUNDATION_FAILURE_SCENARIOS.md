@@ -45,5 +45,8 @@ Each foundation contract must mark every applicable scenario as `PASS`, `NOT_APP
 | `FS-VALUE-OPENING-REPLAY` | Backfill resumes after interruption or races a writer | Each opening is counted once and a previously consumed grant remains consumed. |
 | `FS-VALUE-COMMAND-DISABLED` | An operator disables a value command while executions and settlement recovery are in flight | Fresh effects stop at the committed disable boundary and admitted settlement remains recoverable. |
 | `FS-VALUE-REVERSAL-CONFLICT` | An intervening value mutation conflicts with an approved reversal | Conflicting compensation aborts in full. Committed compensation remains idempotent. |
+| `FS-VALUE-IMPLICIT-DEFAULT` | An effective holding has no stored row or is represented by a reset sentinel | Open or grant a source-bound default once under its owner fence. Depletion and missing expected state cannot re-grant it. |
+| `FS-VALUE-PARTIAL-CLAIM` | A reward is partially redeemed before cutover | Open only the remaining entitlement. Delivered output counts under its live custody. |
+| `FS-VALUE-GIFT-ACTIVATION-LOSS` | A process stops between the qualifying hit, rescue publication and later cooldown checkpoint | Committed readiness and cooldown survive. Reconcile the exact activation before the replacement can use the perk. |
 
 New scenarios receive stable IDs and are added here rather than being named differently by each package.
