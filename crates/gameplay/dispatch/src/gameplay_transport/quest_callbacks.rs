@@ -286,6 +286,19 @@ fn callbacks() -> &'static [Callback] {
     static DATA: OnceLock<Vec<Callback>> = OnceLock::new();
     DATA.get_or_init(|| world_callbacks::load().unwrap_or_default())
 }
+#[cfg(test)]
+pub(super) fn held_counterspell_step_ins() -> Result<Vec<Callback>, serde_json::Error> {
+    #[derive(serde::Deserialize)]
+    struct Fixture {
+        callbacks: Vec<Callback>,
+    }
+    serde_json::from_str::<Fixture>(include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../../content/quests/world-callbacks-held/counterspell-step-ins.json"
+    )))
+    .map(|fixture| fixture.callbacks)
+}
+
 // A shared native station may author disjoint stages. The session copy selects
 // a candidate only; the durable Quest owner rechecks every gate before effects.
 const EROTH_AUTHORED_MIRROR: &str = "oteryn:quest-callback/to-blind-the-enemy/mirror";

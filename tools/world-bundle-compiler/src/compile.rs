@@ -67,10 +67,11 @@ pub trait KeyResolver: Sync {
         false
     }
 }
-fn identity_for_palette(
+fn identity_for_bundle(
     identity: &Identity,
     palette: &[PaletteEntry],
     resolver: &dyn KeyResolver,
+    spawns: &spawn::Table,
 ) -> Identity {
     let mut identity = identity.clone();
     let required = "source-static-surfaces-v1";
@@ -83,8 +84,37 @@ fn identity_for_palette(
             .any(|value| value == required)
     {
         identity.required_capabilities.push(required.into());
-        identity.required_capabilities.sort();
     }
+    if spawns
+        .sources
+        .iter()
+        .flat_map(|source| &source.points)
+        .any(|point| point.weight.is_some())
+    {
+        // Tag 3 does not exist in runtime 4. Preserve explicitly newer versions
+        // and leave malformed versions for manifest validation to reject.
+        if identity
+            .min_runtime_version
+            .bytes()
+            .all(|byte| byte.is_ascii_digit())
+            && identity
+                .min_runtime_version
+                .parse::<u32>()
+                .is_ok_and(|version| version < 5)
+        {
+            identity.min_runtime_version = "5".into();
+        }
+        if !identity
+            .required_capabilities
+            .iter()
+            .any(|value| value == bundle::WEIGHTED_SPAWN_CAPABILITY)
+        {
+            identity
+                .required_capabilities
+                .push(bundle::WEIGHTED_SPAWN_CAPABILITY.into());
+        }
+    }
+    identity.required_capabilities.sort();
     identity
 }
 
@@ -1201,7 +1231,7 @@ fn assemble(
         projection_class: "server".into(),
         compiler_version: bundle::compiler_version(),
         build_class: input.build_class,
-        identity: identity_for_palette(&input.identity, &palette, state.resolver),
+        identity: identity_for_bundle(&input.identity, &palette, state.resolver, &spawns),
         world: input.world.clone(),
         palette,
         draft_areas: BTreeSet::from_iter(input.draft_areas.iter().cloned())
@@ -1374,7 +1404,7 @@ fn prove(
         projection_class: "server".into(),
         compiler_version: bundle::compiler_version(),
         build_class: input.build_class,
-        identity: identity_for_palette(&input.identity, &palette, resolver),
+        identity: identity_for_bundle(&input.identity, &palette, resolver, &spawns),
         world: input.world.clone(),
         palette,
         draft_areas: BTreeSet::from_iter(input.draft_areas.iter().cloned())
@@ -1554,7 +1584,10 @@ mod weighted_spawn_tests {
         let input = Input {
             regions: &[],
             palette: &[],
-            identity: Identity::default(),
+            identity: Identity {
+                min_runtime_version: "4".into(),
+                ..Identity::default()
+            },
             world: Extent {
                 min_x: 0,
                 min_y: 0,
@@ -1577,6 +1610,17 @@ mod weighted_spawn_tests {
         let (table, report) =
             spawns_with(&input, &crate::resolve::Registry::default(), Some(&facts))?;
         assert!(report.dropped.is_empty());
+        let identity = identity_for_bundle(
+            &input.identity,
+            &[],
+            &crate::resolve::Registry::default(),
+            &table,
+        );
+        assert_eq!(identity.min_runtime_version, "5");
+        assert_eq!(
+            identity.required_capabilities,
+            [bundle::WEIGHTED_SPAWN_CAPABILITY]
+        );
         let points = &table.sources[0].points;
         assert_eq!(
             points

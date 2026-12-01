@@ -90,6 +90,8 @@ tokio::task_local! {
 
 struct RoomReturn {
     exit: MovementLocalPosition,
+    entrant: (ExactActorRef, GameSessionId),
+    lease_generation: u64,
     scope: (
         crate::foundation::RuntimeScopeRefV1,
         crate::foundation::ScopeOwnershipGeneration,
@@ -173,16 +175,20 @@ impl ReturningVisit {
             return true;
         };
         let mut needs_retry = !self.visit.creatures.is_empty();
-        for (actor, before, session) in census {
-            if let Some(session) = session
+        let (actor, session) = self.timer.entrant;
+        if let Some((_, before, _)) = census.into_iter().find(|(who, before, occupant)| {
+            *who == actor
+                && *occupant == Some(session)
                 && room_contains(&self.visit.room, before.position())
-            {
-                let current = runtime
-                    .present_player_lease(actor)
-                    .is_ok_and(|(present, _)| present == session);
-                if !current || !eject(runtime, (actor, session, before), self.timer.exit) {
-                    needs_retry = true;
+        }) {
+            match runtime.present_player_lease(actor) {
+                Ok((current, lease))
+                    if current == session && lease.generation() == self.timer.lease_generation =>
+                {
+                    needs_retry |= !eject(runtime, (actor, session, before), self.timer.exit);
                 }
+                Ok(_) => {}
+                Err(_) => needs_retry = true,
             }
         }
         needs_retry
@@ -692,10 +698,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let Some(deadline) = add_event_deadline(self.owner_now().get(), delay) else {
                 return UseDisposition::Exhausted;
             };
+            let Ok(lease) = runtime.bound_attacker_lease(actor, session) else {
+                return UseDisposition::Rejected;
+            };
             Some((
                 deadline,
                 RoomReturn {
                     exit,
+                    entrant: (actor, session),
+                    lease_generation: lease.generation(),
                     scope: runtime.encounter_owner_scope(),
                 },
             ))

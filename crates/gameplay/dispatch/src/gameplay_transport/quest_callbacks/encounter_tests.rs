@@ -148,6 +148,8 @@ impl RoomFixture {
         ReturningVisit {
             timer: RoomReturn {
                 exit: local(self.room.players[0].from),
+                entrant: (self.actor, self.session),
+                lease_generation: 1,
                 scope: self.runtime.encounter_owner_scope(),
             },
             visit: EncounterVisit {
@@ -294,12 +296,56 @@ fn boss_room_cleared_after_window() -> TestResult<()> {
         visits.expire_returns(&mut f.runtime, 101, eject);
         assert_eq!(visits.next_due_us(), None);
         assert!(!f.runtime.contains_live_creature(creatures[0]));
-        for player in [f.actor, spectator] {
-            assert_eq!(
-                f.runtime.read_actor_position(player)?.position(),
-                local(f.room.players[0].from)
-            );
-        }
+        assert_eq!(
+            f.runtime.read_actor_position(f.actor)?.position(),
+            local(f.room.players[0].from)
+        );
+        assert_eq!(
+            f.runtime.read_actor_position(spectator)?.position(),
+            landing
+        );
+        Ok(())
+    })
+}
+
+#[test]
+fn regional_return_only_ejects_the_entering_session() -> TestResult<()> {
+    run_room_test(|| {
+        let mut f = RoomFixture::new()?;
+        let creatures = f.enter(|| true)?;
+        let mut visits = EncounterVisits::default();
+        visits.returns.enqueue(100, f.visit(creatures.clone()));
+        let saved = f.runtime.read_actor_position(f.actor)?.position();
+        let character = f.runtime.present_player_lease(f.actor)?.1.character_id();
+        f.runtime.remove_terminal_session(f.session, f.actor)?;
+        let replacement = GameSessionId::decode(&id(5))?;
+        let reservation = f.runtime.reserve_fresh_session(replacement)?;
+        let actor = f.runtime.commit_fresh_session(reservation)?;
+        assert_ne!(actor, f.actor);
+        f.runtime
+            .bind_attacker_lease(actor, replacement, CharacterLease::new(character, 2)?)?;
+        f.runtime
+            .initialize_source_pinned_lab_player_position(actor, replacement, saved)?;
+
+        visits.expire_returns(
+            &mut f.runtime,
+            100,
+            |runtime, (actor, session, before), exit| {
+                crate::map::floor::prepare_quest_encounter_ejection(
+                    runtime,
+                    &f.cells,
+                    actor,
+                    session,
+                    before,
+                    exit,
+                    &BTreeSet::new(),
+                )
+                .is_ok_and(|proof| runtime.commit_source_step(proof).is_ok())
+            },
+        );
+        assert_eq!(f.runtime.read_actor_position(actor)?.position(), saved);
+        assert_eq!(visits.next_due_us(), None);
+        assert!(!f.runtime.contains_live_creature(creatures[0]));
         Ok(())
     })
 }

@@ -192,6 +192,11 @@ pub fn decide_imbuement_item_use(
     let Some(scroll) = imbuement_scroll(source_item_id) else {
         return ImbuementItemDecision::NotAnImbuementItem;
     };
+    // These newly registered Basic scrolls have no equipped effect reader.
+    // Keep the scroll and slot intact until the corresponding effect is wired.
+    if scroll.tier == 1 && matches!(scroll.family, 9 | 10 | 14..=20) {
+        return ImbuementItemDecision::Refused(ImbuementResult::NotAllowed);
+    }
     if !allowance
         .offers
         .iter()

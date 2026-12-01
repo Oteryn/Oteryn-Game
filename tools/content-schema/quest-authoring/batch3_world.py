@@ -14,6 +14,7 @@ WORLD = 'content/quests/world-callbacks.json'
 INDEX = 'content/quests/world-callbacks/batch3-index.json'
 GNOMEBASE = 'content/quests/world-callbacks/bigfoot-gnomebase.json'
 STEP_INS = 'content/quests/world-callbacks/step-in-transitions.json'
+HELD_STEP_INS = 'content/quests/world-callbacks-held/counterspell-step-ins.json'
 SCHEMA = 'OTERYN_QUESTS3_WORLD_INDEX/v1'
 PIN = 'crystal:201189f871d23597b82caf88fd611454a2ddefb8:'
 
@@ -24,23 +25,26 @@ def read(path):
 
 def gnomebase_output(root):
     source = 'content/quests/world-callbacks-held/batch3-a-bigfoot_burden.json'
-    key = 'oteryn:quest-callback/batch3/bigfoot_burden/gnomebase-18'
-    row, = (row for row in read(root / source)['callbacks'] if row['key'] == key)
-    guard, = row['storage']
-    if not guard['read_only'] or guard['minimum'] != 1:
-        raise ValueError(f'Gnomebase refusal requires the single QuestLine threshold: {key}')
-    # Both donor QuestLine checks have the same threshold on this portal, so
-    # only the first refusal is reachable. The shared schema puts it on the callback.
-    row['failure_message'] = guard.pop('failure_message')
-    row['effects'] = [
-        {'position': position, 'effect': 11}
-        for position in (row['selector']['position'], row['teleport'])
-    ]
-    row['sources'] += [
-        PIN + 'data-global/scripts/quests/bigfoot_burden/movements_gnomebase_teleport.lua:78-84,100-103,120-123',
-        PIN + 'src/utils/utils_definitions.hpp:66',
-    ]
-    return json.dumps({'schema': 1, 'callbacks': [row]}, ensure_ascii=False, indent=2) + '\n'
+    authored = read(root / source)['callbacks']
+    rows = []
+    for route in (18, 19):
+        key = f'oteryn:quest-callback/batch3/bigfoot_burden/gnomebase-{route}'
+        row, = (candidate for candidate in authored if candidate['key'] == key)
+        guard, = row['storage']
+        if not guard['read_only'] or guard['minimum'] != 1:
+            raise ValueError(f'Gnomebase refusal requires the single QuestLine threshold: {key}')
+        # Both donor QuestLine checks have the same threshold on these portals.
+        row['failure_message'] = guard.pop('failure_message')
+        row['effects'] = [
+            {'position': position, 'effect': 11}
+            for position in (row['selector']['position'], row['teleport'])
+        ]
+        row['sources'] += [
+            PIN + 'data-global/scripts/quests/bigfoot_burden/movements_gnomebase_teleport.lua:78-84,100-103,120-123',
+            PIN + 'src/utils/utils_definitions.hpp:66',
+        ]
+        rows.append(row)
+    return json.dumps({'schema': 1, 'callbacks': rows}, ensure_ascii=False, indent=2) + '\n'
 
 
 def compile_callbacks(existing, previous, shards):
@@ -117,7 +121,12 @@ def step_in_callbacks(root):
     }
     ramp['effects'] = {'step_in_transition': 'floor_change'}
 
-    isles = read(held / 'batch3-b-the_shattered_isles_quest.json')
+    return {'schema': 1, 'callbacks': [ramp]}
+
+
+def held_counterspell_callbacks(root):
+    # Chondur's Counterspell program is not in NpcRuleCatalog::runtime.
+    isles = read(root / 'content/quests/world-callbacks-held/batch3-b-the_shattered_isles_quest.json')
     barriers = [row for row in isles['callbacks']
                 if row['key'].startswith('oteryn:quest-callback/shattered-isles-energy-barrier-')]
     [barrier_witness] = [hold for hold in isles['holds']
@@ -133,14 +142,15 @@ def step_in_callbacks(root):
         row['return_on_failure'] = True
         row['effects'] = {'force_failure_teleport': True, 'failure_magic': effect}
         row['sources'].append(presentation['source'])
-    return {'schema': 1, 'callbacks': sorted([ramp, *barriers], key=lambda row: row['key'])}
+    return {'schema': 1, 'callbacks': sorted(barriers, key=lambda row: row['key'])}
 
 
 def outputs(root, *, step_ins_only=False):
     encode = lambda value: json.dumps(value, ensure_ascii=False, indent=2) + '\n'
-    step_ins = encode(step_in_callbacks(root))
+    transitions = {STEP_INS: encode(step_in_callbacks(root)),
+                   HELD_STEP_INS: encode(held_counterspell_callbacks(root))}
     if step_ins_only:
-        return {STEP_INS: step_ins}
+        return transitions
     index = read(root / INDEX) if (root / INDEX).exists() else {'schema': SCHEMA, 'sources': []}
     # Each quest compiler emits only enabled rows here. Its separate authoring
     # source may also retain held branches, which must never enter the runtime.
@@ -167,7 +177,7 @@ def outputs(root, *, step_ins_only=False):
         shards[name] = {'schema': 1, 'callbacks': callbacks}
     world, index = compile_callbacks(read(root / WORLD), index, shards)
     return {WORLD: encode(world), INDEX: encode(index), GNOMEBASE: gnomebase_output(root),
-            STEP_INS: step_ins}
+            **transitions}
 
 
 def main():
