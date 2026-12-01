@@ -82,3 +82,15 @@ Shared mappings explicitly list `outfit_aliases` to retain prior selected keys.
 Aliases require the same female and male look IDs and source-record digests, and
 must support the granted addon. They retain the mapping's sex and provenance
 checks; aliases never create an account grant or bypass its receipt.
+
+## S06 acquisition census
+
+The [generated census](../../../docs/reference/content-prep/s06-cosmetic-population.json)
+compares a dated wiki category capture and the retained English outfit evidence with
+Oteryn acquisition bindings. Rebuild and check it offline from the repository root.
+
+```sh
+python3 tools/content-schema/cosmetics-authoring/s06_population.py
+python3 tools/content-schema/cosmetics-authoring/s06_population.py --check
+PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s tools/content-schema/cosmetics-authoring -p test_s06_population.py
+```
