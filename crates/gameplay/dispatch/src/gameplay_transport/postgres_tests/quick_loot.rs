@@ -9,7 +9,6 @@ use crate::gameplay_transport::connection::{
     FirstEntryOutcome, FreshAdmissionAuthority, UseCommand,
 };
 use crate::gameplay_transport::item_ref_admission::NativeItemWeights;
-use oteryn_protocol_oteryn::inventory_capacity::CAPABILITY_INVENTORY_CAPACITY_V1;
 use oteryn_protocol_oteryn::quick_loot::*;
 
 const PLATINUM_COIN: &str = "oteryn:item.tibia.i3035";
@@ -1057,20 +1056,21 @@ async fn quick_loot_suspended_featherweight(
     corpse: [u8; 16],
     items: &[[u8; 16]],
 ) -> TestResult {
-    admitted.continuity.selected_capabilities = SelectedCapabilities::select(
-        owner.offered_capabilities(),
-        &[4, 6, 98, CAPABILITY_INVENTORY_CAPACITY_V1],
-    )
-    .ok_or("capacity capabilities")?;
-    let base = owner
-        .observe_inventory_capacity(admitted)
-        .await
-        .ok_or("base capacity")?;
     let native = owner
         .active_generation
         .and_then(|active| active.native_gameplay())
         .ok_or("native")?;
-    let filler_weight = NativeItemWeights(native)
+    let item_fence = admitted.item_fence.ok_or("item fence")?;
+    let weights = NativeItemWeights(native).with_wheel(owner.premium_coordinator);
+    // The entry-room fixture does not offer the bundle-world capacity display.
+    let (capacity, carried) = owner
+        .root
+        .read_inventory_capacity(owner.character, owner.holder, item_fence, None, &weights)
+        .await
+        .map_err(debug)?
+        .ok_or("base capacity")?;
+    let free = capacity.saturating_sub(carried);
+    let filler_weight = weights
         .weight_of(&TypedDefinitionRef {
             family: "Item".into(),
             production_key: PLATINUM_COIN.into(),
@@ -1086,7 +1086,7 @@ async fn quick_loot_suspended_featherweight(
         "UPDATE game_item_instances SET quantity=$2 WHERE item_instance_id=encode($1,'hex')::uuid",
     )
     .bind(id(71).as_slice())
-    .bind(i64::from(1 + base.free / filler_weight))
+    .bind(i64::try_from(1 + free / u64::from(filler_weight))?)
     .execute(&mut *tx)
     .await?;
     sqlx::query("INSERT INTO game_item_imbuements(item_instance_id,slot,category,imbuement_key,imbuement_revision,tier,remaining_ms,applying_occurrence_id,applying_transaction_id) VALUES(encode($1,'hex')::uuid,0,8,'oteryn:imbuement.featherweight','r1',1,72000000,game_character_uuid_v7(),game_character_uuid_v7())")
