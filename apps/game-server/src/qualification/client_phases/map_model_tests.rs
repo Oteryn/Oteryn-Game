@@ -26,7 +26,7 @@ fn map_journey_detours_around_occupant_on_a_long_route() -> TestResult {
         adjacent(at, direction).filter(|next| next.x <= center.x && next.y <= goal.y)
     };
     let remaining = VecDeque::from(vec![StepDirection::South; usize::from(RADIUS)]);
-    let detour = route_around_occupant(from, center, occupied, &remaining, |_| true, landing)
+    let detour = route_around_blocker(from, center, occupied, &remaining, |_| true, landing)
         .ok_or("occupied route needs a detour within the map journey bounds")?;
     assert_eq!(
         detour.into_iter().try_fold(from, |at, direction| {

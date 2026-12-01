@@ -216,7 +216,7 @@ pub(super) async fn complete_bounty(
     Ok(claimed)
 }
 
-fn spawn_points(spawns: &oteryn_world_bundle::spawn::Table, race: &str) -> Vec<(TilePos, u32)> {
+pub(super) fn spawn_points(spawns: &oteryn_world_bundle::spawn::Table, race: &str) -> Vec<(TilePos, u32)> {
     spawns
         .sources
         .iter()
@@ -267,9 +267,9 @@ pub(super) async fn wait_for_spawn(
                 .iter()
                 .any(|(point, _)| at != *point && next_to(at, *point))
     };
-    let path = route(world, from, approach)
+    let path = hunt_approach_route(world, from, race, approach)
         .ok_or_else(|| format!("step=spawn-route race={race} no reachable authored spawn"))?;
-    walk(client, world, &path).await?;
+    walk_town_actions(client, world, &path).await?;
     let deadline = tokio::time::Instant::now() + Duration::from_secs(95);
     verdict::Harness::global().bounded_wait(deadline, "authored-spawn-respawn");
     let mut searched = Vec::new();
@@ -593,7 +593,7 @@ pub(super) fn has_reachable_spawn(
 ) -> bool {
     let points = spawn_points(spawns, race);
     !points.is_empty()
-        && route(world, from, |at| {
+        && hunt_approach_route(world, from, race, |at| {
             world
                 .base()
                 .tile(at.x, at.y, at.floor)

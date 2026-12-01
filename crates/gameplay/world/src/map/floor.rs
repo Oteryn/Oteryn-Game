@@ -38,6 +38,8 @@ mod platform;
 mod quest_callback;
 mod quest_callback_scene;
 mod rope;
+#[cfg(any(test, feature = "test-support"))]
+pub(super) use rope::OFFSETS as UPSTAIRS_OFFSETS;
 mod scripted_teleport;
 use super::overlay::TilePos;
 use super::palette_appearance;

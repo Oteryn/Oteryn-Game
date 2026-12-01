@@ -30,7 +30,7 @@ pub fn is_bundle_rope_spot(tile: &crate::map::view::ComposedTile) -> bool {
 }
 
 // Accepted §6.3 order: south, north, east, west, then the diagonals.
-const OFFSETS: &[(i32, i32)] = &[
+pub(in crate::map) const OFFSETS: &[(i32, i32)] = &[
     (0, 1),
     (0, -1),
     (1, 0),
