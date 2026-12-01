@@ -17,13 +17,22 @@ impl<S: SessionStream> Session<S> {
         deadline: Duration,
         appearance_items: Option<AppearanceItemDictionary<'_>>,
         mut accepted_fields: JoinAcceptance,
+        mut resume_replay: Option<recovery::ResumeAcceptanceReplay>,
     ) -> Result<Self, SessionError> {
         let session_generation = accepted_fields.connection_generation;
         let selected_capabilities = accepted_fields.selected_capabilities.clone();
 
         // SnapshotBegin's full declaration: every chunk read below, and the commit that follows
         // them, is checked against it before being trusted.
-        let begin_frame = bounded(deadline, "SnapshotBegin", read_frame(&mut stream)).await?;
+        let begin_frame = bounded(deadline, "SnapshotBegin", async {
+            loop {
+                let frame = read_frame(&mut stream).await?;
+                if !recovery::ResumeAcceptanceReplay::consume(&mut resume_replay, &frame) {
+                    return Ok::<_, SessionError>(frame);
+                }
+            }
+        })
+        .await?;
         let begin_envelope = decode_wire_envelope(&begin_frame)?;
         // Post-admission server traffic: direction, phase, sequencing (unsequenced — FND-02 §14
         // snapshot transfer-control frames carry no `server_sequence`) and a nonzero envelope
@@ -188,6 +197,7 @@ impl<S: SessionStream> Session<S> {
         Ok(Self {
             bulletin: None,
             reconnect_proof: None,
+            resume_replay,
             stream,
             deadline,
             last_received: tokio::time::Instant::now(),

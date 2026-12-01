@@ -382,6 +382,7 @@ pub struct GatedDelta {
 pub struct Session<S> {
     bulletin: Option<String>,
     reconnect_proof: Option<recovery::ReconnectProof>,
+    resume_replay: Option<recovery::ResumeAcceptanceReplay>,
     stream: S,
     deadline: Duration,
     last_received: tokio::time::Instant,

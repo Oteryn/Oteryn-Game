@@ -170,6 +170,7 @@ impl<S: SessionStream> Session<S> {
         };
         next.install(self);
         self.reconnect_proof = None;
+        self.resume_replay = None;
         self.join_snapshot = join;
         self.connection_generation = scope.connection_generation;
         self.selected_capabilities = scope.selection.clone();

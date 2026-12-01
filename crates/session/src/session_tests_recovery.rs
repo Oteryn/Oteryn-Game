@@ -223,15 +223,32 @@ fn resume_protocol_error_preserves_session_join_unavailable() -> Result<(), BoxE
 
 #[test]
 fn reconnect_uses_committed_proof() -> Result<(), BoxError> {
-    exercise_fast_reconnect(false)
+    exercise_fast_reconnect(false, FastAcceptance::Normal)
 }
 
 #[test]
 fn reconnect_adopts_successor_proof() -> Result<(), BoxError> {
-    exercise_fast_reconnect(true)
+    exercise_fast_reconnect(true, FastAcceptance::Normal)
 }
 
-fn exercise_fast_reconnect(rotate_again: bool) -> Result<(), BoxError> {
+#[test]
+fn reconnect_accepts_replayed_commit_once() -> Result<(), BoxError> {
+    exercise_fast_reconnect(false, FastAcceptance::Replay)
+}
+
+#[test]
+fn reconnect_acceptance_without_proof_keeps_session() -> Result<(), BoxError> {
+    exercise_fast_reconnect(false, FastAcceptance::OmitProof)
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum FastAcceptance {
+    Normal,
+    Replay,
+    OmitProof,
+}
+
+fn exercise_fast_reconnect(rotate_again: bool, acceptance: FastAcceptance) -> Result<(), BoxError> {
     use oteryn_protocol_oteryn::{
         ServerResumeAcceptedValue, encode_server_resume_accepted_with_reconnect_material,
         recovery::{ServerResumePrepared, encode_resume_prepared},
@@ -279,21 +296,21 @@ fn exercise_fast_reconnect(rotate_again: bool) -> Result<(), BoxError> {
                         assert_eq!(commit.schema_revision, prepare.schema_revision);
                         assert_eq!(commit.reconnect_material, successor);
                         let sequence = prepare.last_applied_server_sequence + 1;
-                        write_frame(
-                            &mut server,
-                            &encode_server_resume_accepted_with_reconnect_material(
-                                &ServerResumeAcceptedValue {
-                                    game_session_id: session_id,
-                                    connection_generation: generation,
-                                    current_server_sequence: sequence,
-                                    next_command_id: 7,
-                                    schema_revision: 1,
-                                    selected_capabilities: &[logout::CAPABILITY_LOGOUT_V1],
-                                },
-                                Some(successor),
-                            )?,
-                        )
-                        .await?;
+                        let accepted = encode_server_resume_accepted_with_reconnect_material(
+                            &ServerResumeAcceptedValue {
+                                game_session_id: session_id,
+                                connection_generation: generation,
+                                current_server_sequence: sequence,
+                                next_command_id: 7,
+                                schema_revision: 1,
+                                selected_capabilities: &[logout::CAPABILITY_LOGOUT_V1],
+                            },
+                            (acceptance != FastAcceptance::OmitProof).then_some(successor),
+                        )?;
+                        write_frame(&mut server, &accepted).await?;
+                        if acceptance == FastAcceptance::Replay {
+                            write_frame(&mut server, &accepted).await?;
+                        }
                         for frame in encode_single_chunk_snapshot(
                             generation,
                             generation,
@@ -316,6 +333,24 @@ fn exercise_fast_reconnect(rotate_again: bool) -> Result<(), BoxError> {
                         )? {
                             write_frame(&mut server, &frame).await?;
                         }
+                        if acceptance == FastAcceptance::Replay {
+                            write_frame(&mut server, &accepted).await?;
+                        }
+                        if acceptance != FastAcceptance::Normal {
+                            let command = read_frame(&mut server).await?;
+                            let envelope = decode_wire_envelope(&command)?;
+                            assert_eq!(envelope.client_command(generation)?.command_id, 7);
+                            write_frame(
+                                &mut server,
+                                &encode_command_result(
+                                    generation,
+                                    sequence + 1,
+                                    7,
+                                    CommandStatus::Accepted,
+                                    &encode_step_result(StepDisposition::Blocked),
+                                )?,
+                            ).await?;
+                        }
                         Ok::<_, BoxError>(())
                     });
                     let resume = Session::reconnect(
@@ -328,7 +363,13 @@ fn exercise_fast_reconnect(rotate_again: bool) -> Result<(), BoxError> {
                             appearance_items: None,
                         },
                     );
-                    previous = resume.await?.disconnect();
+                    let mut resumed = resume.await?;
+                    if acceptance != FastAcceptance::Normal {
+                        assert_eq!(resumed.last_server_sequence(), 38 + generation + 1);
+                        assert_eq!(resumed.step(StepDirection::East).await?.disposition, StepDisposition::Blocked);
+                    }
+                    previous = resumed.disconnect();
+                    assert_eq!(previous.has_reconnect_proof(), acceptance != FastAcceptance::OmitProof);
                     peer.await??;
                 }
                 Ok(())

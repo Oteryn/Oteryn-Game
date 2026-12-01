@@ -83,6 +83,25 @@ impl std::fmt::Debug for ReconnectProof {
     }
 }
 
+/// Game can replay at most two identical acceptances on the winning transport.
+pub(super) struct ResumeAcceptanceReplay {
+    frame: Vec<u8>,
+    remaining: u8,
+}
+
+impl ResumeAcceptanceReplay {
+    pub(super) fn consume(replay: &mut Option<Self>, frame: &[u8]) -> bool {
+        let Some(expected) = replay.as_mut().filter(|expected| expected.frame == frame) else {
+            return false;
+        };
+        expected.remaining -= 1;
+        if expected.remaining == 0 {
+            *replay = None;
+        }
+        true
+    }
+}
+
 impl RecoveryState {
     /// Whether this continuity state holds a locally usable Game proof.
     pub fn has_reconnect_proof(&self) -> bool {
@@ -254,6 +273,7 @@ impl<S: SessionStream> Session<S> {
             .await?;
             resume_reply(&final_frame, &previous.selected_capabilities)?
         } else {
+            final_frame = Vec::new();
             reply
         };
         if envelope.message_type() != MessageType::ServerResumeAccepted {
@@ -267,7 +287,7 @@ impl<S: SessionStream> Session<S> {
         if let Some(prepared) = prepared
             && (accepted.game_session_id != prepared.game_session_id
                 || accepted.connection_generation != prepared.candidate_generation
-                || material != Some(prepared.reconnect_material))
+                || material.is_some_and(|proof| proof != prepared.reconnect_material))
         {
             return Err(FoundationProtocolError::MalformedEnvelope.into());
         }
@@ -293,6 +313,14 @@ impl<S: SessionStream> Session<S> {
         }
         // Decode a private temporary session. A changed UUID is never exposed before
         // its complete first snapshot proves the exact committed source lineage.
+        let resume_replay = if fast {
+            Some(ResumeAcceptanceReplay {
+                frame: final_frame,
+                remaining: 2,
+            })
+        } else {
+            None
+        };
         let mut resumed = Self::read_join(
             stream,
             recovery.deadline,
@@ -310,6 +338,7 @@ impl<S: SessionStream> Session<S> {
                 selected_capabilities: accepted.selected_capabilities,
                 recovery_sequence: Some(accepted.current_server_sequence),
             },
+            resume_replay,
         )
         .await?;
         if successor

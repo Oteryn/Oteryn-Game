@@ -535,21 +535,53 @@ fn c2d_picker_cancel_persists_opt_out_after_lock_timeout() -> TestResult {
 
 #[test]
 fn reconnect_falls_back_to_native_entry_on_refusal() -> TestResult {
-    exercise_reentry_fallback(Some(b"committed-proof"))
+    exercise_reentry_fallback(Some(b"committed-proof"), 1100)
 }
 
 #[test]
 fn reconnect_without_proof_uses_native_entry() -> TestResult {
-    exercise_reentry_fallback(None)
+    exercise_reentry_fallback(None, 1100)
 }
 
-fn exercise_reentry_fallback(proof: Option<&'static [u8]>) -> TestResult {
+#[test]
+fn reconnect_capability_required_falls_back_once() -> TestResult {
+    exercise_reentry_fallback(
+        Some(b"committed-proof"),
+        oteryn_protocol_oteryn::FoundationProtocolError::ReconnectCapabilityRequired.code(),
+    )
+}
+
+#[test]
+fn reconnect_recovery_capability_refusal_falls_back_once() -> TestResult {
+    exercise_reentry_fallback(
+        Some(b"committed-proof"),
+        oteryn_protocol_oteryn::FoundationProtocolError::RecoveryCapabilityRequired.code(),
+    )
+}
+
+#[test]
+fn reconnect_invalid_proof_falls_back_once() -> TestResult {
+    exercise_reentry_fallback(
+        Some(b"committed-proof"),
+        oteryn_protocol_oteryn::FoundationProtocolError::ReconnectProofInvalid.code(),
+    )
+}
+
+#[test]
+fn reconnect_prepared_expired_falls_back_once() -> TestResult {
+    exercise_reentry_fallback(
+        Some(b"committed-proof"),
+        oteryn_protocol_oteryn::FoundationProtocolError::ReconnectPreparedExpired.code(),
+    )
+}
+
+fn exercise_reentry_fallback(proof: Option<&'static [u8]>, refusal: u32) -> TestResult {
     std::thread::Builder::new()
         .stack_size(64 << 20)
         .spawn(move || {
             let run = || -> TestResult {
                 let frames = super::test_support::admitted_frames_with_proof(proof);
-                let stack = Stack::start_with_frames(vec![], frames)?;
+                let stack = Stack::start_with_frames(vec![refusal], frames)?;
                 let client = crate::ClientBootstrap::new()?.with_native_login(stack.config());
                 let mut entry = crate::reentry::Reentry::new(client);
                 let deadline = Instant::now() + std::time::Duration::from_secs(10);
@@ -582,6 +614,13 @@ fn exercise_reentry_fallback(proof: Option<&'static [u8]>) -> TestResult {
                 assert_eq!(
                     stack.resume_requests.load(Ordering::SeqCst),
                     usize::from(proof.is_some())
+                );
+                let expired_after_commit = refusal
+                    == oteryn_protocol_oteryn::FoundationProtocolError::ReconnectPreparedExpired
+                        .code();
+                assert_eq!(
+                    stack.resume_commits.load(Ordering::SeqCst),
+                    usize::from(expired_after_commit)
                 );
                 assert_eq!(
                     super::test_support::count(&stack.requests(), "POST /api/v1/game-auth/tickets"),

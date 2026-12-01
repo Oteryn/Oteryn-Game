@@ -430,6 +430,9 @@ impl<S: SessionStream> Session<S> {
     ) -> Result<Vec<u8>, SessionError> {
         loop {
             let frame = bounded(self.deadline, label, read_frame(&mut self.stream)).await?;
+            if recovery::ResumeAcceptanceReplay::consume(&mut self.resume_replay, &frame) {
+                continue;
+            }
             self.last_received = tokio::time::Instant::now();
             let envelope = decode_wire_envelope(&frame)?;
             envelope.validate(Direction::ServerToClient, true)?;
@@ -445,6 +448,10 @@ impl<S: SessionStream> Session<S> {
                     return Err(changed);
                 }
                 continue;
+            }
+            if envelope.message_type() == MessageType::CommandResult {
+                // A command on this transport ends the server's reconciliation window.
+                self.resume_replay = None;
             }
             if envelope.message_type() != MessageType::LivenessProbe {
                 return Ok(frame);

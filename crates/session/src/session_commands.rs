@@ -287,6 +287,7 @@ impl<S: SessionStream> Session<S> {
         }
         self.reconnect_proof = None;
         let outcome = self.exchange_logout().await;
+        self.resume_replay = None;
         if matches!(
             outcome,
             Ok(LogoutOutcome {

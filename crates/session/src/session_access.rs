@@ -134,6 +134,7 @@ impl<S: SessionStream> Session<S> {
                 selected_capabilities: accepted_fields.selected_capabilities,
                 recovery_sequence: None,
             },
+            None,
         )
         .await?;
         session.bulletin = bulletin;
@@ -324,6 +325,7 @@ impl<S: SessionStream> Session<S> {
             .is_some_and(|proof| !proof.usable())
         {
             self.reconnect_proof = None;
+            self.resume_replay = None;
         }
 
         std::mem::take(&mut self.events)
@@ -398,6 +400,9 @@ impl<S: SessionStream> Session<S> {
                 read_frame_after(&mut self.stream, first[0]),
             )
             .await?;
+            if recovery::ResumeAcceptanceReplay::consume(&mut self.resume_replay, &frame) {
+                continue;
+            }
             self.last_received = tokio::time::Instant::now();
             let envelope = decode_wire_envelope(&frame)?;
             envelope.validate(Direction::ServerToClient, true)?;

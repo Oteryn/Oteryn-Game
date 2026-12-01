@@ -1,6 +1,9 @@
 use super::*;
 use crate::ClientBootstrap;
 use oteryn_client_runtime::ClientRuntime;
+use oteryn_protocol_oteryn::{
+    FoundationProtocolError, MessageType, decode_wire_envelope, encode_protocol_error,
+};
 use rustls::pki_types::PrivatePkcs8KeyDer;
 use std::io::{Read as _, Write as _};
 use std::path::PathBuf;
@@ -33,6 +36,7 @@ pub(crate) struct Stack {
     login_refusal: Arc<Mutex<LoginRefusal>>,
     pub(crate) admissions: Arc<AtomicUsize>,
     pub(super) resume_requests: Arc<AtomicUsize>,
+    pub(super) resume_commits: Arc<AtomicUsize>,
     pub(super) root_path: PathBuf,
     _fixture: tempfile::TempDir,
     pub(super) game_port: u16,
@@ -101,6 +105,8 @@ impl Stack {
         let counter = Arc::clone(&admissions);
         let resume_requests = Arc::new(AtomicUsize::new(0));
         let resumes = Arc::clone(&resume_requests);
+        let resume_commits = Arc::new(AtomicUsize::new(0));
+        let commits = Arc::clone(&resume_commits);
         let node = Arc::new(channel_node::Node::default());
         let game_node = Arc::clone(&node);
         servers.spawn(async move {
@@ -120,17 +126,35 @@ impl Stack {
                     let _ = stream.shutdown().await;
                     continue;
                 }
-                let is_resume = oteryn_session::read_frame(&mut stream)
-                    .await
-                    .ok()
-                    .is_some_and(|frame| {
-                        oteryn_protocol_oteryn::decode_wire_envelope(&frame).is_ok_and(|envelope| {
-                            envelope.message_type()
-                                == oteryn_protocol_oteryn::MessageType::ClientResume
-                        })
-                    });
-                if is_resume {
+                let frame = oteryn_session::read_frame(&mut stream).await.ok();
+                let envelope = frame
+                    .as_deref()
+                    .and_then(|frame| decode_wire_envelope(frame).ok());
+                if let Some(envelope) = envelope
+                    && envelope.message_type() == MessageType::ClientResume
+                {
                     resumes.fetch_add(1, Ordering::SeqCst);
+                    let refusal = [
+                        FoundationProtocolError::ReconnectCapabilityRequired,
+                        FoundationProtocolError::RecoveryCapabilityRequired,
+                        FoundationProtocolError::ReconnectProofInvalid,
+                        FoundationProtocolError::ReconnectPreparedExpired,
+                    ]
+                    .into_iter()
+                    .find(|refusal| refusal.code() == code);
+                    if let Some(refusal) = refusal {
+                        if refusal == FoundationProtocolError::ReconnectPreparedExpired {
+                            if confirm_reconnect(&mut stream, &envelope).await.is_err() {
+                                continue;
+                            }
+                            commits.fetch_add(1, Ordering::SeqCst);
+                        }
+                        if let Ok(frame) = encode_protocol_error(refusal, 0) {
+                            let _ = oteryn_session::write_frame(&mut stream, &frame).await;
+                        }
+                        let _ = stream.shutdown().await;
+                        continue;
+                    }
                 } else if !admitted_frames.is_empty() {
                     for frame in &admitted_frames {
                         let _ = oteryn_session::write_frame(&mut stream, frame).await;
@@ -179,6 +203,7 @@ impl Stack {
             login_refusal,
             admissions,
             resume_requests,
+            resume_commits,
             root_path,
             _fixture: fixture,
             game_port,
@@ -252,6 +277,30 @@ impl Stack {
     pub(crate) fn finish(self) {
         self.servers.shutdown(Duration::from_millis(100));
     }
+}
+
+/// The 1120 fixture closes the candidate after receiving its COMMIT echo.
+async fn confirm_reconnect(
+    stream: &mut impl oteryn_session::SessionStream,
+    envelope: &oteryn_protocol_oteryn::WireEnvelopeView<'_>,
+) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    use oteryn_protocol_oteryn::recovery::{ServerResumePrepared, encode_resume_prepared};
+    let resume = envelope.client_resume()?;
+    let successor = b"inactive-successor";
+    let prepared = encode_resume_prepared(&ServerResumePrepared {
+        game_session_id: resume.game_session_id,
+        reconnect_attempt_ref: 1,
+        candidate_generation: 2,
+        reconnect_material: successor,
+    })?;
+    oteryn_session::write_frame(stream, &prepared).await?;
+    let commit = oteryn_session::read_frame(stream).await?;
+    let commit_envelope = decode_wire_envelope(&commit)?;
+    let commit = commit_envelope.client_resume()?;
+    if commit.reconnect_material != successor || commit.game_session_id != resume.game_session_id {
+        return Err("unexpected reconnect commit".into());
+    }
+    Ok(())
 }
 
 /// The browser: signs in at once and follows the redirect with the exact `state`.
