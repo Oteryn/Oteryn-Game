@@ -615,6 +615,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .await?
                 .map_err(|refusal| {
                     AdmissionRefusal::Classified(match refusal {
+                        FastReconnectRefusalV1::ProofExpired => Error::ReconnectProofInvalid,
                         FastReconnectRefusalV1::ProofNoLongerCurrent => {
                             Error::ReconnectPreparedStale
                         }

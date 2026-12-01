@@ -47,6 +47,8 @@ enum Case {
     Reconnect,
     Replay,
     Expiry,
+    ExpiryDuringRefresh,
+    ProofLookupUnavailable,
     OtherWorld,
     OtherChannel,
     RecoveryDenied,
@@ -104,6 +106,16 @@ fn fast_reconnect_refuses_predecessor_replay_without_changing_fence_postgres() -
 #[test]
 fn fast_reconnect_refuses_expired_proof_without_changing_fence_postgres() -> TestResult {
     scenario(Case::Expiry)
+}
+
+#[test]
+fn fast_reconnect_reports_proof_expired_during_evidence_refresh_postgres() -> TestResult {
+    scenario(Case::ExpiryDuringRefresh)
+}
+
+#[test]
+fn fast_reconnect_reports_unavailable_proof_lookup_on_wire_postgres() -> TestResult {
+    scenario(Case::ProofLookupUnavailable)
 }
 
 #[test]
@@ -234,7 +246,12 @@ fn scenario(case: Case) -> TestResult {
             Harness::create_with_admission_seed(admin, "spine_reconnect_issue", case != Case::Death, false)
                 .await?;
         let result: TestResult = async {
-            let evidence = RecoverySource::start(&harness).await?;
+            let refresh_pause = (case == Case::ExpiryDuringRefresh).then(|| {
+                std::sync::Arc::new((tokio::sync::Notify::new(), tokio::sync::Notify::new()))
+            });
+            let evidence = RecoverySource::start_with_recovery_account_pause(
+                &harness, None, refresh_pause.clone(),
+            ).await?;
             let now = crate::gameplay_transport::unix_seconds().ok_or("admission clock")?;
             let mut runtime = super::fresh_fixture::fresh::Source::new(now)?;
             runtime.rows.retain(|row| matches!(row.key, AdmissionAuthorityGuardKeyV1::Runtime(_)));
@@ -398,26 +415,52 @@ fn scenario(case: Case) -> TestResult {
                     assert_eq!(assert_stored_hash(&harness, admitted, material).await?, expiry);
                     refused(&harness, &owner, admitted, material, 92).await?;
                 }
-                Case::Expiry => {
+                Case::Expiry | Case::ExpiryDuringRefresh => {
                     use crate::gameplay_transport::game_reconnect_key::{ProofSession, VALIDITY_SECONDS};
                     let (current, database_now) = super::FreshAdmissionStore::from_root(harness.root.clone())
                         .current_session_at(admitted.game_session_id).await?;
                     let key = owner.states.game_reconnect_key.as_ref().ok_or("reconnect signer")?;
-                    let expired = key.issue(ProofSession {
+                    let expires_at = if refresh_pause.is_some() { database_now + 2 } else { database_now };
+                    let issued = key.issue(ProofSession {
                         session: admitted.game_session_id,
                         character: current.commit().character_id(),
                         world: current.commit().world_id(),
                         generation: current.current_connection_generation(),
-                    }, database_now - VALIDITY_SECONDS).ok_or("expired proof fixture")?;
-                    let digest: [u8; 32] = Sha256::digest(&expired.bytes).into();
+                    }, expires_at - VALIDITY_SECONDS).ok_or("expiry proof fixture")?;
+                    let digest: [u8; 32] = Sha256::digest(&issued.bytes).into();
                     sqlx::query("UPDATE game_durability_reconnect_sessions SET reconnect_proof_hash=$2, reconnect_proof_expires_at=$3 WHERE game_session_id=encode($1,'hex')::uuid")
                         .bind(admitted.game_session_id.as_bytes().as_slice())
                         .bind(digest.as_slice())
-                        .bind(expired.expires_at)
+                        .bind(issued.expires_at)
                         .execute(&harness.pool).await?;
-                    expect_refusal_code(&owner, admitted, &expired.bytes, 92, 1119).await?;
+                    let resume = expect_refusal_code(&owner, admitted, &issued.bytes, 92, 1119);
+                    if let Some(pause) = refresh_pause {
+                        let refresh = async {
+                            tokio::time::timeout(Duration::from_secs(3), pause.0.notified()).await?;
+                            let observed: f64 = sqlx::query_scalar(
+                                "SELECT extract(epoch FROM clock_timestamp())::double precision",
+                            ).fetch_one(&harness.pool).await?;
+                            let remaining = expires_at as f64 - observed;
+                            assert!(remaining > 0.0, "proof must still be valid when refresh is waiting");
+                            sqlx::query("SELECT pg_sleep(GREATEST(0, $1 - extract(epoch FROM clock_timestamp())::double precision))")
+                                .bind(expires_at as f64).execute(&harness.pool).await?;
+                            pause.1.notify_one();
+                            Ok::<(), Box<dyn std::error::Error>>(())
+                        };
+                        tokio::try_join!(resume, refresh)?;
+                    } else {
+                        resume.await?;
+                    }
                     assert_eq!(super::FreshAdmissionStore::from_root(harness.root.clone())
                         .current_session(admitted.game_session_id).await?, current);
+                }
+                Case::ProofLookupUnavailable => {
+                    sqlx::query("ALTER TABLE game_durability_reconnect_sessions RENAME COLUMN reconnect_proof_hash TO unavailable_reconnect_proof_hash")
+                        .execute(&harness.pool).await?;
+                    let refusal = expect_refusal_code(&owner, admitted, material, 92, 1124).await;
+                    sqlx::query("ALTER TABLE game_durability_reconnect_sessions RENAME COLUMN unavailable_reconnect_proof_hash TO reconnect_proof_hash")
+                        .execute(&harness.pool).await?;
+                    refusal?;
                 }
                 Case::KeyRotated | Case::KeyRotatedWhileDeciding | Case::PreparedShutdown | Case::PreparedExpiry | Case::Competing | Case::PreparedStale => {
                     prepared_case(&harness, &owner, admitted, material, &signing_file, case).await?;
@@ -441,8 +484,12 @@ fn scenario(case: Case) -> TestResult {
                     expect_refusal_code(&owner, admitted, platform.as_bytes(), 93, 1118).await?;
                 }
                 Case::RecoveryDenied => {
+                    let store = super::FreshAdmissionStore::from_root(harness.root.clone());
+                    let before = store.current_session(admitted.game_session_id).await?;
+                    assert_eq!(before.session_state(), GameSessionState::Reconnectable);
                     evidence.deny_recovery.store(true, std::sync::atomic::Ordering::SeqCst);
                     expect_refusal_code(&owner, admitted, material, 92, 1122).await?;
+                    assert_eq!(store.current_session(admitted.game_session_id).await?, before);
                     evidence.deny_recovery.store(false, std::sync::atomic::Ordering::SeqCst);
                     reconnect(&owner, admitted, material, 93).await?;
                 }

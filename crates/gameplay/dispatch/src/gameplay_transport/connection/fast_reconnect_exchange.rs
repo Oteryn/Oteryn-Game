@@ -162,10 +162,10 @@ impl Progress {
     pub(super) fn timed_out(&self) -> AdmissionRefusal {
         match self {
             Self::Prepared => prepared_expired(),
-            Self::Confirmed => AdmissionRefusal::Classified(
+            Self::Waiting | Self::Confirmed => AdmissionRefusal::Classified(
                 FoundationProtocolError::ReconnectReconciliationUnavailable,
             ),
-            Self::Waiting | Self::WritingPrepared => AdmissionRefusal::Unavailable,
+            Self::WritingPrepared => AdmissionRefusal::Unavailable,
         }
     }
 }

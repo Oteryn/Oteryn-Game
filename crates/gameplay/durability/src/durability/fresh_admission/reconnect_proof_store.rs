@@ -168,6 +168,7 @@ pub struct FastReconnectAuthorityV1 {
 }
 
 pub enum FastReconnectRefusalV1 {
+    ProofExpired,
     ProofNoLongerCurrent,
     SecurityDenied,
     SecurityUnavailable,
@@ -258,7 +259,7 @@ async fn observe_locked(
     now: i64,
 ) -> Result<std::result::Result<FastReconnectAuthorityV1, FastReconnectRefusalV1>> {
     if proof.expires_at <= now {
-        return Ok(Err(FastReconnectRefusalV1::ProofNoLongerCurrent));
+        return Ok(Err(FastReconnectRefusalV1::ProofExpired));
     }
     let generation: Option<String> = sqlx::query_scalar(
         "SELECT admission_security_generation::text FROM game_durability_reconnect_sessions s

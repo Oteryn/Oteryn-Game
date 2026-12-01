@@ -139,6 +139,14 @@ impl RecoverySource {
         Self::start_at(h, None).await
     }
     pub(super) async fn start_at(h: &Harness, fixed_now: Option<u64>) -> TestResult<Self> {
+        Self::start_with_recovery_account_pause(h, fixed_now, None).await
+    }
+
+    pub(super) async fn start_with_recovery_account_pause(
+        h: &Harness,
+        fixed_now: Option<u64>,
+        pause: Option<std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>>,
+    ) -> TestResult<Self> {
         use crate::durability::native_admission_source::{
             DescriptorRegistration, FreshStoreProvenance,
         };
@@ -184,6 +192,7 @@ impl RecoverySource {
         let deny_recovery = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
         let peer_denial = deny_recovery.clone();
         let task = tokio::spawn(async move {
+            let mut pause = pause;
             let mut revision = 1_u64;
             loop {
                 let Ok((socket, _)) = listener.accept().await else {
@@ -218,6 +227,12 @@ impl RecoverySource {
                 let Ok(input) = serde_json::from_slice::<serde_json::Value>(&body) else {
                     return;
                 };
+                if input["operation"].as_str() == Some("ReadRecoveryAccountSecurityV2")
+                    && let Some(pause) = pause.take()
+                {
+                    pause.0.notify_one();
+                    pause.1.notified().await;
+                }
                 let fixed = peer_clock.load(std::sync::atomic::Ordering::SeqCst);
                 let now = if fixed != 0 {
                     fixed

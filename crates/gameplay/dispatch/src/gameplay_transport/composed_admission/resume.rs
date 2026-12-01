@@ -58,9 +58,22 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             },
                         )
                         .await
-                        .map_err(|_| AdmissionRefusal::Unavailable)
+                        .map_err(|error| match error {
+                            crate::durability::DurabilityError::RootUnavailable
+                            | crate::durability::DurabilityError::RootPassDeadlineExceeded => {
+                                AdmissionRefusal::Unavailable
+                            }
+                            _ => AdmissionRefusal::Classified(
+                                FoundationProtocolError::ReconnectReconciliationUnavailable,
+                            ),
+                        })
                 })
-                .await?
+                .await
+                .map_err(|_| {
+                    AdmissionRefusal::Classified(
+                        FoundationProtocolError::ReconnectReconciliationUnavailable,
+                    )
+                })?
                 .ok_or_else(invalid_game_proof)?;
             if stored.2 < proof.expires_at - VALIDITY_SECONDS {
                 return Err(invalid_game_proof());
