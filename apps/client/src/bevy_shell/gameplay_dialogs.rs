@@ -8,7 +8,7 @@ use bevy::{
     prelude::*,
     ui_widgets::Activate,
 };
-use oteryn_client_ui::world_interaction::menu::Menu;
+use oteryn_client_ui::world_interaction::menu::{Menu, Target};
 use oteryn_client_ui_bevy as source;
 use oteryn_renderer::TileCoord;
 
@@ -46,6 +46,7 @@ enum Content {
         player: Option<String>,
         /// The clicked opponent and the attack state displayed when the menu opened.
         attack: Option<Box<AttackChoice>>,
+        follow: Option<Box<oteryn_session::EntityRef>>,
     },
 }
 #[derive(Clone, Copy, Component)]
@@ -68,6 +69,7 @@ enum Choice {
     Rotate,
     Wrap,
     Attack,
+    Follow,
     Message,
     Vip,
     Ignore,
@@ -166,11 +168,13 @@ impl HostOwner {
             .play
             .as_ref()
             .and_then(|play| play.view.party_context_target(tile)?.1);
-        let attack = self.play.as_ref().and_then(|play| {
-            use oteryn_client_ui::world_interaction::menu::Target;
+        let creature = self.play.as_ref().and_then(|play| {
             let Target::Creature(target) = play.view.world_context_target(tile)? else {
                 return None;
             };
+            Some((play, target))
+        });
+        let attack = creature.and_then(|(play, target)| {
             let (position, attacking) = play.view.row_attack_target(target, &play.link)?;
             Some(Box::new(AttackChoice {
                 position,
@@ -179,8 +183,12 @@ impl HostOwner {
                 from_row,
             }))
         });
+        let follow = creature
+            .filter(|(play, target)| play.view.can_follow_context(&play.link, *target))
+            .map(|(_, target)| Box::new(target));
         if self.phase == Phase::Playing
             && (attack.is_some()
+                || follow.is_some()
                 || menu.is_some()
                 || npc.is_some()
                 || party.is_some()
@@ -201,12 +209,12 @@ impl HostOwner {
                     npc,
                     player,
                     attack,
+                    follow,
                 },
             );
         }
     }
     pub(super) fn request_creature_context(&mut self, target: oteryn_session::EntityRef) {
-        use oteryn_client_ui::world_interaction::menu::Target;
         if self.phase != Phase::Playing {
             return;
         }
@@ -239,7 +247,11 @@ impl HostOwner {
                     })
                 });
         let menu = play.view.creature_context(target, &play.link).map(Box::new);
-        if menu.is_some() || attack.is_some() {
+        let follow = play
+            .view
+            .can_follow_context(&play.link, target)
+            .then(|| Box::new(target));
+        if menu.is_some() || attack.is_some() || follow.is_some() {
             self.dialogs.open(
                 self.generation(),
                 Content::Context {
@@ -252,6 +264,7 @@ impl HostOwner {
                     npc: None,
                     player: None,
                     attack,
+                    follow,
                 },
             );
         }
@@ -259,7 +272,6 @@ impl HostOwner {
     /// Tibia Global offers Rotate and Wrap/Unwrap on a clicked item; the session's house
     /// furniture lists (capabilities 445 and 207) then name the eligible furniture.
     fn furniture(&self, menu: Option<&Menu>) -> (bool, bool) {
-        use oteryn_client_ui::world_interaction::menu::Target;
         let Some(play) = self.play.as_ref().filter(|_| {
             menu.is_some_and(|menu| matches!(menu.target, Target::Item(_) | Target::Object(_)))
         }) else {
@@ -344,7 +356,6 @@ impl HostOwner {
                 },
                 Choice::Attack,
             ) => self.play.as_ref().is_some_and(|play| {
-                use oteryn_client_ui::world_interaction::menu::Target;
                 let AttackChoice {
                     position,
                     target,
@@ -365,6 +376,20 @@ impl HostOwner {
                 play.link
                     .request_positioned_combat(target, attacking, Some(position))
             }),
+            (
+                Content::Context {
+                    follow: Some(target),
+                    ..
+                },
+                Choice::Follow,
+            ) => {
+                if self.modal_active() {
+                    return false;
+                }
+                self.play
+                    .as_mut()
+                    .is_some_and(|play| play.view.follow_context(&play.link, *target))
+            }
             (
                 Content::Context {
                     player: Some(name), ..
