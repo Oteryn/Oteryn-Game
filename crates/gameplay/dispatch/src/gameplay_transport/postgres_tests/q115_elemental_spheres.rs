@@ -98,8 +98,7 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
     let native = generation.native_gameplay().ok_or("native")?;
     let content = oteryn_gameplay_quests::quest::loader::load_embedded_quest_state("content-1")
         .map_err(debug)?;
-    let callbacks =
-        oteryn_gameplay_quests::quest::world_callbacks::load_for(content.catalogue())?;
+    let callbacks = oteryn_gameplay_quests::quest::world_callbacks::load_for(content.catalogue())?;
     let machine = callbacks
         .iter()
         .find(|c| c.quest == elemental_spheres::QUEST && c.key.ends_with("/entry-1"))
@@ -107,8 +106,7 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
     let paid = callbacks
         .iter()
         .find(|c| {
-            c.selector == machine.selector
-                && c.effects.base_vocation.as_deref() == Some("druid")
+            c.selector == machine.selector && c.effects.base_vocation.as_deref() == Some("druid")
         })
         .ok_or("paid machine route")?;
     if matches!(case, Case::BlockedTransport) {
@@ -116,6 +114,7 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
     }
     let latch = callbacks
         .iter()
+        .filter(|callback| callback.quest == elemental_spheres::QUEST)
         .find_map(|c| c.effects.shared_latch.as_ref())
         .ok_or("latch")?;
     let machine_pos = machine.selector.position.ok_or("machine position")?;
@@ -127,10 +126,35 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
             ..machine_pos
         }
     });
-    let mut lo = tile(latch.room_min);
-    let mut hi = tile(latch.room_max);
-    hi.floor = machine_pos.floor;
-    lo.y = lo.y.min(machine_pos.y);
+    let (lo, hi) = if latch_case {
+        (
+            tile(latch.room_min),
+            TilePos {
+                floor: latch.exit.floor,
+                ..tile(latch.room_max)
+            },
+        )
+    } else {
+        let pair = tile(
+            machine
+                .effects
+                .paired_transform
+                .ok_or("companion")?
+                .position,
+        );
+        (
+            TilePos {
+                x: machine_pos.x.min(pair.x),
+                y: machine_pos.y.min(pair.y),
+                ..start
+            },
+            TilePos {
+                x: machine_pos.x.max(pair.x),
+                y: start.y.max(pair.y),
+                ..start
+            },
+        )
+    };
     let world = super::source_world_crop::compiled_region(lo, hi, start, native)?;
     let cells = world
         .movement_cells(activated.qualified_room().movement_cells())
@@ -176,6 +200,7 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
     owner.movement_cells = (&cells).into();
     owner.quest_catalogue = Some(std::sync::Arc::new(content.catalogue().clone()));
     let mut admitted = deps.admitted;
+    admitted.runtime_actor = Some(deps.actor);
     admitted.first_entry = FirstEntryOutcome::Positioned;
     owner.admit_progression_session(&mut admitted).await;
     owner

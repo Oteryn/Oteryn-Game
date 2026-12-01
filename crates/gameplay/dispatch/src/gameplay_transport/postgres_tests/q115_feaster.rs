@@ -185,7 +185,11 @@ fn room_scenario(name: &'static str) -> TestResult {
             owner.admit_progression_session(&mut admitted).await;
             {
                 let runtime = owner.runtime.lock().await;
-                let mut states = owner.states.spell_states.try_lock().map_err(|_| "fixture spell state is busy")?;
+                let mut states = owner
+                    .states
+                    .spell_states
+                    .try_lock()
+                    .map_err(|_| "fixture spell state is busy")?;
                 assert!(
                     states
                         .initialize(
@@ -196,7 +200,7 @@ fn room_scenario(name: &'static str) -> TestResult {
                                 level: encounter.minimum_level,
                                 ..crate::gameplay_transport::actor_spell::tests::FACTS
                             },
-                            (3, 7_000_000),
+                            (0, 0),
                             owner.owner_now(),
                         )
                         .is_some()
@@ -235,7 +239,11 @@ fn room_scenario(name: &'static str) -> TestResult {
                 assert!(live_actor(&*owner.runtime.lock().await, trigger).is_err());
                 {
                     let mut runtime = owner.runtime.lock().await;
-                    let states = owner.states.spell_states.try_lock().map_err(|_| "fixture spell state is busy")?;
+                    let states = owner
+                        .states
+                        .spell_states
+                        .try_lock()
+                        .map_err(|_| "fixture spell state is busy")?;
                     let due = owner.owner_now().get() + u64::from(delay) * 1000;
                     crate::gameplay_transport::encounter_phases::tick(&mut runtime, &states, due);
                 }
@@ -335,7 +343,11 @@ async fn kill(
 ) -> TestResult {
     let queue = owner.states.attack.lock().await.kills().clone();
     let mut runtime = owner.runtime.lock().await;
-    let states = owner.states.spell_states.try_lock().map_err(|_| "fixture spell state is busy")?;
+    let states = owner
+        .states
+        .spell_states
+        .try_lock()
+        .map_err(|_| "fixture spell state is busy")?;
     let actor = admitted.runtime_actor.ok_or("actor")?;
     let lease = runtime
         .bound_attacker_lease(actor, admitted.game_session_id)
