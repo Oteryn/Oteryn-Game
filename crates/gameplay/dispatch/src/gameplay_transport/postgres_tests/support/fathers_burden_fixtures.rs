@@ -1,3 +1,4 @@
+use crate::gameplay_transport::connection::{FreshAdmissionAuthority, UseCommand};
 use super::fixture::{Harness, id};
 
 use super::{AdmittedSession, ComposedFreshAdmission, TestResult};
@@ -29,6 +30,10 @@ pub(super) async fn exercise(
     tereban: EntityRef,
 ) -> TestResult {
     super::questpc7_native_deaths_fixtures::prepare_native_hunter(owner, admitted).await?;
+    let character = admitted.item_fence.ok_or("corpse reward item fence")?.character_id;
+    if owner.root.read_character_backpack(owner.character, character).await?.is_none() {
+        super::item_look_fixtures::seed_main_backpack(h, &[]).await?;
+    }
     let mut initial_xp = experience(h).await?;
     for (index, (keyword, track, source)) in MATERIALS.into_iter().enumerate() {
         let command = 2700 + u64::try_from(index)? * 10;
@@ -182,15 +187,55 @@ async fn claim_material(
     };
     super::questpc7_goblin_fixtures::stalker_death(owner, admitted, creature, corpse_cell, command)
         .await?;
-    let corpse: Vec<u8> = sqlx::query_scalar(
-        "SELECT uuid_send(i.item_instance_id) FROM game_item_instances i
+    let corpse: sqlx::types::Uuid = sqlx::query_scalar(
+        "SELECT i.item_instance_id FROM game_item_instances i
          JOIN game_item_ground_locations g USING (item_instance_id,world_id)
          WHERE i.definition_production_key=$1 AND i.lifecycle=1 AND octet_length(g.corpse_ref)>0",
     )
     .bind(body)
     .fetch_one(&h.pool)
     .await?;
-    let corpse = ItemKey::Instance(corpse.try_into().map_err(|_| "corpse UUID")?);
+    let corpse = ItemKey::Instance(*corpse.as_bytes());
+    if creature == "oteryn:creature.heoni" {
+    let recover = true;
+    let original = if recover {
+        admitted.continuity.next_command_id
+    } else {
+        command + 1
+    };
+    let mut delivery = if recover {
+        Some(hold_corpse_use(owner, admitted)?)
+    } else {
+        None
+    };
+    for (offset, expected) in [
+        (1, UseDisposition::Committed),
+        (1, UseDisposition::Committed),
+        (2, UseDisposition::NothingToUse),
+    ] {
+        let item_fence = owner.current_quest_fence(admitted.game_session_id)
+            .await.map_err(|()| "corpse use fence")?.map(|fence| fence.item_fence());
+        let outcome = FreshAdmissionAuthority::use_quest_corpse(
+            owner,
+            actor,
+            UseCommand {
+                game_session_id: admitted.game_session_id,
+                item_fence,
+                command_id: if offset == 1 { original } else { command + offset },
+            },
+            corpse,
+        )
+        .await
+        .map_err(|()| "corpse reward USE")?
+        .ok_or("corpse reward owner")?;
+        assert_eq!(outcome.disposition, expected);
+        if let Some(delivery) = delivery.take() {
+            delivery.recover(owner, admitted).await?;
+        }
+        assert_eq!(carried(h, material).await?, 1);
+    }
+        return Ok(());
+    }
     let mut view =
         crate::gameplay_transport::item_view::SessionItemView::resume(Default::default())
             .with_map_view();
@@ -217,6 +262,50 @@ async fn claim_material(
         assert_eq!(carried(h, material).await?, 1);
     }
     Ok(())
+}
+
+pub(super) struct CorpseUseDelivery {
+    stream: crate::gameplay_transport::session_ingress::SessionCommandStream,
+    reference: crate::foundation::CommandRef,
+}
+
+pub(super) fn hold_corpse_use(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &AdmittedSession,
+) -> TestResult<CorpseUseDelivery> {
+    use crate::foundation::{CommandId, CommandRef};
+    use crate::gameplay_transport::session_ingress::{CommandAction, SessionCommandStream};
+    use oteryn_protocol_oteryn::world_object::{UseIntent, UseTarget, encode_item_use_intent};
+    let original = admitted.continuity.next_command_id;
+    let ingress = &owner.states.command_ingress;
+    let mut stream = SessionCommandStream::open(Some(ingress), admitted)
+        .ok_or("corpse USE stream")?;
+    assert!(matches!(stream.begin(
+        original, admitted.continuity.connection_generation,
+        admitted.continuity.server_sequence, false,
+    ), Ok(CommandAction::Execute)));
+    let reference = CommandRef::new(admitted.game_session_id,
+        CommandId::new(original).map_err(super::fixture::debug)?);
+    let wire = encode_item_use_intent(&UseIntent {
+        target: UseTarget::Item(std::num::NonZeroU64::MIN),
+        use_with: None, use_with_map_item: None, use_with_position: None,
+    }).map_err(super::fixture::debug)?;
+    ingress.remember_use_wire(reference, &wire).ok_or("original corpse USE")?;
+    Ok(CorpseUseDelivery { stream, reference })
+}
+
+impl CorpseUseDelivery {
+    pub(super) async fn recover(
+        self,
+        owner: &ComposedFreshAdmission<'_, '_, '_>,
+        admitted: &AdmittedSession,
+    ) -> TestResult {
+        drop(self.stream);
+        assert!(owner.states.command_ingress.pending_reconciliation(self.reference));
+        owner.recover_pending_use_receipt(admitted).await.ok_or("recover corpse USE")?;
+        assert!(owner.states.command_ingress.original_terminalized(self.reference));
+        Ok(())
+    }
 }
 
 async fn carried(h: &Harness, item: u32) -> TestResult<i64> {

@@ -269,6 +269,19 @@ async fn exercise_basin(
     } else {
         None
     };
+    if other_player {
+        sqlx::raw_sql(
+            "CREATE FUNCTION q115_pause_basin_receipt() RETURNS trigger LANGUAGE plpgsql AS $$
+             BEGIN
+               PERFORM pg_advisory_xact_lock(2147483600,115);
+               RETURN NEW;
+             END $$;
+             CREATE TRIGGER q115_pause_basin_receipt BEFORE INSERT ON game_quest_ground_add_receipts
+             FOR EACH ROW EXECUTE FUNCTION q115_pause_basin_receipt();",
+        )
+        .execute(&h.pool)
+        .await?;
+    }
     if trade_fenced {
         let result = owner.move_loop_item(deps.actor, UseCommand {
             command_id: 3,
@@ -335,13 +348,34 @@ async fn exercise_basin(
                 .quest_callbacks
                 .interrupt_after_commit
                 .store(true, std::sync::atomic::Ordering::Release);
-            assert_eq!(
-                owner.move_loop_item(deps.actor, command, request).await,
-                LoopMoveResult::Unknown
-            );
+            let mut blocker = h.pool.begin().await?;
+            sqlx::query("SELECT pg_advisory_xact_lock(2147483600,115)")
+                .execute(&mut *blocker)
+                .await?;
+            let mut attempt = Box::pin(owner.move_loop_item(deps.actor, command, request));
+            let waiting = async {
+                loop {
+                    let blocked: bool = sqlx::query_scalar(
+                        "SELECT EXISTS (SELECT 1 FROM pg_locks WHERE locktype='advisory'
+                         AND classid=2147483600 AND objid=115 AND NOT granted)",
+                    )
+                    .fetch_one(&h.pool)
+                    .await?;
+                    if blocked {
+                        return Ok::<_, sqlx::Error>(());
+                    }
+                    tokio::task::yield_now().await;
+                }
+            };
+            tokio::select! {
+                outcome = &mut attempt => return Err(format!("basin finished before SQL barrier: {outcome:?}").into()),
+                blocked = tokio::time::timeout(std::time::Duration::from_secs(10), waiting) => blocked??,
+            }
+            blocker.commit().await?;
+            assert_eq!(attempt.await, LoopMoveResult::Unknown);
             let observer = peer.ok_or("basin recipient")?;
             {
-                let mut runtime = owner.runtime.lock().await;
+                let runtime = owner.runtime.lock().await;
                 assert_eq!(
                     runtime
                         .read_actor_position(observer)
@@ -349,9 +383,6 @@ async fn exercise_basin(
                         .position(),
                     local(rule.recipient)
                 );
-                if disconnect {
-                    runtime.remove_test_actor(observer).map_err(debug)?;
-                }
             }
             let recipient_session =
                 crate::foundation::GameSessionId::decode(&id(110)).map_err(debug)?;
@@ -374,6 +405,9 @@ async fn exercise_basin(
                 ),
                 (to.x, to.y, to.floor)
             );
+            if disconnect {
+                owner.runtime.lock().await.remove_test_actor(observer).map_err(debug)?;
+            }
             for _ in 0..2 {
                 assert_eq!(
                     crate::gameplay_transport::loop_move::committed_loop_move(owner, command).await,
@@ -425,6 +459,18 @@ async fn exercise_basin(
         .await?;
         assert_eq!(value, other_player.then_some(progress.value));
     }
+    let durable_arrival: Option<(i32, i32, i16)> = sqlx::query_as(
+        "SELECT tile_x,tile_y,tile_floor FROM game_character_last_positions
+         WHERE character_id=encode($1,'hex')::uuid",
+    )
+    .bind(id(101).as_slice())
+    .fetch_optional(&h.pool)
+    .await?;
+    let arrival = local(rule.destination);
+    assert_eq!(
+        durable_arrival,
+        other_player.then_some((arrival.x, arrival.y, arrival.floor))
+    );
     let runtime = owner.runtime.lock().await;
     assert_eq!(
         runtime

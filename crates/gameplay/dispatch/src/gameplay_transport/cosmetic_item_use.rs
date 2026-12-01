@@ -851,38 +851,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         } else {
             None
         };
-        // Lane -> Character sequence -> runtime is retained through COMMIT.
-        // The proof's borrow prevents detaching a live target snapshot.
         let mut sequence = self.revision_sequencer.acquire(fence.character_id).await;
-        let mut creature_runtime =
-            if callback.creature_target.is_some() || callback.self_target.is_some() {
-                Some(self.runtime.lock().await)
-            } else {
-                None
-            };
-        let mut capture_guard = creature_runtime.as_mut().map(|runtime| {
-            capture_commit::CaptureCommitGuard::new(runtime, callback.capture_creature)
-        });
-        let creature = if let Some(guard) = capture_guard.as_ref() {
-            let runtime = guard.runtime();
-            use crate::durability::reward_claim_mint::quest_creature::QuestCreatureUseProof;
-            let proof = if callback.corpse_target.is_some() {
-                let Some(ItemKey::Instance(corpse)) = target else {
-                    return Ok(Some(outcome(UseDisposition::Rejected)));
-                };
-                QuestCreatureUseProof::read_current_corpse(
-                    runtime,
-                    actor,
-                    fence,
-                    command_ref,
-                    &callback,
-                    intent,
-                    corpse,
-                    &permit,
-                )
-            } else if let Some(operand) = corpse_operand {
+        use crate::durability::reward_claim_mint::quest_creature::QuestCreatureUseProof;
+        let corpse = if callback.corpse_target.is_some() || corpse_operand.is_some() {
+            let runtime = self.runtime.lock().await;
+            let proof = if let Some(operand) = corpse_operand {
                 QuestCreatureUseProof::read_corpse(
-                    runtime,
+                    &runtime,
                     actor,
                     fence,
                     command_ref,
@@ -892,13 +867,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     &permit,
                 )
             } else {
-                QuestCreatureUseProof::read_current(
-                    runtime,
+                let Some(ItemKey::Instance(corpse)) = target else {
+                    return Ok(Some(outcome(UseDisposition::Rejected)));
+                };
+                QuestCreatureUseProof::read_current_corpse(
+                    &runtime,
                     actor,
                     fence,
                     command_ref,
                     &callback,
                     intent,
+                    corpse,
+                    &permit,
                 )
             };
             let Some(proof) = proof else {
@@ -907,6 +887,31 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             Some(proof)
         } else {
             None
+        };
+        let mut creature_runtime = if corpse.is_none()
+            && (callback.creature_target.is_some() || callback.self_target.is_some())
+        {
+            Some(self.runtime.lock().await)
+        } else {
+            None
+        };
+        let mut capture_guard = creature_runtime.as_mut().map(|runtime| {
+            capture_commit::CaptureCommitGuard::new(runtime, callback.capture_creature)
+        });
+        let creature = if let Some(guard) = capture_guard.as_ref() {
+            let Some(proof) = QuestCreatureUseProof::read_current(
+                guard.runtime(),
+                actor,
+                fence,
+                command_ref,
+                &callback,
+                intent,
+            ) else {
+                return Ok(Some(outcome(UseDisposition::Rejected)));
+            };
+            Some(proof)
+        } else {
+            corpse
         };
         let native = self
             .active_generation
@@ -997,18 +1002,26 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         ) else {
             return Ok(None);
         };
-        let corpse = {
-            let runtime = self.runtime.lock().await;
-            match target {
-                ItemKey::Entity(identity) => runtime.bound_corpse(identity),
-                ItemKey::Instance(item) => runtime
-                    .visible_corpses()
-                    .into_iter()
-                    .find(|corpse| corpse.item.item_instance_id == item),
-                _ => None,
-            }
+        let item = match target {
+            ItemKey::Entity(identity) => self
+                .runtime
+                .lock()
+                .await
+                .bound_corpse(identity)
+                .map(|corpse| corpse.item.item_instance_id),
+            // Plain source corpses are projected as durable Ground items.
+            ItemKey::Instance(item) => Some(item),
+            _ => None,
         };
-        let Some(corpse) = corpse else {
+        let Some(item) = item else {
+            return Ok(None);
+        };
+        let Some(ground) = self
+            .root
+            .read_ground_action_source(self.character, item_fence, item)
+            .await
+            .map_err(|_| ())?
+        else {
             return Ok(None);
         };
         let callbacks = reward_callbacks::load_for(catalogue).map_err(|_| ())?;
@@ -1019,8 +1032,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     && callback.creature_target.as_deref().is_some_and(|race| {
                         native.reward_table().row(race).ok().is_some_and(|row| {
                             row.corpse_item.as_ref().is_some_and(|definition| {
-                                definition.production_key == corpse.item.production_key
-                                    && definition.revision_ref == corpse.item.revision_ref
+                                definition.production_key == ground.definition().production_key
+                                    && definition.revision_ref == ground.definition().revision_ref
                             })
                         })
                     })
@@ -1066,14 +1079,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
             callback
         };
-        let Some(ground) = self
-            .root
-            .read_ground_action_source(self.character, item_fence, corpse.item.item_instance_id)
-            .await
-            .map_err(|_| ())?
-        else {
-            return Ok(outcome(UseDisposition::StaleState));
-        };
         let Some(permit) = self.spell_lane_permit().await else {
             return Ok(outcome(UseDisposition::Rejected));
         };
@@ -1112,7 +1117,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         ) else {
             return Ok(outcome(UseDisposition::StaleState));
         };
+        let expected = runtime.read_actor_position(actor).map_err(|_| ())?;
+        drop(runtime);
         let weights = NativeItemWeights(native).with_wheel(self.premium_coordinator);
+        self.mark_use_receipt(
+            command,
+            Some(super::session_ingress::UseReceipt::QuestCorpse(
+                callback.key.as_str().into(),
+            )),
+        );
         let result = sequence
             .commit_quest_reward(
                 self.root,
@@ -1137,7 +1150,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             )
             .await
             .map_err(|_| ())?;
-        if matches!(result, QuestTransitionOutcome::Committed(_)) {
+        let runtime = self.runtime.lock().await;
+        if matches!(result, QuestTransitionOutcome::Committed(_))
+            && runtime.read_actor_position(actor) == Ok(expected)
+            && runtime
+                .bound_attacker_lease(actor, command.game_session_id)
+                .is_ok()
+        {
             for line in &callback.reply {
                 self.states.chat.publish_quest_speech(
                     &runtime,

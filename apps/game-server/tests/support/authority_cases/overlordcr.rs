@@ -81,6 +81,7 @@ async fn exercise(h: &fixture::Harness, element: &str) -> fixture::TestResult {
             lease_generation: fence.character_lease_generation,
             position: [100, 100, -7],
             dealt_damage: false,
+            protected_victory: None,
             top_damage_character: None,
             protected_victory: None,
         }),

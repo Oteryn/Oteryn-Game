@@ -4,20 +4,30 @@ use crate::durability::item_transfer::CurrentCharacterItemFence;
 use crate::durability::item_use::promotion_scroll::PromotionScrollReceiptKey;
 use crate::foundation::{CommandRef, GameSessionId};
 
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 pub(in crate::gameplay_transport) enum UseReceipt {
     Drome,
     Craft,
     Harvest,
     Terrain,
     Coin,
+    QuestCorpse(std::sync::Arc<str>),
+    CorpseReward([u8; 33]),
+    SourceBoss(std::sync::Arc<SourceBossUseReceipt>),
+    Vintage(std::sync::Arc<crate::durability::world_event::vintage::Handover>),
     PromotionScroll(PromotionScrollReceiptKey),
+}
+
+pub(in crate::gameplay_transport) struct SourceBossUseReceipt {
+    pub admission: crate::durability::boss_encounter::SourceBossReservation,
+    pub published: std::sync::atomic::AtomicBool,
 }
 
 pub(in crate::gameplay_transport) struct PendingUseReceipt {
     pub command: CommandRef,
     pub wire: Vec<u8>,
     pub receipt: Option<UseReceipt>,
+    unsettled: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -39,7 +49,10 @@ impl SessionCommands {
                             .pending_delivery
                             .is_some_and(|pending| pending.proven_native.is_none())
                         && state.pending_use.as_ref().is_some_and(|pending| {
-                            matches!(pending.receipt, Some(UseReceipt::PromotionScroll(_)))
+                            matches!(
+                                pending.receipt.as_ref(),
+                                Some(UseReceipt::PromotionScroll(_))
+                            )
                         })
                 })
             })
@@ -119,6 +132,7 @@ impl SessionCommands {
             command,
             wire: wire.to_vec(),
             receipt: None,
+            unsettled: false,
         });
         Some(())
     }
@@ -139,6 +153,34 @@ impl SessionCommands {
         }
     }
 
+    pub(in crate::gameplay_transport) fn mark_use_unsettled(&self, command: CommandRef) {
+        if let Ok(commands) = self.0.lock()
+            && let Some(entry) = commands.get(&command.game_session_id())
+            && let Ok(mut state) = entry.lock()
+            && state.active
+            && let Some(pending) = state.pending_use.as_mut()
+            && pending.command == command
+            && pending.receipt.is_some()
+        {
+            pending.unsettled = true;
+        }
+    }
+
+    pub(in crate::gameplay_transport) fn use_unsettled(&self, command: CommandRef) -> bool {
+        self.0.lock().is_ok_and(|commands| {
+            commands
+                .get(&command.game_session_id())
+                .is_some_and(|entry| {
+                    entry.lock().is_ok_and(|state| {
+                        state
+                            .pending_use
+                            .as_ref()
+                            .is_some_and(|pending| pending.command == command && pending.unsettled)
+                    })
+                })
+        })
+    }
+
     pub(in crate::gameplay_transport) fn pending_use_receipt(
         &self,
         session: GameSessionId,
@@ -151,7 +193,7 @@ impl SessionCommands {
         let Some(pending) = &state.pending_use else {
             return Some(None);
         };
-        let Some(receipt) = pending.receipt else {
+        let Some(receipt) = pending.receipt.clone() else {
             return Some(None);
         };
         let id = CommandId::new(state.pending_delivery?.command).ok()?;

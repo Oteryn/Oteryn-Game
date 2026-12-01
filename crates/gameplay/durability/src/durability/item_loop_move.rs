@@ -2527,6 +2527,7 @@ impl DurabilityRoot {
                                 uuid_send(d.recipient_session) AS recipient_session,
                                 d.recipient_movement_revision::text AS movement_revision,
                                 d.transition_key, d.destination, d.recipient_actor,
+                                d.recipient_lease_generation::text AS recipient_lease_generation, d.reset_epoch, d.frame_digest,
                                 substring(d.placement FROM 1 FOR 32) AS bundle
                            FROM game_item_loop_move_receipts m
                            LEFT JOIN game_quest_ground_add_receipts d ON d.move_transaction_id=m.transaction_id

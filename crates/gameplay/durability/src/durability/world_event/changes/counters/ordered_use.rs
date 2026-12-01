@@ -1,4 +1,4 @@
-//! Channel-local ordered Use within the existing World-event owner.
+//! World-wide ordered Use with Channel-bound command receipts.
 use super::*;
 use crate::durability::character_progression::{
     assert_item_only_fence,
@@ -44,29 +44,31 @@ impl Scope {
     }
 
     async fn lock(self, tx: &mut Transaction<'_, Postgres>) -> Result<State, DurabilityError> {
-        sqlx::query("INSERT INTO game_world_change_ordered_use(world_id,channel_id,change_key,reset_epoch,state)
-            VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,$3,$4::text::numeric,$5)
-            ON CONFLICT(world_id,channel_id,change_key) DO UPDATE
-            SET reset_epoch=EXCLUDED.reset_epoch,state=EXCLUDED.state
-            WHERE game_world_change_ordered_use.reset_epoch<EXCLUDED.reset_epoch")
-            .bind(self.world.as_bytes().as_slice()).bind(self.channel.as_bytes().as_slice())
-            .bind(self.event.key).bind(self.epoch.to_string()).bind(Json(State::default()))
-            .execute(&mut **tx).await?;
+        sqlx::query(
+            "INSERT INTO game_world_change_ordered_use(world_id,change_key,reset_epoch,state)
+            VALUES(encode($1,'hex')::uuid,$2,$3::text::numeric,$4)
+            ON CONFLICT DO NOTHING",
+        )
+        .bind(self.world.as_bytes().as_slice())
+        .bind(self.event.key)
+        .bind(self.epoch.to_string())
+        .bind(Json(State::default()))
+        .execute(&mut **tx)
+        .await?;
         let Json(state): Json<State> = sqlx::query_scalar("SELECT state FROM game_world_change_ordered_use
-            WHERE world_id=encode($1,'hex')::uuid AND channel_id=encode($2,'hex')::uuid
-            AND change_key=$3 AND reset_epoch=$4::text::numeric FOR UPDATE")
-            .bind(self.world.as_bytes().as_slice()).bind(self.channel.as_bytes().as_slice())
-            .bind(self.event.key).bind(self.epoch.to_string()).fetch_one(&mut **tx).await?;
+            WHERE world_id=encode($1,'hex')::uuid AND change_key=$2 AND reset_epoch=$3::text::numeric
+            FOR UPDATE")
+            .bind(self.world.as_bytes().as_slice()).bind(self.event.key)
+            .bind(self.epoch.to_string()).fetch_one(&mut **tx).await?;
         state.validate(self.event.rules).map_err(|_| DurabilityError::InvalidStoredState)?;
         Ok(state)
     }
 
     async fn write(self, tx: &mut Transaction<'_, Postgres>, state: State) -> Result<(), DurabilityError> {
-        sqlx::query("UPDATE game_world_change_ordered_use SET state=$5
-            WHERE world_id=encode($1,'hex')::uuid AND channel_id=encode($2,'hex')::uuid
-            AND change_key=$3 AND reset_epoch=$4::text::numeric")
-            .bind(self.world.as_bytes().as_slice()).bind(self.channel.as_bytes().as_slice())
-            .bind(self.event.key).bind(self.epoch.to_string()).bind(Json(state)).execute(&mut **tx).await?;
+        sqlx::query("UPDATE game_world_change_ordered_use SET state=$4
+            WHERE world_id=encode($1,'hex')::uuid AND change_key=$2 AND reset_epoch=$3::text::numeric")
+            .bind(self.world.as_bytes().as_slice()).bind(self.event.key)
+            .bind(self.epoch.to_string()).bind(Json(state)).execute(&mut **tx).await?;
         Ok(())
     }
 
@@ -174,9 +176,13 @@ pub(super) async fn projection(
     let scope = Scope::channel(scope, epoch, MUMMY).ok_or(DurabilityError::InvalidStoredState)?;
     let value: Option<Json<State>> = sqlx::query_scalar(
         "SELECT state FROM game_world_change_ordered_use WHERE world_id=encode($1,'hex')::uuid
-        AND channel_id=encode($2,'hex')::uuid AND change_key=$3 AND reset_epoch=$4::text::numeric FOR SHARE")
-        .bind(scope.world.as_bytes().as_slice()).bind(scope.channel.as_bytes().as_slice())
-        .bind(scope.event.key).bind(epoch.to_string()).fetch_optional(&mut **tx).await?;
+        AND change_key=$2 AND reset_epoch=$3::text::numeric FOR SHARE",
+    )
+    .bind(scope.world.as_bytes().as_slice())
+    .bind(scope.event.key)
+    .bind(epoch.to_string())
+    .fetch_optional(&mut **tx)
+    .await?;
     let state = value.map(|Json(state)| state).unwrap_or_default();
     state.validate(scope.event.rules).map_err(|_| DurabilityError::InvalidStoredState)?;
     Ok(state)

@@ -567,9 +567,6 @@ fn gathering_scenario(
         let rod = tool_key.as_str();
         let lake = matches!(target_id, 4610 | 12558..=12563);
         let deposit = tool == 4178;
-        if lake {
-            seed_day(&harness, deps.admitted.world_id, target_id).await?;
-        }
         for key in [
             rod,
             "oteryn:item.tibia.i3492",
@@ -709,6 +706,9 @@ fn gathering_scenario(
         sqlx::query("INSERT INTO game_character_equipment_state(character_id,revision) VALUES(encode($1,'hex')::uuid,1)").bind(id(41).as_slice()).execute(&harness.pool).await?;
         sqlx::query("INSERT INTO game_control_scope_grants VALUES(session_user,encode($1,'hex')::uuid,encode($2,'hex')::uuid,4)").bind(id(42).as_slice()).bind(id(43).as_slice()).execute(&harness.pool).await?;
         sqlx::query("SELECT game_content_record_activation(encode($1,'hex')::uuid,encode($2,'hex')::uuid,1,NULL,$3,$4,$5)").bind(id(42).as_slice()).bind(id(43).as_slice()).bind(pin.identity().server_artifact_digest().as_slice()).bind(pin.identity().client_artifact_digest().as_slice()).bind(pin.frame_binding().digest().as_slice()).execute(&harness.pool).await?;
+        if lake {
+            seed_day(&harness, deps.admitted.world_id, target_id, &boot_pins.map_revision).await?;
+        }
         let supplies = if item_target { (water, 1) } else { (bait_key, 3) };
         let mut entries = vec![(rod, 1), supplies];
         match setup {
@@ -1414,20 +1414,31 @@ fn twisted_waters_wire_spends_water_and_worm_and_records_shimmer_catch() -> Test
 }
 
 #[test]
+fn twisted_waters_wire_miss_spends_water_and_worm() -> TestResult {
+    let water = LakeState::Dirty.water();
+    run_gathering(3483, water, Some(water - 3), None, true)
+}
+
+#[test]
 fn twisted_waters_wire_spent_water_refuses_a_cast() -> TestResult {
     let spent = LakeState::Dirty.water() - 3;
     run_gathering(3483, spent, Some(spent), None, false)
 }
 
-async fn seed_day(h: &Harness, world: crate::foundation::WorldId, water: u16) -> TestResult {
+async fn seed_day(h: &Harness, world: crate::foundation::WorldId, water: u16, map_revision: &str) -> TestResult {
     let mut day = crate::durability::world_event::changes::roll(world, 0, 0)?;
+    day.world_counters = false;
     day.lake_state = if water == LakeState::Clean.water() {
         LakeState::Clean
     } else {
         LakeState::Dirty
     };
-    sqlx::query("INSERT INTO game_world_reset_epochs(world_id,reset_epoch,target_digest,map_revision,server_digest,client_digest,frame_digest,calendar,calendar_revision,activated_at,reset_month) VALUES(encode($1,'hex')::uuid,0,$2,'map-1',$2,$2,$2,'TIBIA_SERVER_SAVE_BERLIN_06',1,'2031-06-13T12:00:00Z','2031-06') ON CONFLICT DO NOTHING")
-        .bind(world.as_bytes().as_slice()).bind([1u8;32].as_slice()).execute(&h.pool).await?;
+    sqlx::query("INSERT INTO game_world_reset_epochs(world_id,reset_epoch,target_digest,map_revision,server_digest,client_digest,frame_digest,calendar,calendar_revision,activated_at,reset_month)
+        SELECT world_id,0,$2,$3,server_artifact_digest,client_artifact_digest,frame_binding_digest,
+               'TIBIA_SERVER_SAVE_BERLIN_06',1,'2031-06-13T12:00:00Z','2031-06'
+        FROM game_content_activations WHERE world_id=encode($1,'hex')::uuid AND activation_sequence=1
+        ON CONFLICT DO NOTHING")
+        .bind(world.as_bytes().as_slice()).bind([1u8;32].as_slice()).bind(map_revision).execute(&h.pool).await?;
     sqlx::query("INSERT INTO game_world_reset_active VALUES(encode($1,'hex')::uuid,0) ON CONFLICT DO NOTHING")
         .bind(world.as_bytes().as_slice()).execute(&h.pool).await?;
     sqlx::query("INSERT INTO game_world_change_days(world_id,reset_epoch,decision) VALUES(encode($1,'hex')::uuid,0,$2)")

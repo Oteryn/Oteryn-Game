@@ -14,6 +14,116 @@ pub(super) enum Order {
     Work(Action),
 }
 
+#[derive(Clone)]
+pub(super) struct Pending {
+    input: Handover,
+    intent: NpcTalkIntent,
+}
+
+async fn accepted(
+    admission: &super::super::ComposedFreshAdmission<'_, '_, '_>,
+    intent: &NpcTalkIntent,
+    action: Action,
+) -> NpcTalkOutcome {
+    let line = match action {
+        Action::Join => {
+            "You’re enrolled. Step one tile east of me for the cellar. Ask Gruffy for ‘status’."
+                .into()
+        }
+        Action::Claim => "Your contribution to the vintage has been recorded.".into(),
+        _ => admission
+            .root
+            .vintage_status(admission.world_id, admission.reset_epoch)
+            .await
+            .ok()
+            .flatten()
+            .map_or_else(|| "Vintage order accepted.".into(), status),
+    };
+    let mut outcome = NpcConversations::bank_reply(intent, line);
+    outcome.inventory_changed = action.consumes_item();
+    outcome
+}
+
+pub(super) async fn resume(
+    admission: &super::super::ComposedFreshAdmission<'_, '_, '_>,
+    command: crate::gameplay_transport::connection::UseCommand,
+) -> Option<NpcTalkOutcome> {
+    let pending = admission
+        .states
+        .npc_conversations
+        .sessions
+        .lock()
+        .ok()?
+        .get(&command.game_session_id)?
+        .vintage
+        .clone()?;
+    let reference = CommandRef::new(
+        command.game_session_id,
+        CommandId::new(command.command_id).ok()?,
+    );
+    if pending.input.command != reference {
+        return None;
+    }
+    let character = command.item_fence?.character_id;
+    let action = pending.input.action;
+    Some(
+        match admission
+            .root
+            .reconcile_vintage_handover(admission.character, character, pending.input)
+            .await
+        {
+            Ok(Some(_)) => accepted(admission, &pending.intent, action).await,
+            Ok(None) => NpcTalkOutcome::only(NpcIntentDisposition::Rejected),
+            Err(_) => {
+                let mut outcome = NpcTalkOutcome::only(NpcIntentDisposition::Rejected);
+                outcome.unknown = true;
+                outcome
+            }
+        },
+    )
+}
+
+impl super::super::ComposedFreshAdmission<'_, '_, '_> {
+    pub(in crate::gameplay_transport) async fn prepare_vintage_npc_resume(
+        &self,
+        admitted: &crate::gameplay_transport::connection::AdmittedSession,
+    ) -> bool {
+        let pending = match self.states.npc_conversations.sessions.lock() {
+            Ok(sessions) => sessions.get(&admitted.game_session_id)
+                .and_then(|state| state.vintage.as_ref())
+                .map(|pending| pending.input.command),
+            Err(_) => return false,
+        };
+        let Some(reference) = pending else {
+            return true;
+        };
+        let ingress = &self.states.command_ingress;
+        if ingress.reconcilable(reference) {
+            let Some(outcome) = resume(self, crate::gameplay_transport::connection::UseCommand {
+                game_session_id: admitted.game_session_id,
+                command_id: reference.command_id().get(),
+                item_fence: admitted.item_fence,
+            }).await else {
+                return false;
+            };
+            if outcome.unknown || ingress.complete_npc(reference, outcome.disposition).is_none() {
+                return false;
+            }
+        } else if reference.command_id().get() >= admitted.continuity.next_command_id
+            && !ingress.original_terminalized(reference)
+        {
+            return false;
+        }
+        if let Ok(mut sessions) = self.states.npc_conversations.sessions.lock()
+            && let Some(state) = sessions.get_mut(&admitted.game_session_id)
+            && state.vintage.as_ref().is_some_and(|pending| pending.input.command == reference)
+        {
+            state.vintage = None;
+        }
+        true
+    }
+}
+
 pub(super) fn prepare(
     admission: &super::super::ComposedFreshAdmission<'_, '_, '_>,
     actor: ExactActorRef,
@@ -168,6 +278,15 @@ pub(super) async fn apply(
             },
         }
     };
+    {
+        let Ok(mut sessions) = admission.states.npc_conversations.sessions.lock() else {
+            return rejected();
+        };
+        sessions.entry(command.game_session_id).or_default().vintage = Some(Pending {
+            input: input.clone(),
+            intent: intent.clone(),
+        });
+    }
     let result = slot
         .commit_vintage_handover(
             admission.root,
@@ -184,14 +303,7 @@ pub(super) async fn apply(
     match result {
         Ok(QuestTransitionOutcome::Committed(_) | QuestTransitionOutcome::AlreadyCommitted(_)) => {
             admission.refresh_quest_session(command.game_session_id, false).await;
-            let line = match action {
-                Action::Join => "You’re enrolled. Step one tile east of me for the cellar. Ask Gruffy for ‘status’.".into(),
-                Action::Claim => "Your contribution to the vintage has been recorded.".into(),
-                _ => world_status().await.ok().flatten().map_or_else(|| "Vintage order accepted.".into(), status),
-            };
-            let mut outcome = reply(line);
-            outcome.inventory_changed = action.consumes_item();
-            outcome
+            accepted(admission, &intent, action).await
         }
         Ok(QuestTransitionOutcome::Refused(_)) => reply(match action {
             Action::Join => "Accept a cellar assignment first and bring three bunches of winterberries during the Vintage.",

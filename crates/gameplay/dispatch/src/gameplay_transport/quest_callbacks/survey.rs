@@ -157,6 +157,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             intent: oteryn_protocol_oteryn::world_object::encode_item_use_intent(intent)
                 .map_err(|_| ())?,
         });
+        drop(runtime);
         let outcome = slot
             .commit_world_callback_with_items_selected(
                 self.root,
@@ -179,7 +180,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if tool.role == SurveyRole::Probe {
             self.states.loop_ground.invalidate();
         }
-        drop(runtime);
         drop(slot);
         drop(permit);
 

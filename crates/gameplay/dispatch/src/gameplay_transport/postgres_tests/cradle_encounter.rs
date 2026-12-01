@@ -13,7 +13,7 @@ fn cradle_cooldown_and_phase_progression_through_source_lever_postgres() -> Test
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
-    scenario(true)
+    scenario(true, false)
 }
 
 #[test]
@@ -21,10 +21,18 @@ fn cradle_underlevel_source_lever_refuses_without_cooldown_postgres() -> TestRes
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
-    scenario(false)
+    scenario(false, false)
 }
 
-fn scenario(qualified: bool) -> TestResult {
+#[test]
+fn cradle_successor_replaces_the_exact_unpublished_cooldown() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    scenario(true, true)
+}
+
+fn scenario(qualified: bool, interrupted: bool) -> TestResult {
     super::kill_reward_e2e_fixtures::scenario_thread::run("cradle", move || {
         run(async |admin| {
             reset();
@@ -165,6 +173,10 @@ fn scenario(qualified: bool) -> TestResult {
                     .ok_or("lever key")?;
                 let mut placement = world.base().digest().to_vec();
                 placement.extend_from_slice(&key.to_be_bytes());
+                if interrupted {
+                    owner.states.quest_callbacks.interrupt_source_boss_before_projection
+                        .store(true, std::sync::atomic::Ordering::Release);
+                }
                 let used = owner.use_object(
                     deps.actor,
                     UseCommand {
@@ -176,7 +188,7 @@ fn scenario(qualified: bool) -> TestResult {
                 ).await;
                 assert_eq!(
                     used.disposition,
-                    if qualified { UseDisposition::Committed } else { UseDisposition::Rejected }
+                    if qualified && !interrupted { UseDisposition::Committed } else { UseDisposition::Rejected }
                 );
                 assert_eq!(
                     super::source_boss_handoff_fixtures::active_cooldowns(
@@ -186,6 +198,15 @@ fn scenario(qualified: bool) -> TestResult {
                 );
                 if !qualified {
                     return Ok(());
+                }
+                if interrupted {
+                    let current = owner.current_quest_fence(admitted.game_session_id)
+                        .await.map_err(debug)?.ok_or("paid party fence")?;
+                    return super::source_boss_handoff_fixtures::assert_paid_handoff(
+                        &h, &deps, &owner,
+                        crate::durability::boss_encounter::SourceBossLever::Cradle,
+                        vec![current.item_fence()], true,
+                    ).await;
                 }
                 let now = owner.owner_now().get();
                 let queue = owner.states.attack.lock().await.kills().clone();

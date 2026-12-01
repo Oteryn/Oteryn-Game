@@ -1,0 +1,146 @@
+//! Reopen an immutable decision written before the q115 counter policy was qualified.
+use super as changes;
+use crate::bestiary_postgres_harness::{
+    Database, TestResult, configured_admin, debug, id, runtime,
+};
+use crate::durability::DurabilityRoot;
+use oteryn_gameplay_world_change::{bindings::NativeBindings, counter::CounterKind};
+use sha2::{Digest, Sha256};
+use sqlx::Connection;
+
+#[test]
+fn q115_world_day_upgrade_reopens_and_advances_a_preexisting_decision() -> TestResult {
+    let Some(admin) = configured_admin() else {
+        return Ok(());
+    };
+    runtime()?.block_on(async {
+        let db = Database::create_through(admin, "q115_world_day_upgrade", None).await?;
+        let result = async {
+            let root = DurabilityRoot::connect_test_runtime(&db.url)?;
+            assert!(root.maintain_ready_once().await?);
+            let pool = sqlx::PgPool::connect(&db.url).await?;
+            let result = exercise(&root, &pool).await;
+            pool.close().await;
+            result
+        }
+        .await;
+        db.cleanup().await?;
+        result
+    })
+}
+
+#[test]
+fn q115_counter_migrations_upgrade_a_populated_world() -> TestResult {
+    let Some(admin) = configured_admin() else {
+        return Ok(());
+    };
+    runtime()?.block_on(async {
+        let db = Database::create_through(admin, "q115_counters", Some(3451)).await?;
+        let result = async {
+            let mut connection = sqlx::PgConnection::connect(&db.url).await?;
+            let world_id = sqlx::types::Uuid::from_bytes(id(42));
+            seed_epoch(&mut connection, world_id, 1).await?;
+            sqlx::query("INSERT INTO game_world_reset_active VALUES ($1,1)")
+                .bind(world_id)
+                .execute(&mut connection)
+                .await?;
+            crate::GAME_MIGRATOR.run(&mut connection).await?;
+            let keys: Vec<String> = sqlx::query_scalar(
+                "SELECT change_key FROM game_world_change_counters WHERE world_id=$1 ORDER BY change_key",
+            )
+            .bind(world_id)
+            .fetch_all(&mut connection)
+            .await?;
+            assert_eq!(
+                keys,
+                [CounterKind::Nimmersatt.key(), CounterKind::PoacherCaves.key(), CounterKind::Roshamuul.key()]
+            );
+            eprintln!("POSTGRES_CASE_COMPLETED q115_counter_migrations_upgrade_a_populated_world");
+            Ok(())
+        }.await;
+        db.cleanup().await?;
+        result
+    })
+}
+
+async fn seed_epoch<'a>(
+    connection: impl sqlx::Executor<'a, Database = sqlx::Postgres>,
+    world: sqlx::types::Uuid,
+    epoch: i64,
+) -> TestResult {
+    sqlx::query(
+        "INSERT INTO game_world_reset_epochs(world_id, reset_epoch, target_digest, map_revision,
+         server_digest, client_digest, frame_digest, calendar, calendar_revision, activated_at, reset_month)
+         VALUES ($1,$2,$3,'map-1',$3,$3,$3,'TIBIA_SERVER_SAVE_BERLIN_06',1,to_timestamp(0),'1970-01')",
+    )
+    .bind(world)
+    .bind(epoch)
+    .bind([7_u8; 32].as_slice())
+    .execute(connection)
+    .await?;
+    Ok(())
+}
+
+async fn exercise(root: &DurabilityRoot, pool: &sqlx::PgPool) -> TestResult {
+    let world = crate::foundation::WorldId::decode(&id(42)).map_err(debug)?;
+    let world_id = sqlx::types::Uuid::from_bytes(*world.as_bytes());
+    for epoch in [1, 2] {
+        seed_epoch(pool, world_id, epoch).await?;
+    }
+    sqlx::query("INSERT INTO game_world_reset_active VALUES ($1,1)")
+        .bind(world_id)
+        .execute(pool)
+        .await?;
+
+    let mut day = changes::roll(world, 1, 0)?;
+    day.world_counters = false;
+    let mut decision = serde_json::to_value(day)?;
+    let fields = decision.as_object_mut().ok_or("decision fields")?;
+    fields.remove("lightbearer_active");
+    fields.remove("lightbearer_reward_until_ms");
+    let current = NativeBindings::compile(&day)
+        .map_err(debug)?
+        .encoded()
+        .map_err(debug)?;
+    let current = String::from_utf8(current)?;
+    let legacy = current.replace(",{\"kind\":\"counter_policy\",\"key\":\"roshamuul\"}", "");
+    assert_ne!(
+        legacy, current,
+        "the fixture precedes the Roshamuul binding"
+    );
+    let legacy = legacy.into_bytes();
+    let digest: [u8; 32] = Sha256::digest(&legacy).into();
+    sqlx::query("INSERT INTO game_world_change_days VALUES ($1,1,$2,true)")
+        .bind(world_id)
+        .bind(decision)
+        .execute(pool)
+        .await?;
+    sqlx::query("INSERT INTO game_world_change_native_bindings VALUES ($1,1,$2,$3)")
+        .bind(world_id)
+        .bind(&legacy)
+        .bind(digest.as_slice())
+        .execute(pool)
+        .await?;
+
+    let loaded = root.world_changes(world, 1).await?.ok_or("reopened day")?;
+    assert!(!loaded.lightbearer_active);
+    assert_eq!(loaded.lightbearer_reward_until_ms, 0);
+    sqlx::query("UPDATE game_world_reset_active SET reset_epoch=2 WHERE world_id=$1")
+        .bind(world_id)
+        .execute(pool)
+        .await?;
+    assert!(root.world_changes(world, 2).await?.is_some());
+    let keys: Vec<String> = sqlx::query_scalar(
+        "SELECT change_key FROM game_world_change_counters WHERE world_id=$1 ORDER BY change_key",
+    )
+    .bind(world_id)
+    .fetch_all(pool)
+    .await?;
+    let mut expected: Vec<_> = CounterKind::ALL.into_iter().map(CounterKind::key).collect();
+    expected.sort_unstable();
+    assert_eq!(keys, expected);
+    eprintln!(
+        "POSTGRES_CASE_COMPLETED q115_world_day_upgrade_reopens_and_advances_a_preexisting_decision"
+    );
+    Ok(())
+}

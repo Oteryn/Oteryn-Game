@@ -159,6 +159,22 @@ impl DurabilityRoot {
             .await
     }
 
+    pub async fn reconcile_vintage_handover(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        character: CharacterId,
+        handover: super::super::world_event::vintage::Handover,
+    ) -> Result<Option<CommittedQuestTransition>> {
+        let request = QuestTransitionRequest {
+            transition_key: handover.transition(),
+            cause: handover.cause(),
+        };
+        let mut binding = request_binding(character, &request);
+        handover.bind(&mut binding)?;
+        self.reconcile_quest_binding(authority, character, request, binding)
+            .await
+    }
+
     async fn reconcile_quest_binding(
         &self,
         authority: &ReconciledCharacterAuthority<'_, '_>,

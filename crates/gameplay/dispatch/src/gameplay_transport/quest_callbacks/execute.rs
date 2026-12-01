@@ -2136,8 +2136,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 record.participants.clone_from(&participants);
                 // This staging validates allocation and placement. Its carrier
                 // snapshot is valid only during the current runtime turn.
+                let positions = native.participant_positions().to_vec();
                 drop(native);
-                Some((objects, participants))
+                Some((objects, participants, positions))
             } else {
                 None
             };
@@ -2190,7 +2191,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             if !current.matches(runtime, map) {
                 return UseDisposition::StaleState;
             }
-            if let Some((objects, participants)) = deployment
+            if let Some((objects, participants, positions)) = deployment
                 && matches!(
                     &outcome,
                     Ok(QuestTransitionOutcome::Committed(_)
@@ -2225,7 +2226,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     Ok(native) => native,
                     Err(disposition) => return disposition,
                 };
-                if !native.participant_sessions().eq(participants) {
+                if native.participant_positions() != positions || !native.participant_sessions().eq(participants) {
                     return UseDisposition::StaleState;
                 }
                 self.publish_staged_encounter(
@@ -2452,8 +2453,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if !close && let Some(lever) = court_warlock::source_boss_lever(callback) {
             return self
                 .execute_source_boss_lever(
-                    runtime,
-                    states,
                     actor,
                     session,
                     court_warlock::SourceBossUse {

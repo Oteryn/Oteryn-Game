@@ -19,6 +19,36 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
     container_views: &mut Option<ContainerViewState>,
     visibility: &Option<SessionVisibility>,
 ) -> Option<Dispatch> {
+    let session = admitted.game_session_id;
+    let id = command.command_id;
+    let outcome = route_inner(
+        authority,
+        actor,
+        admitted,
+        command,
+        item_view,
+        container_views,
+        visibility,
+    )
+    .await;
+    if let Some(ledger) = authority.session_commands()
+        && let Ok(id) = crate::foundation::CommandId::new(id)
+        && ledger.use_unsettled(crate::foundation::CommandRef::new(session, id))
+    {
+        return None;
+    }
+    outcome
+}
+
+async fn route_inner<A: FreshAdmissionAuthority>(
+    authority: &A,
+    actor: ExactActorRef,
+    admitted: &mut AdmittedSession,
+    command: ClientCommandView<'_>,
+    item_view: &mut Option<SessionItemView>,
+    container_views: &mut Option<ContainerViewState>,
+    visibility: &Option<SessionVisibility>,
+) -> Option<Dispatch> {
     let decoded = decode_use_intent_target(
         admitted.continuity.selected_capabilities.as_slice(),
         command.payload,

@@ -1,5 +1,4 @@
-//! Runtime half of the exact corpse read. The caller retains its runtime owner
-//! and SQL transaction through the subsequent quest-tool operation.
+//! Runtime snapshot for the exact corpse read in a fenced SQL transaction.
 use super::*;
 use crate::durability::character_progression::CurrentCharacterGameplayFence;
 use crate::foundation::{ChannelRuntimeV1, ExactActorRef};
@@ -31,14 +30,13 @@ pub async fn read_for_actor(
 }
 
 #[derive(Debug)]
-pub(crate) struct CorpseActorSnapshot<'runtime> {
+pub(crate) struct CorpseActorSnapshot {
     fence: CurrentCharacterGameplayFence,
     position: crate::foundation::MovementLocalPosition,
-    _runtime: std::marker::PhantomData<&'runtime ()>,
 }
-impl<'runtime> CorpseActorSnapshot<'runtime> {
+impl CorpseActorSnapshot {
     pub(crate) fn read_current(
-        runtime: &'runtime ChannelRuntimeV1,
+        runtime: &ChannelRuntimeV1,
         actor: ExactActorRef,
         fence: CurrentCharacterGameplayFence,
     ) -> Option<Self> {
@@ -58,7 +56,6 @@ impl<'runtime> CorpseActorSnapshot<'runtime> {
         Some(Self {
             fence,
             position: runtime.read_actor_position(actor).ok()?.position(),
-            _runtime: std::marker::PhantomData,
         })
     }
     pub(crate) async fn read_in_transaction(
@@ -82,8 +79,8 @@ impl<'runtime> CorpseActorSnapshot<'runtime> {
         let cell =
             crate::durability::spell_items_abi::decode_ground_cell(&target.ground.spatial_position)
                 .map_err(SpellItemError::Rejected)?;
-        // Native corpse custody stores -z; runtime actor positions use z.
-        if i32::from(self.position.floor) != -cell.z
+        // The combat death writer stores the captured runtime floor verbatim.
+        if i32::from(self.position.floor) != cell.z
             || self.position.x.abs_diff(cell.x) > 1
             || self.position.y.abs_diff(cell.y) > 1
         {

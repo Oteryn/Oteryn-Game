@@ -7,3 +7,10 @@ ALTER TABLE game_source_boss_admissions
             CASE WHEN boss_key = 'oteryn:boss.the_nightmare_beast' THEN 160 ELSE 80 END
         AND octet_length(party) % 16 = 0
     );
+
+-- Historic receipts are already paid. New recoverable levers reserve the
+-- cooldown while their owner stages the carrier, then claim publication.
+ALTER TABLE game_source_boss_admissions
+    ADD COLUMN publication_state TEXT NOT NULL DEFAULT 'published'
+        CHECK (publication_state IN ('pending', 'publishing', 'published', 'abandoned'));
+GRANT UPDATE (publication_state) ON game_source_boss_admissions TO oteryn_game_runtime;

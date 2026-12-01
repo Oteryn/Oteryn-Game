@@ -4892,8 +4892,16 @@ impl DurableKillSettle<'_, '_, '_, '_> {
         };
         let bestiary = CreatureDeathBestiaryInput {
             race: row.race.clone(),
-            corpse_source: if entry.creature == "oteryn:creature.koshei_the_deathless" {
-                // The donor amulet samples this corpse even though Koshei has no Bestiary race.
+            corpse_source: if row.race.is_none()
+                && (entry.creature == "oteryn:creature.koshei_the_deathless"
+                    || row.corpse_item.as_ref().is_some_and(|corpse| {
+                        super::quest_callbacks::requires_corpse_provenance(
+                            &entry.creature,
+                            &corpse.production_key,
+                        )
+                    }))
+            {
+                // Quest corpse USE requires the killed Creature even without a Bestiary row.
                 admission.active_generation.and_then(|generation| {
                     generation
                         .native_gameplay()?

@@ -1,4 +1,4 @@
-//! The ordered World-event writer uses the live item fence and locks attempts by Channel.
+//! The ordered World-event writer uses the live item fence and locks attempts by World and reset.
 use crate::bestiary_postgres_harness as fixture;
 use crate::durability::{
     fresh_admission::FreshAdmissionStore, item_transfer::CurrentCharacterItemFence,
@@ -40,7 +40,6 @@ fn worldchg_ordered_use_postgres_fifth_jar_and_replay() -> fixture::TestResult {
 async fn exercise(h: &fixture::Harness) -> fixture::TestResult {
     let runtime_scope = fixture::scope()?;
     let world = runtime_scope.world_id();
-    let channel = runtime_scope.channel_id().ok_or("fixture channel")?;
     sqlx::query("INSERT INTO game_world_reset_epochs(world_id,reset_epoch,target_digest,map_revision,server_digest,client_digest,frame_digest,calendar,calendar_revision,activated_at,reset_month) VALUES(encode($1,'hex')::uuid,1,$2,'map-1',$2,$2,$2,'TIBIA_SERVER_SAVE_BERLIN_06',1,'2031-06-13T12:00:00Z','2031-06')")
         .bind(world.as_bytes().as_slice()).bind([7u8;32].as_slice()).execute(&h.pool).await?;
     sqlx::query("INSERT INTO game_world_reset_active VALUES(encode($1,'hex')::uuid,1)")
@@ -100,10 +99,18 @@ async fn exercise(h: &fixture::Harness) -> fixture::TestResult {
 
     // Seed the first four successes so the integration case does not depend on
     // a favorable production draw. The terminal Use still goes through the real writer.
-    sqlx::query("UPDATE game_world_change_ordered_use SET state=$4
-        WHERE world_id=encode($1,'hex')::uuid AND channel_id=encode($2,'hex')::uuid AND change_key=$3")
-        .bind(world.as_bytes().as_slice()).bind(channel.as_bytes().as_slice()).bind(mummy::KEY)
-        .bind(Json(State { completed: last, ..State::default() })).execute(&h.pool).await?;
+    sqlx::query(
+        "UPDATE game_world_change_ordered_use SET state=$3
+        WHERE world_id=encode($1,'hex')::uuid AND change_key=$2 AND reset_epoch=1",
+    )
+    .bind(world.as_bytes().as_slice())
+    .bind(mummy::KEY)
+    .bind(Json(State {
+        completed: last,
+        ..State::default()
+    }))
+    .execute(&h.pool)
+    .await?;
     let (a, b) = tokio::join!(attempt(command(4)?, last), attempt(command(4)?, last));
     assert_eq!(a?, Some(Outcome::Advanced));
     assert_eq!(b?, Some(Outcome::Advanced));
@@ -123,10 +130,14 @@ async fn exercise(h: &fixture::Harness) -> fixture::TestResult {
     assert_eq!(attempt(command(5)?, last).await?, Some(Outcome::OutOfOrder));
 
     let read = || async {
-        let Json(state): Json<State> = sqlx::query_scalar("SELECT state FROM game_world_change_ordered_use
-            WHERE world_id=encode($1,'hex')::uuid AND channel_id=encode($2,'hex')::uuid AND change_key=$3")
-            .bind(world.as_bytes().as_slice()).bind(channel.as_bytes().as_slice())
-            .bind(mummy::KEY).fetch_one(&h.pool).await?;
+        let Json(state): Json<State> = sqlx::query_scalar(
+            "SELECT state FROM game_world_change_ordered_use
+            WHERE world_id=encode($1,'hex')::uuid AND change_key=$2 AND reset_epoch=1",
+        )
+        .bind(world.as_bytes().as_slice())
+        .bind(mummy::KEY)
+        .fetch_one(&h.pool)
+        .await?;
         Ok::<_, sqlx::Error>(state)
     };
     let opened = read().await?.opened_ms.ok_or("fifth jar opened the tomb")?;

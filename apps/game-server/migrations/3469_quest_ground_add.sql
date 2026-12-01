@@ -10,14 +10,16 @@ CREATE TABLE game_quest_ground_add_receipts (
     reset_epoch BIGINT NOT NULL CHECK (reset_epoch>=0),
     recipient UUID REFERENCES game_character_roots,
     recipient_session UUID,
-    recipient_movement_revision NUMERIC(20,0),
+    recipient_lease_generation NUMERIC(20,0) CHECK (recipient_lease_generation>0),
     recipient_actor BYTEA CHECK (octet_length(recipient_actor)=16),
+    recipient_movement_revision NUMERIC(20,0) CHECK (recipient_movement_revision>=0),
+    frame_digest BYTEA NOT NULL CHECK (octet_length(frame_digest)=32),
     destination BYTEA CHECK (octet_length(destination)=10),
-    CHECK ((recipient IS NULL AND recipient_session IS NULL AND recipient_movement_revision IS NULL AND recipient_actor IS NULL AND destination IS NULL)
-        OR (recipient IS NOT NULL AND recipient_session IS NOT NULL AND recipient_movement_revision IS NOT NULL AND recipient_actor IS NOT NULL AND destination IS NOT NULL)),
     occurred_at BIGINT NOT NULL CHECK (occurred_at>0),
     envelope_sha256 BYTEA NOT NULL CHECK (octet_length(envelope_sha256)=32),
-    created_xact_id XID8 NOT NULL DEFAULT pg_current_xact_id()
+    created_xact_id XID8 NOT NULL DEFAULT pg_current_xact_id(),
+    CHECK (num_nonnulls(recipient,recipient_session,recipient_lease_generation,
+                        recipient_actor,recipient_movement_revision,destination) IN (0,6))
 );
 CREATE INDEX game_quest_ground_add_item_idx ON game_quest_ground_add_receipts(item_instance_id);
 CREATE INDEX game_quest_ground_add_recipient_idx ON game_quest_ground_add_receipts(recipient);

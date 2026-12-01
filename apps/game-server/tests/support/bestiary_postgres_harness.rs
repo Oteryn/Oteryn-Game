@@ -71,6 +71,14 @@ pub(crate) struct Database {
 
 impl Database {
     async fn create(admin_url: String, name: &str) -> TestResult<Self> {
+        Self::create_through(admin_url, name, None).await
+    }
+
+    pub(crate) async fn create_through(
+        admin_url: String,
+        name: &str,
+        target: Option<i64>,
+    ) -> TestResult<Self> {
         if !admin_url.starts_with("postgresql://oteryn_test_admin:")
             || !admin_url.rsplit_once('@').is_some_and(|(_, host)| {
                 host.strip_prefix("127.0.0.1:")
@@ -106,9 +114,12 @@ impl Database {
             if version != oteryn_gameplay_durability::CANONICAL_POSTGRES_SERVER_VERSION_NUM {
                 return Err("canonical target is PostgreSQL 18.6".into());
             }
-            oteryn_gameplay_durability::GAME_MIGRATOR
-                .run(&mut connection)
-                .await?;
+            let migrator = &oteryn_gameplay_durability::GAME_MIGRATOR;
+            if let Some(target) = target {
+                migrator.run_to(target, &mut connection).await?;
+            } else {
+                migrator.run(&mut connection).await?;
+            }
             connection.close().await?;
             Ok(())
         }
@@ -127,7 +138,7 @@ impl Database {
         }
     }
 
-    async fn cleanup(self) -> TestResult {
+    pub(crate) async fn cleanup(self) -> TestResult {
         let mut admin = sqlx::PgConnection::connect(&self.admin_url).await?;
         admin
             .execute(sqlx::query(sqlx::AssertSqlSafe(format!(

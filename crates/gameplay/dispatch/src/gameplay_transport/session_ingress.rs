@@ -30,7 +30,7 @@ mod native;
 mod native_tests;
 #[path = "session_ingress/pending_use.rs"]
 mod pending_use;
-pub(super) use pending_use::{TerrainQuestController, UseReceipt};
+pub(super) use pending_use::{SourceBossUseReceipt, TerrainQuestController, UseReceipt};
 
 #[derive(Default)]
 struct SessionIngress {
@@ -61,6 +61,7 @@ struct PendingDelivery {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum ProvenNativeReply {
     ItemUse(oteryn_protocol_oteryn::world_object::UseDisposition),
+    RewardUse([u8; 16]),
     HirelingSummon(bool),
 }
 
@@ -79,6 +80,16 @@ impl ProvenNativeReply {
                     disposition == oteryn_protocol_oteryn::world_object::UseDisposition::Rejected,
                     payload,
                 ))
+            }
+            Self::RewardUse(occurrence) => {
+                use oteryn_protocol_oteryn::world_object::{
+                    CAPABILITY_GAMEPLAY_OCCURRENCES_V1, UseDisposition, encode_use_reward_result,
+                };
+                if selected.contains(CAPABILITY_GAMEPLAY_OCCURRENCES_V1) {
+                    Some((false, encode_use_reward_result(occurrence).ok()?))
+                } else {
+                    Self::ItemUse(UseDisposition::Committed).payload(selected)
+                }
             }
             Self::HirelingSummon(active) => Some((false, vec![u8::from(active)])),
         }
@@ -291,6 +302,14 @@ impl SessionCommands {
         disposition: oteryn_protocol_oteryn::world_object::UseDisposition,
     ) -> Option<()> {
         self.retain_native_result(command, ProvenNativeReply::ItemUse(disposition))
+    }
+
+    pub(super) fn complete_reward_use(
+        &self,
+        command: crate::foundation::CommandRef,
+        occurrence: [u8; 16],
+    ) -> Option<()> {
+        self.retain_native_result(command, ProvenNativeReply::RewardUse(occurrence))
     }
 
     /// Legacy command 220 shares the lamp's native effect, but retains its own

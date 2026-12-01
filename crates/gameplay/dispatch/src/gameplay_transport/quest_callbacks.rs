@@ -11,6 +11,7 @@ use admission::{character_fence_required, stateless_observation_required};
 mod clear_area;
 mod committed_copy;
 mod corpse_rewards;
+pub(super) use corpse_rewards::requires_corpse_provenance;
 mod court_warlock;
 #[cfg(test)]
 pub(super) use court_warlock::PRE_SOURCE_BOSS_CHARGE;
@@ -2207,6 +2208,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 || callback.effects.weapon_destruction.is_some()
                 || callback.effects.source_appearance.is_some()
                 || callback.shared_encounter_offering().is_some()
+                || callback.effects.encounter_deployment.is_some()
+                || court_warlock::source_boss_lever(callback).is_some()
                 || VampireCoffinKind::for_callback(&callback.key).is_some()
             {
                 publication.store(true, std::sync::atomic::Ordering::Relaxed);

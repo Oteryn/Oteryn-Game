@@ -508,5 +508,8 @@ pub(in crate::gameplay_transport) async fn resume_npc_talk(
     if let Some(outcome) = super::bank_robbery::replay(admission, actor, command, None).await {
         return Some(outcome);
     }
+    if let Some(outcome) = super::vintage::resume(admission, command).await {
+        return Some(outcome);
+    }
     super::resume_bank_talk(admission, actor, command).await
 }

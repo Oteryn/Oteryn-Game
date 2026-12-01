@@ -121,6 +121,7 @@ struct SessionNpc {
     marriage: Option<marriage::Pending>,
     monk: Option<monk::Pending>,
     viola: Option<viola::Pending>,
+    vintage: Option<vintage::Pending>,
     seasonal: Option<seasonal::Pending>,
     world_contribution: Option<world_contributions::Pending>,
     carried_demand: Option<carried_demand::Pending>,

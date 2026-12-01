@@ -63,9 +63,9 @@ pub(super) async fn commit(
         return None;
     }
 
-    let occupant = {
+    let (occupant, frame) = {
         let runtime = admission.runtime.lock().await;
-        runtime
+        let occupant = runtime
             .current_top_actor_on_cell(local(rule.recipient))
             .ok()
             .flatten()
@@ -73,7 +73,8 @@ pub(super) async fn commit(
                 let (session, lease) = runtime.present_player_lease(actor).ok()?;
                 let at = runtime.read_actor_position(actor).ok()?;
                 Some((Recipient { actor, session, at }, lease))
-            })
+            });
+        (occupant, runtime.content_pin().frame_binding_digest())
     };
     let recipient_selected = occupant.is_some();
     let mut recipient = None;
@@ -117,7 +118,7 @@ pub(super) async fn commit(
                             .0
                             == command
                     }) {
-                        selected_occupant = Some(occupant);
+                        selected_occupant = Some((occupant, lease));
                         recipient = Some(GroundAddRecipient {
                             fence: durable,
                             catalogue,
@@ -135,17 +136,20 @@ pub(super) async fn commit(
     placement.extend_from_slice(&key.to_be_bytes());
     let check: &crate::durability::item_loop_move::GroundMoveCommitCheck<'_> = &|| {
         Box::pin(async {
-            let Some(occupant) = selected_occupant else {
+            let Some((occupant, lease)) = selected_occupant else {
                 return false;
             };
             let runtime = admission.runtime.lock().await;
             let states = admission.states.spell_states.lock().await;
             runtime.current_top_actor_on_cell(local(rule.recipient)) == Ok(Some(occupant.actor))
                 && runtime.read_actor_position(occupant.actor) == Ok(occupant.at)
+                && runtime.bound_attacker_lease(occupant.actor, occupant.session) == Ok(lease)
+                && runtime.content_pin().frame_binding_digest() == frame
                 && prepare(admission, map, &runtime, &states, &occupant, rule.destination).is_ok()
         })
     };
-    let result = admission
+    let reset_epoch = admission.reset_epoch.try_into().ok()?;
+    let commit = || admission
         .root
         .commit_item_loop_ground_add(
             permit,
@@ -157,14 +161,21 @@ pub(super) async fn commit(
             request.clone(),
             GroundAddTarget {
                 anchor: rule.anchor,
-                placement,
-                reset_epoch: admission.reset_epoch.try_into().ok()?,
+                placement: placement.clone(),
+                reset_epoch,
+                frame,
                 recipient_unavailable: recipient_selected && recipient.is_none(),
-                recipient,
+                recipient: recipient.clone(),
             },
             check,
-        )
-        .await;
+        );
+    let budget = super::super::AdmissionRetryBudget::for_command(admission.root);
+    let result = budget.retry_durability("coal_basin_move", commit).await;
+    let result = if matches!(result, Err(DurabilityError::CommitOutcomeUnknown)) {
+        budget.retry_durability("coal_basin_replay", commit).await
+    } else {
+        result
+    };
     if let Some(slot) = &mut slot
         && (result.is_err() || matches!(&result, Ok(Ok(receipt)) if receipt.delivery.is_some()))
     {
@@ -257,6 +268,12 @@ async fn publish(
 ) -> bool {
     let mut runtime = admission.runtime.lock().await;
     let mut states = admission.states.spell_states.lock().await;
+    if delivery.reset_epoch != admission.reset_epoch
+        || delivery.frame != runtime.content_pin().frame_binding_digest()
+    {
+        release(admission, command);
+        return true;
+    }
     let Ok(actors) = runtime.positioned_actor_census() else {
         return false;
     };
@@ -267,6 +284,7 @@ async fn publish(
                 .present_player_lease(*actor)
                 .is_ok_and(|(_, lease)| {
                     lease.character_id().as_bytes() == delivery.character.as_bytes()
+                        && lease.generation() == delivery.lease
                 })
     }) else {
         // The durable destination is already the recipient's next entry position.

@@ -14,10 +14,12 @@ pub struct GroundAddTarget<'a> {
     pub anchor: Position,
     pub placement: Vec<u8>,
     pub reset_epoch: i64,
+    pub frame: [u8; 32],
     pub recipient_unavailable: bool,
     pub recipient: Option<GroundAddRecipient<'a>>,
 }
 
+#[derive(Clone)]
 pub struct GroundAddRecipient<'a> {
     pub fence: CurrentCharacterGameplayFence,
     pub catalogue: &'a QuestStateCatalogue,
@@ -28,6 +30,9 @@ pub struct GroundAddRecipient<'a> {
 
 pub struct GroundAddDelivery {
     pub character: CharacterId,
+    pub lease: u64,
+    pub reset_epoch: u64,
+    pub frame: [u8; 32],
     pub session: GameSessionId,
     pub movement_revision: u64,
     pub actor_placement: [u8; 16],
@@ -68,6 +73,7 @@ impl DurabilityRoot {
             anchor,
             placement,
             reset_epoch,
+            frame,
             recipient_unavailable,
             ..
         } = target;
@@ -84,7 +90,8 @@ impl DurabilityRoot {
                     let row = sqlx::query(
                         "SELECT uuid_send(recipient) AS recipient,uuid_send(recipient_session) AS recipient_session,
                                 recipient_movement_revision::text AS movement_revision,transition_key,
-                                destination,recipient_actor,substring(placement FROM 1 FOR 32) AS bundle
+                                destination,recipient_actor,recipient_lease_generation::text AS recipient_lease_generation,
+                                reset_epoch,frame_digest,substring(placement FROM 1 FOR 32) AS bundle
                            FROM game_quest_ground_add_receipts
                           WHERE move_transaction_id=encode($1,'hex')::uuid AND recipient IS NOT NULL",
                     ).bind(moved.transaction_id.as_slice()).fetch_optional(&mut **tx).await?;
@@ -127,6 +134,9 @@ impl DurabilityRoot {
                     .try_into().map_err(|_| DurabilityError::InvalidStoredState)?;
                 let delivery = recipient.map(|recipient| GroundAddDelivery {
                     character: recipient.fence.character_id,
+                    lease: recipient.fence.character_lease_generation,
+                    reset_epoch: reset_epoch as u64,
+                    frame,
                     session: recipient.fence.game_session_id,
                     movement_revision: recipient.movement_revision,
                     actor_placement: recipient.actor_placement,
@@ -149,9 +159,9 @@ impl DurabilityRoot {
                 sqlx::query(
                     "INSERT INTO game_quest_ground_add_receipts(transaction_id,event_id,move_transaction_id,transition_key,
                         item_instance_id,input_before,placement,reset_epoch,recipient,occurred_at,envelope_sha256,
-                        recipient_session,recipient_movement_revision,destination,recipient_actor)
+                        recipient_session,recipient_movement_revision,destination,recipient_actor,recipient_lease_generation,frame_digest)
                      VALUES($1::uuid,$2::uuid,encode($3,'hex')::uuid,$4,$5::uuid,$6,$7,$8,encode($9,'hex')::uuid,$10,sha256($11),
-                        encode($12,'hex')::uuid,$13::text::numeric,$14,$15)",
+                        encode($12,'hex')::uuid,$13::text::numeric,$14,$15,$16::text::numeric,$17)",
                 )
                 .bind(&transaction).bind(&event).bind(moved.transaction_id.as_slice()).bind(&rule.key)
                 .bind(item).bind(&input).bind(&placement).bind(reset_epoch).bind(recipient_bytes)
@@ -160,6 +170,8 @@ impl DurabilityRoot {
                 .bind(delivery.as_ref().map(|delivery| delivery.movement_revision.to_string()))
                 .bind(destination.as_ref().map(|cell| cell.as_slice()))
                 .bind(delivery.as_ref().map(|delivery| delivery.actor_placement.as_slice()))
+                .bind(delivery.as_ref().map(|delivery| delivery.lease.to_string()))
+                .bind(frame.as_slice())
                 .execute(&mut **tx).await?;
                 sqlx::query("UPDATE game_item_instances SET quantity=0,lifecycle=2,last_transaction_id=$2::uuid WHERE item_instance_id=$1::uuid")
                     .bind(item).bind(&transaction).execute(&mut **tx).await?;
@@ -235,6 +247,9 @@ pub(super) fn decode_delivery(
         return Err(invalid());
     }
     Ok(Some(GroundAddDelivery {
+        lease: row.try_get::<String, _>("recipient_lease_generation")?.parse().map_err(|_| invalid())?,
+        reset_epoch: u64::try_from(row.try_get::<i64, _>("reset_epoch")?).map_err(|_| invalid())?,
+        frame: row.try_get::<Vec<u8>, _>("frame_digest")?.try_into().map_err(|_| invalid())?,
         character: CharacterId::from_bytes(character.try_into().map_err(|_| invalid())?)
             .map_err(|_| invalid())?,
         session: GameSessionId::decode(&row.try_get::<Vec<u8>, _>("recipient_session")?)

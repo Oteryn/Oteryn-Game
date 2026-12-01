@@ -82,7 +82,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             decode_use_intent_target(lost.continuity.selected_capabilities.as_slice(), &wire)
                 .ok()?;
         let encoded = encode_item_use_intent(&intent).ok()?;
-        let disposition = match receipt {
+        let disposition = match &receipt {
             UseReceipt::Drome => {
                 self.recover_drome_use(actor, fence, reference, &encoded)
                     .await?
@@ -153,7 +153,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 let committed = AdmissionRetryBudget::for_command(self.root)
                     .retry_unavailable(async || {
                         self.root
-                            .read_promotion_scroll_receipt(self.character, fence, reference, key)
+                            .read_promotion_scroll_receipt(self.character, fence, reference, *key)
                             .await
                             .map_err(|_| super::AdmissionRefusal::Unavailable)
                     })
@@ -163,6 +163,86 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     UseDisposition::Committed
                 } else {
                     UseDisposition::Rejected
+                }
+            }
+            UseReceipt::QuestCorpse(transition) => {
+                let committed = self
+                    .root
+                    .reconcile_character_quest_transition(
+                        self.character,
+                        fence.character_id,
+                        crate::durability::quest_state::QuestTransitionRequest {
+                            transition_key: transition.to_string(),
+                            cause: crate::durability::quest_state::QuestCause::Command(reference),
+                        },
+                    )
+                    .await
+                    .ok()?;
+                if committed.is_some() {
+                    UseDisposition::Committed
+                } else {
+                    UseDisposition::Rejected
+                }
+            }
+            UseReceipt::CorpseReward(binding) => {
+                let committed = self
+                    .root
+                    .reconcile_corpse_use_reward(self.character, reference, *binding)
+                    .await
+                    .ok()?;
+                if let Some(receipt) = committed {
+                    return ingress.complete_reward_use(reference, receipt.event_id);
+                }
+                UseDisposition::Rejected
+            }
+            UseReceipt::SourceBoss(receipt) => {
+                let admission = &receipt.admission;
+                if !admission.party.iter().any(|member| {
+                    member.character_id == fence.character_id
+                        && member.game_session_id == reference.game_session_id()
+                        && member.runtime_scope == fence.runtime_scope
+                        && member.scope_ownership_generation == fence.scope_ownership_generation
+                }) {
+                    return None;
+                }
+                let published = self
+                    .root
+                    .source_boss_lever_admission(
+                        self.character,
+                        self.holder,
+                        admission.clone(),
+                        self.reset_epoch,
+                        crate::durability::boss_encounter::SourceBossAdmission::ResolveLostUse {
+                            published_in_owner: receipt
+                                .published
+                                .load(std::sync::atomic::Ordering::Acquire),
+                        },
+                    )
+                    .await
+                    .ok()?;
+                if published {
+                    UseDisposition::Committed
+                } else {
+                    UseDisposition::Rejected
+                }
+            }
+            UseReceipt::Vintage(handover) => {
+                if handover.command != reference {
+                    return None;
+                }
+                let committed = self
+                    .root
+                    .reconcile_vintage_handover(
+                        self.character,
+                        fence.character_id,
+                        (**handover).clone(),
+                    )
+                    .await
+                    .ok()?;
+                if committed.is_some() {
+                    UseDisposition::Committed
+                } else {
+                    UseDisposition::NotPossible
                 }
             }
             UseReceipt::Coin => {
