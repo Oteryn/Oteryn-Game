@@ -5222,6 +5222,7 @@ dependencies = [
  "oteryn-gameplay-combat-rules",
  "oteryn-gameplay-content",
  "oteryn-gameplay-dispatch-core",
+ "oteryn-gameplay-dispatch-rest",
  "oteryn-gameplay-domain",
  "oteryn-gameplay-durability",
  "oteryn-gameplay-economy",
@@ -5272,6 +5273,26 @@ dependencies = [
  "oteryn-gameplay-npc",
  "oteryn-protocol-oteryn",
  "serde",
+ "tokio",
+]
+
+[[package]]
+name = "oteryn-gameplay-dispatch-rest"
+version = "0.1.0"
+dependencies = [
+ "oteryn-gameplay-content",
+ "oteryn-gameplay-dispatch-core",
+ "oteryn-gameplay-domain",
+ "oteryn-gameplay-durability",
+ "oteryn-gameplay-economy",
+ "oteryn-gameplay-entities",
+ "oteryn-gameplay-items",
+ "oteryn-gameplay-native-admission-source",
+ "oteryn-protocol-oteryn",
+ "serde",
+ "serde_json",
+ "sha2 0.11.1",
+ "sqlx",
  "tokio",
 ]
 

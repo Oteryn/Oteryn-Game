@@ -18,6 +18,7 @@ test-support = ["dep:ed25519-dalek", "oteryn-gameplay-encounters/test-support", 
 
 [dependencies]
 oteryn-gameplay-dispatch-core = { version = "=0.1.0", path = "../dispatch-core" }
+oteryn-gameplay-dispatch-rest = { version = "=0.1.0", path = "../dispatch-rest" }
 oteryn-gameplay-world-change = { version = "=0.1.0", path = "../world-change" }
 oteryn-gameplay-characters = { version = "=0.1.0", path = "../characters" }
 oteryn-gameplay-progression = { version = "=0.1.0", path = "../progression" }

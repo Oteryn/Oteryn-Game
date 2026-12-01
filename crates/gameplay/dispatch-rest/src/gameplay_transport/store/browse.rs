@@ -28,7 +28,7 @@ fn recently_added(preview: Option<&(u8, String)>) -> bool {
 }
 
 pub(super) async fn execute(
-    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    owner: &StoreContext<'_, '_, '_>,
     admitted: AdmittedSession,
     q: &Query,
     recent: bool,
@@ -96,7 +96,7 @@ pub(super) async fn execute(
     let mut page = project_in_view(products, q, &ranks, cursor_domain)?;
     // Reuse the accepted Platform balance projection; never synthesize a commercial balance.
     let account = uuid_text(&admitted.controller?.account_id);
-    let mut client = owner.store.as_ref()?.lock().await;
+    let mut client = owner.store?.lock().await;
     let balances = client.balance(&account).await.ok()?;
     let [balance] = balances.balances.as_slice() else {
         return None;
@@ -146,12 +146,16 @@ fn artwork(
         // The admitted production binding supplies the public object identity; never
         // reinterpret the sorted wire definition reference as an appearance number.
         let profile = native.item_profiles().find(|p| {
-            p.authoring.item.key == *item_key
-                || p.production_definition.production_key == *item_key
+            p.authoring.item.key == *item_key || p.production_definition.production_key == *item_key
         })?;
         let look = profile.production_binding.external_id.parse::<u32>().ok()?;
-        if look == 0 { return None; }
-        return Some(Artwork { kind: 1, looks: [look; 2] });
+        if look == 0 {
+            return None;
+        }
+        return Some(Artwork {
+            kind: 1,
+            looks: [look; 2],
+        });
     }
 
     if let Some(h) = catalogue.hireling(&offer.key) {

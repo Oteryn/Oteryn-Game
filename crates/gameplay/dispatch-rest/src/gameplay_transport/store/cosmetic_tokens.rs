@@ -1,15 +1,25 @@
 //! Local earned currency never crosses the commercial Platform port.
 use super::*;
 pub(super) async fn purchase(
-    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    owner: &StoreContext<'_, '_, '_>,
     admitted: AdmittedSession,
     payload: &[u8],
 ) -> Option<wire::StorePurchaseResult> {
     let request = wire::decode_purchase_request(payload).ok()?;
     if owner.store_purchases != StorePurchaseMode::Enabled {
         let fence = admitted.item_fence?;
-        let retained = owner.root.has_store_purchase_request(request.purchase_request_id, admitted.controller?.account_id, *fence.character_id.as_bytes()).await.ok()?;
-        if !retained { return Some(refusal(wire::StorePurchaseCode::PurchaseDisabled)); }
+        let retained = owner
+            .root
+            .has_store_purchase_request(
+                request.purchase_request_id,
+                admitted.controller?.account_id,
+                *fence.character_id.as_bytes(),
+            )
+            .await
+            .ok()?;
+        if !retained {
+            return Some(refusal(wire::StorePurchaseCode::PurchaseDisabled));
+        }
     }
     let fence = gameplay_fence(owner, admitted).await?;
     let mut binding = wire::encode_purchase_request(&request).ok()?;
@@ -21,7 +31,11 @@ pub(super) async fn purchase(
         binding,
     };
     if request.currency == wire::cosmetic_tokens::CURRENCY
-        && let Some(answer) = owner.root.read_store_purchase_answer(journal.clone()).await.ok()?
+        && let Some(answer) = owner
+            .root
+            .read_store_purchase_answer(journal.clone())
+            .await
+            .ok()?
     {
         return wire::decode_purchase_result(&answer).ok();
     }
