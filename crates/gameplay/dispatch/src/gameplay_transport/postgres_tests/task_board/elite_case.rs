@@ -145,7 +145,7 @@ pub(super) async fn run_case(
     );
     owner.refresh_quest_session(session, false).await;
 
-    // A real incoming creature hit commits twenty HP for an ordinary ten-HP magnitude.
+    // A real incoming creature hit commits seventeen HP for an ordinary ten-HP magnitude.
     {
         use crate::ability::creature_bite::CreatureBiteVitals;
         use crate::gameplay_transport::attack::player_block::{IncomingCharm, PlayerBiteVitals};
