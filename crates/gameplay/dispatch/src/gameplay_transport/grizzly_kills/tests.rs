@@ -529,3 +529,137 @@ fn organisms_credit_depends_on_the_most_damage_players_count() -> Result<(), Str
     }
     Ok(())
 }
+
+#[test]
+fn jaul_credits_seventeenth_damager_beyond_reward_cap() -> Result<(), &'static str> {
+    use super::super::kill_reward::{KillSink, TakeOutcome, record_creature_kill};
+    use crate::combat::CapturedRewardPrincipal;
+    use crate::content::{
+        channel_content_pin::ChannelContentPin, creature_reward::CreatureRewardTable,
+    };
+    use crate::foundation::{
+        CharacterId, CharacterLease, CommandId, CommandRef, MovementLocalPosition, NodeId,
+        OwnerDamageCommand,
+    };
+    use oteryn_gameplay_entities::carrier::{ActorState, LocalPosition};
+
+    const CREATURE: &str = "oteryn:creature.jaul";
+    const TRANSITION: &str = "oteryn:quest-transition/liquid-black/jaul-death";
+    let world = WorldId::decode(&id(90)).expect("world");
+    let mut runtime = ChannelRuntimeV1::from_committed_assignment(
+        world,
+        ChannelId::decode(&id(91)).expect("channel"),
+        NodeId::decode(&id(92)).expect("node"),
+        1,
+        1,
+        1,
+        "runtime-scope-assignment:1",
+        32,
+        ChannelContentPin::test(world),
+    )
+    .expect("runtime");
+    runtime
+        .use_classic_creature_deaths()
+        .expect("classic deaths");
+    let target = ExactActorRef(
+        runtime
+            .admit_encounter_fixture_actor(
+                ActorState(0),
+                CREATURE,
+                18,
+                Some(LocalPosition {
+                    x: 100,
+                    y: 100,
+                    floor: 7,
+                }),
+            )
+            .expect("Jaul"),
+    );
+    let queue = KillSettlementQueue::default();
+    let mut attackers = Vec::new();
+    for seed in 1..=17 {
+        let mut observed = snapshot(seed, &[], 1);
+        let character = CharacterId::decode(&observed.character).expect("character");
+        let lease = CharacterLease::new(character, observed.lease_generation).expect("lease");
+        let (carrier, continuity) = runtime.encounter_parts_mut();
+        observed.actor = carrier
+            .admit_bound_test_attacker(continuity, observed.session, lease)
+            .expect("bound attacker");
+        runtime
+            .initialize_pinned_test_position(
+                observed.actor,
+                MovementLocalPosition {
+                    x: 100 + i32::from(seed),
+                    y: 100,
+                    floor: 7,
+                },
+            )
+            .expect("attacker position");
+        let hit = runtime
+            .borrow_exact_actor_commit_at(1_000)
+            .commit_damage_for_bound_attacker(
+                target,
+                observed.actor,
+                CommandRef::new(observed.session, CommandId::new(1).expect("command")),
+                0,
+                OwnerDamageCommand {
+                    target: CREATURE.as_bytes(),
+                    occurrence: observed.session.as_bytes(),
+                    binding: b"jaul-credited-damage",
+                    damage: if seed == 1 { 2 } else { 1 },
+                },
+            )
+            .expect("damage");
+        assert!(hit.applied);
+        observed.source_objectives.push(TRANSITION);
+        attackers.push(CapturedRewardPrincipal {
+            character,
+            lease_generation: observed.lease_generation,
+            session: observed.session,
+            actor: observed.actor,
+        });
+        queue
+            .1
+            .lock()
+            .expect("capture cache")
+            .sessions
+            .push(observed);
+    }
+    let rewards = CreatureRewardTable::default();
+    let principal = attackers[0];
+    let last = attackers[16];
+    record_creature_kill(
+        &mut runtime,
+        KillSink {
+            prey: None,
+            activity: &[],
+            queue: &queue,
+            rewards: &rewards,
+            charms: None,
+        },
+        target,
+        last,
+        1_000,
+        None,
+    );
+    let TakeOutcome::Taken(taken) = queue.take(principal.session, principal.lease_generation)
+    else {
+        return Err("queued Jaul death");
+    };
+    let entry = taken.entry().expect("captured death");
+    assert_eq!(entry.damage_shares.len(), 16);
+    assert!(
+        !entry
+            .damage_shares
+            .iter()
+            .any(|share| share.character == last.character)
+    );
+    let recipients = &entry.grizzly.as_ref().expect("quest capture").native;
+    assert_eq!(recipients.len(), 17);
+    for attacker in attackers {
+        assert!(recipients.iter().any(|recipient| {
+            recipient.death.transition == TRANSITION && recipient.actor == attacker.actor
+        }));
+    }
+    Ok(())
+}
