@@ -111,6 +111,13 @@ sys.exit(code)
         self.assertEqual(Path(self.env["CALLS"] + "-cwd").read_text(), str(self.root))
         self.assertEqual(self.manifest()["head"], "a" * 40)
 
+    def test_control_checkout_leaves_the_candidate_tree_clean_before_dispatch_verify(self):
+        source = WORKFLOW.read_text()
+        removed = source.index('rm -rf "$GITHUB_WORKSPACE/_ci-control"')
+        self.assertLess(source.index("path: _ci-control"), removed)
+        self.assertLess(removed, source.index("shared_dispatch_archive.py verify"))
+        self.assertIn('helper="$RUNNER_TEMP/ci-control/run_rust_fast_archive.py"', source)
+
     def test_one_archive_runs_same_partition_and_filter_then_keeps_current_junit(self):
         self.plan()
         result = self.invoke("run")

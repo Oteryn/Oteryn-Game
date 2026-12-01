@@ -403,8 +403,13 @@ jobs:
         run: |
           set -euo pipefail
           test "$(git -C _ci-control rev-parse HEAD)" = "$EXPECTED_WORKFLOW_SHA"
-          helper="$GITHUB_WORKSPACE/_ci-control/tools/repository/run_rust_fast_archive.py"
-          [[ -f "$helper" && ! -L "$helper" ]]
+          source="$GITHUB_WORKSPACE/_ci-control/tools/repository/run_rust_fast_archive.py"
+          [[ -f "$source" && ! -L "$source" ]]
+          # Keep the candidate tree clean for the Dispatch archive source check.
+          helper="$RUNNER_TEMP/ci-control/run_rust_fast_archive.py"
+          install -D -m 0644 "$source" "$helper"
+          rm -rf "$GITHUB_WORKSPACE/_ci-control"
+          test -z "$(git status --porcelain --untracked-files=normal)"
           echo "FAST_ARCHIVE_HELPER=$helper" >> "$GITHUB_ENV"
 
       - name: Select crates without a passed result
