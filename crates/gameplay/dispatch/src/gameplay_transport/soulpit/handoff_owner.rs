@@ -665,6 +665,7 @@ mod read_retry_tests {
             let budget = AdmissionRetryBudget {
                 deadline: tokio::time::Instant::now() + Duration::from_secs(1),
                 backoff: Duration::from_millis(50),
+                retry_holder: true,
                 stale_rounds: 1,
                 root: None,
                 _foreground: None,

@@ -1,13 +1,18 @@
 [profile.default]
 slow-timeout = { period = "120s", terminate-after = 4 }
 
-# These PostgreSQL cases passed after 480s in CI runs 44996564771, 45093658734, or 45158319401.
+# This PostgreSQL case passed after 480s in earlier CI runs.
 [[profile.default.overrides]]
 filter = '''
-test(=gameplay_transport::monk_save::postgres_tests::grizzly_npc::questpc8_campaign::questpc8_hunting_campaign_native_deaths_portals_reports_and_rewards) |
 test(=gameplay_transport::monk_save::postgres_tests::qc_chests::qc_skull_of_ratha_three_source_chests_use_replay_and_refusal)
 '''
 slow-timeout = { period = "120s", terminate-after = 9 }
+
+# The 650-kill campaign case meets the default cutoff when it owns the
+# runner. Shared PostgreSQL and CPU load can make the same case miss it.
+[[profile.default.overrides]]
+filter = 'test(=gameplay_transport::monk_save::postgres_tests::grizzly_npc::questpc8_campaign::questpc8_hunting_campaign_part_4_hydras_many_and_rewards)'
+threads-required = "num-test-threads"
 
 [[profile.default.overrides]]
 filter = '''

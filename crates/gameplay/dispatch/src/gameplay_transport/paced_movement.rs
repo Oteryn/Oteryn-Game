@@ -111,12 +111,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         self.refresh_cyclopedia_speed(actor, session).await;
         let equipment = self.read_movement_equipment(actor, session).await;
         let optional_pvp = self.special_movement_policy(&permit, actor, session).await;
-        // Checkout may wait for background durability work. Never wait under
-        // the Channel runtime or spell-state guards; SQL work itself runs once.
         // Source-qualified blood callbacks also need this read without optional
         // field capability 30. This is only checkout routing; the locked owner
         // still proves the current runtime pin and exact scoped Ground custody.
-        let field_pass = if self
+        let needs_field_pass = self
             .active_generation
             .and_then(|active| active.native_gameplay())
             .is_some_and(|native| {
@@ -127,14 +125,28 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         .binary_search(&30)
                         .is_ok()
                     || native.qualifies_soul_war_callbacks(native.source_digest())
-            }) {
-            self.acquire_field_step_pass().await
-        } else {
-            Err(crate::gameplay_transport::connection::AdmissionRefusal::Rejected)
+            });
+        use super::connection::AdmissionRefusal::{Rejected, Unavailable};
+        let budget = needs_field_pass.then(|| super::AdmissionRetryBudget::for_command(self.root));
+        let mut refusal = (!needs_field_pass).then_some(Rejected);
+        let (mut runtime, mut states, field_pass) = loop {
+            // Lock order (§1.2): the lane before Channel guards. Do not
+            // reserve the holder before waiting for either guard, and do not
+            // wait for the holder while still owning them.
+            let runtime = self.runtime.lock().await;
+            let states = self.states.spell_states.lock().await;
+            let pass = refusal.map_or_else(|| self.try_issue_field_step_pass(), Err);
+            if refusal.is_some() || !matches!(pass, Err(Unavailable)) {
+                break (runtime, states, pass);
+            }
+            drop((states, runtime));
+            if let Some(budget) = &budget
+                && !budget.retries_unavailable(Unavailable).await
+            {
+                refusal = Some(Unavailable);
+            }
         };
-        // Lock order (§1.2): the lane before any Channel guard.
-        let mut runtime = self.runtime.lock().await;
-        let mut states = self.states.spell_states.lock().await;
+        drop(budget);
         // A periodic condition turn may finish while this step waits for the
         // lane or Channel locks. Sample time only after acquiring its owners;
         // field entry must not predate the condition predecessor it observes.

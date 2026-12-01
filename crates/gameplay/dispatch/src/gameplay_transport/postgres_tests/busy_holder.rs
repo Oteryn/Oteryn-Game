@@ -55,6 +55,56 @@ fn a_committed_actor_enters_after_a_busy_holder_is_returned_postgres() -> TestRe
 }
 
 #[test]
+fn logout_pvp_holder_exhaustion_keeps_the_session_retryable_postgres() -> TestResult {
+    super::kill_reward_e2e_fixtures::scenario_thread::run("logout-pvp-holder", || {
+        run(async |admin| {
+            use crate::foundation::GameSessionState;
+            use crate::gameplay_transport::connection::LogoutReply;
+            use oteryn_protocol_oteryn::logout::LogoutResult;
+
+            let h = Harness::create_with_admission_seed(admin, "logout_pvp_holder", true, false)
+                .await?;
+            prepare_current_session(&h).await?;
+            let seal = h.recovery.seal_current().map_err(debug)?;
+            let authority = h.root.open_character_authority(&seal).await.map_err(debug)?;
+            let dependencies = Dependencies::new()?;
+            let owner = dependencies.owner(&h, &authority);
+            dependencies.initialize(&owner).await;
+            owner.runtime.lock().await
+                .initialize_first_entry_position(dependencies.actor).map_err(debug)?;
+            track(&owner, &dependencies)?;
+
+            let held = h.root.try_issue_background_semantic_pass()?;
+            {
+                let mut logout = std::pin::pin!(owner.logout(dependencies.admitted));
+                let pending = std::future::poll_fn(|context| {
+                    std::task::Poll::Ready(std::future::Future::poll(logout.as_mut(), context))
+                }).await;
+                assert!(pending.is_pending(), "logout must retry a busy checkout");
+                assert_eq!(
+                    tokio::time::timeout(crate::durability::DB_PASS_DEADLINE, logout).await?,
+                    LogoutReply::Result(LogoutResult::Busy),
+                    "a checkout miss must leave the current transport usable"
+                );
+            }
+            drop(held);
+            h.root.await_ready().await?;
+            let store = FreshAdmissionStore::from_root(h.root.clone());
+            let session = dependencies.admitted.game_session_id;
+            assert_eq!(store.current_session(session).await?.session_state(), GameSessionState::Active);
+            assert!(priority_handoff(&h.root, async {
+                owner.logout(dependencies.admitted).await == LogoutReply::Result(LogoutResult::Accepted)
+            }).await?);
+            assert_eq!(store.current_session(session).await?.session_state(), GameSessionState::Terminal);
+            eprintln!("LOGOUT_PVP_HOLDER bounded retry, active after BUSY, terminal after handoff");
+            drop(owner);
+            drop(seal);
+            h.cleanup().await
+        })
+    })
+}
+
+#[test]
 fn trade_open_retains_foreground_demand_until_its_name_reads_complete_postgres() -> TestResult {
     super::kill_reward_e2e_fixtures::scenario_thread::run("trade-open-busy-holder", || {
         run(async |admin| {

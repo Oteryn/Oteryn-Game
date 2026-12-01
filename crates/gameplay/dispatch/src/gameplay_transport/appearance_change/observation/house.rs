@@ -38,7 +38,7 @@ pub(in crate::gameplay_transport::appearance_change) async fn read_state(
         Err(AppearanceWriteError::Unavailable(crate::durability::DurabilityError::Database(
             crate::durability::SqlxFailureClass::RetryableStatement,
         ))) if matches!(fence.runtime_scope, RuntimeScopeRefV1::Instance { .. }) => {
-            Err(super::ReadFailure::HouseAccessBusy)
+            Err(super::ReadFailure::Busy)
         }
         Ok(state) => Ok(Some(state)),
         Err(

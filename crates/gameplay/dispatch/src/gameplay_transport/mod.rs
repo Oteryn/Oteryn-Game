@@ -1506,6 +1506,7 @@ const RECONCILE_BACKOFF: Duration = Duration::from_millis(200);
 struct AdmissionRetryBudget<'r> {
     deadline: tokio::time::Instant,
     backoff: Duration,
+    retry_holder: bool,
     stale_rounds: u32,
     /// The root whose holder a retry waits for (NODEBOOT-1); without one a retry sleeps the
     /// whole backoff.
@@ -1532,6 +1533,7 @@ impl<'r> AdmissionRetryBudget<'r> {
         Self {
             deadline: tokio::time::Instant::now() + crate::durability::ROOT_RECOVERY_WINDOW,
             backoff: fresh_admission_backoff(game_session_id),
+            retry_holder: true,
             stale_rounds: 1,
             root: None,
             _foreground: None,
@@ -1546,9 +1548,23 @@ impl<'r> AdmissionRetryBudget<'r> {
         Self {
             deadline: tokio::time::Instant::now() + COMMAND_HOLDER_WINDOW,
             backoff: RECONCILE_BACKOFF,
+            retry_holder: true,
             stale_rounds: FRESH_ADMISSION_ROUNDS,
             root: Some(root),
             _foreground: root.foreground_demand().ok(),
+            waiter: std::sync::OnceLock::new(),
+        }
+    }
+
+    /// Optional cadence work can leave a retained checkpoint for its next turn.
+    fn for_optional_read(root: &'r DurabilityRoot) -> Self {
+        Self {
+            deadline: tokio::time::Instant::now() + COMMAND_HOLDER_WINDOW,
+            backoff: RECONCILE_BACKOFF,
+            retry_holder: false,
+            stale_rounds: 1,
+            root: Some(root),
+            _foreground: None,
             waiter: std::sync::OnceLock::new(),
         }
     }
@@ -1612,7 +1628,10 @@ impl<'r> AdmissionRetryBudget<'r> {
     /// [`HOLDER_RETRY_FLOOR`].
     async fn retries_unavailable(&self, refusal: AdmissionRefusal) -> bool {
         let now = tokio::time::Instant::now();
-        if refusal != AdmissionRefusal::Unavailable || now + self.backoff >= self.deadline {
+        if !self.retry_holder
+            || refusal != AdmissionRefusal::Unavailable
+            || now + self.backoff >= self.deadline
+        {
             // A given-up owner holds no later owner back.
             if let Some(Some(waiter)) = self.waiter.get() {
                 waiter.stop_waiting();

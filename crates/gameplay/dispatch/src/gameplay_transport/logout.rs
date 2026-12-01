@@ -164,11 +164,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             operator_event("event=logout_busy stage=spell_reconcile");
             return Err(LogoutReply::Result(LogoutResult::Busy));
         }
-        if !self.refresh_pvp_locks(actor, session).await {
-            // An unreadable fence or PvP row proves no fight deadline. Close through the
-            // ordinary unknown/control-loss path without authorizing a terminal release.
-            operator_event("event=logout_unknown stage=pvp_refresh kind=unknown");
-            return Err(LogoutReply::Unknown);
+        match self.refresh_pvp_locks_result(actor, session, None).await {
+            Ok(()) => {}
+            Err(crate::durability::DurabilityError::RootUnavailable) => {
+                // This preflight only reads. A missed checkout cannot have
+                // released the Character or changed the combat lock.
+                operator_event("event=logout_busy stage=pvp_refresh");
+                return Err(LogoutReply::Result(LogoutResult::Busy));
+            }
+            Err(_) => {
+                operator_event("event=logout_unknown stage=pvp_refresh kind=unknown");
+                return Err(LogoutReply::Unknown);
+            }
         }
         // Reconciliation can finish a retained spell relocation. Use its current cell
         // for both zone checks instead of carrying a pre-reconciliation PZ exception.
@@ -508,6 +515,9 @@ impl AdmissionRetryBudget<'_> {
             match step().await {
                 Ok(value) => return Ok(value),
                 Err(error) => {
+                    if !self.retry_holder && matches!(error, DurabilityError::RootUnavailable) {
+                        return Err(error);
+                    }
                     if matches!(error, DurabilityError::RootUnavailable)
                         && self
                             .retries_unavailable(AdmissionRefusal::Unavailable)

@@ -73,6 +73,46 @@ impl ReconciledCharacterAuthority<'_, '_> {
     }
 }
 
+pub(super) async fn current_gameplay_fence_in_transaction(
+    store: &super::fresh_admission::FreshAdmissionStore,
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    session: crate::foundation::GameSessionId,
+    reconnectable: bool,
+) -> Result<Option<super::character_progression::CurrentCharacterGameplayFence>> {
+    let current = match store.current_session_in_transaction(tx, session).await {
+        Ok(current) => current,
+        Err(DurabilityError::Unavailable) => {
+            let exists: bool = sqlx::query_scalar(
+                "SELECT EXISTS (SELECT 1 FROM game_durability_reconnect_sessions WHERE game_session_id=encode($1,'hex')::uuid)",
+            )
+            .bind(session.as_bytes().as_slice()).fetch_one(&mut **tx).await
+            .map_err(DurabilityError::from)?;
+            return if exists { Err(DurabilityError::Unavailable.into()) } else { Ok(None) };
+        }
+        Err(error) => return Err(error.into()),
+    };
+    if current.session_state() == crate::foundation::GameSessionState::Terminal
+        || (!reconnectable && current.session_state() != crate::foundation::GameSessionState::Active)
+    {
+        return Ok(None);
+    }
+    let character = *current.commit().character_id().as_bytes();
+    let character_id = CharacterId::from_bytes(character)
+        .map_err(|_| DurabilityError::InvalidStoredState)?;
+    let Some(record) = read_current_character_in_transaction(tx, character).await? else {
+        return Err(CharacterAuthorityError::Rejected);
+    };
+    Ok(Some(super::character_progression::CurrentCharacterGameplayFence {
+        character_id,
+        game_session_id: session,
+        connection_generation: current.current_connection_generation(),
+        character_lease_generation: current.current_character_lease().generation(),
+        runtime_scope: current.current_runtime_scope(),
+        scope_ownership_generation: current.current_scope_generation(),
+        expected_character_revision: record.revision,
+    }))
+}
+
 fn uuid_v7_shape(value: &[u8; 16]) -> bool {
     value[6] >> 4 == 7 && value[8] & 0xc0 == 0x80
 }
@@ -210,41 +250,14 @@ impl DurabilityRoot {
                 super::db::lock_admission_relations(&mut tx).await?;
                 tx
             };
-            let current = match store.current_session_in_transaction(&mut tx, session).await {
-                Ok(current) => current,
-                Err(DurabilityError::Unavailable) => {
-                    let exists: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM game_durability_reconnect_sessions WHERE game_session_id=encode($1,'hex')::uuid)")
-                        .bind(session.as_bytes().as_slice()).fetch_one(&mut *tx).await?;
-                    if exists {
-                        return Err(DurabilityError::Unavailable);
-                    }
-                    commit_semantic_read(tx, deadline).await?;
-                    return Ok(Ok(None));
-                }
-                Err(error) => return Err(error),
-            };
-            if current.session_state() == crate::foundation::GameSessionState::Terminal
-                || (!reconnectable && current.session_state() != crate::foundation::GameSessionState::Active)
-            {
-                commit_semantic_read(tx, deadline).await?;
-                return Ok(Ok(None));
+            let fence = current_gameplay_fence_in_transaction(&store, &mut tx, session, reconnectable).await;
+            if let Err(CharacterAuthorityError::Unavailable(error)) = fence {
+                return Err(error);
             }
-            let character = *current.commit().character_id().as_bytes();
-            let character_id = CharacterId::from_bytes(character)
-                .map_err(|_| DurabilityError::InvalidStoredState)?;
-            let Some(record) = read_current_character_in_transaction(&mut tx, character).await? else {
-                return Ok(Err(CharacterAuthorityError::Rejected));
-            };
-            commit_semantic_read(tx, deadline).await?;
-            Ok(Ok(Some(super::character_progression::CurrentCharacterGameplayFence {
-                character_id,
-                game_session_id: session,
-                connection_generation: current.current_connection_generation(),
-                character_lease_generation: current.current_character_lease().generation(),
-                runtime_scope: current.current_runtime_scope(),
-                scope_ownership_generation: current.current_scope_generation(),
-                expected_character_revision: record.revision,
-            })))
+            if fence.is_ok() {
+                commit_semantic_read(tx, deadline).await?;
+            }
+            Ok(fence)
         })).await?
     }
 

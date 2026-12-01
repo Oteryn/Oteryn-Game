@@ -85,7 +85,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         stage("resolve_session");
         phase.set("resolve_session");
         let store = FreshAdmissionStore::from_root(self.root.clone());
-        let current = match store.observe_committed_admission(request.operation()).await {
+        let current = match budget
+            .retry_durability("entry", async || {
+                store.observe_committed_admission(request.operation()).await
+            })
+            .await
+        {
             Ok(Some(current)) => current,
             Ok(None) => return (FirstEntryOutcome::RefusedStaleAuthority, None, None),
             Err(_) => return (FirstEntryOutcome::RefusedUnavailable, None, None),

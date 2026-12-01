@@ -309,6 +309,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 self.forget_kill_release(kills).await;
                 ReleaseAttempt::Done(result)
             }
+            // The release never obtained a holder. Keep the same transition
+            // owner and retry from the existing fenced release path.
+            Err(crate::durability::DurabilityError::RootUnavailable) => {
+                self.settle_kill_release(kills, ReleaseEnd::Retryable).await;
+                ReleaseAttempt::Retry
+            }
             // Unknown outcome: keep the fence and the kill mark; the retry reconciles from
             // the durable row.
             Err(_) => {

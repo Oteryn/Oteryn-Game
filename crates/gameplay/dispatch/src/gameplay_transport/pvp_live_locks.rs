@@ -69,56 +69,53 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         session: crate::foundation::GameSessionId,
         generation: Option<u64>,
     ) -> bool {
-        // NODEBOOT-1: both reads go through the shared holder that background passes also
-        // take, so a busy holder is retried briefly instead of refusing the command.
+        self.refresh_pvp_locks_result(actor, session, generation)
+            .await
+            .is_ok()
+    }
+
+    pub(in crate::gameplay_transport) async fn refresh_pvp_locks_result(
+        &self,
+        actor: ExactActorRef,
+        session: crate::foundation::GameSessionId,
+        generation: Option<u64>,
+    ) -> Result<(), crate::durability::DurabilityError> {
         use crate::durability::{
             DurabilityError, character_progression::CharacterProgressionError,
         };
-        let Ok(budget) =
-            crate::gameplay_transport::AdmissionRetryBudget::for_foreground_command(self.root)
-        else {
-            return false;
-        };
-        let Ok((fence, stored, house_scope)) = budget
-            .retry_durability("pvp_refresh", async || {
-                let fence = self
-                    .current_quest_fence_durable(session)
-                    .await?
-                    .ok_or(DurabilityError::CommitRejected)?;
-                // Activities also use Instance scopes. Only a native House
-                // actor may select the named-House custody reader.
-                let house_scope = self
-                    .runtime
-                    .lock()
-                    .await
-                    .house_actor_state(actor, session)
-                    .is_ok();
-                let stored = if house_scope {
-                    self.root
-                        .read_house_pvp_state(self.character, self.holder, fence, self.channel_id)
-                        .await
-                } else {
-                    self.root
-                        .read_pvp_state(self.character, self.holder, fence)
-                        .await
-                }
-                .map_err(|error| match error {
-                    CharacterProgressionError::Unavailable(error) => error,
-                    _ => DurabilityError::CommitRejected,
-                })?;
-                Ok((fence, stored, house_scope))
-            })
+        // Activities also use Instance scopes. Only a native House actor may
+        // select the named-House custody reader. Never hold its runtime lock
+        // while waiting for the durability holder.
+        let house_scope = self
+            .runtime
+            .lock()
             .await
-        else {
-            return false;
-        };
-        // Every durable read is complete; retain no foreground demand while
-        // waiting for the runtime and cached-lock publication below.
+            .house_actor_state(actor, session)
+            .is_ok();
+        let budget =
+            crate::gameplay_transport::AdmissionRetryBudget::for_foreground_command(self.root)?;
+        let (fence, stored) = budget
+            .retry_durability("pvp_refresh", async || {
+                self.root
+                    .read_session_pvp_state(
+                        self.character,
+                        self.holder,
+                        session,
+                        house_scope.then_some(self.channel_id),
+                    )
+                    .await
+                    .map_err(|error| match error {
+                        CharacterProgressionError::Unavailable(error) => error,
+                        _ => DurabilityError::CommitRejected,
+                    })
+            })
+            .await?
+            .ok_or(DurabilityError::CommitRejected)?;
         drop(budget);
         let runtime = self.runtime.lock().await;
         if house_scope {
             let Ok(house) = runtime.house_actor_state(actor, session) else {
-                return false;
+                return Err(DurabilityError::CommitRejected);
             };
             if fence.game_session_id != session
                 || house.scope != fence.runtime_scope
@@ -126,17 +123,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 || house.lease.character_id().as_bytes() != fence.character_id.as_bytes()
                 || house.lease.generation() != fence.character_lease_generation
             {
-                return false;
+                return Err(DurabilityError::CommitRejected);
             }
         } else if runtime.player_control_facts(actor, session).is_err() {
-            return false;
+            return Err(DurabilityError::CommitRejected);
         }
         let mut states = self.states.spell_states.lock().await;
         if generation.is_some_and(|generation| {
             generation != fence.connection_generation.get()
                 || !states.current_cooldown_transport(actor, session, generation)
         }) {
-            return false;
+            return Err(DurabilityError::CommitRejected);
         }
         states.pvp_locks.retain(|(a, s, _)| {
             runtime.player_control_facts(*a, *s).is_ok()
@@ -158,7 +155,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 deadline(stored.readmission_remaining.kill),
             );
         }
-        true
+        Ok(())
     }
 }
 pub(in crate::gameplay_transport) struct PvpBlocker<'a> {

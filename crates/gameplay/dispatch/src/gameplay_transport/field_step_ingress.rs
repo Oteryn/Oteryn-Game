@@ -364,25 +364,31 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     }
 
     /// Acquire before taking either Channel guard; only checkout is retryable.
+    pub(in crate::gameplay_transport) fn try_issue_field_step_pass(
+        &self,
+    ) -> Result<
+        crate::durability::IssuedSemanticPass,
+        crate::gameplay_transport::connection::AdmissionRefusal,
+    > {
+        self.root
+            .try_issue_semantic_pass()
+            .map_err(|error| match error {
+                crate::durability::DurabilityError::RootUnavailable => {
+                    crate::gameplay_transport::connection::AdmissionRefusal::Unavailable
+                }
+                _ => crate::gameplay_transport::connection::AdmissionRefusal::Rejected,
+            })
+    }
+
+    #[cfg(test)]
     pub(in crate::gameplay_transport) async fn acquire_field_step_pass(
         &self,
     ) -> Result<
         crate::durability::IssuedSemanticPass,
         crate::gameplay_transport::connection::AdmissionRefusal,
     > {
-        // Retry only RootUnavailable. Keep transaction,
-        // field refusal and reconciliation results outside this retry scope.
         super::super::AdmissionRetryBudget::for_command(self.root)
-            .retry_unavailable(async || {
-                self.root
-                    .try_issue_semantic_pass()
-                    .map_err(|error| match error {
-                        crate::durability::DurabilityError::RootUnavailable => {
-                            crate::gameplay_transport::connection::AdmissionRefusal::Unavailable
-                        }
-                        _ => crate::gameplay_transport::connection::AdmissionRefusal::Rejected,
-                    })
-            })
+            .retry_unavailable(async || self.try_issue_field_step_pass())
             .await
     }
 

@@ -228,7 +228,7 @@
  "oteryn-gameplay-dispatch gameplay_transport::monk_save::postgres_tests::grizzly_npc::grizzly_npc_wire_join_choose_cancel_complete_replay_and_journal": 153,
  "oteryn-gameplay-dispatch gameplay_transport::monk_save::postgres_tests::grizzly_npc::grizzly_npc_wire_partial_batch_refusal_refresh_and_unknown_resume": 43,
  "oteryn-gameplay-dispatch gameplay_transport::monk_save::postgres_tests::grizzly_npc::grizzly_npc_wire_rank_shop_native_gate_and_purchase_replay_once": 35,
- "oteryn-gameplay-dispatch gameplay_transport::monk_save::postgres_tests::grizzly_npc::questpc8_campaign::questpc8_hunting_campaign_native_deaths_portals_reports_and_rewards": 1017,
+ "oteryn-gameplay-dispatch gameplay_transport::monk_save::postgres_tests::grizzly_npc::questpc8_campaign::questpc8_hunting_campaign_part_4_hydras_many_and_rewards": 357,
  "oteryn-gameplay-dispatch gameplay_transport::monk_save::postgres_tests::hazard::primal::primal_hazard_postgres_kill_unlock_selection_replay_cap_and_fences": 87,
  "oteryn-gameplay-dispatch gameplay_transport::monk_save::postgres_tests::henricus::henricus_postgres_dispatch_purchase_refusals_and_replay": 158,
  "oteryn-gameplay-dispatch gameplay_transport::monk_save::postgres_tests::hireling_lifecycle::hireling_postgres_0405_upgrade_preserves_owned_banker_and_real_provenance": 85,
