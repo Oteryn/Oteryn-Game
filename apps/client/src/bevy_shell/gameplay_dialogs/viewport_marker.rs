@@ -8,17 +8,18 @@ pub(super) struct Target {
 impl Target {
     pub(super) fn capture(owner: &HostOwner, tile: TileCoord) -> Option<Self> {
         let play = owner.play.as_ref()?;
-        let floor = play.view.satellite_player().2;
+        let position = play.view.viewport_tile_position(tile);
         if play.view.gameplay_input_blocked(&play.link)
-            || u16::try_from(tile.x).is_err()
-            || u16::try_from(tile.y).is_err()
-            || !(0..=15).contains(&floor)
+            || u16::try_from(position.x).is_err()
+            || u16::try_from(position.y).is_err()
+            || !(0..=15).contains(&position.floor)
         {
             return None;
         }
+        let at = (position.x, position.y, position.floor);
         Some(Self {
-            at: (tile.x, tile.y, floor),
-            binding: play.view.minimap_binding_generation(),
+            at,
+            binding: play.view.minimap_marker_edit_binding(at)?,
         })
     }
 

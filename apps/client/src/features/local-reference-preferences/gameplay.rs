@@ -14,6 +14,9 @@ pub struct GameplayPreferences {
     pub secondary_click_loots_nearby: bool,
 }
 
+#[cfg(any(test, bevy_shell))]
+const RIGHT_CLICK_LOOT: u8 = 1;
+
 impl Default for GameplayPreferences {
     fn default() -> Self {
         Self {
@@ -55,7 +58,7 @@ impl PlayView {
     ) -> bool {
         if !matches!(
             (self.preferences().gameplay.loot_click, secondary, shortcut),
-            (1, true, None)
+            (RIGHT_CLICK_LOOT, true, None)
                 | (2, true, Some(oteryn_input_actions::Modifier::Shift))
                 | (3, false, None)
         ) {
@@ -87,6 +90,12 @@ impl PlayView {
         ));
         true
     }
+    #[cfg(bevy_shell)]
+    pub(crate) fn secondary_click_reserved_for_loot(&self) -> bool {
+        let gameplay = &self.preferences().gameplay;
+        gameplay.loot_click == RIGHT_CLICK_LOOT || gameplay.secondary_click_loots_nearby
+    }
+
     /// A configured secondary click is consumed even when the server refuses looting.
     pub fn gameplay_secondary_click(&self, link: &PlayLink) -> bool {
         if !self.preferences().gameplay.secondary_click_loots_nearby {

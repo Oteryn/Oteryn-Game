@@ -207,9 +207,15 @@ impl PlayView {
 
 impl PlayView {
     #[cfg(bevy_shell)]
+    pub(crate) fn minimap_marker_edit_binding(&self, at: (i32, i32, i16)) -> Option<u64> {
+        let map = super::state::lock(&self.minimap);
+        (!map.has_quest_marker(at)).then_some(map.binding_generation)
+    }
+
+    #[cfg(bevy_shell)]
     pub(crate) fn request_minimap_marker_edit(&self, at: (i32, i32, i16), binding: u64) -> bool {
         let mut map = super::state::lock(&self.minimap);
-        if map.binding_generation != binding {
+        if map.binding_generation != binding || map.has_quest_marker(at) {
             return false;
         }
         map.pending_edit = Some(at);
