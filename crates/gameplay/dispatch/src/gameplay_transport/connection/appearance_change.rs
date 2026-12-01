@@ -311,7 +311,7 @@ impl RegressionAppearanceWire {
                 &channel,
                 None,
                 self.cursor,
-                true,
+                (true, false),
             )
             .await
             .ok()?;

@@ -73,7 +73,7 @@ where
                 &channel,
                 item_view.as_deref_mut(),
                 (*sequence, *revision),
-                true,
+                (true, false),
             )
             .await
             .ok()?;

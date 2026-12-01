@@ -2996,6 +2996,7 @@ async fn drive_player_field(
                 .step_with_field_ingress(
                     &mut permit,
                     unavailable,
+                    Some(&*owner.door.lock().await),
                     &mut runtime,
                     &mut states,
                     target,
@@ -3036,6 +3037,7 @@ async fn drive_player_field(
             .step_with_field_ingress(
                 &mut permit,
                 Ok(pass),
+                Some(&*owner.door.lock().await),
                 &mut runtime,
                 &mut states,
                 target,

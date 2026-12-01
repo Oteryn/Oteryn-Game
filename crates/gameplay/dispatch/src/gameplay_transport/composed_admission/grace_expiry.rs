@@ -254,9 +254,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     return GraceExpiryResult::Unknown;
                 }
             }
-            if self.save_familiar_at_actor_end(actor, session, None).await
-                == actor_spell::FamiliarLogoutSave::Unknown
-            {
+            if matches!(
+                self.save_familiar_at_actor_end(actor, session, None).await,
+                actor_spell::FamiliarLogoutSave::Unknown
+                    | actor_spell::FamiliarLogoutSave::CheckoutBusy
+            ) {
                 pending("familiar_save");
                 deferred(DeferReason::SpellSave, expired, attempts);
                 tokio::time::sleep(next_backoff()).await;

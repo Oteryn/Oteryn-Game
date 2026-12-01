@@ -144,6 +144,7 @@ impl FreshAdmissionAuthority for ProjectionOwner<'_, '_, '_, '_> {
         session: GameSessionId,
         empty_outfit: bool,
         entities: Vec<appearance::EntityRef>,
+        periodic: bool,
     ) -> Result<Observation, ObservationError> {
         if self.arm.replace(false) {
             self.entered.notify_one();
@@ -151,7 +152,7 @@ impl FreshAdmissionAuthority for ProjectionOwner<'_, '_, '_, '_> {
         }
         let result = self
             .owner
-            .appearance_observation_projected_result(actor, session, empty_outfit, entities)
+            .appearance_observation_projected_result(actor, session, empty_outfit, entities, periodic)
             .await;
         match result {
             Err(ObservationError::HolderBusy) => {
@@ -160,7 +161,7 @@ impl FreshAdmissionAuthority for ProjectionOwner<'_, '_, '_, '_> {
                 // reusing the originally rejected offset 1 still fails below.
                 self.item_offset.set(2);
             }
-            Err(ObservationError::Unavailable | ObservationError::RespawnPending) => {
+            Err(ObservationError::Unavailable | ObservationError::Changed | ObservationError::RespawnPending) => {
                 self.unavailable.set(self.unavailable.get() + 1)
             }
             Ok(_) => {}

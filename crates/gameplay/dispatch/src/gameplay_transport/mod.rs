@@ -1090,10 +1090,13 @@ pub struct FenceHolders(
 
 /// One release's hold on its fence token, taken at its first fence and given back when it
 /// settles or stops. A release that ends unknown keeps its hold, so the fence stays.
+#[derive(Clone)]
 struct FenceHold {
     session: GameSessionId,
     token: TransitionFence,
     held: bool,
+    finish_logout: bool,
+    channel_switch: bool,
 }
 
 impl FenceHold {
@@ -1102,6 +1105,8 @@ impl FenceHold {
             session,
             token,
             held: false,
+            finish_logout: false,
+            channel_switch: false,
         }
     }
 }
@@ -1193,7 +1198,11 @@ impl FenceHolders {
     /// session kept stays beside it, each counted once.
     fn keep(&self, hold: FenceHold) {
         if hold.held {
-            self.kept().entry(hold.session).or_default().push(hold);
+            let mut kept = self.kept();
+            let holds = kept.entry(hold.session).or_default();
+            if !hold.finish_logout || !holds.iter().any(|old| old.token == hold.token) {
+                holds.push(hold);
+            }
         }
     }
 
@@ -1205,9 +1214,9 @@ impl FenceHolders {
         let Some(holds) = kept.get_mut(&session) else {
             return Vec::new();
         };
-        let (taken, rest): (Vec<_>, Vec<_>) = std::mem::take(holds)
-            .into_iter()
-            .partition(|hold| matches!(hold.token, TransitionFence::Transition(_)));
+        let (taken, rest): (Vec<_>, Vec<_>) = std::mem::take(holds).into_iter().partition(|hold| {
+            !hold.finish_logout && matches!(hold.token, TransitionFence::Transition(_))
+        });
         if rest.is_empty() {
             kept.remove(&session);
         } else {
@@ -1216,15 +1225,29 @@ impl FenceHolders {
         taken
     }
 
+    fn finishing_logout(&self, session: GameSessionId) -> Option<FenceHold> {
+        let kept = self.kept();
+        let hold = kept.get(&session)?.iter().find(|hold| hold.finish_logout)?;
+        // The original entry keeps ownership across cancellation and retry.
+        Some(FenceHold {
+            session,
+            token: hold.token,
+            held: true,
+            finish_logout: true,
+            channel_switch: hold.channel_switch,
+        })
+    }
+
     /// One hold an unknown grace expiry of `session` kept, if any.
     fn resume(&self, session: GameSessionId) -> Option<FenceHold> {
         let mut kept = self.kept();
         let holds = kept.get_mut(&session)?;
-        let hold = holds.pop();
+        let index = holds.iter().rposition(|hold| !hold.finish_logout)?;
+        let hold = holds.remove(index);
         if holds.is_empty() {
             kept.remove(&session);
         }
-        hold
+        Some(hold)
     }
 }
 

@@ -587,11 +587,11 @@ mod tests {
             .unwrap()
             .unwrap();
         state
-            .retain_training_checkpoint(RetainedTrainingCheckpoint {
-                fence: test_fence(),
-                prepared: prepared.clone(),
-                formula_digest: f.digest(),
-            })
+            .retain_training_checkpoint(RetainedTrainingCheckpoint::new(
+                test_fence(),
+                prepared.clone(),
+                f.digest(),
+            ))
             .unwrap();
         // Hits after it are kept, and the one that reaches a level is still due at once.
         assert_eq!(
@@ -667,11 +667,11 @@ mod tests {
             .unwrap()
             .unwrap();
         state
-            .retain_training_checkpoint(RetainedTrainingCheckpoint {
-                fence: test_fence(),
+            .retain_training_checkpoint(RetainedTrainingCheckpoint::new(
+                test_fence(),
                 prepared,
-                formula_digest: f.digest(),
-            })
+                f.digest(),
+            ))
             .unwrap();
         // Tries after the retained checkpoint that reach no level.
         assert!(
@@ -980,7 +980,43 @@ pub struct RetainedTrainingCheckpoint {
     pub fence: crate::durability::character_progression::CurrentCharacterGameplayFence,
     pub prepared: PreparedManaTraining,
     pub formula_digest: [u8; 32],
+    installation: TrainingInstallation,
 }
+
+#[derive(Debug, Clone)]
+struct TrainingInstallation(std::sync::Arc<std::sync::atomic::AtomicBool>);
+
+impl PartialEq for TrainingInstallation {
+    fn eq(&self, other: &Self) -> bool {
+        std::sync::Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+impl Eq for TrainingInstallation {}
+
+impl RetainedTrainingCheckpoint {
+    pub fn new(
+        fence: crate::durability::character_progression::CurrentCharacterGameplayFence,
+        prepared: PreparedManaTraining,
+        formula_digest: [u8; 32],
+    ) -> Self {
+        Self {
+            fence,
+            prepared,
+            formula_digest,
+            installation: TrainingInstallation(Default::default()),
+        }
+    }
+
+    /// This exact checkpoint was installed by an owner turn while another
+    /// reader retained it. Later checkpoints do not erase the acknowledgement.
+    pub fn was_installed(&self) -> bool {
+        self.installation
+            .0
+            .load(std::sync::atomic::Ordering::Acquire)
+    }
+}
+
 impl super::cast::PlayerSpellState {
     pub fn prepare_training_checkpoint(
         &self,
@@ -1004,6 +1040,9 @@ impl super::cast::PlayerSpellState {
         // The post-checkpoint hits bank on the retained copy; the caller may pass a clone.
         let mut prepared = prepared;
         if let Some(retained) = self.training_checkpoint.as_ref() {
+            if retained.prepared.request != prepared.request {
+                return Err(TrainingError::StaleReceipt);
+            }
             prepared.post_checkpoint = retained.prepared.post_checkpoint;
         }
         let next = prepared.after_with_post_checkpoint();
@@ -1015,7 +1054,12 @@ impl super::cast::PlayerSpellState {
         }
         self.training = Some(next);
         self.training_payment = None;
-        self.training_checkpoint = None;
+        if let Some(retained) = self.training_checkpoint.take() {
+            retained
+                .installation
+                .0
+                .store(true, std::sync::atomic::Ordering::Release);
+        }
         Ok(())
     }
     /// DEATH-ML-LOSS-1 (A13 §4.6, CP D1433): a committed death lowered the durable build to

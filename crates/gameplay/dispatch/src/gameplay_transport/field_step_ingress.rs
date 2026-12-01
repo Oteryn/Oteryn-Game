@@ -403,6 +403,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             crate::durability::IssuedSemanticPass,
             crate::gameplay_transport::connection::AdmissionRefusal,
         >,
+        objects: Option<&crate::world_runtime::LocalObjectRuntime>,
         runtime: &mut ChannelRuntimeV1,
         states: &mut ChannelSpellStates,
         actor: ExactActorRef,
@@ -483,9 +484,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         // Transaction cleanup failure cannot turn an actual movement commit
         // into a reported rejection or trigger a second movement. Field writes
         // retain their own exact occurrence for reconciliation.
-        let mut context = (self, runtime, states, blocking, None);
+        let Some(objects) = objects else {
+            Self::return_unused_field_step_pass(Ok(pass)).await?;
+            return fail();
+        };
+        let mut context = (self, runtime, states, blocking, None, objects);
         let result=pass.run_with_context(&mut context,move|holder,deadline,ctx|Box::pin(async move{
-            let(owner,runtime,states,blocking,outcome)=ctx;
+            let(owner,runtime,states,blocking,outcome,objects)=ctx;
             let mut tx=crate::durability::spell_item_transaction::begin_field_owner_transaction(holder,deadline).await?;
             let current=FreshAdmissionStore::from_root(owner.root.clone()).current_session_in_transaction(&mut tx,session).await?;
             if current.session_state()!=GameSessionState::Active && !(current.session_state()==GameSessionState::Reconnectable && runtime.forced_player_step_current(actor,session)){return Err(crate::durability::DurabilityError::Unavailable)}
@@ -495,13 +500,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             };
             let source=owner.active_generation.and_then(|active|active.native_gameplay()).ok_or(crate::durability::DurabilityError::Unavailable)?;
             let room=owner.rooms().gate_field_step_ingress().ok_or(crate::durability::DurabilityError::Unavailable)?;
-            let objects=owner.door.lock().await;
             let prepared=if crate::movement::source_floor_change::is_source_profile(owner.movement_cells()) {
-                match crate::movement::source_floor_change::collect_current_source_step(&mut tx,permit,owner.root,owner.character,owner.holder,&fence,room,runtime,&objects,source,actor,session,origin,direction).await {
+                match crate::movement::source_floor_change::collect_current_source_step(&mut tx,permit,owner.root,owner.character,owner.holder,&fence,room,runtime,objects,source,actor,session,origin,direction).await {
                     Ok(prepared)=>Some(prepared),
                     Err(error)=>{
                         *outcome=Some(Err(error));
-                        drop(objects);
                         tx.into_inner().rollback().await.map_err(|_|crate::durability::DurabilityError::Unavailable)?;
                         return Ok(());
                     }
@@ -511,8 +514,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 Ok(destination)=>destination,
                 Err(error)=>{
                     *outcome=Some(Err(error));
-                    drop(objects);
-                    tx.into_inner().rollback().await.map_err(|_|crate::durability::DurabilityError::Unavailable)?;
+                            tx.into_inner().rollback().await.map_err(|_|crate::durability::DurabilityError::Unavailable)?;
                     return Ok(());
                 }
             }};
@@ -557,11 +559,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             };
             let remove_magic_wall=world.as_ref().is_some_and(|policy|policy.mode()==crate::durability::spell_field_policy::FieldWorldType::NoPvp);
             drop(world);
-            drop(objects);
             match validation {
                 Ok((contact,player))=>{
                     let mut player=if let Some(contact)=player {
-                        owner.stage_player_field_entry(&mut tx,permit,runtime,states,&read,actor,session,destination,now_us,contact).await?
+                        owner.stage_player_field_entry(&mut tx,permit,runtime,states,objects,&read,actor,session,destination,now_us,contact).await?
                     }else{None};
                     let removal = read.items().iter().find(|item| remove_magic_wall && matches!(item.definition.production_key.as_str(),"oteryn:item.tibia.i10181"|"oteryn:item.tibia.i10182")).map(|item|item.item_instance_id);
                     if let Some(item) = removal {

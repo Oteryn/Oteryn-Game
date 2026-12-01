@@ -725,7 +725,7 @@ where
                 &channel,
                 session.item_view.as_mut(),
                 (session.sequence, session.revision),
-                false,
+                (false, true),
             ))
             .await
         }
@@ -776,7 +776,11 @@ where
         // cursor. Independent clock/weather deltas below still get their turn.
         // A pending respawn fences the dead Character's appearance only until its
         // placement; the next refresh observes it again.
-        Err(ObservationError::HolderBusy | ObservationError::RespawnPending) => {}
+        Err(
+            ObservationError::HolderBusy
+            | ObservationError::Changed
+            | ObservationError::RespawnPending,
+        ) => {}
         Err(ObservationError::Unavailable) => return Err(ServeEnd::Disconnected),
     }
     *step = "world_clock";

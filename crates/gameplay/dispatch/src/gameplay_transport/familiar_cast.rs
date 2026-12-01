@@ -98,6 +98,16 @@ pub struct PreparedFamiliarLogout {
     request: FamiliarStateRequest,
     before: PlayerSpellState,
 }
+impl PreparedFamiliarLogout {
+    pub(in crate::gameplay_transport) fn belongs_to(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        end: FamiliarActorEnd,
+    ) -> bool {
+        self.actor == actor && self.session == session && self.end == end
+    }
+}
 #[cfg(test)]
 impl PreparedFamiliarLogout {
     pub(in crate::gameplay_transport) fn test_original(
@@ -202,6 +212,8 @@ pub(in crate::gameplay_transport) enum FamiliarLogoutSave {
     Saved,
     NotApplicable,
     FencedOut,
+    /// The holder refused checkout before any clean-end write was issued.
+    CheckoutBusy,
     Unknown,
 }
 /// What the durable reads behind a familiar actor-end save proved. A failed read proves
@@ -850,7 +862,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 Some(FamiliarCleanEndResolution::Committed(_)) => FamiliarLogoutSave::Saved,
                 // A later legal attempt may prepare a new snapshot only after
                 // this read proved that the original did not commit.
-                Some(FamiliarCleanEndResolution::Absent) | None => FamiliarLogoutSave::Unknown,
+                Some(FamiliarCleanEndResolution::Absent) => FamiliarLogoutSave::CheckoutBusy,
+                None => FamiliarLogoutSave::Unknown,
             };
         }
         let Some(content) = self.active_generation.and_then(|a| a.native_gameplay()) else {
@@ -910,7 +923,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .and_then(|l| l.clean_end_game_session_id.as_ref())
                 == Some(&writer.game_session_id)
             {
-                return FamiliarLogoutSave::NotApplicable;
+                return FamiliarLogoutSave::Saved;
             }
             let now = self.owner_now();
             let Ok(owned) = runtime.owned_companions(actor, session) else {
@@ -1046,14 +1059,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .retain(|v| v.actor != actor || v.session != session || v.end != end);
                 return FamiliarLogoutSave::FencedOut;
             }
+            Err(CharacterProgressionError::Unavailable(
+                crate::durability::DurabilityError::RootUnavailable,
+            )) => return FamiliarLogoutSave::CheckoutBusy,
             Err(_) => return FamiliarLogoutSave::Unknown,
         };
         if !committed.matches_request(&prepared.fence, &prepared.request) {
             return FamiliarLogoutSave::Unknown;
         }
-        let fresh = match self.familiar_logout_fence(session, end).await.into_save() {
-            Ok(fresh) => fresh,
-            Err(save) => return save,
+        let Ok(fresh) = self.familiar_logout_fence(session, end).await.into_save() else {
+            return FamiliarLogoutSave::Unknown;
         };
         let mut expected = prepared.fence;
         expected.expected_character_revision = committed.committed_character_revision();

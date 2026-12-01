@@ -510,14 +510,16 @@ impl State {
                     &entities,
                     self.items.as_mut(),
                     (sequence, self.spatial_revision),
-                    false,
+                    (false, periodic),
                 )
                 .await;
             let (_, revision) = match projection {
                 Ok(published) => published,
-                Err(ObservationError::HolderBusy | ObservationError::RespawnPending)
-                    if periodic =>
-                {
+                Err(
+                    ObservationError::HolderBusy
+                    | ObservationError::Changed
+                    | ObservationError::RespawnPending,
+                ) if periodic => {
                     return Ok(());
                 }
                 Err(_) => return Err(ServeEnd::Disconnected),

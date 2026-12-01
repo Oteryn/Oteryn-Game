@@ -342,6 +342,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             token
         };
         let mut hold = FenceHold::new(session, token);
+        hold.channel_switch = channel_switch;
         let mut settled_death = None;
         let mut kills = None;
         let step = self
@@ -399,6 +400,54 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
         })
     }
+    /// Drive the original controller's terminal release before allowing
+    /// its lost transport to enter ordinary reconnect recovery.
+    pub(super) async fn finish_kept_logout(
+        &self,
+        admitted: AdmittedSession,
+        controller: ControllerBinding,
+    ) -> Option<super::ControlLossResult> {
+        use super::ControlLossResult;
+        let mut hold = self
+            .states
+            .fence_holders
+            .finishing_logout(admitted.game_session_id)?;
+        let store = FreshAdmissionStore::from_root(self.root.clone());
+        let store = if hold.channel_switch {
+            store.with_channel_switch()
+        } else {
+            store
+        };
+        let Ok(_foreground) = self.root.foreground_demand() else {
+            return Some(ControlLossResult::Unknown);
+        };
+        let Ok(current) = store.current_session(hold.session).await else {
+            return Some(ControlLossResult::Unknown);
+        };
+        if current.session_state() == GameSessionState::Terminal {
+            return Some(ControlLossResult::Terminal);
+        }
+        if current.session_state() != GameSessionState::Active
+            || current.current_transport() != Some(controller.transport)
+        {
+            return Some(ControlLossResult::NotApplicable);
+        }
+        let step = self
+            .release_attempt(
+                &admitted,
+                &store,
+                TerminalRelease::Logout(controller.transport),
+                &mut hold,
+                &mut None,
+                &mut None,
+            )
+            .await;
+        Some(match step {
+            ReleaseAttempt::Done(GraceExpiryResult::Released) => ControlLossResult::Terminal,
+            _ => ControlLossResult::Unknown,
+        })
+    }
+
     /// §1.6: a session whose current row is TERMINAL when its transport loss is committed ended
     /// in a release whose acknowledgement was lost. Its actor is retired: Premium release, the
     /// exact actor slot removed, its fences forgotten. An unreadable row is `Unknown`, and the

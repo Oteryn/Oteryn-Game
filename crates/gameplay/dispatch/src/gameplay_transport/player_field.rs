@@ -72,6 +72,7 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
         permit: &SpellLanePermit,
         runtime: &ChannelRuntimeV1,
         states: &mut ChannelSpellStates,
+        objects: &crate::world_runtime::LocalObjectRuntime,
         read: &storage::StandingTileRead,
         actor: ExactActorRef,
         session: GameSessionId,
@@ -127,6 +128,7 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
                 permit,
                 runtime,
                 states,
+                Some(objects),
                 read,
                 actor,
                 session,
@@ -154,6 +156,7 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
         permit: &SpellLanePermit,
         runtime: &ChannelRuntimeV1,
         states: &mut ChannelSpellStates,
+        objects: Option<&crate::world_runtime::LocalObjectRuntime>,
         read: &storage::StandingTileRead,
         actor: ExactActorRef,
         session: GameSessionId,
@@ -184,7 +187,14 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
             .rooms()
             .gate_periodic_damage()
             .ok_or(DurabilityError::Unavailable)?;
-        let objects = self.door.lock().await;
+        let owned_objects;
+        let objects = match objects {
+            Some(objects) => objects,
+            None => {
+                owned_objects = self.door.lock().await;
+                &*owned_objects
+            }
+        };
         let mut qualified = false;
         let mut public_cause = None;
         let mut receipts = Vec::new();
@@ -437,7 +447,7 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
                     && before.character_facts().level >= policy.protection_level();
                 if permitted {
                     let tile = crate::spell::world_execution::qualified_combat_tile_in_transaction(
-                        tx, &authority, room, runtime, &objects, position,
+                        tx, &authority, room, runtime, objects, position,
                     )
                     .await
                     .map_err(|_| DurabilityError::Unavailable)?;
@@ -471,7 +481,7 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
                 continue;
             }
             let facts = crate::gameplay_transport::pvp_live::legal_player_field(
-                tx, self.root, &authority, runtime, states, room, &objects, source, actor, position,
+                tx, self.root, &authority, runtime, states, room, objects, source, actor, position,
             )
             .await;
             let Ok(facts) = facts else { continue };
@@ -723,6 +733,7 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
                                 window.permit(),
                                 runtime,
                                 states,
+                                None,
                                 &read,
                                 pending.actor,
                                 pending.session,
