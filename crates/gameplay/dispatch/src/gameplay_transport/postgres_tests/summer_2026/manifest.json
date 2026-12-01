@@ -5,7 +5,10 @@
     "crystal_magnolia_scripts": "https://github.com/zimbadev/crystalserver/tree/b8268351ca60e6675836e2f0785897ced13f20dc/data-global/scripts/quests/shards_of_a_broken_moon",
     "crystal_saraki": "https://github.com/zimbadev/crystalserver/tree/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/saraki.lua",
     "crystal_wayland": "https://github.com/zimbadev/crystalserver/tree/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/wayland_smythers.lua",
-    "tibiadata_creatures": "https://api.tibiadata.com/v4/creatures"
+    "tibiadata_creatures": "https://api.tibiadata.com/v4/creatures",
+    "wiki_make_believe": "https://www.tibiawiki.com.br/wiki/Make_Believe_Quest",
+    "wiki_radiant_scraps": "https://www.tibiawiki.com.br/wiki/Scraps_of_a_Radiant_Attire",
+    "wiki_shards": "https://www.tibiawiki.com.br/wiki/Shards_of_a_Broken_Moon_Quest"
   },
   "quests": [
     {
@@ -27,7 +30,7 @@
           "stage": "s2",
           "kind": "collect",
           "task": "Acquire scraps for the outfit",
-          "coverage": "open: source encounter to loot acquisition"
+          "coverage": "partial: difficulty 4/5 PG cases exercise Maior Domus and Mimar Haffar loot and collection in isolated rooms; source entry, Phosphorus loot and full outfit quantities remain open"
         },
         {
           "stage": "s3",
@@ -39,7 +42,7 @@
           "stage": "s4",
           "kind": "collect",
           "task": "Acquire scraps for the insignia",
-          "coverage": "open: source encounter to loot acquisition"
+          "coverage": "partial: difficulty 4/5 PG cases exercise Maior Domus and Mimar Haffar loot and collection in isolated rooms; source entry, Phosphorus loot and full outfit quantities remain open"
         },
         {
           "stage": "s5",
@@ -51,7 +54,7 @@
           "stage": "s6",
           "kind": "collect",
           "task": "Acquire scraps for the halo",
-          "coverage": "open: source encounter to loot acquisition"
+          "coverage": "partial: difficulty 4/5 PG cases exercise Maior Domus and Mimar Haffar loot and collection in isolated rooms; source entry, Phosphorus loot and full outfit quantities remain open"
         },
         {
           "stage": "s7",
@@ -311,7 +314,7 @@
       "creature": "oteryn:creature.maior_domus",
       "quest": "oteryn:quest.authored.make_believe_quest",
       "stage": "s13",
-      "coverage": "open: charge/platform cycles and admission"
+      "coverage": "open: charge/platform cycles and admission; difficulty 4/5 PG guard and private scrap collection in an isolated room"
     },
     {
       "creature": "oteryn:creature.maior_domus_final",
@@ -323,7 +326,7 @@
       "creature": "oteryn:creature.mimar_haffar",
       "quest": "oteryn:quest.authored.make_believe_quest",
       "stage": "s11",
-      "coverage": "open: cannon/shield cycles and admission; native mana-drain PG case exists"
+      "coverage": "open: cannon/shield cycles and admission; native mana-drain PG case exists; difficulty 4/5 PG guard and private scrap collection in an isolated room"
     },
     {
       "creature": "oteryn:creature.mimar_haffar_final",

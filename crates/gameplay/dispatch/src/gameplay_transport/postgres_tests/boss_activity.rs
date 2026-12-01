@@ -1,7 +1,9 @@
 //! A real command 178 moves the unique native player and its live spell state,
 //! commits the durable Instance session, then crosses domain 99 before the new
 //! owner's initial snapshot. All room/boss values here are isolated test data.
-use super::boss_activity_fixtures::{exchange, exchange_command, issue_content_and_reset, issue_content_and_reset_with_runtime_pin};
+use super::boss_activity_fixtures::{
+    exchange, exchange_command, issue_content_and_reset, issue_content_and_reset_with_runtime_pin,
+};
 
 use super::fixture::{self, Harness, debug, run};
 use super::{Dependencies, TestResult, reset};
@@ -23,9 +25,7 @@ use oteryn_protocol_oteryn::activity_scope::ActivityScope;
 use oteryn_protocol_oteryn::boss_encounter::{
     self as wire, BossActivityRefusal, BossActivityReply,
 };
-use oteryn_protocol_oteryn::{
-    ClientCommandValue, decode_command_result,
-};
+use oteryn_protocol_oteryn::{ClientCommandValue, decode_command_result};
 use tokio::io::AsyncWriteExt;
 
 // This isolated catalogue exercises the real cooldown writer, whose
@@ -57,6 +57,9 @@ mod state_continuity;
 #[path = "boss_activity/state_effects.rs"]
 mod state_effects;
 
+#[path = "boss_activity/summer_scraps.rs"]
+mod summer_scraps;
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Case {
     SecurityDead,
@@ -64,6 +67,7 @@ enum Case {
     SecurityLost,
     Entry,
     Difficulty,
+    RadiantScraps(summer_scraps::Fight),
     EssenceUse,
     AwardContinuity,
     EndgameReceipts,
@@ -245,6 +249,22 @@ fn boss_difficulty_postgres_unlock_start_native_victory_and_phosphorus_record() 
     run_scenario(Case::Difficulty)
 }
 
+#[test]
+fn w16_radiant_scraps_require_difficulty_five_on_real_boss_reward_collection() -> TestResult {
+    for creature in [
+        "oteryn:creature.maior_domus",
+        "oteryn:creature.mimar_haffar",
+    ] {
+        for level in [4, 5] {
+            run_scenario(Case::RadiantScraps(summer_scraps::Fight {
+                creature,
+                level,
+            }))?;
+        }
+    }
+    Ok(())
+}
+
 const ENDGAME_PROGRESSION_WITHOUT_PERSONAL_LOOT: &[&str] = &[
     "oteryn:creature.goshnar_s_spite",
     "oteryn:creature.goshnar_s_megalomania_green",
@@ -331,12 +351,18 @@ fn scenario(case: Case) -> TestResult {
         return run(async |admin| primal::scenario(admin).await);
     }
     let difficulty = case == Case::Difficulty;
+    let scraps = match case {
+        Case::RadiantScraps(fight) => Some(fight),
+        _ => None,
+    };
     let case = if difficulty {
         Case::NonRewardDefeat
     } else {
         case
     };
     run(async |admin| {
+        use oteryn_gameplay_foundation::scheduled_events::{Schedule, test_clock};
+        let _normal_rates = scraps.map(|_| test_clock::set(Schedule::default(), 0));
         let started = std::time::Instant::now();
         let with_live_progression = matches!(case, Case::AwardContinuity | Case::EndgameReceipts);
         let with_rewards = matches!(
@@ -347,6 +373,7 @@ fn scenario(case: Case) -> TestResult {
                 | Case::LateRewards
                 | Case::AwardContinuity
                 | Case::EndgameReceipts
+                | Case::RadiantScraps(_)
         );
         let endgame_death = matches!(
             case,
@@ -382,7 +409,7 @@ fn scenario(case: Case) -> TestResult {
         let world = fixture::fence(1)?.runtime_scope.world_id();
         let (controller, source_pin) = if with_live_progression {
             state_effects::generation(world, "content-1")?
-        } else if case == Case::ProductionRewards {
+        } else if case == Case::ProductionRewards || scraps.is_some() {
             crate::content::native_gameplay::test_support::activated_with_loot_tables(world, None)
         } else if with_rewards {
             crate::content::native_gameplay::test_support::activated_reward_boss_fixture(
@@ -433,7 +460,9 @@ fn scenario(case: Case) -> TestResult {
             Case::RottenBloodEntry | Case::RottenBloodDefeat => Some("oteryn:creature.bakragore"),
             _ => None,
         };
-        let (mut boss_key, policy) = if let Some(key) = endgame_creature {
+        let (mut boss_key, policy) = if let Some(fight) = scraps {
+            summer_scraps::source_boss(&owner, fight.creature)?
+        } else if let Some(key) = endgame_creature {
             let policy = owner
                 .active_generation
                 .ok_or("generation")?
@@ -465,7 +494,7 @@ fn scenario(case: Case) -> TestResult {
                 .await?
                 .0,
         );
-        let requested = if difficulty {
+        let requested = if difficulty || scraps.is_some() {
             vec![
                 9,
                 wire::CAPABILITY_BOSS_ENCOUNTER_V1,
@@ -555,7 +584,14 @@ fn scenario(case: Case) -> TestResult {
             .position();
 
         issue_content_and_reset(&h, &content_pin).await?;
-        let instance = super::activity_runtime_fixtures::allocate_ready_instance(&h, 88).await?;
+        let instance_tag = match scraps {
+            Some(fight) => {
+                summer_scraps::positive_roll_instance(&owner, world, &policy, fight.creature)?
+            }
+            None => 88,
+        };
+        let instance =
+            super::activity_runtime_fixtures::allocate_ready_instance(&h, instance_tag).await?;
         let assignment = h
             .root
             .read_runtime_scope_assignment(instance)
@@ -566,7 +602,7 @@ fn scenario(case: Case) -> TestResult {
         // content. Production uses the consumed activity-template activation API.
         let (_instance_controller, instance_pin) = if with_live_progression {
             state_effects::generation(world, "content-1")?
-        } else if case == Case::ProductionRewards {
+        } else if case == Case::ProductionRewards || scraps.is_some() {
             crate::content::native_gameplay::test_support::activated_with_loot_tables(world, None)
         } else if with_rewards {
             crate::content::native_gameplay::test_support::activated_reward_boss_fixture(
@@ -660,9 +696,19 @@ fn scenario(case: Case) -> TestResult {
                 )
                 .map_err(debug)?;
         }
-        runtime
+        let spawned = runtime
             .realize_native_qualification_spawn(pin, &policy.definition_key, boss_cell)
             .map_err(debug)?;
+        if scraps.is_some() {
+            assert_eq!(assignment.ownership_generation, 1);
+            assert_eq!(
+                (
+                    spawned.actor.actor_local_id(),
+                    spawned.actor.actor_local_generation()
+                ),
+                (1, 1)
+            );
+        }
         // Native endgame identities retain the same retry policy as production admission.
         // Other isolated fixture bosses keep their short fixture cooldown.
         let cooldown_seconds = i64::try_from(
@@ -677,7 +723,7 @@ fn scenario(case: Case) -> TestResult {
             .bind(TEMPLATE).bind(serde_json::json!([cell_json(entry)]))
             .bind(cell_json(source_cell)).bind(cell_json(boss_cell)).bind(if late || matches!(case, Case::Entry | Case::OfflineDeathDeadline) { 1_i32 } else if case == Case::NonRewardDefeat { 5 } else { 900 }).bind(cooldown_seconds).execute(&h.pool).await?;
 
-        if !difficulty {
+        if !difficulty && scraps.is_none() {
             let (_, refused, switch) = exchange(&owner, &mut admitted, &boss_key, false).await?;
             assert_eq!(
                 refused,
@@ -897,6 +943,18 @@ fn scenario(case: Case) -> TestResult {
         } else {
             None
         };
+        if let Some(fight) = scraps {
+            summer_scraps::enter_and_claim(
+                &h,
+                &owner,
+                &mut admitted,
+                &boss_key,
+                &policy,
+                fight.level,
+            )
+            .await?;
+            return Ok(());
+        }
         if difficulty {
             difficulty::exercise(&h, &owner, &mut admitted, &boss_key, &policy).await?;
             return Ok(());
@@ -1054,6 +1112,7 @@ fn scenario(case: Case) -> TestResult {
                 &policy,
                 late,
                 case == Case::InstanceCorpse,
+                None,
             )
             .await?;
             if late {
@@ -1083,7 +1142,9 @@ fn scenario(case: Case) -> TestResult {
                 )
                 .await?;
             }
-            Case::Difficulty => return Err("normalized difficulty case".into()),
+            Case::Difficulty | Case::RadiantScraps(_) => {
+                return Err("handled difficulty case".into());
+            }
             Case::Entry => {
                 state_continuity::assert_entry_and_timeout_return(
                     &h,
