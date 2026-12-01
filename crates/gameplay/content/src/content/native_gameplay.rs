@@ -6013,7 +6013,7 @@ mod tests {
         let production_private = production_rewards.row(creature).unwrap();
         let production_corpse = production_rewards.reward_boss_corpse(creature).unwrap();
         let missing_key = "oteryn:item.tibia.i43946";
-        assert_eq!(production_private.loot_table.entries.len(), 26);
+        assert_eq!(production_private.loot_table.entries.len(), 27);
         assert!(production_private.loot_table.entries.iter().any(|entry| {
             entry.item
                 == oteryn_gameplay_domain::domain::loot_data::LootDefinitionRef::new(

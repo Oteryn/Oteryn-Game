@@ -203,7 +203,7 @@ async fn basic_scroll_receipt(
     let target = index
         .definition_ref("Item", SWORD, "definition-r1")
         .ok_or("sword")?;
-    let (_, status, result) = exchange_item_use(owner, target, source, admitted, command).await?;
+    let (admitted, status, result) = exchange_item_use(owner, target, source, admitted, command).await?;
     assert_eq!(status, CommandStatus::Accepted);
     assert_eq!(
         result,
@@ -229,5 +229,37 @@ async fn basic_scroll_receipt(
         remaining,
         i64::try_from(oteryn_gameplay_items::imbuement::IMBUEMENT_DURATION_MS)?
     );
+    let scroll_key = "oteryn:item.tibia.i53770";
+    let boots_key = "oteryn:item.tibia.i3554";
+    supply(h, &[(scroll_key, 2), (boots_key, 1)]).await?;
+    let scroll = index
+        .definition_ref("Item", scroll_key, "definition-r1")
+        .ok_or("Basic Swiftness scroll")?;
+    let boots = index
+        .definition_ref("Item", boots_key, "definition-r1")
+        .ok_or("steel boots")?;
+    let (_, status, result) = exchange_item_use(owner, boots, scroll, admitted, command + 1).await?;
+    assert_eq!(status, CommandStatus::Accepted);
+    assert_eq!(
+        result,
+        oteryn_protocol_oteryn::world_object::UseDisposition::NothingToUse
+    );
+    let remaining: i64 = sqlx::query_scalar(
+        "SELECT quantity FROM game_item_instances WHERE definition_production_key=$1",
+    )
+    .bind(scroll_key)
+    .fetch_one(&h.pool)
+    .await?;
+    assert_eq!(remaining, 2);
+    let (receipts, imbuements): (i64, i64) = sqlx::query_as(
+        "SELECT (SELECT count(*) FROM game_item_imbuement_item_records WHERE source_production_key=$1),
+                (SELECT count(*) FROM game_item_imbuements JOIN game_item_instances USING(item_instance_id)
+                 WHERE definition_production_key=$2)",
+    )
+    .bind(scroll_key)
+    .bind(boots_key)
+    .fetch_one(&h.pool)
+    .await?;
+    assert_eq!((receipts, imbuements), (0, 0));
     Ok(())
 }

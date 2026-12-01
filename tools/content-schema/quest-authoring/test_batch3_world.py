@@ -1,11 +1,35 @@
 """Registry ownership and bounded compilation, independent of quest availability."""
 import copy
+import json
+from pathlib import Path
 import unittest
 
 import batch3_world as tool
 
 
 class Batch3WorldTests(unittest.TestCase):
+    def test_truffels_garden_portals_publish_both_directions(self):
+        root = Path(__file__).resolve().parents[3]
+        rows = json.loads(tool.gnomebase_output(root))['callbacks']
+        self.assertEqual([row['key'].rsplit('-', 1)[-1] for row in rows], ['18', '19'])
+        self.assertEqual([row['selector']['position'] for row in rows], [
+            {'x': 32803, 'y': 31745, 'floor': -10},
+            {'x': 32864, 'y': 31845, 'floor': -11},
+        ])
+        self.assertEqual([row['teleport'] for row in rows], [
+            {'x': 32864, 'y': 31844, 'floor': -11},
+            {'x': 32803, 'y': 31746, 'floor': -10},
+        ])
+        for row in rows:
+            self.assertTrue(row['return_on_failure'])
+            self.assertTrue(row['storage'][0]['read_only'])
+            self.assertEqual(row['storage'][0]['minimum'], 1)
+
+    def test_counterspell_barriers_stay_held_until_hand_in_is_live(self):
+        root = Path(__file__).resolve().parents[3]
+        keys = [row['key'] for row in tool.step_in_callbacks(root)['callbacks']]
+        self.assertEqual(keys, ['oteryn:quest-callback/marapur-north-temple-ramp'])
+
     def test_regeneration_preserves_foreign_rows_and_removes_only_recorded_owned_keys(self):
         foreign = {'key': 'other', 'sources': ['unchanged'], 'private': {'x': 17}}
         existing = {'schema': 1, 'callbacks': [foreign, {'key': 'old-owned'}]}

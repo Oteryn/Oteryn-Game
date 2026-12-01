@@ -254,8 +254,14 @@ fn qstep_published_callbacks_resolve_with_the_quest_catalogue() -> TestResult {
     );
     assert!(!ramp.has_state());
 
+    let held = held_counterspell_step_ins()?;
     for row in ["32575", "32576", "32577"] {
-        let barrier = lookup(&format!("shattered-isles-energy-barrier-{row}"))?;
+        let suffix = format!("shattered-isles-energy-barrier-{row}");
+        assert!(lookup(&suffix).is_err(), "held barrier {row} is published");
+        let barrier = held
+            .iter()
+            .find(|callback| callback.key.ends_with(&suffix))
+            .ok_or("held Counterspell barrier")?;
         assert!(barrier.is_read_only() && barrier.effects.force_failure_teleport);
         let guard = barrier.storage.first().ok_or("Counterspell gate")?;
         let track = catalogue.track(&guard.track).ok_or("Counterspell track")?;

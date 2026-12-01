@@ -38,7 +38,15 @@ fn step_in_counterspell_passage_and_occupied_refusal_postgres() -> TestResult {
 }
 
 fn exercise(name: &str, eligible: bool) -> TestResult {
-    let callback = callback(name)?;
+    let held = name.starts_with("shattered-isles-energy-barrier-");
+    let callback = if held {
+        crate::gameplay_transport::quest_callbacks::held_counterspell_step_ins()?
+            .into_iter()
+            .find(|callback| callback.key.ends_with(name))
+            .ok_or("held Counterspell barrier")?
+    } else {
+        callback(name)?
+    };
     let source = callback.selector.position.ok_or("StepIn source")?;
     let landing = callback.failure_teleport;
     let (origin, direction) = if landing.is_some() {
@@ -162,6 +170,12 @@ fn exercise(name: &str, eligible: bool) -> TestResult {
                 .catalogue()
                 .clone(),
         ));
+        if held {
+            let mut callbacks = owner.callback_content().to_vec();
+            callbacks.push(callback.clone());
+            owner.states.quest_callbacks.fixture.set(callbacks)
+                .map_err(|_| "Counterspell fixture already installed")?;
+        }
         let mut admitted = deps.admitted;
         admitted.runtime_actor = Some(deps.actor);
         admitted.first_entry = FirstEntryOutcome::Positioned;
