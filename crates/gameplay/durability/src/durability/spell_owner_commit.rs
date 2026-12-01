@@ -112,6 +112,17 @@ impl SpellLane {
         }
     }
 
+    /// Acquire for a synchronous publication with separately validated facts.
+    /// Never wait or take a parked attempt while a database transaction is open.
+    pub fn try_acquire(&self) -> Option<SpellLanePermit> {
+        let mut guard = Arc::clone(&self.state).try_lock_owned().ok()?;
+        if guard.unresolved.lock().ok()?.is_some() {
+            return None;
+        }
+        guard.acquisitions = guard.acquisitions.wrapping_add(1);
+        Some(SpellLanePermit { scope: self.scope, guard })
+    }
+
     /// Publish detached DATA only if no spell-lane owner has intervened.
     pub fn try_resume_read(&self, fence: &SpellLaneReadFence) -> Option<SpellLanePermit> {
         let mut guard = self.try_observe_unchanged(fence)?._guard;
@@ -750,6 +761,25 @@ mod lane_tests {
             Ok(permit) => permit,
             Err(_) => panic!("the lane holds no parked attempt"),
         }
+    }
+
+    #[test]
+    fn synchronous_publication_refuses_a_held_or_parked_spell_lane() {
+        block_on(async {
+            let lane = lane(41);
+            let mut held = permit(&lane).await;
+            assert!(lane.try_acquire().is_none());
+            drop(held.open_commit_window(7_u32, park));
+            drop(held);
+            assert!(lane.try_acquire().is_none());
+            let Err(unresolved) = lane.acquire().await else {
+                panic!("the attempt must remain parked");
+            };
+            let (permit, attempt) = unresolved.into_resolution();
+            assert_eq!(attempt.downcast_ref::<u32>(), Some(&7));
+            drop(permit);
+            assert!(lane.try_acquire().is_some());
+        });
     }
 
     #[test]

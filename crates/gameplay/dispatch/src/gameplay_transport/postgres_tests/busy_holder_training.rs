@@ -109,6 +109,10 @@ async fn exercise(h: &Harness) -> TestResult {
     );
     let controller = admitted.controller.ok_or("controller")?;
     let barrier = Arc::new((Notify::new(), Notify::new()));
+    let mut blocker = h.pool.begin().await?;
+    let pid: i32 = sqlx::query_scalar("SELECT pg_backend_pid()").fetch_one(&mut *blocker).await?;
+    sqlx::query("LOCK TABLE game_character_build_receipts IN SHARE MODE")
+        .execute(&mut *blocker).await?;
     let mut forced = Box::pin(tokio::time::timeout(
         crate::durability::ROOT_RECOVERY_WINDOW * 2,
         TRAINING_READBACK_BARRIER.scope(
@@ -119,6 +123,22 @@ async fn exercise(h: &Harness) -> TestResult {
             ),
         ),
     ));
+    let waiting = async {
+        loop {
+            let blocked: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM pg_locks WHERE NOT granted AND $1=ANY(pg_blocking_pids(pid)))")
+                .bind(pid).fetch_one(&h.pool).await?;
+            if blocked {
+                return Ok::<_, sqlx::Error>(());
+            }
+            tokio::task::yield_now().await;
+        }
+    };
+    tokio::select! {
+        result = forced.as_mut() => return Err(format!("checkpoint ended before its SQL wait: {result:?}").into()),
+        result = tokio::time::timeout(crate::durability::DB_PASS_DEADLINE, waiting) => result??,
+    }
+    assert!(owner.runtime.try_lock().is_ok(), "the training write must leave runtime available");
+    blocker.rollback().await?;
     tokio::select! {
         result = forced.as_mut() => return Err(format!("forced checkpoint ended before reconciliation: {result:?}").into()),
         () = barrier.0.notified() => {}

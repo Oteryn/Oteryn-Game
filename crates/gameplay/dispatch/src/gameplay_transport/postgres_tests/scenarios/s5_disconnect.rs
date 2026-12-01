@@ -69,7 +69,7 @@ fn scenario(case: Case) -> TestResult {
             );
         owner.premium_coordinator = Some(&premium);
         owner.admit_premium(id(40), session);
-        owner.admit_promotion(session).await;
+        owner.admit_promotion(session).await.map_err(debug)?;
         assert!(owner.session_premium_gate(session).await.premium_current());
         let forge_request = forge::Request {
             operation: forge::Operation::DustLimit,

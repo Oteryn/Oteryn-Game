@@ -688,3 +688,80 @@ fn transfer_bundle(
     )
     .map_err(debug)
 }
+
+/// Let the first collision callback run while another owner holds runtime.
+pub(super) async fn with_contended_house_collision<T>(
+    h: &Harness,
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    house: &str,
+    operation: impl std::future::Future<Output = T>,
+) -> TestResult<T> {
+    let mut blocker = h.pool.begin().await?;
+    let pid: i32 = sqlx::query_scalar("SELECT pg_backend_pid()").fetch_one(&mut *blocker).await?;
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('oteryn:house-items:'||encode($1,'hex')::uuid::text||':'||$2,0))")
+        .bind(owner.world_id.as_bytes().as_slice()).bind(house)
+        .execute(&mut *blocker).await?;
+    let mut operation = std::pin::pin!(operation);
+    let waiting = async {
+        loop {
+            let blocked: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM pg_locks WHERE NOT granted AND $1=ANY(pg_blocking_pids(pid)))")
+                .bind(pid).fetch_one(&h.pool).await?;
+            if blocked {
+                return Ok::<_, sqlx::Error>(());
+            }
+            tokio::task::yield_now().await;
+        }
+    };
+    let limit = crate::durability::DB_PASS_DEADLINE;
+    tokio::select! {
+        _ = operation.as_mut() => return Err("operation ended before its House collision read".into()),
+        result = tokio::time::timeout(limit, waiting) => result??,
+    }
+    let runtime = owner.runtime.try_lock().map_err(debug)?;
+    blocker.rollback().await?;
+    let returned = async {
+        loop {
+            let returned = h.root.holder_return_notification();
+            if h.root.is_ready() {
+                break;
+            }
+            returned.await;
+        }
+    };
+    tokio::select! {
+        result = operation.as_mut() => return Ok(result),
+        result = tokio::time::timeout(limit, returned) => result?,
+    }
+    drop(runtime);
+    Ok(operation.await)
+}
+
+/// Force both a database collision retry and a contended native callback.
+pub(super) async fn with_contended_house_step<T>(
+    h: &Harness,
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    house: &str,
+    operation: impl std::future::Future<Output = T>,
+) -> TestResult<T> {
+    let mut blocker = h.pool.begin().await?;
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('oteryn:house-items:'||encode($1,'hex')::uuid::text||':'||$2,0))")
+        .bind(owner.world_id.as_bytes().as_slice()).bind(house)
+        .execute(&mut *blocker).await?;
+    let signals = std::sync::Arc::new((tokio::sync::Notify::new(), tokio::sync::Notify::new()));
+    let mut operation = std::pin::pin!(
+        crate::gameplay_transport::house_transfer::HOUSE_STEP_BUSY.scope(signals.clone(), operation)
+    );
+    let limit = crate::durability::DB_PASS_DEADLINE;
+    tokio::select! {
+        _ = operation.as_mut() => return Err("step ended before its database collision retry".into()),
+        result = tokio::time::timeout(limit, signals.0.notified()) => result?,
+    }
+    let runtime = owner.runtime.try_lock().map_err(debug)?;
+    blocker.rollback().await?;
+    tokio::select! {
+        _ = operation.as_mut() => return Err("step ended before checking the busy runtime".into()),
+        result = tokio::time::timeout(limit, signals.1.notified()) => result?,
+    }
+    drop(runtime);
+    Ok(operation.await)
+}

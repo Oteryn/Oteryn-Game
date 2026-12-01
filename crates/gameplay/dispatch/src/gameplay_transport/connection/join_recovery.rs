@@ -29,7 +29,10 @@ pub(in crate::gameplay_transport) enum JoinAction {
         epoch: ControlLossEpochRefV1,
         house: bool,
     },
-    NativeHouse(Box<HouseTransferRecovery>),
+    NativeHouse {
+        expected: Box<HouseTransferRecovery>,
+        paused_views: Option<std::sync::Arc<super::super::spell_cooldowns::PausedTransportViews>>,
+    },
     CapabilityMismatch {
         epoch: ControlLossEpochRefV1,
         activity_store: Option<Box<crate::durability::fresh_admission::FreshAdmissionStore>>,
@@ -48,6 +51,7 @@ pub(in crate::gameplay_transport) enum HouseJoinStage {
     Prepared,
     Issuing,
     Committed(Box<AdmittedSession>),
+    PlacementRefused(crate::durability::item_transfer::CurrentCharacterItemFence),
 }
 
 #[derive(Default)]
@@ -90,7 +94,10 @@ impl JoinRecovery {
 }
 
 pub(super) fn join_deadline() -> Option<tokio::time::Instant> {
-    JOIN_RECOVERY.try_with(|join| join.deadline).ok().flatten()
+    JOIN_RECOVERY
+        .try_with(|join| join.deadline.filter(|_| !join.published()))
+        .ok()
+        .flatten()
 }
 
 pub(super) fn retain_fresh_selection(selected: SelectedCapabilities) {

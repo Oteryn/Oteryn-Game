@@ -127,6 +127,23 @@ impl TimedRowEligibility {
 }
 
 impl TimedRuntime {
+    /// The caller holds the same lane and runtime guard as the custody commit
+    /// and has already acquired the equipment clocks without waiting on SQL.
+    pub(super) fn transfer_house_clocks(
+        &self,
+        equipment: &mut HashMap<GameSessionId, SessionClock>,
+        source: GameSessionId,
+        destination: GameSessionId,
+    ) {
+        if let Some(clock) = equipment.remove(&source) {
+            equipment.insert(destination, clock);
+        }
+        let mut imbuements = self.imbuement_clocks();
+        if let Some(clock) = imbuements.remove(&source) {
+            imbuements.insert(destination, clock);
+        }
+    }
+
     pub(super) fn imbuement_clocks(
         &self,
     ) -> std::sync::MutexGuard<'_, HashMap<GameSessionId, super::imbuement_clock::ImbuementClock>>
