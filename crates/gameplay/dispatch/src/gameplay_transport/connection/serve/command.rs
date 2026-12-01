@@ -121,7 +121,7 @@ where
         // Ingress already handled retained and pending IDs. This refusal consumes the
         // first new ID on resume, so the Bank lookup must not move to its successor.
         session.reconcile_original_bank = false;
-        return reject_malformed_forge(stream, session, command).await;
+        return reject_malformed_forge(stream, authority, session, command).await;
     }
     let selected_hotkey = command.command_type
         == oteryn_protocol_oteryn::hotkey_equip::COMMAND_TYPE_HOTKEY_EQUIP
@@ -520,7 +520,8 @@ where
 }
 
 async fn reject_malformed_forge(
-    stream: &mut (impl AsyncWrite + Unpin),
+    stream: &mut (impl AsyncRead + AsyncWrite + Unpin),
+    authority: &impl FreshAdmissionAuthority,
     session: &mut ServeState,
     command: oteryn_protocol_oteryn::ClientCommandView<'_>,
 ) -> Result<(), ServeEnd> {
@@ -531,14 +532,21 @@ async fn reject_malformed_forge(
         .ok_or(ServeEnd::Disconnected)?;
     session.admitted.continuity.server_sequence = session.sequence;
     let result = result::encode(session, command, &mut dispatch)?;
-    session
-        .commands
-        .terminalize_with(command.command_id, &result, || {})
-        .ok_or(ServeEnd::Disconnected)?;
-    session.admitted.continuity.next_command_id = session.commands.next_command_id();
-    outbound::write_frame(stream, &result)
-        .await
-        .map_err(|_| ServeEnd::Disconnected)
+    outbound::finish(
+        stream,
+        authority,
+        session,
+        command,
+        dispatch,
+        (Vec::new(), result),
+        CommandOutcome {
+            second_logout: false,
+            lost_while_logging_out: false,
+            npc_relocation: None,
+            training_logged_out: false,
+        },
+    )
+    .await
 }
 
 async fn bank_inventory<A>(

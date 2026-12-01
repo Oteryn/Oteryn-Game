@@ -335,6 +335,9 @@ readonly BASE PVP_BASE="$BASE/pvp"
 if [[ "$NODE_BOOT_SPELLS" == 1 || "$NODE_BOOT_WORLD" == 1 ]]; then
   NODE_GAMEPLAY_ENV=("OTERYN_NATIVE_GAMEPLAY_MANIFEST=$BASE/gameplay/$NODE_BOOT_SPELL_MANIFEST_REL")
 fi
+if [[ "$NODE_BOOT_WORLD" == 1 && "$NODE_BOOT_SPELLS" == 0 ]]; then
+  NODE_GAMEPLAY_ENV+=("OTERYN_QUALIFICATION_ARMOR_BLOCKS=1")
+fi
 node_log="$WORK/node.log"
 failed_node_log="$WORK/failed-node.log"
 WP5_PKI="$WORK/pki"

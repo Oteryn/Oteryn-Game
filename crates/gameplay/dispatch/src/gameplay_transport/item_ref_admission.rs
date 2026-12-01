@@ -277,7 +277,7 @@ impl ItemWeightLookup for NativeItemWeights<'_> {
 pub(super) struct NativeInboxItemWeights<'a> {
     native: &'a NativeGameplayState,
     premium: Option<&'a super::spell_premium_coordinator::SpellPremiumCoordinator>,
-    imbuements: super::imbuement_clock::ImbuementCapacity,
+    imbuements: super::imbuement_clock::ImbuementAvailability,
 }
 
 impl<'a> NativeInboxItemWeights<'a> {
@@ -288,7 +288,7 @@ impl<'a> NativeInboxItemWeights<'a> {
         Self {
             native,
             premium: owner.premium_coordinator,
-            imbuements: owner.imbuement_capacity(None),
+            imbuements: owner.imbuement_availability(None),
         }
     }
 }

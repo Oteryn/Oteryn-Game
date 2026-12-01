@@ -67,6 +67,11 @@ impl PlayerLethalVitals for CharmSourceVitals<'_> {
         let native_bite = equipment
             .as_ref()
             .is_some_and(|equipment| equipment.native_bite);
+        // Native bites are qualified by the outer occurrence ledger. Keep their
+        // blocking and reflection inputs intact and reduce only the incoming hit.
+        let debuff = (native_bite && !replay && gate_magnitude > 0)
+            .then(|| self.states.shield_slam_debuff(source, now.get()))
+            .flatten();
         let commit = |states: &mut ChannelSpellStates, runtime: &ChannelRuntimeV1| {
             if let Some(c) = conditions {
                 states.source_composite_attack_damage(
@@ -82,6 +87,7 @@ impl PlayerLethalVitals for CharmSourceVitals<'_> {
                     c.immunities,
                     c.fence,
                     c.stamp,
+                    debuff,
                 )
             } else if native_bite {
                 // Native bites still hit the held player during disconnect grace. Their
@@ -91,7 +97,7 @@ impl PlayerLethalVitals for CharmSourceVitals<'_> {
                     runtime,
                     target,
                     session,
-                    magnitude,
+                    debuff.map_or(magnitude, |effect| effect.reduce(magnitude)),
                     kind,
                     now,
                     super::super::super::analyser::source(runtime, source),
@@ -305,6 +311,9 @@ impl PlayerLethalVitals for CharmSourceVitals<'_> {
             minor = evaluate_minor(self.states, runtime, source_health > 0);
             commit(self.states, runtime)?
         };
+        if let Some(effect) = debuff {
+            self.states.consume_shield_slam(source, effect);
+        }
         for (index, result) in reflected
             .iter()
             .enumerate()

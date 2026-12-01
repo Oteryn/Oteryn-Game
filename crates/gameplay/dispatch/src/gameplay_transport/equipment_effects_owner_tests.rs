@@ -319,9 +319,14 @@ fn epiphany_matches_reference() -> TestResult {
 #[test]
 fn swiftness_matches_reference() -> TestResult {
     check_worn_imbuement("Swiftness", 9, "oteryn:item.tibia.i3079", 4, |state| {
-        Some(u32::from(crate::spell::actor_conditions::movement_speed(
-            state, 0, 0,
-        )))
+        use crate::spell::actor_conditions::{movement_speed, movement_speed_with_worn_equipment};
+        let installed = movement_speed(state, 0, 0);
+        let qualified_delta = i64::from(installed) - i64::from(state.owned_base_speed());
+        assert_eq!(
+            movement_speed_with_worn_equipment(state, 0, 0, qualified_delta),
+            installed
+        );
+        Some(u32::from(installed))
     })
 }
 

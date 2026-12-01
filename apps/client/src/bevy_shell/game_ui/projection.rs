@@ -127,7 +127,8 @@ pub(super) fn item_appearances(
                     max[1].max(draw.offset[1] + 32),
                 ]
             });
-            let scale = 32. / ((max[0] - min[0]).max(max[1] - min[1]) as f32);
+            // Compose within the icon bounds so multi-cell appearances follow UI zoom.
+            let scale = 100. / ((max[0] - min[0]).max(max[1] - min[1]) as f32);
             for (index, draw) in draws.iter().enumerate() {
                 let Ok([u0, v0, u1, v1]) = scene.atlas().uv_rect(draw.cell) else {
                     continue;
@@ -152,10 +153,10 @@ pub(super) fn item_appearances(
                             node,
                             Node {
                                 position_type: PositionType::Absolute,
-                                left: px((draw.offset[0] - min[0]) as f32 * scale),
-                                top: px((draw.offset[1] - min[1]) as f32 * scale),
-                                width: px(32. * scale),
-                                height: px(32. * scale),
+                                left: percent((draw.offset[0] - min[0]) as f32 * scale),
+                                top: percent((draw.offset[1] - min[1]) as f32 * scale),
+                                width: percent(32. * scale),
+                                height: percent(32. * scale),
                                 ..default()
                             },
                             ZIndex(index as i32),

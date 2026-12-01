@@ -132,15 +132,15 @@ impl WornOccurrence {
 
 pub(super) type ImbuementClocks = Arc<Mutex<HashMap<GameSessionId, ImbuementClock>>>;
 
-/// Capacity checks run after SQL has locked the recipient and read the durable
-/// Featherweight occurrence. Resolve its current gate at that point.
-pub(super) struct ImbuementCapacity {
+/// Recheck the exact occurrence when a qualified equipment or capacity read
+/// is used. Storage can wait while the live cutoff advances.
+pub(super) struct ImbuementAvailability {
     clocks: ImbuementClocks,
     session: Option<GameSessionId>,
     now: Box<dyn Fn() -> u64 + Send + Sync>,
 }
 
-impl ImbuementCapacity {
+impl ImbuementAvailability {
     pub(super) fn is_suspended(&self, occurrence: &str) -> bool {
         let clocks = self
             .clocks
@@ -754,7 +754,7 @@ fn capacity_entry_excludes_featherweight_that_expired_while_waiting() -> Result<
     let time = Arc::new(AtomicU64::new(CHECKPOINT_US - 1));
     let session = session_for_clock_test()?;
     let clocks = Arc::new(Mutex::new(HashMap::from([(session, clock)])));
-    let for_pickup = ImbuementCapacity {
+    let for_pickup = ImbuementAvailability {
         clocks: clocks.clone(),
         session: Some(session),
         now: Box::new({
@@ -762,7 +762,7 @@ fn capacity_entry_excludes_featherweight_that_expired_while_waiting() -> Result<
             move || time.load(Relaxed)
         }),
     };
-    let for_any_recipient = ImbuementCapacity {
+    let for_any_recipient = ImbuementAvailability {
         clocks,
         session: None,
         now: Box::new({
@@ -784,11 +784,14 @@ fn capacity_entry_excludes_featherweight_that_expired_while_waiting() -> Result<
 }
 
 impl ComposedFreshAdmission<'_, '_, '_> {
-    pub(super) fn imbuement_capacity(&self, session: Option<GameSessionId>) -> ImbuementCapacity {
+    pub(super) fn imbuement_availability(
+        &self,
+        session: Option<GameSessionId>,
+    ) -> ImbuementAvailability {
         let origin = self.clock_origin;
         #[cfg(test)]
         let test_time = self.states.test_owner_time.clone();
-        ImbuementCapacity {
+        ImbuementAvailability {
             clocks: self.states.timed_items.imbuement_clock_handle(),
             session,
             now: Box::new(move || {

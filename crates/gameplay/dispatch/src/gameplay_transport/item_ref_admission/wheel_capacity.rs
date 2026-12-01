@@ -6,13 +6,13 @@ use crate::durability::item_transfer::{ItemDefinitionFacts, ItemWeightLookup, It
 use crate::durability::player_trade::PlayerTradeContent;
 use crate::foundation::GameSessionId;
 use crate::gameplay_transport::ComposedFreshAdmission;
-use crate::gameplay_transport::imbuement_clock::ImbuementCapacity;
+use crate::gameplay_transport::imbuement_clock::ImbuementAvailability;
 use crate::gameplay_transport::spell_premium_coordinator::SpellPremiumCoordinator;
 
 pub(in crate::gameplay_transport) struct WheelItemWeights<'a> {
     content: NativeItemWeights<'a>,
     premium: Option<&'a SpellPremiumCoordinator>,
-    imbuements: Option<ImbuementCapacity>,
+    imbuements: Option<ImbuementAvailability>,
 }
 
 impl<'a> NativeItemWeights<'a> {
@@ -36,7 +36,7 @@ impl<'a> NativeItemWeights<'a> {
         session: GameSessionId,
     ) -> WheelItemWeights<'a> {
         let mut weights = self.with_wheel(owner.premium_coordinator);
-        weights.imbuements = Some(owner.imbuement_capacity(Some(session)));
+        weights.imbuements = Some(owner.imbuement_availability(Some(session)));
         weights
     }
 
@@ -58,7 +58,7 @@ impl<'a> NativeItemWeights<'a> {
         premium: Option<&'a SpellPremiumCoordinator>,
     ) -> WheelItemWeights<'a> {
         let mut weights = self.with_wheel(premium);
-        weights.imbuements = Some(owner.imbuement_capacity(None));
+        weights.imbuements = Some(owner.imbuement_availability(None));
         weights
     }
 }

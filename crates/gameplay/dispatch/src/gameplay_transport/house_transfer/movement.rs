@@ -398,9 +398,11 @@ impl Turn<'_, '_, '_, '_> {
             return Err(MovementError::Blocked);
         }
         let equipment =
-            crate::gameplay_transport::equipment_move::equipment_effects_owner::speed_term(
+            crate::gameplay_transport::equipment_move::equipment_effects_owner::speed_term_with_imbuements(
                 &read.equipment,
                 content,
+                &read.imbuements,
+                self.owner.imbuement_availability(Some(self.session)),
             )
             .ok_or(MovementError::NotQualified)?;
         let delta = self
@@ -415,11 +417,11 @@ impl Turn<'_, '_, '_, '_> {
         if !state.owned_conditions().accepts_time(now.get()) {
             return Err(MovementError::NotQualified);
         }
-        let speed = crate::spell::actor_conditions::movement_speed_with(
+        let speed = crate::spell::actor_conditions::movement_speed_with_worn_equipment(
             state,
             now.get(),
             delta,
-            i64::from(equipment)
+            equipment.current()
                 + i64::from(
                     self.runtime
                         .house_actor_motion(self.actor, self.session)

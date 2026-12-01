@@ -8,6 +8,8 @@ mod activity_transfer;
 mod novelty_item_owner;
 #[path = "actor_spell/rotten_blood.rs"]
 mod rotten_blood;
+#[path = "actor_spell/shield_slam.rs"]
+mod shield_slam;
 #[path = "actor_spell/soul_war_attacks.rs"]
 mod soul_war_attacks;
 #[path = "actor_spell/soul_war_torment.rs"]
@@ -15,6 +17,7 @@ mod soul_war_torment;
 pub(in crate::gameplay_transport) use activity_transfer::PreparedActivitySpellStates;
 pub(in crate::gameplay_transport) use novelty_item_owner::NoveltyEffectRequest;
 pub use oteryn_protocol_oteryn::actor_spell::*;
+use shield_slam::ShieldSlamDebuff;
 #[path = "actor_conditions.rs"]
 #[allow(
     dead_code,
@@ -230,6 +233,7 @@ pub struct ChannelSpellStates {
         Vec<(ExactActorRef, crate::combat::CapturedRewardPrincipal, u64)>,
     mint_death: fn() -> Option<PlayerDeathOccurrence>,
     source_secondary_memos: Vec<actor_conditions::NativeSecondaryMemo>,
+    shield_slam: Vec<(ExactActorRef, ShieldSlamDebuff)>,
     source_damage: Vec<NativeSourceMemo<crate::player_lethal::PlayerDamageReceipt>>,
     source_mana: Vec<NativeSourceMemo<crate::player_lethal::PlayerManaDrainReceipt>>,
     source_heal: Vec<NativeSourceMemo<crate::player_lethal::PlayerHealReceipt>>,
@@ -403,6 +407,7 @@ impl Default for ChannelSpellStates {
             equipment_reflection_kills: Vec::new(),
             mint_death: mint_player_death_occurrence,
             source_secondary_memos: Vec::new(),
+            shield_slam: Vec::new(),
             source_damage: Vec::new(),
             source_mana: Vec::new(),
             source_heal: Vec::new(),
@@ -2032,6 +2037,7 @@ impl ChannelSpellStates {
         immunities: &[crate::foundation::ConditionType],
         fence: Option<&crate::foundation::ScopeRuntimeFence>,
         stamp: crate::foundation::RuntimeWorkStamp,
+        shield_slam: Option<ShieldSlamDebuff>,
     ) -> Option<crate::player_lethal::PlayerDamageReceipt> {
         let current = fence.or_else(|| runtime.owner_fence().ok())?;
         let binding = runtime.binding();
@@ -2043,6 +2049,7 @@ impl ChannelSpellStates {
 
         let magnitude =
             self.source_incoming_magnitude(runtime, source, target, session, magnitude, facts.now);
+        let magnitude = shield_slam.map_or(magnitude, |effect| effect.reduce(magnitude));
         let replayed = self.source_secondary_memos.iter().any(|memo| {
             memo.actor == target && memo.session == session && memo.occurrence == occurrence
         }) || self.source_damage.iter().any(|memo| {
@@ -2269,6 +2276,7 @@ impl crate::player_lethal::PlayerLethalVitals for ChannelSpellStates {
             immunities,
             Some(fence),
             stamp,
+            None,
         )
     }
     fn apply_composite_attack_damage_current(
@@ -2297,6 +2305,7 @@ impl crate::player_lethal::PlayerLethalVitals for ChannelSpellStates {
             immunities,
             None,
             stamp,
+            None,
         )
     }
     fn apply_typed_composite_attack_damage(
@@ -2327,6 +2336,7 @@ impl crate::player_lethal::PlayerLethalVitals for ChannelSpellStates {
             immunities,
             Some(fence),
             stamp,
+            None,
         )
     }
     fn apply_typed_composite_attack_damage_current(
@@ -2356,6 +2366,7 @@ impl crate::player_lethal::PlayerLethalVitals for ChannelSpellStates {
             immunities,
             None,
             stamp,
+            None,
         )
     }
     fn remove_attack_invisibility(

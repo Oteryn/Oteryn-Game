@@ -123,14 +123,12 @@ fn project(
         .id();
     commands.entity(root).add_child(title);
     for (id, title) in offered {
-        let (icons, spells) = match id {
-            1 => ([21, 19], "Fierce Berserk · Front Sweep"),
-            2 => ([102, 41], "Great Fire Wave · Great Energy Beam"),
-            3 => ([46, 153], "Terra Wave · Ice Burst"),
-            4 => ([38, 155], "Divine Missile · Divine Grenade"),
-            5 => ([177, 169], "Greater Flurry of Blows · Focus Serenity"),
-            _ => continue,
+        let Some([(first, first_cell), (second, second_cell)]) =
+            super::super::spell_art::vocation_spells(id)
+        else {
+            continue;
         };
+        let spells = format!("{first} · {second}");
         let row = commands
             .spawn(Node {
                 align_items: AlignItems::Center,
@@ -139,15 +137,10 @@ fn project(
             })
             .id();
         commands.entity(root).add_child(row);
-        for icon in icons {
-            let x = (icon * 32) as f32;
+        for cell in [first_cell, second_cell] {
             let image = commands
                 .spawn((
-                    ImageNode {
-                        image: assets.load("images/game/spells/spell-icons-32x32.png"),
-                        rect: Some(Rect::new(x, 0., x + 32., 32.)),
-                        ..default()
-                    },
+                    super::super::spell_art::image(&assets, cell),
                     Node {
                         width: px(32.),
                         height: px(32.),

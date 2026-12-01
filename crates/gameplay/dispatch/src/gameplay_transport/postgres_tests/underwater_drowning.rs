@@ -355,6 +355,14 @@ async fn assert_swimming_wire(
         .await?;
         assert_eq!(denied.disposition, StepDisposition::Blocked);
         assert_eq!(
+            owner.states.tutorial_sessions.take(session),
+            Some(
+                oteryn_protocol_oteryn::tutorial_notices::TutorialNotice::StatusText(
+                    "You cannot enter the water while in ghost mode.".into(),
+                )
+            )
+        );
+        assert_eq!(
             owner.runtime.lock().await.read_actor_position(actor).map_err(debug)?,
             origin
         );

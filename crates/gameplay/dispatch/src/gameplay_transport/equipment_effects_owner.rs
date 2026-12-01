@@ -223,10 +223,10 @@ fn equipment_effects_inner(
                     && let Some(bonus) = imbuement_bonus(installed.category, installed.tier)
                 {
                     match bonus {
-                        ImbuementBonus::Speed(points) => {
+                        ImbuementBonus::Speed(points) if slot == EquipmentSlot::Feet => {
                             imbuement_speed = imbuement_speed.checked_add(points)?;
                         }
-                        ImbuementBonus::Skill { skill, points } => {
+                        ImbuementBonus::Skill { skill, points } if !require_known_speed => {
                             let index = match skill {
                                 AbilitySkill::Fist => 0,
                                 AbilitySkill::Club => 1,
@@ -239,8 +239,11 @@ fn equipment_effects_inner(
                             imbuement_skills[index] =
                                 imbuement_skills[index].checked_add(points)?;
                         }
-                        ImbuementBonus::CapacityPercent(_) => continue,
+                        _ => {}
                     }
+                }
+                if require_known_speed {
+                    continue;
                 }
                 // Durable categories are the native catalogue family minus one.
                 let element = match installed.category {
@@ -756,12 +759,57 @@ fn equipped_offence_inner(
 /// The 413 equippable production profiles have known zero raw speed. The two potion profiles
 /// (i266, i285) have unknown native attributes and are never equippable, so never contribute.
 /// Preserve unavailable speed on contributors; the raw value never supplies a sum.
-/// The live imbuement term is installed separately by the fenced equipment owner.
 pub(in crate::gameplay_transport) fn speed_term(
     equipment: &EquipmentSnapshot,
     content: &NativeGameplayState,
 ) -> Option<i32> {
     i32::try_from(equipment_effects_inner(equipment, content, true, &[])?.speed).ok()
+}
+
+/// Speed from the qualified worn read. Resolve the imbuement cutoff when the
+/// recipient uses the read, including after any intervening awaits.
+pub(in crate::gameplay_transport) struct WornEquipmentSpeed {
+    base: i32,
+    swiftness: Vec<(String, i32)>,
+    availability: super::super::imbuement_clock::ImbuementAvailability,
+}
+
+impl WornEquipmentSpeed {
+    pub(in crate::gameplay_transport) fn current(&self) -> i64 {
+        i64::from(self.base)
+            + self
+                .swiftness
+                .iter()
+                .filter(|(occurrence, _)| !self.availability.is_suspended(occurrence))
+                .map(|(_, points)| i64::from(*points))
+                .sum::<i64>()
+    }
+}
+
+pub(in crate::gameplay_transport) fn speed_term_with_imbuements(
+    equipment: &EquipmentSnapshot,
+    content: &NativeGameplayState,
+    imbuements: &[EquippedImbuement],
+    availability: super::super::imbuement_clock::ImbuementAvailability,
+) -> Option<WornEquipmentSpeed> {
+    let base = speed_term(equipment, content)?;
+    let swiftness = imbuements
+        .iter()
+        .filter(|row| row.category == 9 && row.remaining_ms > 0)
+        .map(|row| {
+            let effects =
+                equipment_effects_inner(equipment, content, true, std::slice::from_ref(row))?;
+            Some((
+                sqlx::types::Uuid::from_bytes(row.occurrence).to_string(),
+                effects.imbuement_speed,
+            ))
+        })
+        .collect::<Option<Vec<_>>>()?;
+    Some(WornEquipmentSpeed {
+        base,
+        swiftness,
+        availability,
+    })
 }
 
 /// Equipment effects and the owner snapshot one admission installs.

@@ -1741,17 +1741,32 @@ pub fn movement_speed_with(
     other_delta: i64,
     equipment_speed: i64,
 ) -> u16 {
+    let live_speed = state
+        .timed_equipment_values()
+        .map_or(state.imbuement_speed, |values| values.speed);
+    movement_speed_with_worn_equipment(
+        state,
+        now,
+        other_delta,
+        equipment_speed.saturating_add(i64::from(live_speed)),
+    )
+}
+
+/// Use the full speed of the qualified worn read, which already includes
+/// available imbuements.
+pub fn movement_speed_with_worn_equipment(
+    state: &PlayerSpellState,
+    now: u64,
+    other_delta: i64,
+    equipment_speed: i64,
+) -> u16 {
     crate::movement::speed::effective_speed(
         i64::from(state.base_speed),
         state
             .conditions
             .speed_delta_at(now)
             .saturating_add(other_delta),
-        equipment_speed.saturating_add(i64::from(
-            state
-                .timed_equipment_values()
-                .map_or(state.imbuement_speed, |values| values.speed),
-        )),
+        equipment_speed,
     )
 }
 

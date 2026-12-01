@@ -1331,8 +1331,24 @@ pub struct RawLifecycleDurableFacts {
 pub struct MovementEquipmentSnapshot {
     fence: CurrentCharacterItemFence,
     equipment: EquipmentSnapshot,
+    imbuements: Vec<super::imbuement::EquippedImbuement>,
 }
 impl MovementEquipmentSnapshot {
+    async fn read(
+        tx: &mut Transaction<'_, Postgres>,
+        fence: CurrentCharacterItemFence,
+        equipment: EquipmentSnapshot,
+    ) -> std::result::Result<Self, DurabilityError> {
+        let imbuements = super::imbuement::read_worn_in_transaction(
+            tx, fence.character_id, fence.runtime_scope.world_id(),
+        ).await?;
+        Ok(Self { fence, equipment, imbuements })
+    }
+
+    pub fn imbuements(&self) -> &[super::imbuement::EquippedImbuement] {
+        &self.imbuements
+    }
+
     pub fn fence(&self) -> &CurrentCharacterItemFence {
         &self.fence
     }
@@ -1392,7 +1408,7 @@ impl DurabilityRoot {
             }
             let result = async {
                 let equipment = equipment_snapshot(&mut tx, &fence, content_digest, root.revision, false).await?;
-                Ok(MovementEquipmentSnapshot { fence, equipment })
+                Ok(MovementEquipmentSnapshot::read(&mut tx, fence, equipment).await?)
             }.await;
             tx.rollback().await?;
             Ok(result)
@@ -1430,8 +1446,9 @@ impl DurabilityRoot {
                     )
                     .await
                     .map_err(|_| DurabilityError::Unavailable)?;
+                    let movement = MovementEquipmentSnapshot::read(&mut tx, fence, equipment).await?;
                     super::db::commit_semantic_read(tx, deadline).await?;
-                    Ok(MovementEquipmentSnapshot { fence, equipment })
+                    Ok(movement)
                 })
             })
             .await

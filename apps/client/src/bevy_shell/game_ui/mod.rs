@@ -52,6 +52,7 @@ mod quick_loot;
 mod reward_wall;
 pub(super) mod rule_violation;
 pub(super) mod satellite_map;
+mod spell_art;
 mod stash;
 mod store;
 mod store_inbox;

@@ -111,6 +111,13 @@ sys.exit(code)
         self.assertEqual(Path(self.env["CALLS"] + "-cwd").read_text(), str(self.root))
         self.assertEqual(self.manifest()["head"], "a" * 40)
 
+    def test_control_checkout_leaves_the_candidate_tree_clean_before_dispatch_verify(self):
+        source = WORKFLOW.read_text()
+        removed = source.index('rm -rf "$GITHUB_WORKSPACE/_ci-control"')
+        self.assertLess(source.index("path: _ci-control"), removed)
+        self.assertLess(removed, source.index("shared_dispatch_archive.py verify"))
+        self.assertIn('helper="$RUNNER_TEMP/ci-control/run_rust_fast_archive.py"', source)
+
     def test_one_archive_runs_same_partition_and_filter_then_keeps_current_junit(self):
         self.plan()
         result = self.invoke("run")
@@ -125,6 +132,21 @@ sys.exit(code)
         self.assertIn("--no-tests=pass", args)
         self.assertTrue(self.manifest()["completed"])
         self.assertIn('name="current"', (self.result / "junit.xml").read_text())
+
+    def test_every_secondary_dispatch_archive_filters_out_ordinary_tests(self):
+        for kind in ("dispatch", "lib"):
+            for shard in range(1, 7):
+                role = f"{kind}-{shard}"
+                with self.subTest(role=role):
+                    self.env["ARCHIVE"] = role
+                    self.plan()
+                    result = self.invoke("run")
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    args = json.loads((self.root / "calls").read_text())
+                    expected = "package(=crate-a)"
+                    if shard > 1:
+                        expected = f"({expected}) & test(gameplay_transport::monk_save::postgres_tests::)"
+                    self.assertEqual(args[args.index("-E") + 1], expected)
 
     def test_test_failures_complete_but_runner_errors_cannot_reuse_a_stale_report(self):
         for code in (100, 70, -15):

@@ -55,6 +55,30 @@ fn atelier_v2_negotiates_only_bundle_clients_with_its_wheel_parent() {
 }
 
 #[test]
+fn death_outcome_requires_death_report_and_bundle_authority() -> Result<(), Box<dyn Error>> {
+    const DEATH_OUTCOME: u32 = 692;
+    let supported = [199, 382, 503, 584, DEATH_OUTCOME];
+    let select = |offered: &[OfferedCapability], ids: &[u32]| {
+        SelectedCapabilities::select(offered, ids).ok_or("selection")
+    };
+    let bundle = BUNDLE_WORLD_OFFERED_CAPABILITIES;
+    let selected = select(bundle, &supported)?;
+    assert!(selected.contains(DEATH_OUTCOME));
+    assert!(selected.command_selected(6331));
+    assert!(select(bundle, &supported[..4])?.command_selected(6331));
+    assert!(!select(bundle, &[199, 382, 503, DEATH_OUTCOME])?.contains(DEATH_OUTCOME));
+    let unavailable = crate::gameplay_transport::death_protection::offered(bundle, false);
+    assert!(!select(&unavailable, &supported)?.contains(DEATH_OUTCOME));
+    for offered in [
+        PRODUCTION_OFFERED_CAPABILITIES,
+        ITEM_VIEW_OFFERED_CAPABILITIES,
+    ] {
+        assert!(!select(offered, &supported)?.contains(DEATH_OUTCOME));
+    }
+    Ok(())
+}
+
+#[test]
 fn caps_split_1_golden_offered_selection() -> Result<(), Box<dyn Error>> {
     let everything: Vec<u32> = registry_capabilities()?
         .iter()
