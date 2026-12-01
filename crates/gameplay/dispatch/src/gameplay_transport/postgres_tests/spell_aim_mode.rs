@@ -39,29 +39,34 @@ const MANA: i64 = 8;
 
 #[test]
 fn spell_aim_mode_postgres_cursor_wave_hits_the_cursor_direction_from_the_caster() -> TestResult {
-    run_case("spell_aim_mode", false, false)
+    run_case("spell_aim_mode", false, None)
 }
 
 /// Capability 480: field 5 `aim_mode` CURSOR is refused without the capability and casts the
 /// aimed wave with it, through the negotiated decode of the cast route.
 #[test]
 fn spell_aim_mode_postgres_capability_480_aim_mode_cursor_needs_the_capability() -> TestResult {
-    run_case("spell_aim_mode_480", true, false)
+    run_case("spell_aim_mode_480", true, None)
 }
 
 #[test]
-fn shield_slam_dispatch_halves_only_the_next_auto_attack_hit() -> TestResult {
-    run_case("shield_slam", false, true)
+fn shield_slam_dispatch_halves_next_bite_health_damage_without_halving_reflection() -> TestResult {
+    run_case("shield_slam", false, Some(false))
 }
 
-fn run_case(tag: &'static str, negotiated: bool, shield_slam: bool) -> TestResult {
+#[test]
+fn shield_slam_dispatch_preserves_reflection_on_a_bite_with_conditions() -> TestResult {
+    run_case("shield_slam_conditions", false, Some(true))
+}
+
+fn run_case(tag: &'static str, negotiated: bool, shield_slam_bite: Option<bool>) -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
     std::thread::Builder::new()
         .stack_size(128 << 20)
         .spawn(move || {
-            run(async move |admin| scenario(admin, tag, negotiated, shield_slam).await)
+            run(async move |admin| scenario(admin, tag, negotiated, shield_slam_bite).await)
                 .map_err(|error| error.to_string())
         })?
         .join()
@@ -69,7 +74,8 @@ fn run_case(tag: &'static str, negotiated: bool, shield_slam: bool) -> TestResul
         .map_err(Into::into)
 }
 
-async fn scenario(admin: String, tag: &str, negotiated: bool, shield_slam: bool) -> TestResult {
+async fn scenario(admin: String, tag: &str, negotiated: bool, shield_slam_bite: Option<bool>) -> TestResult {
+    let shield_slam = shield_slam_bite.is_some();
     let h = Harness::create_with_admission_seed(admin, tag, false, false).await?;
     prepare_current_session(&h).await?;
     let seal = h.recovery.seal_current().map_err(debug)?;
@@ -403,8 +409,8 @@ async fn scenario(admin: String, tag: &str, negotiated: bool, shield_slam: bool)
         .1
         .mana;
     assert_eq!(i64::from(before) - i64::from(after), mana, "mana");
-    if shield_slam {
-        assert_shield_slam_bites(&owner, actor, session, target).await?;
+    if let Some(with_conditions) = shield_slam_bite {
+        assert_shield_slam_bites(&owner, actor, session, target, with_conditions).await?;
         eprintln!("SHIELD_SLAM_POSTGRES_CASE_COMPLETED");
     }
     drop(owner);
@@ -473,31 +479,67 @@ async fn assert_shield_slam_bites(
     actor: crate::foundation::ExactActorRef,
     session: crate::foundation::GameSessionId,
     target: crate::foundation::ExactActorRef,
+    with_conditions: bool,
 ) -> TestResult {
     use crate::ability::creature_bite::CreatureBiteVitals;
-    use crate::gameplay_transport::attack::player_block::{IncomingCharm, PlayerBiteVitals};
+    use crate::gameplay_transport::attack::player_block::{
+        IncomingCharm, IncomingMeleeConditions, PlayerBiteVitals,
+    };
+    use crate::foundation::ConditionDefinition;
+    use oteryn_gameplay_domain::domain::condition::{ConditionValues, SpeedRange};
     use oteryn_simulation_determinism::{DecisionOccurrenceId, GameplayDecisionRoot};
 
     let mut runtime = owner.runtime.lock().await;
     let mut states = owner.states.spell_states.lock().await;
     let mut attacks = owner.states.attack.lock().await;
     let mut trained = Default::default();
-    let now = crate::foundation::owner_timer::SemanticTimeMicros::from_micros(owner.owner_now().get());
+    let start = owner.owner_now().get();
     let mut health = states.get(&runtime, actor, session).ok_or("player state")?.vitals().health;
+    states.get_mut(&runtime, actor, session).ok_or("player state")?
+        .install_equipped_offence(
+            oteryn_gameplay_combat_rules::resolution::equipped_offence::EquippedOffence {
+                reflect_percent: 250,
+                ..Default::default()
+            },
+        );
     // Use the live monster auto-attack's hit commit, with a fixed post-block magnitude.
     for (sequence, expected) in [(1, 20), (2, 40)] {
+        let now = crate::foundation::owner_timer::SemanticTimeMicros::from_micros(start + sequence);
+        let source_before = runtime.live_creature_health(target).ok_or("live source")?;
+        let occurrence = DecisionOccurrenceId::from_bytes(id(u8::try_from(sequence)?));
+        let root = GameplayDecisionRoot::from_bytes([1; 32]);
+        let conditions = if with_conditions {
+            Some(IncomingMeleeConditions {
+                source: target,
+                definitions: vec![ConditionDefinition::new(
+                    "fixture.bite_haste",
+                    1,
+                    ConditionValues::Speed {
+                        paralysis: false,
+                        duration_ms: 1_000,
+                        range: SpeedRange { a_min: 0, a_max: 0, b_min: 5, b_max: 5 },
+                    },
+                ).ok_or("bite condition")?],
+                root: root.clone(),
+                occurrence,
+                occurrence_text: format!("shield-slam-bite:{sequence}"),
+                stamp: runtime.issue_owner_work().map_err(debug)?,
+            })
+        } else {
+            None
+        };
         let mut bite = PlayerBiteVitals {
             quest_sessions: None,
             charm: Some(IncomingCharm {
                 source: target,
                 catalogue: owner.imported_charms,
-                root: GameplayDecisionRoot::from_bytes([1; 32]),
-                occurrence: DecisionOccurrenceId::from_bytes(id(u8::try_from(sequence)?)),
+                root,
+                occurrence,
                 sequence,
                 race: "oteryn:creature.rat",
                 base_damage: 40,
             }),
-            conditions: None,
+            conditions,
             states: &mut states,
             attack: &mut attacks,
             formula: None,
@@ -506,6 +548,11 @@ async fn assert_shield_slam_bites(
         let hit = bite.apply_creature_damage(&mut runtime, actor, session, 40, now)
             .ok_or("monster auto-attack hit")?;
         assert_eq!(hit.damage.applied, expected, "committed auto-attack {sequence}");
+        assert_eq!(
+            runtime.live_creature_health(target),
+            Some(source_before - 1),
+            "2.5% reflection uses the full 40-point bite",
+        );
         let after = states.get(&runtime, actor, session).ok_or("player state")?.vitals().health;
         assert_eq!(health - after, expected, "auto-attack {sequence} damage");
         health = after;

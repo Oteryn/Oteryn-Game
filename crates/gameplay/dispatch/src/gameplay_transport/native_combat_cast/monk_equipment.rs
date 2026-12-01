@@ -255,7 +255,7 @@ pub(super) fn combat(
         cooldown_ms: None,
         shared_cooldown: None,
         reduce_all_spell_cooldowns_ms: 0,
-        block_armor: false,
+        block_armor: equipment.blocked_by_armor,
         use_weapon_charges: false,
         weapon_missile: false,
         dispel_paralysis_targets: Vec::new(),

@@ -233,9 +233,6 @@ impl CreatureBiteVitals for PlayerBiteVitals<'_> {
                     fence: None,
                     stamp: conditions.stamp,
                 });
-            // The outer bite ledger has qualified this exact source occurrence.
-            let debuff = self.states.shield_slam_debuff(charm.source, now.get());
-            let magnitude = debuff.map_or(magnitude, |effect| effect.reduce(magnitude));
             let equipment_magnitude = magnitude;
             let magnitude = if conditions.is_some() {
                 magnitude
@@ -271,7 +268,7 @@ impl CreatureBiteVitals for PlayerBiteVitals<'_> {
                 target,
                 target_session,
                 magnitude,
-                debuff.map_or(charm.base_damage, |effect| effect.reduce(charm.base_damage)),
+                charm.base_damage,
                 Some(charm.occurrence),
                 PlayerHitKind::Physical,
                 &text,
@@ -284,9 +281,6 @@ impl CreatureBiteVitals for PlayerBiteVitals<'_> {
                     stream: b"bite",
                 }),
             )?;
-            if let Some(effect) = debuff {
-                self.states.consume_shield_slam(charm.source, effect);
-            }
             return Some(CreatureHit {
                 damage: crate::ability::creature_bite::CreatureDamage {
                     applied: receipt.applied,
