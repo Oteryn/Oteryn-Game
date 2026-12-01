@@ -6,9 +6,9 @@ The 261 JSON documents under `content/quests` include 352
 indexed Quest definitions. The other documents include mission, reward,
 placement and callback inputs. Rows follow the canonical Quest keys.
 
-Server evidence covers 47 selected journeys, 36
+Server evidence covers 49 selected journeys, 36
 slices and 2 quests assigned to other lanes.
-The remaining 267 definitions have no mapped journey.
+The remaining 265 definitions have no mapped journey.
 A source hold describes definition data and may coexist with an admitted
 Oteryn route. Unmapped rows can have implementation or component tests.
 This census records test scope from source. PostgreSQL execution and
@@ -130,8 +130,8 @@ the indexed Quest definitions.
 | `oteryn:quest.citizen_outfits_quest_on_rook` | Citizen Outfits Quest on Rook | Unmapped |  | Definition carries source data holds and has no catalogued journey case. |
 | `oteryn:quest.combat_knife_quest` | Combat Knife Quest | Unmapped |  | No catalogued journey from reward access to the chosen claim. |
 | `oteryn:quest.cradle_of_monsters` | The Cradle of Monsters Quest | Unmapped |  | Definition carries source data holds and has no catalogued journey case. |
-| `oteryn:quest.crusader_helmet_quest` | Crusader Helmet Quest | Unmapped |  | No catalogued journey from reward access to the chosen claim. |
-| `oteryn:quest.crystal_wand_quest` | Crystal Wand Quest | Unmapped |  | No catalogued journey from reward access to the chosen claim. |
+| `oteryn:quest.crusader_helmet_quest` | Crusader Helmet Quest | Journey | [`crusader_helmet_journey::crusader_helmet_from_expertise_gate_to_native_cache`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/crusader_helmet_journey.rs) | Source expertise door, descent and once-only helmet cache. |
+| `oteryn:quest.crystal_wand_quest` | Crystal Wand Quest | Journey | [`crystal_wand_journey::crystal_wand_from_demona_gate_through_parchment_and_rewards`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/crystal_wand_journey.rs) | Demona expertise door, parchment, both source claims and durable completion. |
 | `oteryn:quest.crystal_warlord_outfits_quest` | Crystal Warlord Outfits Quest | Unmapped |  | Definition carries source data holds and has no catalogued journey case. |
 | `oteryn:quest.cults_of_tibia_quest` | Cults of Tibia Quest | Slice | [`engenc2_cults::engenc2_cults_callback_native_phases_and_settlement_postgres`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/engenc2_cults.rs) | Native boss phases and settlement only. |
 | `oteryn:quest.dangerous_depths_quest` | Dangerous Depths Quest | Unmapped |  | Definition carries source data holds and has no catalogued journey case. |

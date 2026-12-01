@@ -37,6 +37,10 @@ const BLACK_KNIGHT_LOCK: Position = p(32824, 31969, 8);
 const BLACK_KNIGHT_GATE: Position = p(32874, 31974, 12);
 const BLACK_KNIGHT_PORTAL: Position = p(32874, 31941, 12);
 const BLACK_KNIGHT_REWARD_PORTAL: Position = p(32874, 31955, 11);
+const CRUSADER_GATE: Position = p(32475, 31946, 13);
+const CRUSADER_CHEST: Position = p(32427, 31943, 14);
+const CRYSTAL_WAND_GATE: Position = p(32483, 31722, 15);
+const CRYSTAL_WAND_PARCHMENT: Position = p(32478, 31611, 15);
 const SKJAAR: Position = p(32450, 32039, 8);
 const NOBLE_ARMOR_GATE: Position = p(32448, 32042, 8);
 const NOBLE_ARMOR_CRYPT: Position = p(32450, 32044, 8);
@@ -46,6 +50,8 @@ const ORC_FORTRESS_GATE: Position = p(32981, 31760, 9);
 fn start(route: &str) -> TestResult<Position> {
     Ok(match route {
         "black-knight-journey" => p(32800, 31960, 7),
+        "crusader-helmet-journey" => p(32475, 31947, 13),
+        "crystal-wand-journey" => p(32482, 31722, 15),
         "noble-armor-journey" => p(32449, 32039, 8),
         "orc-fortress-journey" => p(32981, 31761, 9),
         "waterfall-journey" => WATERFALL_APPROACH,
@@ -176,6 +182,15 @@ pub(super) fn world(
             (BLACK_KNIGHT_LOCK.x, BLACK_KNIGHT_LOCK.y),
             (BLACK_KNIGHT_GATE.x, BLACK_KNIGHT_GATE.y),
             (BLACK_KNIGHT_PORTAL.x, BLACK_KNIGHT_PORTAL.y),
+        ],
+        "crusader-helmet-journey" => &[
+            (CRUSADER_GATE.x, CRUSADER_GATE.y),
+            (CRUSADER_CHEST.x, CRUSADER_CHEST.y),
+        ],
+        "crystal-wand-journey" => &[
+            (CRYSTAL_WAND_GATE.x, CRYSTAL_WAND_GATE.y),
+            (32483, 31666),
+            (CRYSTAL_WAND_PARCHMENT.x, CRYSTAL_WAND_PARCHMENT.y),
         ],
         "noble-armor-journey" => &[(SKJAAR.x, SKJAAR.y)],
         "orc-fortress-journey" => &[(ORC_FORTRESS_GATE.x, ORC_FORTRESS_GATE.y)],
@@ -763,6 +778,8 @@ pub(super) async fn exercise(
     );
     match route {
         "black-knight-journey" => black_knight(owner, admitted, h).await?,
+        "crusader-helmet-journey" => crusader_helmet(owner, admitted, h).await?,
+        "crystal-wand-journey" => crystal_wand(owner, admitted, h).await?,
         "noble-armor-journey" => noble_armor(owner, admitted, h).await?,
         "orc-fortress-journey" => orc_fortress(owner, admitted, h).await?,
         "waterfall-journey" => waterfall(owner, admitted, h).await?,
@@ -891,6 +908,72 @@ async fn black_knight(
         at(owner, admitted).await?,
         p(32874, 31942, 12),
         "return via {BLACK_KNIGHT_REWARD_PORTAL:?}"
+    );
+    Ok(())
+}
+
+async fn crusader_helmet(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    h: &Harness,
+) -> TestResult {
+    cross_expertise_door(owner, admitted, CRUSADER_GATE, 1, 35).await?;
+    walk_to(owner, admitted, CRUSADER_CHEST, 1).await?;
+    reward(owner, admitted, CRUSADER_CHEST, 1).await?;
+    assert_minted(h, &["oteryn:item.tibia.i3391"]).await
+}
+
+async fn crystal_wand(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    h: &Harness,
+) -> TestResult {
+    const QUEST: &str = "oteryn:quest.crystal_wand_quest";
+    cross_expertise_door(owner, admitted, CRYSTAL_WAND_GATE, 1, 60).await?;
+    walk_to(owner, admitted, CRYSTAL_WAND_PARCHMENT, 1).await?;
+    assert_eq!(
+        use_object(owner, admitted, CRYSTAL_WAND_PARCHMENT, 1).await?,
+        UseDisposition::Committed
+    );
+    let parchment: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM game_character_quest_receipts
+          WHERE transition_key='oteryn:quest-callback/crystal-wand-twinkiller'",
+    )
+    .fetch_one(&h.pool)
+    .await?;
+    assert_eq!(parchment, 1);
+    assert!(!completed(owner, admitted, QUEST).await?);
+    for (x, finishes) in [(32479, false), (32481, true)] {
+        let chest = p(x, 31611, 15);
+        walk_to(owner, admitted, chest, 1).await?;
+        reward(owner, admitted, chest, 1).await?;
+        assert_eq!(completed(owner, admitted, QUEST).await?, finishes);
+    }
+    assert_minted(h, &["oteryn:item.tibia.i11609", "oteryn:item.tibia.i3068"]).await
+}
+
+async fn cross_expertise_door(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    gate: Position,
+    ordinal: u8,
+    level: u32,
+) -> TestResult {
+    let earn = super::questpc6_fibula_route_fixtures::level;
+    earn(owner, admitted, level - 1).await?;
+    assert_eq!(
+        use_object(owner, admitted, gate, ordinal).await?,
+        UseDisposition::Locked
+    );
+    earn(owner, admitted, level).await?;
+    assert_eq!(
+        use_object(owner, admitted, gate, ordinal).await?,
+        UseDisposition::Committed
+    );
+    assert_eq!(
+        at(owner, admitted).await?,
+        gate,
+        "crossed the expertise door"
     );
     Ok(())
 }
