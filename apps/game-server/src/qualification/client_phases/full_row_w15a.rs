@@ -57,13 +57,13 @@ impl Row {
     }
 }
 
-pub(super) async fn run_packet(clients: &SeamClients<'_>) {
+pub(super) async fn run_packet(clients: &SeamClients<'_>, fixture: &mut character_prep::PositionFixture) {
     let mut row = Row::new();
-    let result = verdict::indexed_timeout(Duration::from_secs(180), verdict::observe(journey(&mut row, clients))).await;
-    row.finish(match result {
-        Ok(result) => result,
-        Err(_) => Err("deadline:timeout-waiting-for-server-frame".into()),
-    });
+    let result = character_prep::from_npc_fixture(
+        clients, fixture, NPC, Duration::from_secs(180),
+        async |client| journey(&mut row, clients, client).await,
+    ).await;
+    row.finish(result);
 }
 
 async fn send(
@@ -167,12 +167,11 @@ async fn talk(
     }
 }
 
-async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
+async fn journey(row: &mut Row, clients: &SeamClients<'_>, mut client: DevClientSession) -> TestResult {
     let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
     let metadata = oteryn_world_bundle::bundle::visit(&bytes, |_, _| Ok(()))?;
     let pin = serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?;
     let world = load_world(bytes, &pin, WorldId::decode(&clients.world)?, ChannelId::decode(&clients.channel)?)?;
-    let mut client = connect_world(clients, 0xa1).await?;
 
     let initial = query(&mut client, &wire::QuestLogQuery::List).await?;
     let initial_list = match &initial.view {

@@ -7,13 +7,17 @@ use super::*;
 use oteryn_dev_client::{DevClientSession, SessionEvent};
 use std::collections::{BTreeMap, BTreeSet};
 
-pub(super) async fn run_packet(clients: &SeamClients<'_>) {
+const SELLER: &str = "oteryn:npc.augustin";
+
+pub(super) async fn run_packet(clients: &SeamClients<'_>, fixture: &mut character_prep::PositionFixture) {
     let started = std::time::Instant::now();
-    let result = verdict::indexed_timeout(Duration::from_secs(420), verdict::observe(journey(clients))).await;
+    let result = character_prep::from_npc_fixture(
+        clients, fixture, SELLER, Duration::from_secs(420),
+        async |client| journey(clients, client).await,
+    ).await;
     let (status, detail) = match result {
-        Ok(Ok(detail)) => ("PASS", token(&detail)),
-        Ok(Err(error)) => ("FAIL", token(&error.to_string())),
-        Err(_) => ("FAIL", "step=journey;observed=timeout".to_owned()),
+        Ok(detail) => ("PASS", token(&detail)),
+        Err(error) => ("FAIL", token(&error.to_string())),
     };
     evidence(&format!(
         "e2e_all scenario=I19.full status={status} seconds={:.3} evidence={detail}",
@@ -204,10 +208,9 @@ fn reference(id: u32) -> TestResult<std::num::NonZeroU32> {
     provisioning::item_reference(&index, id)
 }
 
-async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
+async fn journey(clients: &SeamClients<'_>, mut client: DevClientSession) -> TestResult<String> {
     let world = open_world(clients).await?;
     let gem = reference(3030)?;
-    let mut client = connect_world(clients, 0xdf).await?;
     acquire(&mut client, world, 3030, 1)
         .await
         .map_err(|error| { verdict::record_error(verdict::IndexedError::as_error(&error)); verdict::context(format!(
