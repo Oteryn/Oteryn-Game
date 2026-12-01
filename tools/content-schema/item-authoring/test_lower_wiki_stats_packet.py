@@ -501,6 +501,31 @@ def test_charges_and_duration_qualification():
     }
 
 
+def test_released_rattica_equipment():
+    path = lower.ROOT / "tools/content-schema/item-authoring/samples/rattica-15-40-stats.json"
+    release = json.loads(path.read_bytes())
+    records = release["records"]
+    canonical = json.dumps(records, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    assert hashlib.sha256(canonical.encode()).hexdigest() == release["snapshot_sha256"]
+    assert release["schema"] == "OTERYN_ITEM_WIKI_STATS_SNAPSHOT/v1"
+    item_ids = {55433, 55494, 55495, 55496, 55497, 55498, 55504, 55505, 55506}
+    assert set(records) == {str(item_id) for item_id in item_ids}
+    assert all(record["item_id"] == int(key) for key, record in records.items())
+    # Canonical Item admission is independent of these wiki observations.
+    assert lower.build(release, set())[0] == []
+    rows, _, counts = lower.build(release, item_ids)
+    assert counts["equipment.patterns"] == counts["physical.weight"] == len(item_ids)
+    values = rows_by(rows)
+    for item_id in item_ids:
+        pattern, = values[lower.ITEM_KEY.format(item_id), "equipment.patterns"]["value"]
+        assert pattern["level"]["value"] == 150
+    assert values[lower.ITEM_KEY.format(55433), "weapon.attack"]["value"] == 40
+    assert values[lower.ITEM_KEY.format(55504), "weapon.defense"]["value"] == 50
+    for book in ("55505", "55506"):
+        observation, = records[book]["observations"]
+        assert "+5% critical extra damage" in observation["fields"]["augments"]
+
+
 def main():
     for raw, expected in (("22", 2200), ("0.5", 50), ("1.3", 130), ("41.00", 4100)):
         assert lower.weight(raw) == expected
@@ -513,6 +538,7 @@ def main():
     test_vocations_and_levels()
     test_sealed_state_hold()
     test_charges_and_duration_qualification()
+    test_released_rattica_equipment()
     counts = test_committed_packet_rebuilds()
     print(
         f"lower_wiki_stats_packet tests: PASS fields={counts['fields']} items={counts['items']}"
