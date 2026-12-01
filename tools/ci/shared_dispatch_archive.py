@@ -225,6 +225,26 @@ def record(directory, role, *, root=ROOT, env=None):
     receipt.unlink()
 
 
+def print_timings(root):
+    import re
+    reports = sorted((root / "target" / "cargo-timings").glob("cargo-timing-*.html"))
+    if not reports:
+        print("DSPLIT_TIMING no report", flush=True)
+        return
+    text = reports[-1].read_text(errors="replace")
+    match = re.search(r"const UNIT_DATA = (\[.*?\]);\n", text, re.S)
+    if not match:
+        print("DSPLIT_TIMING no UNIT_DATA", flush=True)
+        return
+    units = json.loads(match.group(1))
+    for unit in sorted(units, key=lambda u: -u.get("duration", 0))[:25]:
+        print(f"DSPLIT_TIMING {unit.get('name')} {unit.get('target', '').strip()} "
+              f"start={unit.get('start', 0):.1f} dur={unit.get('duration', 0):.1f} "
+              f"rmeta={unit.get('rmeta_time') or 0:.1f}", flush=True)
+    end = max(u.get("start", 0) + u.get("duration", 0) for u in units)
+    print(f"DSPLIT_TIMING total_wall={end:.1f} units={len(units)}", flush=True)
+
+
 def build(directory, role, *, root=ROOT, env=None):
     env = os.environ if env is None else env
     identity = context(root, role, env)
@@ -239,8 +259,10 @@ def build(directory, role, *, root=ROOT, env=None):
         raise ValueError("pinned mold is required")
     directory.mkdir(parents=True, exist_ok=True)
     archive = directory / "unit-tests.tar.zst"
-    subprocess.run(["cargo", "+1.100.0", *CARGO_ARGS, "--archive-file", str(archive)],
+    # TIMING EXPERIMENT (draft PR only, never merged): per-unit compile times in the log.
+    subprocess.run(["cargo", "+1.100.0", *CARGO_ARGS, "--timings", "--archive-file", str(archive)],
                    cwd=root, env=child_env, stdin=subprocess.DEVNULL, check=True)
+    print_timings(root)
     with tempfile.TemporaryDirectory(prefix="shared-dispatch-linker-") as temporary:
         extracted = Path(temporary)
         listing = subprocess.check_output(
