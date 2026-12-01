@@ -64,7 +64,15 @@ fn scenario(name: &'static str, use_pole: bool) -> TestResult {
                 return Err("timed phase missing".into());
             };
             let at = selector.position;
-            let world = super::qcx_the_dream_courts::retained_world((at.x, at.y, at.floor), native)?;
+            let world = if use_pole && let TimedMechanic::Curse { pole, .. } = &config.mechanic {
+                let cells = room.monsters.iter().map(|monster| monster.position).collect::<Vec<_>>();
+                super::quest_world_callbacks_fixtures::world_cells(
+                    &callback, pole.position, pole.appearance, pole.ordinal, &[], &[],
+                    Some((native, &[])), &cells,
+                )?
+            } else {
+                super::qcx_the_dream_courts::retained_world((at.x, at.y, at.floor), native)?
+            };
             let cells = world.movement_cells(activated.qualified_room().movement_cells()).map_err(debug)?;
             let start = local(Position { x: world.start().x, y: world.start().y, floor: world.start().floor });
             let frame = world.frame_binding_digest(deps.admitted.world_id);
@@ -118,7 +126,7 @@ fn scenario(name: &'static str, use_pole: bool) -> TestResult {
             {
                 let mut runtime = owner.runtime.lock().await;
                 let expected = runtime.read_actor_position(deps.actor).map_err(debug)?;
-                if expected.position() != local(station.from) {
+                if !use_pole && expected.position() != local(station.from) {
                     let doors = crate::map::floor::BundleDoors(world.facts());
                     let proof = crate::map::floor::prepare_quest_callback_teleport(
                         &runtime, &cells, deps.actor, admitted.game_session_id, expected,

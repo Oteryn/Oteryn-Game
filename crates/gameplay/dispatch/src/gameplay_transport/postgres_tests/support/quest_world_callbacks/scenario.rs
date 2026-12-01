@@ -1382,11 +1382,8 @@ fn scenario_case(
                 )
                 .chain(room.monsters.iter().map(|monster| monster.position))
                 .collect();
-            super::super::qc_pinned_world::crop(
-                generation.native_gameplay().ok_or("Kroazur native policies")?,
-                start,
-                &cells,
-            )?
+            let source = callback.selector.native.as_ref().ok_or("Kroazur entrance")?;
+            world_cells(&callback, trigger, source.appearance, source.ordinal, &[], &[], None, &cells)?
         } else if oteryn_gameplay_quests::quest::world_callbacks::light_period::owns(&callback) {
             use crate::map::overlay::TilePos;
             let start = TilePos { x: start.x, y: start.y, floor: start.floor };

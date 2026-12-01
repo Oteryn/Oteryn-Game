@@ -222,6 +222,7 @@ fn wrath_payback_use_clears_room_and_advances_exact_boss_forms_postgres() -> Tes
             let session = admitted.game_session_id;
             owner.states.test_owner_time.store(1, Ordering::Relaxed);
             let use_lever = async |command_id, expected_revision| {
+                tokio::time::sleep(crate::gameplay_transport::map_door::WORLD_ACTION_COOLDOWN).await;
                 owner.use_object(
                     deps.actor,
                     UseCommand { game_session_id: session, command_id, item_fence: admitted.item_fence },

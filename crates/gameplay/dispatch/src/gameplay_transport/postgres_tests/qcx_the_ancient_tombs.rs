@@ -159,10 +159,11 @@ fn basin_world(
     native: &crate::content::native_gameplay::NativeGameplayState,
 ) -> TestResult<crate::map::boot::BundleWorld> {
     let rule = basin_rule()?;
-    super::qc_pinned_world::crop(
-        native,
-        BASIN_MOVER,
-        &[rule.anchor, rule.recipient, rule.destination],
+    let mut fixture = super::quest_world_callbacks_fixtures::callback("ancient-tombs-morguthis-wall-2616")?;
+    fixture.selector.unique = None;
+    super::quest_world_callbacks_fixtures::world_cells(
+        &fixture, rule.anchor, rule.appearance, rule.ordinal, &[], &[],
+        Some((native, &[])), &[rule.recipient, rule.destination],
     )
 }
 

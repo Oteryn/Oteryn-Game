@@ -193,7 +193,7 @@ async fn exercise(h: &Harness, through_disassembly: bool) -> TestResult {
         "research notes require the errand to be active",
     );
 
-    level(h, 75).await?;
+    level(h, native, 75).await?;
     owner.premium_coordinator = Some(&premium);
     converse(&mut owner, &mut admitted, telas, &mut command, "mission").await?;
     assert_eq!(
@@ -203,11 +203,11 @@ async fn exercise(h: &Harness, through_disassembly: bool) -> TestResult {
     );
 
     start_prerequisite(&mut owner, &admitted).await?;
-    level(h, 74).await?;
+    level(h, native, 74).await?;
     converse(&mut owner, &mut admitted, telas, &mut command, "mission").await?;
     assert_eq!(progress(h, MISSION).await?, 0, "level 74 is too low");
 
-    level(h, 75).await?;
+    level(h, native, 75).await?;
     owner.premium_coordinator = None;
     converse(&mut owner, &mut admitted, telas, &mut command, "mission").await?;
     assert_eq!(progress(h, MISSION).await?, 0, "Premium is required");
@@ -285,13 +285,26 @@ async fn progress(h: &Harness, track: &str) -> TestResult<i64> {
         .bind(id(41).as_slice()).bind(track).fetch_one(&h.pool).await?)
 }
 
-async fn level(h: &Harness, level: i64) -> TestResult {
+async fn level(
+    h: &Harness,
+    native: &crate::content::native_gameplay::NativeGameplayState,
+    level: u32,
+) -> TestResult {
+    let policy = native
+        .progression()
+        .ok_or("progression content")?
+        .policy_for("profile-1", "ruleset-1", "content-1")
+        .map_err(debug)?;
+    let progression = crate::gameplay_transport::SessionProgressionBinding::from_content(policy);
+    let index = usize::try_from(level.checked_sub(1).ok_or("level starts at one")?)?;
+    let experience = progression.policy.thresholds.get(index).ok_or("level threshold")?
+        .minimum_experience.get();
     let mut tx = h.pool.begin().await?;
     sqlx::query("SET LOCAL session_replication_role = replica")
         .execute(&mut *tx)
         .await?;
-    let updated = sqlx::query("UPDATE game_character_progression_state SET level=$1 WHERE character_id=encode($2,'hex')::uuid")
-        .bind(level).bind(id(41).as_slice()).execute(&mut *tx).await?;
+    let updated = sqlx::query("UPDATE game_character_progression_state SET level=$1,total_experience=$2 WHERE character_id=encode($3,'hex')::uuid")
+        .bind(i64::from(level)).bind(experience).bind(id(41).as_slice()).execute(&mut *tx).await?;
     assert_eq!(updated.rows_affected(), 1);
     tx.commit().await?;
     Ok(())

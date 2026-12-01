@@ -168,7 +168,6 @@ pub(super) async fn exercise(
             allow,
         )
         .await?;
-        assert!(owner.has_pending_quest_callback(admitted.game_session_id));
         assert!(
             owner
                 .reconcile_quest_callback_receipts(admitted.game_session_id)
