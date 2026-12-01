@@ -294,22 +294,30 @@ impl crate::play::PlayLink {
     }
 
     #[cfg(bevy_shell)]
-    pub(crate) fn slot_spell_names(&self) -> Vec<(usize, String)> {
+    pub(crate) fn slot_spell_cells(&self) -> Vec<(usize, u8)> {
+        use crate::play::feature_0287_actor_spell_catalog::view::ArchiveBindings;
+        use crate::spell::{catalogue_icon_cell, spoken_icon_cell};
+
         let mailbox = crate::play::mailbox::lock(&self.mailbox);
         let entries = mailbox.spell_catalog.catalog.entries();
         (1..=oteryn_client_runtime::spell::ACTION_BAR_SLOTS)
             .filter_map(|index| {
                 let slot = index - 1;
-                let name = match mailbox.bar_actions.saved.0.get(&slot) {
-                    Some(BarAction::Spell { name, .. }) => name,
-                    Some(action) => &spoken_slot(action, entries)?.0.name,
+                let cell = match mailbox.bar_actions.saved.0.get(&slot) {
+                    Some(BarAction::Spell { name, words, .. }) if !words.is_empty() => {
+                        spoken_icon_cell(name, words)
+                    }
+                    Some(BarAction::Spell { name, words, .. }) => {
+                        catalogue_icon_cell(ArchiveBindings::matching_spell(name, words, entries)?)
+                    }
+                    Some(action) => catalogue_icon_cell(spoken_slot(action, entries)?.0),
                     None => {
                         let index = std::num::NonZeroU32::new(u32::try_from(index).ok()?)?;
                         let cast_index = mailbox.spell_bar.bar.spell(index)?.get();
-                        &entries.iter().find(|entry| entry.cast_index == cast_index)?.name
+                        catalogue_icon_cell(entries.iter().find(|entry| entry.cast_index == cast_index)?)
                     }
-                };
-                Some((slot, name.clone()))
+                }?;
+                Some((slot, cell))
             })
             .collect()
     }

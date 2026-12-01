@@ -199,9 +199,9 @@ pub(super) fn project(
         .collect::<std::collections::BTreeMap<_, _>>();
     artwork.extend(
         play.link
-            .slot_spell_names()
+            .slot_spell_cells()
             .into_iter()
-            .filter_map(|(slot, name)| Some((slot, SlotArtwork::Spell(spell_art::cell(&name)?)))),
+            .map(|(slot, cell)| (slot, SlotArtwork::Spell(cell))),
     );
     for (entity, mut icon, mut image) in &mut ui.icons {
         let visual = artwork.get(&icon.0).copied();

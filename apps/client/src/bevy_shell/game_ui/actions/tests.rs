@@ -1025,26 +1025,37 @@ fn action_slot_artwork_uses_known_spell_cell_and_keeps_unmapped_caption() -> Tes
     {
         let owner = &mut *app.world_mut().non_send_mut::<HostOwner>();
         let link = &owner.play.as_ref().ok_or("play")?.link;
-        assert!(link.assign_bar_action(
-            1,
-            crate::play::BarAction::Spell {
-                name: "Fierce Berserk".into(),
-                words: "exori gran".into(),
-                aim: Default::default(),
-            },
-        ));
+        for (slot, name, words) in [
+            (0, "Blank Rune", "adori blank"),
+            (1, "Light Healing", "exura"),
+            (2, "Fierce Berserk", "exori gran"),
+        ] {
+            assert!(link.assign_bar_action(
+                slot,
+                crate::play::BarAction::Spell {
+                    name: name.into(),
+                    words: words.into(),
+                    aim: Default::default(),
+                },
+            ));
+        }
         owner.settings.sync_bar_actions(link);
     }
     app.update();
-    let known = slot(&mut app, 1)?;
     let unknown = slot(&mut app, 0)?;
+    for (index, cell) in [(1, 5.), (2, 21.)] {
+        let known = slot(&mut app, index)?;
+        let rect = Rect::new(cell * 32., 0., (cell + 1.) * 32., 32.);
+        let mut images = app.world_mut().query::<(&ChildOf, &ImageNode)>();
+        assert!(images.iter(app.world()).any(|(parent, image)| {
+            parent.parent() == known
+                && image.rect == Some(rect)
+                && image.image.path().is_some_and(|path| {
+                    path.path() == std::path::Path::new("images/game/spells/spell-icons-32x32.png")
+                })
+        }));
+    }
     let mut images = app.world_mut().query::<(&ChildOf, &ImageNode)>();
-    let rect = Rect::new(21. * 32., 0., 22. * 32., 32.);
-    assert!(
-        images
-            .iter(app.world())
-            .any(|(parent, image)| { parent.parent() == known && image.rect == Some(rect) })
-    );
     assert!(
         !images
             .iter(app.world())
@@ -1054,7 +1065,7 @@ fn action_slot_artwork_uses_known_spell_cell_and_keeps_unmapped_caption() -> Tes
         app.world_mut()
             .query::<(&SlotCaption, &Text)>()
             .iter(app.world())
-            .any(|(slot, text)| slot.0 == 0 && !text.0.is_empty())
+            .any(|(slot, text)| slot.0 == 0 && text.0.lines().next() == Some("1: Bla"))
     );
     Ok(())
 }
