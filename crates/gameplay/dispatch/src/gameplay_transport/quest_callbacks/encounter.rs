@@ -569,6 +569,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         reservation: Option<&mut personal_encounter::Reservation<'_>>,
         projection: Option<&QuestCallbackProjection>,
     ) -> UseDisposition {
+        let group_encounter = callback
+            .effects
+            .encounter
+            .as_ref()
+            .filter(|row| row.group_lease.is_some());
+        let now = self.owner_now().get();
+        if group_encounter.is_some() {
+            self.drain_encounter_visits(runtime, states, map, now);
+        }
         let admit = |runtime: &mut ChannelRuntimeV1| {
             self.quest_encounter(
                 runtime,
@@ -587,20 +596,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 None,
             )
         };
-        let Some(encounter) = callback
-            .effects
-            .encounter
-            .as_ref()
-            .filter(|row| row.group_lease.is_some())
-        else {
+        let Some(encounter) = group_encounter else {
             return admit(runtime);
         };
-        let now = self.owner_now().get();
         let Ok(visits) = self.states.quest_callbacks.encounters.lock() else {
             return UseDisposition::Rejected;
         };
         if visits.iter().any(|visit| {
-            visit.active(runtime, now)
+            (visit.lease.is_some() || visit.active(runtime, now))
                 && (visit
                     .lease
                     .as_ref()
