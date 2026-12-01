@@ -1434,8 +1434,16 @@ fn is_successor(quest: &str, current: DefinitionHash, active: Option<DefinitionH
         || is_content_train_successor(quest, current, active)
 }
 
-// Canonical loader output for the stable Farmine topic and its prior routes.
+// Exact successors and predecessors captured with quest_definition_hashes.
 const AUTHORED_GAMEPLAY_PREDECESSORS: &[(&str, DefinitionHash, &[DefinitionHash])] = &[
+    // Temporal Tides before and after the two lion-statue Uses (dc87a3518).
+    (
+        "oteryn:quest.25_years_of_tibia_quest",
+        hash(b"62e672254ec06c84abe3dcff27345a1e760ec4db6d623054e6c6d264ab13fc42"),
+        &[hash(
+            b"b3c9c00ad772fce24335d2ce5574b2bb7c80721921c575c49657370acf499800",
+        )],
+    ),
     (
         "oteryn:quest.forgotten_knowledge_quest",
         FORGOTTEN_KNOWLEDGE_PREMIUM,
