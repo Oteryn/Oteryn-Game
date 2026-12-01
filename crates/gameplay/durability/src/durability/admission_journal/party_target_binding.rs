@@ -377,6 +377,7 @@ pub async fn read_connection_generation_for_share_in_transaction(
 }
 
 mod source_observation;
+pub(in crate::durability) use source_observation::read_current_party_actor;
 pub use source_observation::{
     CurrentPartyActorObservation, current_colocated_party_character_for_observation_in_transaction,
     observe_current_party_actor_for_source_read,

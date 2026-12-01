@@ -54,6 +54,9 @@ pub struct CreaturePeriodicImpact {
     pub element: Option<oteryn_gameplay_domain::domain::condition::DotElement>,
     pub damage: u64,
     pub healing: u64,
+    /// Typed damage after the creature's defenses and before health callbacks or
+    /// overkill clipping, available only for a currently qualified player source.
+    pub player_post_block_damage: i64,
 }
 impl ChannelRuntimeV1 {
     /// Install entry once per actual position successor, before its due HP
@@ -165,7 +168,7 @@ impl ChannelRuntimeV1 {
         now_us: u64,
         facts: TickFacts,
     ) -> Result<PreparedCreaturePeriodicTurn, CarrierError> {
-        self.stage_creature_periodic_turn_inner(actor, now_us, facts, None, &[])
+        self.stage_creature_periodic_turn_inner(actor, now_us, facts, None, &[], false)
     }
     /// Source snapshots/PlayerSpellState reads are acquired and committed in
     /// one locked Channel-owner call. This is not a detached damage capability.
@@ -182,14 +185,14 @@ impl ChannelRuntimeV1 {
             facts,
             Some(player_source),
             &[],
+            false,
         )?;
         self.commit_creature_periodic_turn(prepared)
     }
 
-    /// Same periodic owner with current all-role source-name observations. The
-    /// opaque observations carry no damage or HP authority and are revalidated
-    /// against the actual target and physical cohort before publication.
-    pub fn apply_creature_periodic_turn_with_sources_and_health_observations(
+    /// Commit one due tick before the caller qualifies the next source. The
+    /// same condition-store ordering and per-time tick budget still apply.
+    pub fn apply_next_creature_periodic_tick(
         &mut self,
         actor: ExactActorRef,
         now_us: u64,
@@ -203,6 +206,7 @@ impl ChannelRuntimeV1 {
             facts,
             Some(player_source),
             observations,
+            true,
         )?;
         self.commit_creature_periodic_turn(prepared)
     }
@@ -214,6 +218,7 @@ impl ChannelRuntimeV1 {
         facts: TickFacts,
         mut player_source: Option<&mut CurrentPlayerPeriodicSource<'_>>,
         observations: &[super::native_health_change::NativeHealthChangeObservation],
+        single_tick: bool,
     ) -> Result<PreparedCreaturePeriodicTurn, CarrierError> {
         if self.actor_spell_reserved(actor) {
             return Err(oteryn_gameplay_domain::domain::carrier_values::CarrierError::PlanConflict);
@@ -257,7 +262,15 @@ impl ChannelRuntimeV1 {
             .map_err(|_| CarrierError::AllocationFailed)?;
         let stamp = self.issue_owner_work()?;
         let mut after = before.state.clone();
-        let ticks = after.conditions.take_due(now_us, facts);
+        let ticks = if single_tick {
+            after
+                .conditions
+                .take_next_due(now_us, facts)
+                .into_iter()
+                .collect()
+        } else {
+            after.conditions.take_due(now_us, facts)
+        };
         let mut impacts = Vec::new();
         let mut total = 0i64;
         let mut had_damage = false;
@@ -273,6 +286,7 @@ impl ChannelRuntimeV1 {
                 } => {
                     let mut healing = 0;
                     let mut dealt_percent = 100;
+                    let mut player_attacker = false;
                     let mut attributed = tick.clone();
                     if let Some(source) = tick.provenance.source {
                         if let Some(lineage) = &tick.provenance.lineage
@@ -333,7 +347,9 @@ impl ChannelRuntimeV1 {
                             }
                             Err(_) => {
                                 if let Some(ref mut lookup) = player_source {
-                                    lookup(self, source, now_us)?
+                                    let percent = lookup(self, source, now_us)?;
+                                    player_attacker = percent.is_some();
+                                    percent
                                 } else if !self.borrow_exact_actor_lookup().contains(source) {
                                     None
                                 } else {
@@ -396,13 +412,14 @@ impl ChannelRuntimeV1 {
                         )?,
                         _ => 100,
                     };
-                    let damage = finish_condition_tick_with_received(
+                    let (post_block, damage) = finish_condition_tick_with_received(
                         &current_type,
                         &attributed,
                         adjusted,
                         now_us,
                         Some(received),
                     )?;
+                    let player_post_block_damage = if player_attacker { post_block } else { 0 };
                     // Source combatBlockHit heals before residual damage; each
                     // real tick caps independently, and lethal never resurrects.
                     let healing = if let Some(tag) = soulpit {
@@ -457,6 +474,7 @@ impl ChannelRuntimeV1 {
                             element: Some(element),
                             damage: u64::try_from(applied).unwrap_or(0),
                             healing: u64::try_from(healed).unwrap_or(0),
+                            player_post_block_damage,
                         });
                     }
                     health_after = health_after
@@ -524,6 +542,7 @@ impl ChannelRuntimeV1 {
                         element: None,
                         damage: u64::try_from(damage.min(health_after).max(0)).unwrap_or(0),
                         healing: 0,
+                        player_post_block_damage: 0,
                     });
                     health_after = health_after
                         .checked_sub(damage)
@@ -887,6 +906,7 @@ fn finish_unattributed_condition_tick(
     now_us: u64,
 ) -> Result<i64, CarrierError> {
     finish_condition_tick_with_received(target, tick, amount, now_us, None)
+        .map(|(_, damage)| damage)
 }
 fn finish_condition_tick_with_received(
     target: &CompanionSnapshot,
@@ -894,7 +914,7 @@ fn finish_condition_tick_with_received(
     amount: u32,
     now_us: u64,
     received_override: Option<u32>,
-) -> Result<i64, CarrierError> {
+) -> Result<(i64, i64), CarrierError> {
     use oteryn_gameplay_domain::domain::condition::{ConditionValues, ConflictKey};
     if tick.provenance.source.is_some() || tick.provenance.lineage.is_some() {
         return Err(oteryn_gameplay_domain::domain::carrier_values::CarrierError::PlanConflict);
@@ -905,7 +925,7 @@ fn finish_condition_tick_with_received(
     let key = periodic_element_key(element);
     let policy = &target.state.policy;
     if !policy.flags.attackable || policy.damage_immunities.iter().any(|v| v == key) {
-        return Ok(0);
+        return Ok((0, 0));
     }
     let mut value = i64::from(amount);
     let mut received_percent = 100;
@@ -952,10 +972,11 @@ fn finish_condition_tick_with_received(
         }
         value = (result as i64).max(0);
     }
+    let post_block = value.max(0);
     // Canary combatChangeHealth applies the received buff again after
     // combatBlockHit; ORIGIN_CONDITION is retained through both calls.
     value = (value as f64 * f64::from(received_percent) / 100.0).trunc() as i64;
-    Ok(value.max(0))
+    Ok((post_block, value.max(0)))
 }
 
 #[cfg(test)]

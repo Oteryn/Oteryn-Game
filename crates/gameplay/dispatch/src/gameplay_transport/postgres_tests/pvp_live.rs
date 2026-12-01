@@ -65,3 +65,28 @@ fn pvp_poison_arrow_joins_the_reconciled_hit() -> TestResult {
 fn pvp_paid_splash_survives_a_later_unknown_shot() -> TestResult {
     super::item_look_fixtures::large_stack(|| scenario(16))
 }
+
+#[test]
+fn pvp_target_selection_rechecks_modes_after_waiting_on_worn_equipment() -> TestResult {
+    super::item_look_fixtures::large_stack(|| scenario(23))
+}
+
+#[test]
+fn pvp_swing_preflight_rechecks_modes_after_waiting_on_worn_equipment() -> TestResult {
+    super::item_look_fixtures::large_stack(|| scenario(24))
+}
+
+#[test]
+fn pvp_queued_impact_rechecks_modes_after_waiting_on_worn_equipment() -> TestResult {
+    super::item_look_fixtures::large_stack(|| scenario(25))
+}
+
+#[test]
+fn pvp_charge_settlement_rechecks_modes_before_committing_harm() -> TestResult {
+    super::item_look_fixtures::large_stack(|| scenario(26))
+}
+
+#[test]
+fn retrying_pvp_impact_preserves_unrelated_soul_war_source_read() -> TestResult {
+    super::item_look_fixtures::large_stack(|| scenario(27))
+}

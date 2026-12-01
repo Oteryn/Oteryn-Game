@@ -11,12 +11,21 @@ use oteryn_protocol_oteryn::boss_encounter as wire;
 
 #[test]
 fn srx3_malice_actual_source_entry_cage_and_retained_buff_postgres() -> TestResult {
+    malice_swing(false)
+}
+
+#[test]
+fn srx3_malice_swing_reports_both_recoil_elements_after_gift_of_life_postgres() -> TestResult {
+    malice_swing(true)
+}
+
+fn malice_swing(gift: bool) -> TestResult {
     if crate::bestiary_postgres_harness::configured_admin().is_none() {
         return Ok(());
     }
     let started = std::time::Instant::now();
-    super::kill_reward_e2e_fixtures::scenario_thread::run("srx3-malice-native", || {
-        run(async |admin| {
+    super::kill_reward_e2e_fixtures::scenario_thread::run("srx3-malice-native", move || {
+        run(async move |admin| {
             reset();
             // Crystal201189f lib/quests/soul_war.lua:332-354: literal first
             // waiting tile and its real source map; no seeded catalogue recipe.
@@ -169,6 +178,96 @@ fn srx3_malice_actual_source_entry_cage_and_retained_buff_postgres() -> TestResu
                     .maximum_health,
                 maximum
             );
+            drop(runtime);
+
+            let (actor, target) = {
+                let mut runtime = view.runtime.lock().await;
+                let actor = admitted.runtime_actor.ok_or("Instance player")?;
+                let origin = runtime.read_actor_position(actor).map_err(debug)?.position();
+                let adjacent = [(1, 0), (0, 1), (-1, 0), (0, -1)]
+                    .into_iter()
+                    .map(|(dx, dy)| MovementLocalPosition {
+                        x: origin.x + dx,
+                        y: origin.y + dy,
+                        floor: origin.floor,
+                    })
+                    .find(|at| {
+                        let cells = view.effective_movement_cells();
+                        cells.index().lookup(cells.scope(), crate::content::LogicalCell {
+                            x: at.x, y: at.y, z: i32::from(at.floor),
+                        }) == Ok(crate::content::CollisionClass::Walkable)
+                            && runtime.native_summon_cell_free(*at)
+                    })
+                    .ok_or("walkable cell adjacent to the player")?;
+                let before = runtime.read_actor_position(boss).map_err(debug)?;
+                runtime.borrow_movement_position().commit_creature_relocation(boss, before, adjacent)
+                    .map_err(debug)?;
+                (actor, oteryn_protocol_oteryn::world_spatial_entities::EntityRef {
+                    identity: boss.placement_identity(),
+                    generation: boss.actor_local_generation(),
+                })
+            };
+            let session = admitted.game_session_id;
+            assert_eq!(
+                view.select_attack_target(actor, session, 947, Some(target)).await,
+                oteryn_protocol_oteryn::attack::AttackIntentDisposition::Ok
+            );
+            view.refresh_attack_weapon(actor, session).await;
+            let (health_before, boss_before) = {
+                let runtime = view.runtime.lock().await;
+                let boss_before = runtime.companion_snapshot(boss).map_err(debug)?.health;
+                let mut states = view.states.spell_states.lock().await;
+                states.open_analyser_for_test(actor, session);
+                let state = states.get_mut(&runtime, actor, session).ok_or("Instance player vitals")?;
+                state.install_equipped_offence(
+                    oteryn_gameplay_combat_rules::resolution::equipped_offence::EquippedOffence {
+                        elemental_conversion: Some((crate::content::ProjectV2RangedElement::Fire, 50)),
+                        ..Default::default()
+                    },
+                );
+                // At level 2,000 Malice's buffed defense and armor can leave less than
+                // 100 post-block damage. Drive the recoil cap deterministically.
+                state.facts.level = 8_000;
+                state.facts.max_health = 1_000;
+                if gift {
+                    state.apply_owner_promotion_transition(true, true, Some(u64::MAX))
+                        .map_err(debug)?;
+                    let mut effects = oteryn_gameplay_progression::wheel_effects::WheelRuntimeEffects::default();
+                    effects.revelation_stages.insert("gift_of_life".into(), 1);
+                    state.install_wheel_effects(effects);
+                    state.restore_wheel_gift(0, 0);
+                }
+                state.restore_saved_vitals(if gift { 10 } else { 1_000 }, state.facts.max_mana);
+                (state.vitals().health, boss_before)
+            };
+            view.drain_auto_attacks().await;
+            let runtime = view.runtime.lock().await;
+            let post_block = boss_before - runtime.companion_snapshot(boss).map_err(debug)?.health;
+            assert!(post_block >= 200, "Malice swing must reach both recoil caps, landed {post_block}");
+            let states = view.states.spell_states.lock().await;
+            let state = states.get(&runtime, actor, session).ok_or("Instance player vitals")?;
+            assert_eq!(state.wheel_gift_activation().is_some(), gift);
+            let healed = if gift { 200 } else { 0 };
+            assert_eq!(
+                state.vitals().health,
+                health_before + healed - 20, "buffed Malice reflects both components of the committed swing"
+            );
+            use oteryn_protocol_oteryn::analyser::{AnalyserFact, decode_analyser_facts};
+            use oteryn_protocol_oteryn::damage_element::DamageElement;
+            let update = states.analyser_update_for_test(actor, session).ok_or("swing analyser update")?;
+            let recoil: Vec<_> = decode_analyser_facts(&update)
+                .map_err(debug)?
+                .into_iter()
+                .filter_map(|fact| match fact {
+                    AnalyserFact::DamageInput { value, element, .. } => Some((element, value.get())),
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(
+                recoil,
+                [(DamageElement::Physical, 10), (DamageElement::Fire, 10)]
+            );
+            drop(states);
             drop(runtime);
             drop(view);
             drop(owner);

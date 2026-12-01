@@ -66,7 +66,7 @@ pub trait MonsterCombatStates:
         now: crate::foundation::owner_timer::SemanticTimeMicros,
     ) -> Option<NativeOwnedPlayerTickReceipt>;
     fn tick_source_creature_conditions(
-        &self,
+        &mut self,
         runtime: &mut ChannelRuntimeV1,
         target: ExactActorRef,
         facts: crate::foundation::TickFacts,

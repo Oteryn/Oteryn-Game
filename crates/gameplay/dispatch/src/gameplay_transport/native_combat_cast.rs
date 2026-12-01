@@ -332,7 +332,7 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
         Box::pin(async move {
             let permit = match self.spell_lane.acquire().await {
                 Ok(permit) => permit,
-                Err(unresolved) => self.resolve_unresolved_spell_commit(unresolved).await,
+                Err(unresolved) => self.resolve_unresolved_spell_commit(unresolved).await?,
             };
             if permit.has_unresolved() {
                 return Err(DurabilityError::Unavailable);
@@ -351,7 +351,10 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
     /// committed attempt, commits an uncommitted one in a new commit window, releases only on a
     /// definite rejection that path proves, and parks again on any other exit. The resolvers
     /// never call [`Self::spell_lane_permit`].
-    async fn resolve_unresolved_spell_commit(&self, unresolved: UnresolvedLane) -> SpellLanePermit {
+    async fn resolve_unresolved_spell_commit(
+        &self,
+        unresolved: UnresolvedLane,
+    ) -> Result<SpellLanePermit, DurabilityError> {
         // Locked while the attempt is still parked in the lane, so a cancellation here keeps it
         // there; the move into the caster's marker below has no await.
         let mut states = self.states.spell_states.lock().await;
@@ -364,45 +367,50 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                     .open_commit_window(other, std::convert::identity)
                     .park();
                 log_unresolved_spell_commit(self.emit, &permit, "unknown", "foreign_attempt");
-                return permit;
+                return Ok(permit);
             }
         };
         let marker = match attempt {
             UnresolvedSpellCommit::ElementalArrival(pending) => {
                 drop(states);
                 self.resolve_elemental_arrival(&mut permit, *pending).await;
-                return permit;
+                return Ok(permit);
             }
             UnresolvedSpellCommit::Enchanting(pending) => {
                 drop(states);
                 self.resolve_enchanting(&mut permit, *pending).await;
-                return permit;
+                return Ok(permit);
             }
             UnresolvedSpellCommit::PlayerField(pending) => {
                 drop(states);
                 self.resolve_player_field(&mut permit, *pending).await;
-                return permit;
+                return Ok(permit);
             }
             UnresolvedSpellCommit::FieldRemoval(removal) => {
                 drop(states);
                 self.resolve_field_removal(&mut permit, *removal).await;
-                return permit;
+                return Ok(permit);
             }
             UnresolvedSpellCommit::Ranged(attempt) => {
                 drop(states);
                 self.resolve_ranged_shot(&mut permit, *attempt).await;
-                return permit;
+                return Ok(permit);
             }
             UnresolvedSpellCommit::ConditionPotion(attempt) => {
                 drop(states);
                 self.resolve_condition_potion_attempt(&mut permit, *attempt)
                     .await;
-                return permit;
+                return Ok(permit);
             }
             UnresolvedSpellCommit::Pvp(hit) => {
                 drop(states);
-                self.resolve_pvp_hit(&mut permit, *hit).await;
-                return permit;
+                drop(permit);
+                self.resolve_pvp_hit(*hit).await?;
+                return self
+                    .spell_lane
+                    .acquire()
+                    .await
+                    .map_err(|_| DurabilityError::Unavailable);
             }
             UnresolvedSpellCommit::Native(attempt) => restore_parked_native(&mut states, *attempt),
             UnresolvedSpellCommit::WorldItem(attempt) => {
@@ -445,7 +453,7 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
         if permit.has_unresolved() {
             log_unresolved_spell_commit(self.emit, &permit, writer, outcome);
         }
-        permit
+        Ok(permit)
     }
 }
 

@@ -76,7 +76,7 @@ async fn exercise(harness: &Harness, live_field: bool) -> TestResult {
     let mut runtime = deps.runtime.lock().await;
     let native_health_names = owner.seal_native_health_names(&runtime, health_names).map_err(debug)?;
     let objects = deps.door.lock().await;
-    let states = owner.states.spell_states.lock().await;
+    let mut states = owner.states.spell_states.lock().await;
     // TEST_PARAMETERS: an existing residual Drown condition distinguishes PZ suppression
     // from ordinary damage. Its native store and due cursor remain the production owners.
     if live_field {
@@ -173,7 +173,7 @@ async fn exercise(harness: &Harness, live_field: bool) -> TestResult {
     let mut context = (
         &owner,
         &mut *runtime,
-        &*states,
+        &mut *states,
         &deps.room,
         &*objects,
         native,
@@ -464,7 +464,7 @@ async fn exercise_hooked(harness: &Harness) -> TestResult {
     let mut runtime = deps.runtime.lock().await;
     let native_health_names = owner.seal_native_health_names(&runtime, health_names).map_err(debug)?;
     let objects = deps.door.lock().await;
-    let states = owner.states.spell_states.lock().await;
+    let mut states = owner.states.spell_states.lock().await;
     let field = CreatureFieldEntry {
         definition: ConditionDefinition::new(
             "test.bundle.creature.residual",
@@ -496,7 +496,7 @@ async fn exercise_hooked(harness: &Harness) -> TestResult {
     let mut context = (
         &owner,
         &mut *runtime,
-        &*states,
+        &mut *states,
         &deps.room,
         &*objects,
         native,
@@ -690,7 +690,7 @@ async fn exercise_reserved_source(harness: &Harness) -> TestResult {
     let mut context = (
         &owner,
         &mut *runtime,
-        &*states,
+        &mut *states,
         &deps.room,
         &*objects,
         native,

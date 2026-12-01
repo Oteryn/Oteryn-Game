@@ -19,6 +19,7 @@ use sha2::{Digest, Sha256};
 
 mod current;
 mod entry_clock;
+pub(in crate::durability) use current::read_current_soul_war_taints_for_observations;
 pub use current::{CurrentSoulWarTaintFacts, read_current_soul_war_taints_in_transaction};
 pub use entry_clock::{
     CurrentSoulWarEntryClock, read_current_entry_clock_for_observation_in_transaction,

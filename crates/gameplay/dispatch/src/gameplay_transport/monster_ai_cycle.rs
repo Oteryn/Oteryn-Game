@@ -721,7 +721,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if let Some(map) = self.bundle_map() {
             super::paced_movement::monster_trap::apply_monster_trap_steps(
                 &mut runtime,
-                &states,
+                &mut states,
                 map,
                 now.get(),
             );

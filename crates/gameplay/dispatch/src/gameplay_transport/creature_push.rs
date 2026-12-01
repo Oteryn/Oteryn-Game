@@ -36,7 +36,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         else {
             return Rejected;
         };
-        let states = self.states.spell_states.lock().await;
+        let mut states = self.states.spell_states.lock().await;
         let context = runtime.pinned_movement_context();
         let pusher = match runtime.borrow_movement_position().read(actor) {
             Ok(snapshot)
@@ -183,7 +183,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                                 });
                             super::paced_movement::monster_trap::apply_monster_trap_steps(
                                 &mut runtime,
-                                &states,
+                                &mut states,
                                 map,
                                 self.owner_now().get(),
                             );

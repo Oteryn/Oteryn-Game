@@ -190,6 +190,8 @@ pub(super) async fn wait_for_login_protection_to_expire(
 enum SplashCase {
     LatePayment,
     BusyHolder,
+    ChangeImpactModes,
+    SoulWarPeer,
     FullLedger,
     FullAggression,
 }
@@ -284,13 +286,18 @@ async fn paid_splash(
         modes: attack::FightModes { secure: false, ..attack::FightModes::DEFAULT },
         expert: ExpertMode::RedFist,
     }).await.map_err(debug)?, attack::AttackIntentDisposition::Ok);
+    let creature = if matches!(case, SplashCase::SoulWarPeer) {
+        "oteryn:creature.bony_sea_devil"
+    } else {
+        "oteryn:creature.rat"
+    };
     let rat = {
         let mut runtime = owner.runtime.lock().await;
         runtime.install_companion_policies(content.policies().clone()).map_err(debug)?;
-        let state = runtime.companion_policy("oteryn:creature.rat").map_err(debug)?;
+        let state = runtime.companion_policy(creature).map_err(debug)?;
         let health = u64::try_from(state.maximum_health)?;
         runtime.realize_activation_spawns(vec![(
-            vec![(2, 12, -7)], 60_000, 0, "oteryn:creature.rat".into(), health,
+            vec![(2, 12, -7)], 60_000, 0, creature.into(), health,
         )]).map_err(debug)?;
         let visible = runtime.visible_entities();
         let rat = visible.creatures.first().ok_or("rat")?;
@@ -313,6 +320,47 @@ async fn paid_splash(
     assert_eq!((count(71).await?, count(73).await?), (9, 9), "both shots committed");
     assert_eq!(health(owner, victim).await?, before, "the later payment fenced the pending splash");
     assert!(owner.spell_lane.acquire().await.is_err(), "later shot is parked");
+    if matches!(case, SplashCase::ChangeImpactModes) {
+        // Settle the earlier ranged payment before taking the equipment lock.
+        // The paid PvP impact itself is still waiting in the queue.
+        drop(owner.try_spell_lane_permit().await.map_err(debug)?);
+        let mut blocker = block_worn_item(h).await?;
+        let pid = blocker_pid(&mut blocker).await?;
+        let swing = owner.drain_auto_attacks_at(now);
+        tokio::pin!(swing);
+        tokio::select! {
+            ready = wait_for_blocked_pvp_sql(h, pid) => ready?,
+            () = &mut swing => return Err("the queued impact did not reach the worn item lock".into()),
+        }
+        change_modes_while_pvp_waits(owner, actor, session).await?;
+        blocker.rollback().await?;
+        swing.await;
+        assert_eq!(health(owner, victim).await?, before);
+        assert_eq!(protective_charges(h).await?, vec![(1, 2, true); 2]);
+        assert_eq!(count(71).await?, 9, "the original payment is retained");
+        return Ok(());
+    }
+    if matches!(case, SplashCase::SoulWarPeer) {
+        use crate::foundation::{CommandId, CommandRef};
+        use crate::gameplay_transport::pvp_live::faults::{Point, arm};
+        // Resolving the earlier paid shot invalidates the peer's weapon read.
+        // Refresh only after that recovery leaves the pending splash in place.
+        drop(owner.try_spell_lane_permit().await.map_err(debug)?);
+        assert_eq!(owner.select_attack_target(second_shooter, second_session, 3, Some(rat)).await,
+            attack::AttackIntentDisposition::Ok);
+        let next = now.checked_add(3_000_000).map_err(debug)?;
+        owner.refresh_attack_weapon_at(second_shooter, second_session, next).await;
+        let mut consumed = arm(Point::ImpactHolderBusy);
+        owner.drain_auto_attacks_at(next).await;
+        assert_eq!(consumed.try_recv(), Ok(()), "the previously paid PvP impact retried");
+        assert_eq!(health(owner, victim).await?, before);
+        let lineage = CommandRef::new(second_session, CommandId::new(3).map_err(debug)?);
+        let runtime = owner.runtime.lock().await;
+        assert!(runtime.current_soul_war_player_source(
+            second_shooter, second_session, Some(lineage), next.get(),
+        ).map_err(debug)?.is_some(), "the unrelated Soul War swing published its own source");
+        return Ok(());
+    }
     if matches!(case, SplashCase::BusyHolder) {
         use crate::gameplay_transport::pvp_live::faults::{Point, arm};
         for point in [Point::ImpactHolderBusy, Point::SwingHolderBusy, Point::BeforeCommit] {
@@ -513,6 +561,110 @@ async fn protective_charges(h: &Harness) -> TestResult<Vec<(i16, i32, bool)>> {
     ).bind(id(180).as_slice()).bind(id(183).as_slice()).fetch_all(&h.pool).await?)
 }
 
+async fn block_worn_item(h: &Harness) -> TestResult<sqlx::Transaction<'static, sqlx::Postgres>> {
+    let mut tx = h.pool.begin().await?;
+    sqlx::query("SELECT item_instance_id FROM game_item_instances WHERE item_instance_id=encode($1,'hex')::uuid FOR UPDATE")
+        .bind(id(180).as_slice()).fetch_one(&mut *tx).await?;
+    Ok(tx)
+}
+
+async fn blocker_pid(tx: &mut sqlx::Transaction<'_, sqlx::Postgres>) -> TestResult<i32> {
+    Ok(sqlx::query_scalar("SELECT pg_backend_pid()").fetch_one(&mut **tx).await?)
+}
+
+async fn wait_for_blocked_pvp_sql(h: &Harness, pid: i32) -> TestResult {
+    tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            let blocked: bool = sqlx::query_scalar(
+                "SELECT EXISTS(SELECT 1 FROM pg_locks WHERE NOT granted AND $1=ANY(pg_blocking_pids(pid)))",
+            ).bind(pid).fetch_one(&h.pool).await?;
+            if blocked {
+                return Ok::<_, sqlx::Error>(());
+            }
+            tokio::task::yield_now().await;
+        }
+    }).await??;
+    Ok(())
+}
+
+async fn change_modes_while_pvp_waits(
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    actor: crate::foundation::ExactActorRef,
+    session: GameSessionId,
+) -> TestResult {
+    assert!(owner.runtime.try_lock().is_ok(), "PvP SQL retained the Channel runtime");
+    let lane = tokio::time::timeout(Duration::from_millis(250), owner.spell_lane.acquire()).await?
+        .map_err(|_| "PvP qualification or settlement fenced the spell lane")?;
+    drop(lane);
+    assert_eq!(owner.set_fight_modes(actor, session, attack::FightModes::DEFAULT).await,
+        attack::AttackIntentDisposition::Ok);
+    Ok(())
+}
+
+async fn interleave_melee_pvp(
+    h: &Harness,
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    (actor, session): (crate::foundation::ExactActorRef, GameSessionId),
+    (target, entity): (crate::foundation::ExactActorRef, EntityRef),
+    stage: i16,
+) -> TestResult {
+    use oteryn_protocol_oteryn::pvp_expert::{ExpertFightModes, ExpertMode};
+    assert_eq!(owner.expert_fight_modes(actor, session, 1, ExpertFightModes {
+        modes: attack::FightModes { secure: false, ..attack::FightModes::DEFAULT },
+        expert: ExpertMode::RedFist,
+    }).await.map_err(debug)?, attack::AttackIntentDisposition::Ok);
+    let target_command = || owner.select_attack_target(actor, session, 2, Some(entity));
+    if stage == 23 {
+        let mut blocker = block_worn_item(h).await?;
+        let pid = blocker_pid(&mut blocker).await?;
+        let selection = target_command();
+        tokio::pin!(selection);
+        tokio::select! {
+            ready = wait_for_blocked_pvp_sql(h, pid) => ready?,
+            _ = &mut selection => return Err("target selection did not reach the worn item lock".into()),
+        }
+        change_modes_while_pvp_waits(owner, actor, session).await?;
+        blocker.rollback().await?;
+        assert_ne!(selection.await, attack::AttackIntentDisposition::Ok);
+        assert_eq!(owner.observe_actor_combat_state(actor, session).await.ok_or("combat state")?.target, None);
+        return Ok(());
+    }
+
+    assert_eq!(target_command().await, attack::AttackIntentDisposition::Ok);
+    let before = health(owner, target).await?;
+    let now = owner.owner_now().checked_add(3_000_000).map_err(debug)?;
+    owner.refresh_attack_weapon_at(actor, session, now).await;
+    let mut blocker = if stage == 24 {
+        block_worn_item(h).await?
+    } else {
+        // Charge writes and damage are in the same transaction. A wait in
+        // the harm insert comes after the settlement has staged its charges.
+        sqlx::raw_sql("CREATE FUNCTION pause_pvp_harm() RETURNS trigger LANGUAGE plpgsql AS $$
+             BEGIN PERFORM pg_advisory_xact_lock(519246); RETURN NEW; END $$;
+             CREATE TRIGGER pause_pvp_harm BEFORE INSERT ON game_character_pvp_harm
+             FOR EACH ROW EXECUTE FUNCTION pause_pvp_harm()").execute(&h.pool).await?;
+        let mut tx = h.pool.begin().await?;
+        sqlx::query("SELECT pg_advisory_xact_lock(519246)").execute(&mut *tx).await?;
+        tx
+    };
+    let pid = blocker_pid(&mut blocker).await?;
+    let swing = owner.drain_auto_attacks_at(now);
+    tokio::pin!(swing);
+    tokio::select! {
+        ready = wait_for_blocked_pvp_sql(h, pid) => ready?,
+        () = &mut swing => return Err("swing did not reach the stalled durable path".into()),
+    }
+    change_modes_while_pvp_waits(owner, actor, session).await?;
+    blocker.rollback().await?;
+    swing.await;
+    assert_eq!(health(owner, target).await?, before);
+    assert_eq!(protective_charges(h).await?, vec![(1, 2, true); 2]);
+    let harm: i64 = sqlx::query_scalar("SELECT count(*) FROM game_character_pvp_harm")
+        .fetch_one(&h.pool).await?;
+    assert_eq!(harm, 0, "the durable harm rolled back after the mode changed");
+    Ok(())
+}
+
 pub(super) fn scenario(mode: i16) -> TestResult {
     // One mechanic uses one database bootstrap at a time on the owner's shared cluster.
     static CASES: std::sync::Mutex<()> = std::sync::Mutex::new(());
@@ -530,6 +682,8 @@ pub(super) fn scenario(mode: i16) -> TestResult {
             18 => Some(SplashCase::BusyHolder),
             20 => Some(SplashCase::FullLedger),
             21 => Some(SplashCase::FullAggression),
+            25 => Some(SplashCase::ChangeImpactModes),
+            27 => Some(SplashCase::SoulWarPeer),
             _ => None,
         };
         if splash.is_some() {
@@ -703,7 +857,7 @@ pub(super) fn scenario(mode: i16) -> TestResult {
                         actor,
                         session,
                         crate::spell::cast::CharacterCastFacts {
-                            level: 20,
+                            level: if mode == 26 { 200 } else { 20 },
                             ..crate::gameplay_transport::actor_spell::tests::FACTS
                         },
                         (0, 0),
@@ -775,7 +929,7 @@ pub(super) fn scenario(mode: i16) -> TestResult {
                 generation: p.generation,
             }
         };
-        if matches!(mode, 15 | 19) || splash.is_some() {
+        if matches!(mode, 15 | 19 | 23 | 24 | 26) || splash.is_some() {
             wait_for_login_protection_to_expire(&h.pool, session).await?;
         }
         if let Some(case) = splash {
@@ -783,7 +937,7 @@ pub(super) fn scenario(mode: i16) -> TestResult {
                 observer::initialize_peer(&deps, &owner, SPLASH_SECOND_SHOOTER, SPLASH_SECOND_SESSION)
                     .await?;
             let second_session = GameSessionId::decode(&id(SPLASH_SECOND_SESSION)).map_err(debug)?;
-            if mode == 18 {
+            if matches!(mode, 18 | 25) {
                 seed_protective_charges(&h, native).await?;
             }
             paid_splash(
@@ -809,6 +963,14 @@ pub(super) fn scenario(mode: i16) -> TestResult {
             drop(seal);
             h.cleanup().await?;
             return Ok(());
+        }
+        if matches!(mode, 23 | 24 | 26) {
+            seed_protective_charges(&h, native).await?;
+            interleave_melee_pvp(&h, &owner, (actor, session), (target, entity), mode).await?;
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            return h.cleanup().await;
         }
         if mode == 17 {
             seed_protective_charges(&h, native).await?;

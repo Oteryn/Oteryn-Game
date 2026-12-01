@@ -857,6 +857,36 @@ pub fn stage_preprocessed_player_hit(
     )
 }
 
+/// Native reflection reaches combatChangeHealth with ORIGIN_NONE after block
+/// and Defense Prey. Both components have already been mitigated.
+pub fn stage_reflected_player_hit(
+    state: &PlayerSpellState,
+    primary: u32,
+    secondary: u32,
+    now: u64,
+) -> Result<
+    (
+        PlayerSpellState,
+        crate::ability::creature_bite::FlooredDamage,
+        u32,
+    ),
+    SpellCastDisposition,
+> {
+    let total = primary
+        .checked_add(secondary)
+        .ok_or(SpellCastDisposition::Rejected)?;
+    stage_hit_with_gate(
+        state,
+        total,
+        now,
+        true,
+        true,
+        Some((primary, secondary)),
+        HitDelivery::Reflected,
+    )
+    .map(|(next, damage, breakdown)| (next, damage, breakdown.primary_applied))
+}
+
 /// Stages one qualified split hit and returns its applied primary health damage.
 pub fn stage_preprocessed_player_components(
     state: &PlayerSpellState,
@@ -957,6 +987,7 @@ pub fn stage_agony_hit(
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum HitDelivery {
     Ordinary,
+    Reflected,
     DirectHealth,
     Undefined,
 }
@@ -1069,7 +1100,7 @@ fn stage_hit_with_gate(
     let mut next = state.clone();
     let direct_health = delivery == HitDelivery::DirectHealth;
     let mut remaining = magnitude;
-    let mut primary_remaining = 0;
+    let mut primary_remaining = components.map_or(0, |(primary, _)| primary);
     if mitigated
         && !preprocessed
         && let Some(attributes) = next.conditions.active_at(ConflictKey::Attributes, now)
@@ -1087,7 +1118,7 @@ fn stage_hit_with_gate(
             .checked_sub(u32::try_from(removed).map_err(|_| SpellCastDisposition::Rejected)?)
             .ok_or(SpellCastDisposition::Rejected)?;
     }
-    if mitigated {
+    if mitigated && delivery != HitDelivery::Reflected {
         // Crystal game.cpp:8045-8060 truncates Combat Mastery and Virtue independently
         // for each component, before the single shield/health/Gift occurrence.
         let reduction = state.virtue_party_bonuses(now).damage_reduction.min(100);
@@ -1103,6 +1134,8 @@ fn stage_hit_with_gate(
         } else {
             reduce(remaining)
         };
+    }
+    if mitigated {
         if components.is_some() {
             primary_remaining = state
                 .after_drome_incoming_bonus(primary_remaining, now)

@@ -231,7 +231,7 @@ fn fixture_with_percent(
 }
 #[test]
 fn current_player_buff_comes_from_canonical_owner_dot_heals_before_scaled_damage_and_replays() {
-    let (mut runtime, states, source, target, session) = fixture();
+    let (mut runtime, mut states, source, target, session) = fixture();
     assert!(
         runtime
             .actor_conditions(source, Some(session))
@@ -270,7 +270,7 @@ fn current_player_buff_comes_from_canonical_owner_dot_heals_before_scaled_damage
 }
 #[test]
 fn retired_exact_attacker_cannot_heal_and_pz_tick_damages_through_real_owner_store() {
-    let (mut runtime, states, source, target, _) = fixture();
+    let (mut runtime, mut states, source, target, _) = fixture();
     runtime
         .remove_test_actor(source)
         .expect("retire source generation");
@@ -306,7 +306,7 @@ fn retired_exact_attacker_cannot_heal_and_pz_tick_damages_through_real_owner_sto
 }
 #[test]
 fn stale_lineage_content_pin_refuses_before_hp_and_condition_cursor_publication() {
-    let (mut runtime, states, source, target, session) = fixture();
+    let (mut runtime, mut states, source, target, session) = fixture();
     let before = runtime.companion_snapshot(target).expect("current target");
     let mut next = before.state.clone();
     next.conditions
@@ -381,7 +381,7 @@ fn stale_lineage_content_pin_refuses_before_hp_and_condition_cursor_publication(
 
 #[test]
 fn current_nonattackable_phase_does_not_trigger_pre_immunity_healing() {
-    let (mut runtime, states, _, target, _) = fixture_with_phase(false);
+    let (mut runtime, mut states, _, target, _) = fixture_with_phase(false);
     let receipt = states
         .tick_source_creature_conditions(
             &mut runtime,

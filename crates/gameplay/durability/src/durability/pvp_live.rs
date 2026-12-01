@@ -1,5 +1,7 @@
 //! Current same-transaction PvP observations and write-ahead harm, shared by swings and spells.
-use super::admission_journal::party_target_binding::current_colocated_party_character_in_transaction;
+use super::admission_journal::party_target_binding::{
+    CurrentPartyActorObservation, observe_current_party_actor_for_source_read, read_current_party_actor,
+};
 use super::character_progression::CharacterProgressionError;
 use super::spell_field_policy::{FieldWorldType, read_world_field_policy_in_transaction};
 use super::spell_item_transaction::{SpellItemAuthority, SpellItemError, check_transaction};
@@ -70,43 +72,64 @@ pub async fn read_live_pvp_in_transaction(
     target: ExactActorRef,
     target_session: GameSessionId,
 ) -> Result<LivePvpFacts> {
+    let observed = observe_pvp_actors(runtime, (actor, authority.game_session_id()), (target, target_session))
+        .ok_or_else(refused)?;
+    read_pvp_for_observation(tx, root, authority, &observed, [None; 2]).await
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct PvpActorObservation {
+    source: CurrentPartyActorObservation,
+    target: CurrentPartyActorObservation,
+    placements: Vec<[u8; 16]>,
+}
+
+pub fn observe_pvp_actors(
+    runtime: &ChannelRuntimeV1,
+    (source, source_session): (ExactActorRef, GameSessionId),
+    (target, target_session): (ExactActorRef, GameSessionId),
+) -> Option<PvpActorObservation> {
+    let mut placements = runtime.visible_entities().players.iter()
+        .map(|p| p.actor.placement_identity()).collect::<Vec<_>>();
+    placements.sort_unstable();
+    Some(PvpActorObservation {
+        source: observe_current_party_actor_for_source_read(runtime, source, source_session)?,
+        target: observe_current_party_actor_for_source_read(runtime, target, target_session)?,
+        placements,
+    })
+}
+
+pub async fn read_observed_pvp_in_transaction(
+    tx: &mut Transaction<'_, Postgres>,
+    root: &DurabilityRoot,
+    authority: &super::spell_item_transaction::PvpItemAuthority,
+    observed: &PvpActorObservation,
+    generations: [u64; 2],
+) -> Result<LivePvpFacts> {
+    read_pvp_for_observation(tx, root, authority.as_item_fence(), observed, generations.map(Some)).await
+}
+
+async fn read_pvp_for_observation(
+    tx: &mut Transaction<'_, Postgres>,
+    root: &DurabilityRoot,
+    authority: &SpellItemAuthority,
+    observed: &PvpActorObservation,
+    [source_generation, target_generation]: [Option<u64>; 2],
+) -> Result<LivePvpFacts> {
     check_transaction(tx, authority).await?;
-    let attacker = current_colocated_party_character_in_transaction(
-        tx,
-        root,
-        authority,
-        runtime,
-        actor,
-        authority.game_session_id(),
-    )
-    .await?
-    .ok_or_else(refused)?;
-    let target_id = current_colocated_party_character_in_transaction(
-        tx,
-        root,
-        authority,
-        runtime,
-        target,
-        target_session,
-    )
-    .await?
-    .ok_or_else(refused)?;
-    if attacker != authority.character_id_bytes() || attacker == target_id {
+    if [ &observed.source, &observed.target ].iter().any(|actor| {
+        actor.runtime_scope() != authority.runtime_scope()
+            || actor.generation() != authority.scope_generation()
+            || actor.server_digest() != authority.compatible_content_digest()
+    }) {
         return Err(refused());
     }
-    let source_lease = runtime
-        .bound_attacker_lease(actor, authority.game_session_id())
-        .map_err(|_| refused())?;
-    let target_lease = runtime
-        .bound_attacker_lease(target, target_session)
-        .map_err(|_| refused())?;
-    let current = super::fresh_admission::FreshAdmissionStore::from_root(root.clone())
-        .current_session_in_transaction(tx, target_session)
-        .await?;
-    if source_lease.character_id().as_bytes() != &attacker
-        || source_lease.generation() != authority.character_lease_generation()
-        || target_lease.character_id().as_bytes() != &target_id
-        || target_lease.generation() != current.current_character_lease().generation()
+    let (actor, session, lease) = observed.source.actor_session_lease();
+    let (target, _, _) = observed.target.actor_session_lease();
+    let attacker = read_current_party_actor(tx, root, &observed.source, source_generation).await?.ok_or_else(refused)?;
+    let target_id = read_current_party_actor(tx, root, &observed.target, target_generation).await?.ok_or_else(refused)?;
+    if session != authority.game_session_id() || attacker != authority.character_id_bytes()
+        || lease != authority.character_lease_generation() || attacker == target_id
     {
         return Err(refused());
     }
@@ -137,12 +160,7 @@ pub async fn read_live_pvp_in_transaction(
         .bind(attacker.as_slice()).bind(target_id.as_slice()).bind(authority.scope_generation().to_string()).bind(target.placement_identity().as_slice()).bind(actor.placement_identity().as_slice()).fetch_one(&mut **tx).await?;
     // A protected ally must still occupy its current placement in this Channel. Membership
     // comes from the same durable party/guild rows as rule 5, never a client-supplied id.
-    let placements: Vec<Vec<u8>> = runtime
-        .visible_entities()
-        .players
-        .iter()
-        .map(|p| p.actor.placement_identity().to_vec())
-        .collect();
+    let placements: Vec<Vec<u8>> = observed.placements.iter().map(|p| p.to_vec()).collect();
     let group_aggressor: bool = sqlx::query_scalar(
         "SELECT EXISTS(SELECT 1 FROM game_character_pvp_aggression ag \
          WHERE ag.attacker=encode($2,'hex')::uuid AND ag.until_at>clock_timestamp() \
@@ -218,6 +236,17 @@ pub async fn record_live_pvp_harm_in_transaction(
     damage: u32,
 ) -> Result<()> {
     record_harm_in_transaction(tx, authority, facts, ordinal, binding, damage, &[]).await
+}
+
+pub async fn record_pvp_swing_harm_in_transaction(
+    tx: &mut Transaction<'_, Postgres>,
+    authority: &super::spell_item_transaction::PvpItemAuthority,
+    facts: &LivePvpFacts,
+    ordinal: u16,
+    binding: [u8; 32],
+    damage: u32,
+) -> Result<()> {
+    record_live_pvp_harm_in_transaction(tx, authority.as_item_fence(), facts, ordinal, binding, damage).await
 }
 
 /// A field occurrence is issued by the real condition/entry store, separately
@@ -317,6 +346,13 @@ pub async fn commit_live_pvp_transaction<T: Send + 'static>(
     super::db::commit_semantic_transaction(tx, deadline).await
 }
 
+pub async fn commit_pvp_swing_transaction(
+    tx: Transaction<'_, Postgres>,
+    deadline: tokio::time::Instant,
+) -> std::result::Result<(), DurabilityError> {
+    super::db::commit_semantic_transaction(tx, deadline).await
+}
+
 /// Reconciliation waits for the original transaction's session/command locks before this read.
 pub async fn live_pvp_receipt_matches_in_transaction(
     tx: &mut Transaction<'_, Postgres>,
@@ -331,6 +367,16 @@ pub async fn live_pvp_receipt_matches_in_transaction(
         Some(_) => Err(refused()),
         None => Ok(false),
     }
+}
+
+pub async fn pvp_swing_receipt_matches_in_transaction(
+    tx: &mut Transaction<'_, Postgres>,
+    authority: &super::spell_item_transaction::PvpItemAuthority,
+    ordinal: u16,
+    target: [u8; 16],
+    binding: [u8; 32],
+) -> Result<bool> {
+    live_pvp_receipt_matches_in_transaction(tx, authority.as_item_fence(), ordinal, target, binding).await
 }
 
 /// The target's fresh sealed read fences reconciliation without turning the

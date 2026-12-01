@@ -1627,7 +1627,7 @@ impl ChannelSpellStates {
         clippy::too_many_arguments,
         reason = "same player HP commit owner retains independently qualified historical death metadata"
     )]
-    fn apply_player_damage_stage(
+    pub(super) fn apply_player_damage_stage(
         &mut self,
         runtime: &ChannelRuntimeV1,
         target: ExactActorRef,
@@ -1642,6 +1642,40 @@ impl ChannelSpellStates {
             crate::ability::creature_bite::FlooredDamage,
         )>,
     ) -> Option<CreatureHit> {
+        self.apply_player_damage_components(
+            runtime,
+            target,
+            target_session,
+            [kind, kind],
+            analyser_source,
+            public_cause,
+            |state| {
+                let (next, damage) = stage(state)?;
+                Some((next, damage, damage.applied))
+            },
+        )
+    }
+
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "one HP commit retains per-element accounting and independently qualified death metadata"
+    )]
+    pub(super) fn apply_player_damage_components(
+        &mut self,
+        runtime: &ChannelRuntimeV1,
+        target: ExactActorRef,
+        target_session: GameSessionId,
+        kinds: [crate::player_lethal::PlayerHitKind; 2],
+        analyser_source: impl Into<super::analyser::HitSource>,
+        public_cause: Option<crate::durability::character_death::PublicDeathCause>,
+        stage: impl FnOnce(
+            &PlayerSpellState,
+        ) -> Option<(
+            PlayerSpellState,
+            crate::ability::creature_bite::FlooredDamage,
+            u32,
+        )>,
+    ) -> Option<CreatureHit> {
         let analyser_source = analyser_source.into();
         // Durable unknown outcomes retain their exact before-state, including
         // another caster's reserved target. All source hit variants share this
@@ -1653,8 +1687,7 @@ impl ChannelSpellStates {
             return None;
         }
         let state = self.get(runtime, target, target_session)?;
-        let health_before = state.vitals().health;
-        let (next, damage) = stage(state)?;
+        let (next, damage, primary_applied) = stage(state)?;
         if next.revision() == state.revision() {
             return Some(CreatureHit {
                 damage,
@@ -1677,20 +1710,14 @@ impl ChannelSpellStates {
         if !self.commit(runtime, target, target_session, next) {
             return None;
         }
-        if let Some(value) =
-            std::num::NonZeroU32::new(health_before.saturating_sub(damage.health_after))
-        {
-            self.analyser.push_hit(
-                target,
-                target_session,
-                oteryn_protocol_oteryn::analyser::AnalyserFact::DamageInput {
-                    value,
-                    element: super::analyser::element(kind),
-                    source: analyser_source.source,
-                },
-                analyser_source.attacker,
-            );
-        }
+        self.analyser.damage_input(
+            (target, target_session),
+            analyser_source,
+            [
+                (primary_applied, kinds[0]),
+                (damage.applied - primary_applied, kinds[1]),
+            ],
+        );
         if let Some(death) = death {
             self.deaths.push((target, target_session, death));
         }
@@ -3163,7 +3190,7 @@ impl ChannelSpellStates {
     /// Same locked Channel turn reads the canonical live attacker owner and
     /// commits Creature HP+store together. No player slot condition fallback.
     pub fn tick_source_creature_conditions(
-        &self,
+        &mut self,
         runtime: &mut ChannelRuntimeV1,
         target: ExactActorRef,
         facts: crate::foundation::TickFacts,
@@ -3182,7 +3209,7 @@ impl ChannelSpellStates {
     }
 
     pub fn tick_source_creature_conditions_with_health_observations(
-        &self,
+        &mut self,
         runtime: &mut ChannelRuntimeV1,
         target: ExactActorRef,
         facts: crate::foundation::TickFacts,
@@ -3192,77 +3219,124 @@ impl ChannelSpellStates {
         crate::foundation::CreaturePeriodicReceipt,
         oteryn_gameplay_domain::domain::carrier_values::CarrierError,
     > {
-        let mut lookup = |r: &ChannelRuntimeV1, source: ExactActorRef, at: u64| {
-            if !r.borrow_exact_actor_lookup().contains(source) {
-                return Ok(None);
-            }
-            let position = r.read_actor_position(source)?;
-            if position.context() != r.pinned_movement_context() {
-                return Err(oteryn_gameplay_domain::domain::carrier_values::CarrierError::PositionContextMismatch);
-            }
-            let Some((_, session, state)) = self.actors.iter().find(|(a, _, _)| *a == source)
-            else {
-                // An extant live actor with no canonical state is UNKNOWN, not
-                // a positive no-attacker fact. A retired exact generation is absent.
-                return Err(
-                    oteryn_gameplay_domain::domain::carrier_values::CarrierError::PlanConflict,
-                );
-            };
-            let current = r.player_control_facts(source, *session)?;
-            if current.control_loss.is_some() || self.is_dead(source) || state.vitals().health == 0
-            {
-                return Ok(None);
-            }
-            if !state.owned_conditions().accepts_time(at) {
-                return Err(
-                    oteryn_gameplay_domain::domain::carrier_values::CarrierError::PlanConflict,
-                );
-            }
-            if self.has_pending_spell_commit(source, *session) {
-                return Err(
-                    oteryn_gameplay_domain::domain::carrier_values::CarrierError::PlanConflict,
-                );
-            }
-            r.assert_actor_spell_unreserved(source)?;
-            use oteryn_gameplay_domain::domain::condition::ConditionValues;
-            let percent = match state.owned_conditions().attributes_at(at) {
-                Some(ConditionValues::Attributes {
-                    damage_dealt_percent,
-                    ..
-                }) => damage_dealt_percent,
-                _ => 100,
-            };
-            let elite = r.companion_snapshot(target).is_ok_and(|victim| {
-                self.elite_bounty(r, source, *session, &victim.state.policy.definition_key)
-            });
-            Ok(Some(if elite { percent / 2 } else { percent }))
+        let mut receipt = crate::foundation::CreaturePeriodicReceipt {
+            impacts: Vec::new(),
+            actor: target,
+            health_before: runtime.companion_snapshot(target)?.health,
+            health_after: 0,
+            ticks: Vec::new(),
         };
-        let receipt = runtime.apply_creature_periodic_turn_with_sources_and_health_observations(
-            target,
-            now.get(),
-            facts,
-            &mut lookup,
-            observations,
-        )?;
-        for impact in &receipt.impacts {
-            if let Some(source) = impact.source
-                && let Some((_, session, _)) = self.actors.iter().find(|(actor, session, _)| {
-                    *actor == source && runtime.bound_attacker_lease(*actor, *session).is_ok()
-                })
-            {
-                self.analyser.impact_amount(
-                    source,
-                    *session,
-                    impact.damage,
-                    Some(impact.element.map_or(
-                        oteryn_protocol_oteryn::damage_element::DamageElement::Untyped,
-                        |element| {
-                            super::analyser::element(crate::player_lethal::PlayerHitKind::from_dot(
-                                element,
-                            ))
-                        },
-                    )),
-                );
+        loop {
+            let mut lookup = |r: &ChannelRuntimeV1, source: ExactActorRef, at: u64| {
+                if !r.borrow_exact_actor_lookup().contains(source) {
+                    return Ok(None);
+                }
+                let position = r.read_actor_position(source)?;
+                if position.context() != r.pinned_movement_context() {
+                    return Err(oteryn_gameplay_domain::domain::carrier_values::CarrierError::PositionContextMismatch);
+                }
+                let Some((_, session, state)) = self.actors.iter().find(|(a, _, _)| *a == source)
+                else {
+                    // An extant live actor with no canonical state is UNKNOWN, not
+                    // a positive no-attacker fact. A retired exact generation is absent.
+                    return Err(
+                        oteryn_gameplay_domain::domain::carrier_values::CarrierError::PlanConflict,
+                    );
+                };
+                let current = r.player_control_facts(source, *session)?;
+                if current.control_loss.is_some()
+                    || self.is_dead(source)
+                    || state.vitals().health == 0
+                {
+                    return Ok(None);
+                }
+                if !state.owned_conditions().accepts_time(at) {
+                    return Err(
+                        oteryn_gameplay_domain::domain::carrier_values::CarrierError::PlanConflict,
+                    );
+                }
+                if self.has_pending_spell_commit(source, *session) {
+                    return Err(
+                        oteryn_gameplay_domain::domain::carrier_values::CarrierError::PlanConflict,
+                    );
+                }
+                r.assert_actor_spell_unreserved(source)?;
+                use oteryn_gameplay_domain::domain::condition::ConditionValues;
+                let percent = match state.owned_conditions().attributes_at(at) {
+                    Some(ConditionValues::Attributes {
+                        damage_dealt_percent,
+                        ..
+                    }) => damage_dealt_percent,
+                    _ => 100,
+                };
+                let elite = r.companion_snapshot(target).is_ok_and(|victim| {
+                    self.elite_bounty(r, source, *session, &victim.state.policy.definition_key)
+                });
+                Ok(Some(if elite { percent / 2 } else { percent }))
+            };
+            let tick = runtime.apply_next_creature_periodic_tick(
+                target,
+                now.get(),
+                facts,
+                &mut lookup,
+                observations,
+            )?;
+            for impact in &tick.impacts {
+                if let Some(source) = impact.source
+                    && let Some((_, session, _)) = self.actors.iter().find(|(actor, session, _)| {
+                        *actor == source && runtime.bound_attacker_lease(*actor, *session).is_ok()
+                    })
+                {
+                    let session = *session;
+                    self.analyser.impact_amount(
+                        source,
+                        session,
+                        impact.damage,
+                        Some(impact.element.map_or(
+                            oteryn_protocol_oteryn::damage_element::DamageElement::Untyped,
+                            |element| {
+                                super::analyser::element(
+                                    crate::player_lethal::PlayerHitKind::from_dot(element),
+                                )
+                            },
+                        )),
+                    );
+                    if impact.player_post_block_damage > 0
+                        && let Some(element) = impact.element
+                        && let Some((element, _)) =
+                            super::monster_reflection::element(match element {
+                                crate::foundation::DotElement::Drown => {
+                                    crate::player_lethal::PlayerHitKind::Drowning
+                                }
+                                other => crate::player_lethal::PlayerHitKind::from_dot(other),
+                            })
+                        && let Some(state) = self.get(runtime, source, session)
+                        && let Ok(reflector) = runtime.companion_snapshot_including_dead(target)
+                        && let Some(reflection) =
+                            super::monster_reflection::MonsterReflection::prepare(
+                                runtime,
+                                target,
+                                reflector.state.policy.definition_key.as_bytes(),
+                                [(impact.player_post_block_damage, element), (0, "")],
+                                state.vitals().max_health,
+                            )
+                    {
+                        reflection.apply(
+                            runtime,
+                            self,
+                            (source, session),
+                            &reflector.state.policy.definition_key,
+                            now,
+                        );
+                    }
+                }
+            }
+            receipt.health_after = tick.health_after;
+            let finished = tick.ticks.is_empty() || tick.health_after == 0;
+            receipt.ticks.extend(tick.ticks);
+            receipt.impacts.extend(tick.impacts);
+            if finished {
+                break;
             }
         }
         Ok(receipt)
@@ -3570,6 +3644,13 @@ pub(in crate::gameplay_transport) fn native_public_death_cause(
     source: ExactActorRef,
 ) -> Option<crate::durability::character_death::PublicDeathCause> {
     let source = runtime.companion_snapshot(source).ok()?;
+    public_death_cause_for_creature(runtime, &source)
+}
+
+pub(super) fn public_death_cause_for_creature(
+    runtime: &ChannelRuntimeV1,
+    source: &oteryn_gameplay_entities::CompanionSnapshot,
+) -> Option<crate::durability::character_death::PublicDeathCause> {
     if let Some(master) = source.state.master {
         // Donor death.lua resolves player-owned summons to their master. Preserve
         // classified PvP/privacy: never publish a summon as an anonymous PvE killer.

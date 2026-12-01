@@ -14,6 +14,7 @@ use super::{DurabilityError, db};
 use crate::foundation::{ChannelId, RuntimeScopeRefV1, WorldId};
 use sqlx::{Postgres, Row, Transaction};
 use std::any::Any;
+use std::collections::VecDeque;
 use std::sync::Arc;
 use tokio::time::Instant;
 
@@ -25,7 +26,10 @@ use tokio::time::Instant;
 pub struct SpellLane {
     scope: RuntimeScopeRefV1,
     state: Arc<tokio::sync::Mutex<SpellLaneState>>,
+    detached: Arc<std::sync::Mutex<DetachedAttempts>>,
 }
+
+type DetachedAttempts = VecDeque<Box<dyn Any + Send>>;
 
 /// The lane's own state, inside the lane mutex (§1.6). `unresolved` holds the complete attempt
 /// of a committing writer whose `COMMIT` succeeded, or may have, without an install. It is
@@ -81,6 +85,7 @@ impl SpellLane {
         Self {
             scope,
             state: Arc::default(),
+            detached: Arc::default(),
         }
     }
 
@@ -101,6 +106,13 @@ impl SpellLane {
     pub async fn acquire(&self) -> Result<SpellLanePermit, UnresolvedLane> {
         let mut guard = Arc::clone(&self.state).lock_owned().await;
         guard.acquisitions = guard.acquisitions.wrapping_add(1);
+        if guard.unresolved().is_none() {
+            *guard.unresolved() = self
+                .detached
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .pop_front();
+        }
         let permit = SpellLanePermit {
             scope: self.scope,
             guard,
@@ -116,13 +128,16 @@ impl SpellLane {
     pub fn try_resume_read(&self, fence: &SpellLaneReadFence) -> Option<SpellLanePermit> {
         let mut guard = self.try_observe_unchanged(fence)?._guard;
         guard.acquisitions = guard.acquisitions.wrapping_add(1);
-        Some(SpellLanePermit { scope: self.scope, guard })
+        Some(SpellLanePermit {
+            scope: self.scope,
+            guard,
+        })
     }
 
     /// Capture a predecessor for read-only work without reserving the lane.
     pub fn try_observe_read_fence(&self) -> Option<SpellLaneReadFence> {
         let state = self.state.try_lock().ok()?;
-        if state.unresolved.lock().ok()?.is_some() {
+        if state.unresolved.lock().ok()?.is_some() || !self.detached.try_lock().ok()?.is_empty() {
             return None;
         }
         Some(SpellLaneReadFence {
@@ -137,10 +152,22 @@ impl SpellLane {
             return None;
         }
         let guard = Arc::clone(&self.state).try_lock_owned().ok()?;
-        if guard.acquisitions != fence.acquisitions || guard.unresolved.lock().ok()?.is_some() {
+        if guard.acquisitions != fence.acquisitions
+            || guard.unresolved.lock().ok()?.is_some()
+            || !self.detached.try_lock().ok()?.is_empty()
+        {
             return None;
         }
         Some(SpellLaneObservation { _guard: guard })
+    }
+
+    /// A detached writer owns its affected actor slots during I/O. If it
+    /// cannot install or release them, transfer the attempt to lane recovery.
+    pub fn park_detached_attempt(&self, attempt: Box<dyn Any + Send>) {
+        self.detached
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .push_back(attempt);
     }
 
     /// A Channel reload from durable truth (§1.6): the in-memory attempt is dropped with the
@@ -149,6 +176,10 @@ impl SpellLane {
         let mut state = self.state.lock().await;
         state.acquisitions = state.acquisitions.wrapping_add(1);
         *state.unresolved() = None;
+        self.detached
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clear();
     }
 }
 
@@ -975,6 +1006,30 @@ mod lane_tests {
                 held.check_stored_channel(channel.world_id().as_bytes(), &identity(41))
                     .is_err()
             );
+        });
+    }
+
+    #[test]
+    fn detached_recovery_fences_read_observation_and_resume() {
+        block_on(async {
+            let lane = lane(41);
+            let Some(fence) = lane.try_observe_read_fence() else {
+                unreachable!("an idle lane has a read fence");
+            };
+            lane.park_detached_attempt(Box::new(5_u32));
+            assert!(lane.try_observe_read_fence().is_none());
+            assert!(lane.try_observe_unchanged(&fence).is_none());
+            assert!(lane.try_resume_read(&fence).is_none());
+            assert_eq!(parked(&lane).await.downcast_ref::<u32>(), Some(&5));
+            assert!(lane.try_observe_unchanged(&fence).is_none());
+
+            let Some(fence) = lane.try_observe_read_fence() else {
+                unreachable!("the recovered lane has a read fence");
+            };
+            lane.park_detached_attempt(Box::new(6_u32));
+            lane.clear_after_reload().await;
+            assert!(lane.try_resume_read(&fence).is_none());
+            assert!(lane.acquire().await.is_ok());
         });
     }
 
