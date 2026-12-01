@@ -202,6 +202,27 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
     let mut admitted = deps.admitted;
     admitted.runtime_actor = Some(deps.actor);
     admitted.first_entry = FirstEntryOutcome::Positioned;
+    let fence = owner
+        .current_quest_fence(admitted.game_session_id)
+        .await
+        .map_err(|()| "machine admission fence")?
+        .ok_or("machine admission fence")?;
+    admitted.item_fence = Some(fence.item_fence());
+    owner
+        .runtime
+        .lock()
+        .await
+        .bind_attacker_lease(
+            deps.actor,
+            admitted.game_session_id,
+            crate::foundation::CharacterLease::new(
+                crate::foundation::CharacterId::decode(fence.character_id.as_bytes())
+                    .map_err(debug)?,
+                fence.character_lease_generation,
+            )
+            .map_err(debug)?,
+        )
+        .map_err(debug)?;
     owner.admit_progression_session(&mut admitted).await;
     owner
         .refresh_quest_session(admitted.game_session_id, true)
