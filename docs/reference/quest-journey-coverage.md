@@ -373,3 +373,17 @@ the indexed Quest definitions.
 | `oteryn:quest.within_the_tides_quest` | Within the Tides Quest | Unmapped |  | Definition carries source data holds and has no catalogued journey case. |
 | `oteryn:quest.wrath_of_the_emperor_quest` | Wrath of the Emperor Quest | Slice | [`questpc8_wrath_hunt::questpc8_wrath_imperial_hunt_native_exact_quotas_and_replay`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/questpc8_wrath_hunt.rs) | Imperial hunt slice. Separate tests prove the opening and crystals. |
 | `oteryn:quest.yalaharian_outfits_quest` | Yalaharian Outfits Quest | Unmapped |  | Definition carries source data holds and has no catalogued journey case. |
+
+## Quest references outside the definition index
+
+Callback and helper keys can carry quest state independently of the indexed
+definitions. These references have their own coverage notes.
+
+| Quest key | Content input | Coverage | Test | Scope or gap |
+| --- | --- | --- | --- | --- |
+| `oteryn:quest.flower_month` | [world-callbacks.json](../../content/quests/world-callbacks.json) | Slice | [`srvwld_dryad_garden::srvwld_dryad_garden_enter_teleports_and_publishes_destination_splash`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/srvwld_dryad_garden.rs) | Dryad Garden event passage. A separate case exercises the return. |
+| `oteryn:quest.hellgate_quest` | [world-callbacks.json](../../content/quests/world-callbacks.json) | Unmapped |  | No separate journey is mapped to this key. |
+| `oteryn:quest.rock_steady_collection` | [shared-reward-callbacks.json](../../content/quests/shared-reward-callbacks.json) | Journey | [`engoutfit::engoutfit_rock_steady_collection_commits_exact_handins_and_weapon`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/engoutfit.rs) | Selected collection, hand-ins and weapon. |
+| `oteryn:quest.the_annihilator` | [shared-access-callbacks.json](../../content/quests/shared-access-callbacks.json) | Journey | [`annihilator_route::annihilator_source_route_earned_reward_exit_and_reentry`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/annihilator_route.rs) | Access callback key for the indexed Annihilator journey. |
+| `oteryn:quest.the_dream_courts_quest.labyrinth_supplies` | [dream-courts.json](../../content/quests/world-callbacks/dream-courts.json) | Slice | [`qcx_the_dream_courts::anatomy_book_is_delivered_once`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/qcx_the_dream_courts.rs) | Dream Courts supply claims use this dedicated key. |
+| `oteryn:quest.travora_ticket` | [travora-tickets.json](../../content/quests/npc-callbacks/travora-tickets.json) | Slice | [`travora_ticket_and_return::travora_ticket_and_last_port_survive_expiry_postgres`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/travora_ticket_and_return.rs) | Travel ticket purchase and return-port persistence. |
