@@ -689,8 +689,10 @@ jobs:
           path: ${{ runner.temp }}/jobresult
           key: ${{ steps.jr_key.outputs.key }}
 
-  # The legacy Molehill mode remains observable while the changed-crate selection is resolved,
-  # but unmerged pull-request compilation and tests below always use GitHub-hosted runners.
+  # OTERYN_SELF_HOSTED_RUST: on = Clippy on Molehill, auto = Molehill only while its heartbeat
+  # (repository variable OTERYN_MOLEHILL_SEEN, Unix seconds, written every 5 minutes by the PC
+  # while a runner listener is alive) is at most 10 minutes old, anything else = hosted.
+  # Resolve the runner and changed-crate selection once for both Rust test jobs.
   runner_route:
     name: Merge gate / Molehill runner routing
     needs: [scope, lanes]
@@ -1359,8 +1361,7 @@ jobs:
     name: Merge gate / Rust changed-crate Clippy and unit tests (${{ matrix.leg }})
     needs: [scope, lanes, runner_route]
     if: needs.lanes.outputs.rust == 'true'
-    # Pull-request build scripts, procedural macros and tests must not execute on a persistent host.
-    runs-on: ubuntu-24.04
+    runs-on: ${{ (needs.runner_route.outputs.rust_runner_mode == 'on' && github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]') && fromJSON('["self-hosted","linux","x64","oteryn-molehill"]') || 'ubuntu-24.04' }}
     timeout-minutes: 45
     permissions:
       contents: read
@@ -1448,8 +1449,7 @@ jobs:
     name: Merge gate / Rust native client game UI
     needs: [scope, lanes, runner_route]
     if: needs.lanes.outputs.rust == 'true' && needs.runner_route.outputs.rust_client_ui_required == 'true'
-    # Pull-request build scripts, procedural macros and tests must not execute on a persistent host.
-    runs-on: ubuntu-24.04
+    runs-on: ${{ (needs.runner_route.outputs.rust_runner_mode == 'on' && github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]') && fromJSON('["self-hosted","linux","x64","oteryn-molehill"]') || 'ubuntu-24.04' }}
     timeout-minutes: 45
     permissions:
       contents: read

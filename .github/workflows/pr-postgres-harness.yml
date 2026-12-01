@@ -18,10 +18,16 @@ name: PR PostgreSQL harness
 # Archive-affine partitions can start as soon as their archive is ready.
 # heavy-gate verifies the full inventory and worker matrix before passing.
 #
-# All unmerged pull-request builds and partitions run on GitHub-hosted runners.
-# The legacy OTERYN_SELF_HOSTED_PG routing value remains an input for workflow
-# compatibility, but it cannot select a persistent runner or disable the hosted
-# PostgreSQL service container.
+# OTERYN_SELF_HOSTED_PG=on runs all selected partitions on Molehill; split runs
+# partitions 1-4 on Molehill and the rest on ubuntu-24.04. Off or unset runs all
+# partitions hosted. auto and auto-split act as on and split only while the
+# Molehill heartbeat (OTERYN_MOLEHILL_SEEN) is fresh, so an offline PC falls
+# back to hosted. Molehill uses a throwaway native PostgreSQL 18 cluster
+# per job instead of the hosted service container.
+# Forks and Dependabot always stay hosted. The build job stays hosted: the
+# test binaries embed its workspace path at compile time, so a Molehill
+# partition exposes a checkout of the same head at that path (one head at a
+# time; partitions of other heads wait for it to be released).
 
 on:
   pull_request:
