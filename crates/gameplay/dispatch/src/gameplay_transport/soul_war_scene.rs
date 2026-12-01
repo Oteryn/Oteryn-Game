@@ -17,16 +17,7 @@ pub(super) fn source_map(room: &QualifiedNativeEntryRoom) -> Option<&BundleMap> 
         _ => None,
     }
 }
-pub(super) fn wire_position(at: MovementLocalPosition) -> Option<TilePos> {
-    if !(0..=15).contains(&at.floor) {
-        return None;
-    }
-    Some(TilePos {
-        x: at.x.try_into().ok()?,
-        y: at.y.try_into().ok()?,
-        floor: at.floor.checked_neg()?.try_into().ok()?,
-    })
-}
+pub(super) use oteryn_gameplay_dispatch_monsterprof::presentation::wire_position;
 pub(super) fn current_tile(
     room: &QualifiedNativeEntryRoom,
     at: MovementLocalPosition,

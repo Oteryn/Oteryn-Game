@@ -1,6 +1,12 @@
 //! Immediate source prelude, retained across a cancelled current-map read.
 //! Its delayed Combat remains on the original CallbackCastOwner timer.
-use super::*;
+use crate::content::QualifiedNativeEntryRoom;
+use crate::content::native_gameplay::NativeGameplayState;
+use crate::creature_auto_attack::ProfileAbilityProposal;
+use crate::foundation::ChannelRuntimeV1;
+use crate::foundation::MovementLocalPosition;
+use crate::movement::monster_map::CurrentMonsterMap;
+use crate::presentation::emit_speech;
 use oteryn_gameplay_encounters::bosses::source_callbacks::source_callback_cast::{
     CallbackStagePlan, SourceCallbackCast,
 };
@@ -16,12 +22,16 @@ struct Pending {
     captured_at_us: u64,
 }
 #[derive(Default)]
-pub(super) struct TenebrisPreludes(Vec<Pending>);
+pub struct TenebrisPreludes(Vec<Pending>);
 impl TenebrisPreludes {
-    pub(super) fn next_due(&self) -> Option<u64> {
+    pub fn next_due(&self) -> Option<u64> {
         self.0.iter().map(|pending| pending.captured_at_us).min()
     }
-    pub(super) fn reserve(&mut self, source: &SourceCallbackCast) -> Result<(), ()> {
+    #[expect(
+        clippy::result_unit_err,
+        reason = "preserves the dispatch callback refusal contract"
+    )]
+    pub fn reserve(&mut self, source: &SourceCallbackCast) -> Result<(), ()> {
         if source.parent().key == "oteryn:ability.spell.tenebris_ultimate" {
             if self.0.len() >= 64 {
                 return Err(());
@@ -32,7 +42,7 @@ impl TenebrisPreludes {
     }
     // The caller reserves before committing the delayed stage. No await or
     // fallible operation separates that stage commit from this retained prelude.
-    pub(super) fn enqueue(
+    pub fn enqueue(
         &mut self,
         source: &SourceCallbackCast,
         proposal: &ProfileAbilityProposal,
@@ -48,7 +58,7 @@ impl TenebrisPreludes {
             captured_at_us,
         });
     }
-    pub(super) fn blocks(&self, plan: &CallbackStagePlan) -> bool {
+    pub fn blocks(&self, plan: &CallbackStagePlan) -> bool {
         self.0.iter().any(|pending| {
             pending.proposal.issuer == plan.proposal().issuer
                 && plan
@@ -66,7 +76,11 @@ impl TenebrisPreludes {
         clippy::too_many_arguments,
         reason = "one retained source callback shares current map/runtime/native owners"
     )]
-    pub(super) async fn drive(
+    #[expect(
+        clippy::result_unit_err,
+        reason = "preserves the dispatch callback refusal contract"
+    )]
+    pub async fn drive(
         &mut self,
         active: &crate::content::ActiveGeneration,
         runtime: &mut ChannelRuntimeV1,
@@ -175,7 +189,7 @@ impl TenebrisPreludes {
             }
             if let Some(line) = oteryn_gameplay_encounters::bosses::source_callbacks::callback_speech::CallbackSpeech::cast(
                 runtime, pending.proposal.issuer, "oteryn:creature.lady_tenebris", false,
-            ).map_err(|_| ())? { super::spawns::emit_speech(room, vec![line]); }
+            ).map_err(|_| ())? { emit_speech(room, vec![line]); }
             self.0.remove(index);
         }
         Ok(())

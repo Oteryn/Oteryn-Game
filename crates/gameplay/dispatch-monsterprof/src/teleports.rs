@@ -1,5 +1,21 @@
 //! Literal source Maxxen/Zamulosh teleports; no arena or player spell grant.
-use super::*;
+use crate::Memo;
+use crate::content::ProjectV2DefinitionRef as Ref;
+use crate::content::QualifiedNativeEntryRoom;
+use crate::content::native_gameplay::NativeGameplayState;
+use crate::creature_auto_attack::ProfileAbilityProposal;
+use crate::foundation::ChannelRuntimeV1;
+use crate::foundation::MovementLocalPosition;
+use crate::movement::monster_map::CurrentMonsterMap;
+use crate::presentation::visual_position;
+use oteryn_gameplay_encounters::bosses::seven_encounters::source_encounter_seven::SevenKind;
+use oteryn_gameplay_encounters::bosses::seven_encounters::source_encounter_seven::SevenSource;
+use oteryn_gameplay_entities::ActorMemoTable;
+use oteryn_gameplay_entities::CREATURE_DEFENCE_MEMOS_PER_CHANNEL_MAX;
+use oteryn_simulation_determinism::DecisionOccurrenceId;
+use oteryn_simulation_determinism::GameplayDecisionRoot;
+use oteryn_simulation_determinism::deterministic_decision_u64;
+use sha2::{Digest, Sha256};
 #[derive(Debug)]
 struct Pending {
     captured_at_us: u64,
@@ -10,7 +26,7 @@ struct Pending {
     context: crate::content::QualifiedCallbackSourceContext,
 }
 #[derive(Debug, Default)]
-pub(super) struct NativeTeleports {
+pub struct NativeTeleports {
     maxxen: Option<crate::content::QualifiedCallbackSourceContext>,
     zamulosh: Option<crate::content::QualifiedCallbackSourceContext>,
     pending: Vec<Pending>,
@@ -26,13 +42,13 @@ fn effect(room: &QualifiedNativeEntryRoom, at: MovementLocalPosition, id: u16) {
     use crate::map::boot::BundleCollisionIndexExt;
     if let crate::content::native_cell_lookup::NativeMovementCollisionIndex::Bundle(index) =
         room.movement_cells().index()
-        && let Some(pos) = super::visual_position(at)
+        && let Some(pos) = visual_position(at)
     {
         index.map().facts.emit_movement_effect(pos, id);
     }
 }
 impl NativeTeleports {
-    pub(super) fn next_due(&self) -> Option<u64> {
+    pub fn next_due(&self) -> Option<u64> {
         self.pending
             .iter()
             .map(|pending| pending.captured_at_us)
@@ -42,7 +58,11 @@ impl NativeTeleports {
         clippy::too_many_arguments,
         reason = "same current native source and map transaction"
     )]
-    pub(super) async fn drive(
+    #[expect(
+        clippy::result_unit_err,
+        reason = "preserves the dispatch callback refusal contract"
+    )]
+    pub async fn drive(
         &mut self,
         active: &crate::content::ActiveGeneration,
         runtime: &mut ChannelRuntimeV1,
@@ -59,7 +79,11 @@ impl NativeTeleports {
         clippy::too_many_arguments,
         reason = "qualified source, current runtime, map, proposals and original cutoff require independent authority checks"
     )]
-    pub(super) async fn drive_due_through(
+    #[expect(
+        clippy::result_unit_err,
+        reason = "preserves the dispatch callback refusal contract"
+    )]
+    pub async fn drive_due_through(
         &mut self,
         active: &crate::content::ActiveGeneration,
         runtime: &mut ChannelRuntimeV1,

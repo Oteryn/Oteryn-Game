@@ -5,41 +5,9 @@ use crate::creature_damage_spell::composed::{
     BranchReceipt, ComposedSource, ComposedWorldReader, CreatureCombatFacts,
 };
 use crate::monster_summon::{CurrentSourceCreatureRole, current_source_creature_role};
+use oteryn_gameplay_dispatch_monsterprof::spell_source::source_top_creature;
 
-pub(super) fn source_for(
-    runtime: &ChannelRuntimeV1,
-    native: &NativeGameplayState,
-    proposal: &ProfileAbilityProposal,
-) -> Option<ComposedSource> {
-    let creature = runtime.companion_snapshot(proposal.issuer).ok()?;
-    if !matches!(
-        current_source_creature_role(runtime, proposal.issuer).ok()?,
-        CurrentSourceCreatureRole::Ordinary | CurrentSourceCreatureRole::IntrinsicMonsterSummon(_)
-    ) {
-        return None;
-    }
-    let record = native.creature_profiles().records.iter().find(|record| {
-        record.profile.target.key == creature.state.policy.definition_key
-            && record.profile.target.revision == creature.state.policy.definition_revision
-    })?;
-    let definitions = record.attack_definitions.as_ref()?;
-    let profiles = super::native_source_profiles(
-        native,
-        record,
-        matches!(
-            runtime.binding().runtime_scope(),
-            crate::foundation::RuntimeScopeRefV1::Instance { .. }
-        ),
-    )?;
-    ComposedSource::from_native_parts(
-        &record.profile.target,
-        proposal.entry_index,
-        &definitions.records,
-        &profiles,
-        native.source_digest(),
-    )
-    .ok()
-}
+pub(super) use oteryn_gameplay_dispatch_monsterprof::spell_source::composed_source_for as source_for;
 
 #[allow(clippy::too_many_arguments)]
 pub(super) async fn execute(
@@ -487,69 +455,5 @@ impl ComposedWorldReader for CurrentComposed<'_, '_> {
     ) -> Option<bool> {
         self.is_current(runtime, stamp).then_some(())?;
         source_top_creature(runtime, target)
-    }
-}
-
-fn source_top_creature(runtime: &ChannelRuntimeV1, target: ExactActorRef) -> Option<bool> {
-    runtime.is_current_top_actor(target).ok()
-}
-
-#[cfg(test)]
-mod source_top_tests {
-    use super::*;
-    #[test]
-    fn srx3_composed_source_callback_reads_actual_top_of_stacked_actors()
-    -> Result<(), Box<dyn std::error::Error>> {
-        let id = |tag: u8| {
-            let mut value = [tag; 16];
-            value[6] = 0x70;
-            value[8] = 0x80;
-            value
-        };
-        let world = crate::foundation::WorldId::decode(&id(0x81))?;
-        let mut runtime = ChannelRuntimeV1::from_committed_assignment(
-            world,
-            crate::foundation::ChannelId::decode(&id(0x82))?,
-            crate::foundation::NodeId::decode(&id(0x83))?,
-            1,
-            1,
-            1,
-            "runtime-scope-assignment:1",
-            8,
-            crate::foundation::ChannelContentPin::from_activation(
-                world,
-                1,
-                [1; 32],
-                [2; 32],
-                [3; 32],
-                [4; 32],
-                (10, 10, 7),
-            ),
-        )?;
-        let mut actors = Vec::new();
-        for tag in [0x84, 0x85] {
-            let reservation = runtime.reserve_fresh_session(GameSessionId::decode(&id(tag))?)?;
-            let actor = runtime.commit_fresh_session(reservation)?;
-            runtime.initialize_pinned_test_position(
-                actor,
-                MovementLocalPosition {
-                    x: 10,
-                    y: 10,
-                    floor: 7,
-                },
-            )?;
-            actors.push(actor);
-        }
-        assert_eq!(
-            source_top_creature(&runtime, actors[1]),
-            Some(true),
-            "source callback must see latest canonical tile entry even with another actor below it"
-        );
-        assert_eq!(
-            source_top_creature(&runtime, actors[0]),
-            Some(false),
-            "lower actor is known not-top, not missing combat facts"
-        );
-        Ok(())
     }
 }

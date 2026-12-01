@@ -1,90 +1,26 @@
 //! Channel composition: current Item/Map reads, one native think and synchronous summons.
 use super::{ComposedFreshAdmission, actor_spell::ChannelSpellStates, attack::ChannelAttackStates};
 use crate::ai_think::summon_plan::summon_path::NativeMonsterThinkRead;
-use crate::content::{QualifiedNativeEntryRoom, native_gameplay::NativeGameplayState};
+use crate::content::{
+    QualifiedNativeEntryRoom, native_gameplay::NativeGameplayState, spell_data::Vocation,
+};
 use crate::foundation::ChannelRuntimeV1;
 use crate::movement::monster_map::CurrentMonsterMap;
+use oteryn_gameplay_dispatch_core::monsterprof_seam::BloodjawPlayerRead;
 use oteryn_simulation_determinism::GameplayDecisionRoot;
 use std::sync::Arc;
 
-mod bloodjaw_targeting;
+use oteryn_gameplay_dispatch_monsterprof::bloodjaw_targeting;
 pub(super) mod native_callbacks;
 pub(super) mod physical_spell;
 pub(in crate::gameplay_transport) mod retained;
 pub(in crate::gameplay_transport) mod rotten_area;
 pub(super) mod rotten_waves;
-pub(super) mod source_heals;
+pub(super) use oteryn_gameplay_dispatch_monsterprof::source_heals;
 mod source_items;
 
-pub(super) fn publish_native_facing(
-    runtime: &mut ChannelRuntimeV1,
-    table: &crate::ai_think::CreatureAiTable,
-    actor: crate::foundation::ExactActorRef,
-) {
-    let Some(state) = table.state(actor) else {
-        return;
-    };
-    if !state.profile().is_native() {
-        return;
-    }
-    let Ok(expected) = runtime.read_actor_position(actor) else {
-        return;
-    };
-    let facing = match state.attack_facing() {
-        crate::movement::CardinalStep::North => crate::foundation::MovementFacing::North,
-        crate::movement::CardinalStep::East => crate::foundation::MovementFacing::East,
-        crate::movement::CardinalStep::South => crate::foundation::MovementFacing::South,
-        crate::movement::CardinalStep::West => crate::foundation::MovementFacing::West,
-        crate::movement::CardinalStep::NorthEast | crate::movement::CardinalStep::NorthWest => {
-            crate::foundation::MovementFacing::North
-        }
-        crate::movement::CardinalStep::SouthEast | crate::movement::CardinalStep::SouthWest => {
-            crate::foundation::MovementFacing::South
-        }
-    };
-    if expected.facing() == Some(facing) {
-        return;
-    }
-    // Publish the source AI turn through the same pose owner as ordinary turns.
-    // This neither moves the actor nor changes its last translation revision.
-    let _ = runtime
-        .borrow_movement_position()
-        .commit_turn(expected, facing);
-}
-
-// Source overlays admit only callbacks bound to the exact live creature and
-// current native content; Soul War's overlay additionally requires an Instance.
-fn accepts_source_overlay(
-    runtime: &ChannelRuntimeV1,
-    native: &NativeGameplayState,
-    actor: crate::foundation::ExactActorRef,
-    ability: &crate::content::ProjectV2DefinitionRef,
-) -> bool {
-    if native.source_digest() != runtime.content_pin().server_artifact_digest() {
-        return false;
-    }
-    let Ok(key) = runtime.current_live_creature_identity(actor) else {
-        return false;
-    };
-    let mut records = native
-        .creature_profiles()
-        .records
-        .iter()
-        .filter(|record| record.profile.target.key.as_bytes() == key);
-    let Some(record) = records.next() else {
-        return false;
-    };
-    records.next().is_none()
-        && (native
-            .omrafir_source_attacks(&record.profile.target)
-            .is_some_and(|source| source.accepts_ability(ability))
-            || (matches!(
-                runtime.binding().runtime_scope(),
-                crate::foundation::RuntimeScopeRefV1::Instance { .. }
-            ) && native
-                .soul_war_source_attacks(&record.profile.target)
-                .is_some_and(|source| source.accepts_ability(ability))))
-}
+use oteryn_gameplay_dispatch_monsterprof::profile::accepts_source_overlay;
+pub(super) use oteryn_gameplay_dispatch_monsterprof::profile::publish_native_facing;
 
 #[cfg(test)]
 tokio::task_local! {
@@ -451,7 +387,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 let seed = native_ai_seed_for_test(seed);
                 let root = GameplayDecisionRoot::from_bytes(seed);
                 let bloodjaw_players = if wave_enabled {
-                    bloodjaw_targeting::current_players(runtime, states)
+                    bloodjaw_targeting::current_players(runtime, &**states)
                 } else { None };
                 let table = &mut states.monster_melee.creature_ai;
                 let empty = std::collections::BTreeSet::new();
@@ -732,8 +668,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                                 actor, bloodjaw_players.as_deref(), now).is_err() {
                                 oteryn_error_codes::emit("oteryn-game-server", &oteryn_error_codes::Line::new(oteryn_error_codes::Level::Warn, "gameplay_transport", "bloodjaw_target_refused").field("current_owner", oteryn_error_codes::FieldValue::Token("true")));
                             }
-                            if wave_enabled && waves.consume(runtime, table, native, actor, report,
-                                reader.map.view(), room, &wave_taints, now).is_err() {
+                            let wave_seed = native.source_digest();
+                            #[cfg(test)]
+                            let wave_seed = rotten_waves::wave_seed(wave_seed);
+                            if wave_enabled && waves.consume::<{cfg!(test)}>(runtime, table, native, actor, report,
+                                reader.map.view(), room, &wave_taints, now, wave_seed).is_err() {
                                 oteryn_error_codes::emit("oteryn-game-server", &oteryn_error_codes::Line::new(oteryn_error_codes::Level::Warn, "gameplay_transport", "rotten_wave_refused").field("current_owner", oteryn_error_codes::FieldValue::Token("true")));
                             }
                         },
@@ -892,5 +831,22 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         states.native_profile_pass.complete(&pending)?;
         Ok((next_due, native_actors, true))
+    }
+}
+
+impl BloodjawPlayerRead<Vocation> for ChannelSpellStates {
+    fn is_dead(&self, actor: crate::foundation::ExactActorRef) -> bool {
+        ChannelSpellStates::is_dead(self, actor)
+    }
+
+    fn current_vitals(
+        &self,
+        runtime: &ChannelRuntimeV1,
+        actor: crate::foundation::ExactActorRef,
+        session: crate::foundation::GameSessionId,
+    ) -> Option<(Vocation, u32, u32)> {
+        let state = self.get(runtime, actor, session)?;
+        let (health, maximum) = state.source_party_vitals();
+        Some((state.source_party_vocation(), health, maximum))
     }
 }

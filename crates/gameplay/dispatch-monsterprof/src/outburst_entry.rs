@@ -1,10 +1,15 @@
 //! Accepted source lever roster, before the existing party handoff exposes Players.
-use super::*;
+use crate::content::QualifiedNativeEntryRoom;
+use crate::content::native_gameplay::NativeGameplayState;
 use crate::durability::activity_handoff::boss_room::{
     QualifiedBossPadPrefix, SourceBossLeverExtra,
 };
+use crate::foundation::ChannelRuntimeV1;
+use crate::foundation::ExactActorRef;
+use crate::foundation::MovementLocalPosition;
+use crate::outburst_state::OutburstState;
 #[derive(Debug)]
-pub(super) struct Entry {
+pub struct Entry {
     handoff: [u8; 16],
     sparks: [Option<(ExactActorRef, u64)>; 4],
 }
@@ -12,8 +17,13 @@ pub(super) struct Entry {
     clippy::too_many_arguments,
     reason = "accepted prefix, durable handoff, current destination runtime, native policy, AI owner and birth clock stay distinct"
 )]
-pub(super) fn initialize(
-    owner: &mut NativeCallbackState,
+#[expect(
+    clippy::result_unit_err,
+    reason = "preserves the dispatch callback refusal contract"
+)]
+pub fn initialize(
+    outburst: &mut OutburstState,
+    outburst_entry: &mut Option<Entry>,
     runtime: &mut ChannelRuntimeV1,
     active: &crate::content::ActiveGeneration,
     room: &QualifiedNativeEntryRoom,
@@ -43,7 +53,7 @@ pub(super) fn initialize(
         )
         .ok_or(())?;
     let source = native.outburst_events_source().map_err(|_| ())?;
-    if let Some(entry) = &owner.outburst_entry {
+    if let Some(entry) = outburst_entry.as_ref() {
         if entry.handoff != handoff {
             return Err(());
         }
@@ -59,8 +69,8 @@ pub(super) fn initialize(
         let sample = runtime
             .native_null_health_entry_sample(native, source.callback_source())
             .map_err(|_| ())?;
-        owner.outburst.reset_entry_sample(sample).ok_or(())?;
-        owner.outburst_entry = Some(Entry {
+        outburst.reset_entry_sample(sample).ok_or(())?;
+        *outburst_entry = Some(Entry {
             handoff,
             sparks: [None; 4],
         });
@@ -94,7 +104,7 @@ pub(super) fn initialize(
     .into_iter()
     .enumerate()
     {
-        let entry = owner.outburst_entry.as_mut().ok_or(())?;
+        let entry = outburst_entry.as_mut().ok_or(())?;
         let (actor, born) = if let Some(birth) = entry.sparks[ordinal] {
             birth
         } else {

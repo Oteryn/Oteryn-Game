@@ -1,10 +1,15 @@
 //! Attached GazHaragothHeal: one real source marker and one retained 7s event.
-use super::*;
 use crate::content::native_monster_callbacks::QualifiedGazEvents;
+use crate::content::{QualifiedNativeEntryRoom, native_gameplay::NativeGameplayState};
 use crate::foundation::owner_timer::{
     CatchUpPolicy, FamilyPolicy, OwnerClock, OwnerTimerLane, SemanticTimeMicros, TimerFamily,
 };
+use crate::foundation::{ChannelRuntimeV1, ExactActorRef};
+use crate::presentation::{emit_speech, visual_position};
 use oteryn_gameplay_encounters::bosses::source_callbacks::callback_speech::CallbackSpeech;
+use oteryn_gameplay_entities::CREATURE_DEFENCE_MEMOS_PER_CHANNEL_MAX;
+use oteryn_simulation_determinism::{DecisionOccurrenceId, GameplayDecisionRoot};
+use sha2::{Digest, Sha256};
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Family {
     Heal,
@@ -26,7 +31,7 @@ struct Work {
     actor: ExactActorRef,
 }
 #[derive(Debug, Default)]
-pub(super) struct NativeGaz {
+pub struct NativeGaz {
     source: Option<QualifiedGazEvents>,
     timers: Option<OwnerTimerLane<Family, u64>>,
     work: Vec<Work>,
@@ -34,7 +39,7 @@ pub(super) struct NativeGaz {
     next: u64,
 }
 impl NativeGaz {
-    pub(super) fn next_due(&self) -> Option<u64> {
+    pub fn next_due(&self) -> Option<u64> {
         self.timers
             .as_ref()
             .and_then(OwnerTimerLane::earliest_due)
@@ -44,7 +49,11 @@ impl NativeGaz {
         clippy::too_many_arguments,
         reason = "one actual reserved occurrence shares current source, condition and physical HP owners"
     )]
-    pub(super) fn think(
+    #[expect(
+        clippy::result_unit_err,
+        reason = "preserves the dispatch callback refusal contract"
+    )]
+    pub fn think(
         &mut self,
         runtime: &mut ChannelRuntimeV1,
         room: &QualifiedNativeEntryRoom,
@@ -197,7 +206,7 @@ impl NativeGaz {
                     actor: occurrence.actor,
                 });
                 self.timers = Some(timers);
-                spawns::emit_speech(room, vec![speech]);
+                emit_speech(room, vec![speech]);
             }
             self.seen.retain(|old| {
                 runtime.contains_live_creature(old.actor) && old.actor != occurrence.actor
@@ -212,7 +221,11 @@ impl NativeGaz {
 
     /// A retained heal runs through its selected original deadline without
     /// admitting another Think or consuming a later actor's source timer.
-    pub(super) fn drive_due_through(
+    #[expect(
+        clippy::result_unit_err,
+        reason = "preserves the dispatch callback refusal contract"
+    )]
+    pub fn drive_due_through(
         &mut self,
         runtime: &mut ChannelRuntimeV1,
         room: &QualifiedNativeEntryRoom,
@@ -261,7 +274,7 @@ impl NativeGaz {
                     )
                     .map_err(|_| ())?;
                 index.map().facts.emit_movement_effect(at, 13);
-                spawns::emit_speech(room, vec![speech]);
+                emit_speech(room, vec![speech]);
             }
             self.timers
                 .as_mut()

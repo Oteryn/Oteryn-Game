@@ -1,9 +1,13 @@
 //! The three pinned defense callbacks use the existing threshold/marker owner.
-use super::*;
+use crate::content::{QualifiedNativeEntryRoom, native_gameplay::NativeGameplayState};
+use crate::creature_auto_attack::ProfileAbilityProposal;
+use crate::foundation::ChannelRuntimeV1;
 use crate::foundation::ExactActorRef;
+use crate::presentation::{emit_speech, visual_position};
 use crate::source_threshold_heal::{ThresholdHealOwner, ThresholdHealSource};
+use oteryn_gameplay_entities::CREATURE_DEFENCE_MEMOS_PER_CHANNEL_MAX;
 #[derive(Default)]
-pub(super) struct NativeThresholds {
+pub struct NativeThresholds {
     owner: ThresholdHealOwner,
     sources: Vec<(ExactActorRef, ThresholdHealSource)>,
     emitted: Vec<(ExactActorRef, String)>,
@@ -31,7 +35,7 @@ fn present(
     key: &str,
     complete: bool,
 ) {
-    if let Ok(Some(line))=oteryn_gameplay_encounters::bosses::source_callbacks::callback_speech::CallbackSpeech::threshold_heal(runtime,actor,key,complete){spawns::emit_speech(room,vec![line]);}
+    if let Ok(Some(line))=oteryn_gameplay_encounters::bosses::source_callbacks::callback_speech::CallbackSpeech::threshold_heal(runtime,actor,key,complete){emit_speech(room,vec![line]);}
     if complete && key != "oteryn:creature.tyrn" {
         use crate::map::boot::BundleCollisionIndexExt;
         if let crate::content::native_cell_lookup::NativeMovementCollisionIndex::Bundle(index) =
@@ -39,21 +43,25 @@ fn present(
             && let Some(at) = runtime
                 .read_actor_position(actor)
                 .ok()
-                .and_then(|p| super::visual_position(p.position()))
+                .and_then(|p| visual_position(p.position()))
         {
             index.map().facts.emit_movement_effect(at, 13);
         }
     }
 }
 impl NativeThresholds {
-    pub(super) fn next_due(&self) -> Option<u64> {
+    pub fn next_due(&self) -> Option<u64> {
         self.owner
             .markers
             .iter()
             .filter_map(|m| m.pending.map(|p| p.0))
             .min()
     }
-    pub(super) fn drive(
+    #[expect(
+        clippy::result_unit_err,
+        reason = "preserves the dispatch callback refusal contract"
+    )]
+    pub fn drive(
         &mut self,
         runtime: &mut ChannelRuntimeV1,
         room: &QualifiedNativeEntryRoom,
@@ -63,7 +71,11 @@ impl NativeThresholds {
     ) -> Result<(), ()> {
         self.drive_inner(runtime, room, native, proposals, now, now)
     }
-    pub(super) fn drive_due_through(
+    #[expect(
+        clippy::result_unit_err,
+        reason = "preserves the dispatch callback refusal contract"
+    )]
+    pub fn drive_due_through(
         &mut self,
         runtime: &mut ChannelRuntimeV1,
         room: &QualifiedNativeEntryRoom,
