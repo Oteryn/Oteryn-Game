@@ -56,13 +56,14 @@ impl DurabilityRoot {
         content: &C,
         request: LoopMoveRequest,
         target: GroundAddTarget<'_>,
+        current: &GroundMoveCommitCheck<'_>,
     ) -> Result<Result<GroundAddReceipt, LoopMoveRefusal>, DurabilityError> {
         permit.check_scope(fence.runtime_scope)?;
         let record = recovery
             .record_for(self)
             .map_err(|_| DurabilityError::Unavailable)?;
         let node = node.clone();
-        let mut context = (permit, content, target.recipient);
+        let mut context = (permit, content, target.recipient, current);
         let GroundAddTarget {
             anchor,
             placement,
@@ -71,8 +72,8 @@ impl DurabilityRoot {
             ..
         } = target;
         self.try_issue_semantic_pass()?.run_with_context(&mut context, move |holder, deadline, context| Box::pin(async move {
-            let (permit, content, recipient) = context;
-            let (permit, content, recipient) = (*permit, *content, recipient.as_ref());
+            let (permit, content, recipient, current) = context;
+            let (permit, content, recipient, current) = (*permit, *content, recipient.as_ref(), *current);
             let mut tx = crate::durability::db::begin_type2_transaction(holder, deadline).await?;
             let attempt: LoopResult<GroundAddReceipt> = async {
                 assert_recovery_fence(&mut tx, &record).await?;
@@ -115,7 +116,7 @@ impl DurabilityRoot {
                 };
 
                 if recipient_unavailable {
-                    return Err(DurabilityError::Unavailable.into());
+                    return refuse(LoopMoveRefusal::Rejected);
                 }
                 let (transaction, transaction_bytes, event, occurred): (String, Vec<u8>, String, i64) =
                     sqlx::query_as("SELECT t::text,uuid_send(t),game_character_uuid_v7()::text,floor(extract(epoch FROM clock_timestamp())*1000)::bigint FROM (SELECT game_character_uuid_v7() AS t OFFSET 0) q")
@@ -196,6 +197,9 @@ impl DurabilityRoot {
             }.await;
             match attempt {
                 Ok(receipt) => {
+                    if !receipt.moved.replayed && receipt.delivery.is_some() && !current().await {
+                        return Ok(Err(LoopMoveRefusal::Stale));
+                    }
                     tx.commit(deadline).await?;
                     Ok(Ok(receipt))
                 }

@@ -1294,7 +1294,9 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
             item,
             item_view::ItemKey::Entity(_) | item_view::ItemKey::Instance(_)
         ) {
-            return self.use_quest_corpse(actor, command, item, &intent).await;
+            return self
+                .use_plain_quest_creature_corpse(actor, command, item, &intent)
+                .await;
         }
         Ok(self.use_ladder_handle(actor, command, item).await)
     }
@@ -1532,6 +1534,12 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
             return self
                 .use_house_event_item(actor, command, &intent, source)
                 .await;
+        }
+        if let Some(outcome) = self
+            .use_dream_catcher(actor, command, &intent, source, visible_target)
+            .await
+        {
+            return Ok(Some(outcome));
         }
         if let Some(outcome) = self
             .use_bundle_dropdown(

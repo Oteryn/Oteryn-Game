@@ -1666,7 +1666,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let tool_definition = selected_tool.as_ref().map(|(_, _, definition)| *definition);
         if selected_tool.is_none()
             && let Some(outcome) = self
-                .use_encounter_curse_pole(actor, command, map, resolved.placement_key)
+                .use_encounter_curse_pole(
+                    actor,
+                    command,
+                    map,
+                    resolved.placement_key,
+                    target.expected_revision,
+                )
                 .await
         {
             return Some(outcome);

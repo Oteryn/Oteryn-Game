@@ -20,6 +20,10 @@ const FACELESS_SPECTRES: [&str; 3] = [
     "oteryn:creature.gazer_spectre",
     "oteryn:creature.ripper_spectre",
 ];
+const DREAM_CATCHER: u16 = 29276;
+const EMPTY_POLE: u16 = 29275;
+const SLEEP_EFFECT: u16 = 33;
+
 const NIGHTMARE: [Role; 1] = [Role {
     creature: "oteryn:creature.the_nightmare_beast",
     after: 0,
@@ -46,7 +50,8 @@ enum Mechanic {
     Curse {
         state: TransferableCurse,
         cast_at: u64,
-        pole_ready_at: u64,
+        catcher: Option<u64>,
+        next_sleep_ms: u64,
         announced: Option<(ExactActorRef, CurseStage)>,
     },
 }
@@ -139,7 +144,8 @@ impl TimedFight {
                     Mechanic::Curse {
                         state: TransferableCurse::new(u64::from(*first_ms), u64::from(*second_ms)),
                         cast_at: now_ms.saturating_add(u64::from(*cast_interval_ms)),
-                        pole_ready_at: 0,
+                        catcher: None,
+                        next_sleep_ms: 0,
                         announced: None,
                     },
                 )
@@ -154,6 +160,28 @@ impl TimedFight {
             victory_ms: None,
             mechanic,
         })
+    }
+
+    pub(super) fn clear_catcher(
+        &mut self,
+        cells: &crate::content::NativeEntryMovementCells,
+    ) -> bool {
+        let Mechanic::Curse {
+            catcher: Some(key), ..
+        } = &mut self.mechanic
+        else {
+            return true;
+        };
+        let crate::content::native_cell_lookup::NativeMovementCollisionIndex::Bundle(index) =
+            cells.index()
+        else {
+            return false;
+        };
+        use crate::map::view::MapFacts;
+        let map = index.map();
+        map.facts
+            .movement_item(*key)
+            .is_none_or(|(at, _)| map.facts.remove_movement_item(at, *key, DREAM_CATCHER))
     }
 
     pub(super) fn is_current(&self, runtime: &ChannelRuntimeV1) -> bool {
@@ -233,6 +261,9 @@ impl ActivePhase {
                     }
                 }
             }
+            if !fight.clear_catcher(&self.cells) {
+                return Err(CarrierError::PlanConflict);
+            }
             if runtime.contains_live_creature(fight.boss) {
                 runtime.remove_encounter_actor(fight.boss)?;
             }
@@ -275,6 +306,7 @@ impl ActivePhase {
                 state,
                 cast_at,
                 announced,
+                next_sleep_ms,
                 ..
             },
             TimedMechanic::Curse {
@@ -291,6 +323,15 @@ impl ActivePhase {
                 if let (Some(&(_, session)), CurseStage::Eject) = (participant, stage) {
                     eject(runtime, &self.cells, holder, session, *curse_exit)?;
                 } else if let Some(&(_, session)) = participant {
+                    if now_ms >= *next_sleep_ms {
+                        if let Some(position) = runtime.read_actor_position(holder).ok()
+                            .and_then(|at| cue_tile(at.position()))
+                            && let crate::content::native_cell_lookup::NativeMovementCollisionIndex::Bundle(index) = self.cells.index()
+                        {
+                            index.map().facts.emit_movement_effect(position, SLEEP_EFFECT);
+                        }
+                        *next_sleep_ms = now_ms.saturating_add(1_000);
+                    }
                     if *announced != Some((holder, stage)) {
                         *announced = Some((holder, stage));
                         let message = match stage {
@@ -308,18 +349,92 @@ impl ActivePhase {
                 *announced = None;
                 *cast_at = now_ms.saturating_add(u64::from(*cast_interval_ms));
             }
-            if now_ms >= *cast_at
-                && let Some(&(actor, session)) = self
+            if now_ms >= *cast_at {
+                let candidates: Vec<_> = self
                     .participants
                     .iter()
-                    .find(|&&(actor, session)| eligible(runtime, actor, session))
-                && state.start(actor, now_ms)
-            {
-                *announced = Some((actor, CurseStage::First));
-                feedback.push((session, "The beast laid a terrible curse on you!"));
+                    .copied()
+                    .filter(|&(actor, session)| eligible(runtime, actor, session))
+                    .collect();
+                if let Some((actor, session)) =
+                    choose_participant(runtime, self.key, now_ms, &candidates)?
+                    && state.start(actor, now_ms)
+                {
+                    *next_sleep_ms = now_ms.saturating_add(1_000);
+                    *announced = Some((actor, CurseStage::First));
+                    feedback.push((session, "The beast laid a terrible curse on you!"));
+                }
             }
         }
         Ok(true)
+    }
+}
+
+fn cue_tile(at: MovementLocalPosition) -> Option<crate::map::overlay::TilePos> {
+    Some(crate::map::overlay::TilePos {
+        x: at.x.try_into().ok()?,
+        y: at.y.try_into().ok()?,
+        floor: i8::try_from(-at.floor).ok()?,
+    })
+}
+
+fn choose_participant(
+    runtime: &ChannelRuntimeV1,
+    key: u64,
+    now_ms: u64,
+    candidates: &[(ExactActorRef, GameSessionId)],
+) -> Result<Option<(ExactActorRef, GameSessionId)>, CarrierError> {
+    if candidates.is_empty() {
+        return Ok(None);
+    }
+    use oteryn_simulation_determinism::{
+        DecisionOccurrenceId, GameplayDecisionRoot, deterministic_decision_u64,
+    };
+    let mut occurrence = [0; 16];
+    occurrence[..8].copy_from_slice(&key.to_be_bytes());
+    occurrence[8..].copy_from_slice(&now_ms.to_be_bytes());
+    let draw = deterministic_decision_u64(
+        &GameplayDecisionRoot::from_bytes(runtime.content_pin().server_artifact_digest()),
+        DecisionOccurrenceId::from_bytes(occurrence),
+        "nightmare_beast.curse",
+        0,
+    )
+    .map_err(|_| CarrierError::PlanConflict)?;
+    let high = i64::try_from(candidates.len() - 1).map_err(|_| CarrierError::PlanConflict)?;
+    let selected = usize::try_from(crate::spell::uniform_draw(draw, 0, high))
+        .map_err(|_| CarrierError::PlanConflict)?;
+    Ok(candidates.get(selected).copied())
+}
+
+impl Registry {
+    pub(in crate::gameplay_transport) fn nightmare_curse_look(
+        &self,
+        runtime: &ChannelRuntimeV1,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        now_ms: u64,
+    ) -> Option<u32> {
+        self.active.lock().ok()?.iter().find_map(|phase| {
+            let Fight::Timed(fight) = &phase.fight else {
+                return None;
+            };
+            let Mechanic::Curse { state, .. } = &fight.mechanic else {
+                return None;
+            };
+            if !phase.participants.contains(&(actor, session))
+                || !fight.running(runtime, now_ms)
+                || !runtime.read_actor_position(actor).is_ok_and(|at| {
+                    super::super::quest_callbacks::room_contains(&phase.room, at.position())
+                })
+            {
+                return None;
+            }
+            match state.status(now_ms)? {
+                (holder, CurseStage::First) if holder == actor => Some(235),
+                (holder, CurseStage::Second) if holder == actor => Some(241),
+                _ => None,
+            }
+        })
     }
 }
 
@@ -446,12 +561,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         command: UseCommand,
         map: &crate::map::boot::BundleMap,
         placement_key: u64,
+        revision: u64,
     ) -> Option<UseOutcome> {
+        use crate::map::facts::{QuestCallbackProjection, QuestSceneMutation};
+        use crate::map::view::MapFacts;
         let (at, ordinal) = crate::map::view::placement_of(placement_key)?;
         let runtime = self.runtime.lock().await;
         let states = self.states.spell_states.try_lock().ok()?;
         let mut phases = states.encounter_phases.active.lock().ok()?;
-        let now_ms = self.owner_now().get() / 1_000;
+        let now = self.owner_now().get();
         let session = command.game_session_id;
         let from = runtime.read_actor_position(actor).ok()?.position();
         for phase in phases.iter_mut() {
@@ -459,13 +577,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             else {
                 continue;
             };
-            let running = fight.running(&runtime, now_ms);
+            let running = fight.running(&runtime, now / 1000);
             let (
-                Mechanic::Curse {
-                    state,
-                    pole_ready_at,
-                    ..
-                },
+                Mechanic::Curse { catcher, .. },
                 TimedMechanic::Curse {
                     pole,
                     pole_reuse_ms,
@@ -486,40 +600,182 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 continue;
             }
             let mut outcome = UseOutcome::rejected();
-            if now_ms < *pole_ready_at
-                || !phase.participants.contains(&(actor, session))
-                || runtime.player_control_facts(actor, session).is_err()
+            let tile = map.overlay.base().tile(at.x, at.y, at.floor)?;
+            let id = tile
+                .ids()
+                .iter()
+                .zip(tile.depths())
+                .filter(|(_, depth)| **depth == 0)
+                .nth(usize::from(ordinal))
+                .map(|(&id, _)| id)?;
+            let original = map.facts.base_entry(at, ordinal, id)?;
+            if !phase.participants.contains(&(actor, session))
+                || runtime.bound_attacker_lease(actor, session).is_err()
                 || states.is_dead(actor)
+                || !states.spell_idle(&runtime, actor, session)
                 || !running
                 || !reaches(from, local(pole.position))
-                || !map.facts.quest_callback_matches(
-                    placement_key,
-                    None,
-                    None,
-                    Some(pole.appearance),
-                )
+                || original.appearance_id != pole.appearance
+                || !map
+                    .facts
+                    .quest_callback_native_object(placement_key, id, pole.appearance)
+                || map.facts.object_revision(placement_key) != revision
                 || !super::super::quest_callbacks::room_contains(&phase.room, from)
             {
                 return Some(outcome);
             }
-            let Some((holder, _)) = state.status(now_ms) else {
+            let spawn = crate::map::overlay::TilePos {
+                y: at.y.checked_add(1)?,
+                ..at
+            };
+            if map
+                .overlay
+                .base()
+                .tile(spawn.x, spawn.y, spawn.floor)
+                .is_none()
+                || map.facts.house_tile(spawn)
+            {
+                return Some(outcome);
+            }
+            let empty = map
+                .facts
+                .quest_callback_replacement(placement_key, EMPTY_POLE)?;
+            let mut facts = map.facts.movement_item_facts(DREAM_CATCHER)?;
+            // An encounter item is used in place and has no transferable custody.
+            facts.pickupable = false;
+            let due = now.saturating_add(u64::from(*pole_reuse_ms) * 1000);
+            let projection = QuestCallbackProjection::Scene {
+                mutations: vec![QuestSceneMutation::Create {
+                    position: spawn,
+                    facts,
+                    passable: true,
+                    payment: None,
+                    destination: None,
+                    reuse_existing: true,
+                }],
+                remove_self: false,
+                source_reset: Some((due, original)),
+            };
+            let Some(prepared) =
+                map.facts
+                    .stage_timed_scene_creation(placement_key, revision, empty, &projection)
+            else {
                 return Some(outcome);
             };
-            let valid = phase.participants.iter().any(|&(other, owner)| {
-                other == holder
-                    && other != actor
-                    && !states.is_dead(other)
-                    && runtime.player_control_facts(other, owner).is_ok()
-                    && runtime.read_actor_position(other).is_ok_and(|target| {
-                        reaches(from, target.position())
-                            && super::super::quest_callbacks::room_contains(
-                                &phase.room,
-                                target.position(),
-                            )
-                    })
+            let entry = prepared.item_key();
+            prepared.publish(due);
+            *catcher = Some(entry);
+            map.facts.emit_movement_effect(spawn, 3);
+            self.states
+                .chat
+                .push_quest_feedback(session, "You can rip off a dream catcher!");
+            states.owner_wake.notify_one();
+            outcome.disposition = UseDisposition::Committed;
+            return Some(outcome);
+        }
+        None
+    }
+
+    pub(in crate::gameplay_transport) async fn use_dream_catcher(
+        &self,
+        actor: ExactActorRef,
+        command: UseCommand,
+        intent: &oteryn_protocol_oteryn::world_object::UseIntent,
+        source: Option<super::super::item_view::ItemKey>,
+        visible_target: bool,
+    ) -> Option<UseOutcome> {
+        use crate::map::view::MapFacts;
+        let super::super::item_view::ItemKey::MapAdded(item) = source? else {
+            return None;
+        };
+        let map = self.bundle_map()?;
+        let (at, entry_id) = map.facts.movement_item(item)?;
+        if !map.facts.movement_items(at).iter().any(|entry| {
+            entry.source == crate::map::view::EntrySource::Added(entry_id)
+                && entry.facts.appearance_id == DREAM_CATCHER
+        }) {
+            return None;
+        }
+        let mut outcome = UseOutcome::rejected();
+        let Some(target) = intent.use_with.filter(|_| visible_target) else {
+            return Some(outcome);
+        };
+        let runtime = self.runtime.lock().await;
+        let states = self.states.spell_states.try_lock().ok()?;
+        let mut phases = states.encounter_phases.active.lock().ok()?;
+        let Some(player) = runtime
+            .visible_entities()
+            .players
+            .into_iter()
+            .find(|player| {
+                player.actor.placement_identity() == target.identity
+                    && player.generation == target.generation
+            })
+        else {
+            return Some(outcome);
+        };
+        let now = self.owner_now().get() / 1000;
+        let session = command.game_session_id;
+        let from = runtime.read_actor_position(actor).ok()?.position();
+        let to = runtime.read_actor_position(player.actor).ok()?.position();
+        let item_at = local(Position {
+            x: at.x,
+            y: at.y,
+            floor: at.floor,
+        });
+        if player.actor == actor
+            || !reaches(from, item_at)
+            || !reaches(from, to)
+            || runtime.bound_attacker_lease(actor, session).is_err()
+            || states.is_dead(actor)
+            || states.is_dead(player.actor)
+            || !states.spell_idle(&runtime, actor, session)
+        {
+            return Some(outcome);
+        }
+        for phase in phases.iter_mut() {
+            let Fight::Timed(fight) = &mut phase.fight else {
+                continue;
+            };
+            let target_session = phase.participants.iter().find_map(|&(who, control)| {
+                (who == player.actor
+                    && runtime
+                        .present_player_lease(who)
+                        .is_ok_and(|(current, _)| current == control))
+                .then_some(control)
             });
-            if valid && state.transfer(holder, actor, now_ms) {
-                *pole_ready_at = now_ms.saturating_add(u64::from(*pole_reuse_ms));
+            let Some(target_session) = target_session else {
+                continue;
+            };
+            if !fight.running(&runtime, now)
+                || !phase.participants.contains(&(actor, session))
+                || !super::super::quest_callbacks::room_contains(&phase.room, from)
+                || !super::super::quest_callbacks::room_contains(&phase.room, to)
+            {
+                continue;
+            }
+            let Mechanic::Curse {
+                state,
+                catcher,
+                next_sleep_ms,
+                ..
+            } = &mut fight.mechanic
+            else {
+                continue;
+            };
+            if *catcher != Some(item) {
+                continue;
+            }
+            let mut transferred = state.clone();
+            if transferred.transfer(player.actor, actor, now)
+                && map.facts.remove_movement_item(at, item, DREAM_CATCHER)
+            {
+                *state = transferred;
+                *catcher = None;
+                *next_sleep_ms = now.saturating_add(1_000);
+                self.states
+                    .chat
+                    .push_quest_feedback(target_session, "You have a feeling of dread.");
                 self.states
                     .chat
                     .push_quest_feedback(session, "You take the dreamcurse on yourself!");
@@ -527,6 +783,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
             return Some(outcome);
         }
-        None
+        Some(outcome)
     }
 }

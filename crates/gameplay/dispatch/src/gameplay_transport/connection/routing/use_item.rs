@@ -154,12 +154,14 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
     // A map handle reaches only its explicit world owner. It never widens the
     // carried-item or container admissions below; stale handles keep their refusal.
     // A ladder timeout can arrive after a movement-triggered quest write was sent.
-    if let Ok(intent @ UseIntent {
-        target: UseTarget::Item(handle),
-        use_with: None,
-        use_with_map_item: None,
-        use_with_position: None,
-    }) = &decoded
+    if let Ok(
+        intent @ UseIntent {
+            target: UseTarget::Item(handle),
+            use_with: None,
+            use_with_map_item: None,
+            use_with_position: None,
+        },
+    ) = &decoded
         && admitted
             .continuity
             .selected_capabilities
@@ -168,8 +170,13 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
             let key = view.resolve(*handle)?;
             match key {
                 ItemKey::Entity(_) | ItemKey::MapBase { .. } | ItemKey::MapAdded(_) => Some(key),
-                ItemKey::Instance(_) if !view.is_backpack_entry(&key)
-                    && !view.is_main_backpack(&key) && view.equipped_slot(&key).is_none() => Some(key),
+                ItemKey::Instance(_)
+                    if !view.is_backpack_entry(&key)
+                        && !view.is_main_backpack(&key)
+                        && view.equipped_slot(&key).is_none() =>
+                {
+                    Some(key)
+                }
                 _ => None,
             }
         })

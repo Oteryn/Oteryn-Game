@@ -2713,7 +2713,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     map: scene,
                     expected,
                     revision: expected_revision,
-                    after,
                     fresh_effects,
                     success_message,
                 });

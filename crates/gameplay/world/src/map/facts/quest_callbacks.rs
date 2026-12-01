@@ -970,6 +970,7 @@ pub struct PreparedTimedScene<'a> {
     after: (u64, EntryFacts),
     position: TilePos,
     creation: Option<(EntryId, EntryFacts, bool)>,
+    item: EntryId,
     reset: MovementDecay,
     payment: Option<CommandRef>,
     appearance: u16,
@@ -977,6 +978,10 @@ pub struct PreparedTimedScene<'a> {
 }
 
 impl PreparedTimedScene<'_> {
+    pub fn item_key(&self) -> u64 {
+        self.item.get()
+    }
+
     fn release(&self, states: &mut CallbackStates) {
         states.reserved.remove(&self.key);
         states.reserved_positions.remove(&self.position);
@@ -2274,6 +2279,7 @@ impl BundleFacts {
         states
             .merchant_barricades
             .retain(|_, (_, id)| id.get() != key);
+        states.scene_items.retain(|_, (id, _)| id.get() != key);
         states.changed.remove(&key);
         states.captures.remove(&key);
         states.movement_decays.retain(|(_, entry), _| *entry != key);
@@ -2962,10 +2968,11 @@ impl BundleFacts {
             return None;
         }
         let identity = (*position, key, facts.appearance_id);
+        let item = staged.scene_items.get(&identity)?.0;
         let creation = if current.scene_items.contains_key(&identity) {
             None
         } else {
-            Some((staged.scene_items.get(&identity)?.0, *facts, *passable))
+            Some((item, *facts, *passable))
         };
         let after = *staged.changed.get(&key)?;
         let reset = staged.movement_decays.get(&(*due, key))?.clone();
@@ -2986,6 +2993,7 @@ impl BundleFacts {
             after,
             position: *position,
             creation,
+            item,
             reset,
             payment: *payment,
             appearance: facts.appearance_id,

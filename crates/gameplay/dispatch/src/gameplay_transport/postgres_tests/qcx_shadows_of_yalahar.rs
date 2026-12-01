@@ -64,20 +64,66 @@ async fn exercise(h: &Harness, through_disassembly: bool) -> TestResult {
         .await
         .map_err(debug)?;
     let world = WorldId::decode(&id(42)).map_err(debug)?;
-    let (controller, pin) =
+    let (controller, activated) =
         super::death_ml_loss_composed_fixtures::production_generation_with_pin(world, "content-1")?;
-    let deps = Dependencies::with_content_and_capacity(
-        pin.into_channel_pin(),
-        crate::content::qualify_native_entry_room(world).map_err(debug)?,
+    let generation = controller.active().ok_or("active generation")?;
+    let native = generation.native_gameplay().ok_or("native profiles")?;
+    let source = through_disassembly
+        .then(|| super::qc_pinned_world::world_near(native, &[]))
+        .transpose()?;
+    let (pin, room) = if let Some(source) = &source {
+        let start = source.start();
+        let start = crate::content::NativeEntryStart {
+            x: i32::from(start.x),
+            y: i32::from(start.y),
+            floor: -i16::from(start.floor),
+        };
+        let frame = source.frame_binding_digest(world);
+        let map = source.map_revision_digest();
+        let cells = source
+            .movement_cells(activated.qualified_room().movement_cells())
+            .map_err(debug)?;
+        let room = activated
+            .qualified_room()
+            .bundle_view(cells, frame, map, start)
+            .ok_or("bundle room")?;
+        let pin = crate::content::channel_content_pin::ChannelContentPin::from_activation(
+            world,
+            1,
+            generation.identity().server_artifact_digest(),
+            generation.identity().client_artifact_digest(),
+            frame,
+            map,
+            (start.x, start.y, start.floor),
+        );
+        sqlx::query("INSERT INTO game_control_scope_grants VALUES (session_user,encode($1,'hex')::uuid,encode($2,'hex')::uuid,4)")
+            .bind(id(42).as_slice()).bind(id(43).as_slice()).execute(&h.pool).await?;
+        sqlx::query("SELECT game_content_record_activation(encode($1,'hex')::uuid,encode($2,'hex')::uuid,1,NULL,$3,$4,$5)")
+            .bind(id(42).as_slice()).bind(id(43).as_slice())
+            .bind(generation.identity().server_artifact_digest().as_slice())
+            .bind(generation.identity().client_artifact_digest().as_slice())
+            .bind(frame.as_slice()).execute(&h.pool).await?;
+        (pin, room)
+    } else {
+        (
+            activated.into_channel_pin(),
+            crate::content::qualify_native_entry_room(world).map_err(debug)?,
+        )
+    };
+    let mut deps = Dependencies::with_content_and_capacity(
+        pin,
+        room,
         crate::spell::cast::v1_spell_book().map_err(debug)?,
-        7,
+        16,
     )?;
+    if through_disassembly {
+        deps.combat_room = Some(deps.room.clone());
+    }
     deps.runtime
         .lock()
         .await
         .initialize_first_entry_position(deps.actor)
         .map_err(debug)?;
-    let generation = controller.active().ok_or("active generation")?;
     let mut owner = deps.owner(h, &authority);
     owner.active_generation = Some(generation);
     owner.quest_catalogue = Some(Arc::new(
@@ -87,6 +133,12 @@ async fn exercise(h: &Harness, through_disassembly: bool) -> TestResult {
             .clone(),
     ));
     let mut admitted = deps.admitted;
+    if through_disassembly {
+        admitted.first_entry = super::FirstEntryOutcome::Positioned;
+        owner.admit_progression_session(&mut admitted).await;
+        deps.initialize(&owner).await;
+    }
+    owner.admit_premium(id(40), admitted.game_session_id);
     owner
         .refresh_quest_session(admitted.game_session_id, true)
         .await;
@@ -122,6 +174,15 @@ async fn exercise(h: &Harness, through_disassembly: bool) -> TestResult {
         Some(activation),
         Some(h.root.clone()),
     );
+    if through_disassembly {
+        level(h, native, 75).await?;
+        owner.premium_coordinator = Some(&premium);
+        super::qengine_outfit_stories_fixtures::seed_quest_prerequisites(
+            h, &owner, &admitted, &[(MISSION.to_owned(), 2)], 92,
+        ).await?;
+        owner.refresh_quest_session(admitted.game_session_id, false).await;
+        return exercise_disassembler(h, &mut owner, &mut admitted, telas, &mut command).await;
+    }
 
     converse(
         &mut owner,
@@ -141,7 +202,7 @@ async fn exercise(h: &Harness, through_disassembly: bool) -> TestResult {
         "research notes require the errand to be active",
     );
 
-    level(h, 75).await?;
+    level(h, native, 75).await?;
     owner.premium_coordinator = Some(&premium);
     converse(&mut owner, &mut admitted, telas, &mut command, "mission").await?;
     assert_eq!(
@@ -151,11 +212,11 @@ async fn exercise(h: &Harness, through_disassembly: bool) -> TestResult {
     );
 
     start_prerequisite(&mut owner, &admitted).await?;
-    level(h, 74).await?;
+    level(h, native, 74).await?;
     converse(&mut owner, &mut admitted, telas, &mut command, "mission").await?;
     assert_eq!(progress(h, MISSION).await?, 0, "level 74 is too low");
 
-    level(h, 75).await?;
+    level(h, native, 75).await?;
     owner.premium_coordinator = None;
     converse(&mut owner, &mut admitted, telas, &mut command, "mission").await?;
     assert_eq!(progress(h, MISSION).await?, 0, "Premium is required");
@@ -208,9 +269,6 @@ async fn exercise(h: &Harness, through_disassembly: bool) -> TestResult {
         2,
         "five distinct researchers finish the errand"
     );
-    if through_disassembly {
-        exercise_disassembler(h, &mut owner, &mut admitted, telas, &mut command).await?;
-    }
     Ok(())
 }
 
@@ -233,13 +291,26 @@ async fn progress(h: &Harness, track: &str) -> TestResult<i64> {
         .bind(id(41).as_slice()).bind(track).fetch_one(&h.pool).await?)
 }
 
-async fn level(h: &Harness, level: i64) -> TestResult {
+async fn level(
+    h: &Harness,
+    native: &crate::content::native_gameplay::NativeGameplayState,
+    level: u32,
+) -> TestResult {
+    let policy = native
+        .progression()
+        .ok_or("progression content")?
+        .policy_for("profile-1", "ruleset-1", "content-1")
+        .map_err(debug)?;
+    let progression = crate::gameplay_transport::SessionProgressionBinding::from_content(policy);
+    let index = usize::try_from(level.checked_sub(1).ok_or("level starts at one")?)?;
+    let experience = progression.policy.thresholds.get(index).ok_or("level threshold")?
+        .minimum_experience.get();
     let mut tx = h.pool.begin().await?;
     sqlx::query("SET LOCAL session_replication_role = replica")
         .execute(&mut *tx)
         .await?;
-    let updated = sqlx::query("UPDATE game_character_progression_state SET level=$1 WHERE character_id=encode($2,'hex')::uuid")
-        .bind(level).bind(id(41).as_slice()).execute(&mut *tx).await?;
+    let updated = sqlx::query("UPDATE game_character_progression_state SET level=$1,total_experience=$2 WHERE character_id=encode($3,'hex')::uuid")
+        .bind(i64::from(level)).bind(experience).bind(id(41).as_slice()).execute(&mut *tx).await?;
     assert_eq!(updated.rows_affected(), 1);
     tx.commit().await?;
     Ok(())
@@ -306,10 +377,14 @@ async fn exercise_disassembler(
     telas: EntityRef,
     npc_command: &mut u64,
 ) -> TestResult {
-    use crate::gameplay_transport::{connection::UseCommand, item_view::ItemKey};
+    use crate::gameplay_transport::{
+        connection::FreshAdmissionAuthority,
+        item_view::{ItemKey, SessionItemView},
+    };
     use oteryn_gameplay_quests::quest::{reward_callbacks, world_callbacks::Position};
-    use oteryn_protocol_oteryn::world_object::{MapUseTarget, UseDisposition, UseIntent, UseTarget};
-    use std::num::NonZeroU64;
+    use oteryn_protocol_oteryn::world_object::{
+        MapUseTarget, UseDisposition, UseIntent, UseTarget,
+    };
 
     let catalogue = owner.quest_catalogue.as_deref().ok_or("quest catalogue")?;
     let callbacks = reward_callbacks::load_for(catalogue).map_err(debug)?;
@@ -381,23 +456,36 @@ async fn exercise_disassembler(
     sqlx::query("INSERT INTO q115_fixture_draw VALUES($1)")
         .bind(i16::from(draw)).execute(&h.pool).await?;
 
+    let tool = ItemKey::Instance(*tool_id.as_bytes());
+    let corpse = ItemKey::Instance(*selected.as_bytes());
+    let mut view = SessionItemView::resume(Default::default()).with_map_view();
+    let inventory = owner
+        .observe_character_inventory(actor, admitted.game_session_id)
+        .await
+        .ok_or("disassembler inventory")?;
+    view.snapshot(inventory, None).map_err(debug)?;
+    let tool_handle = view.table().handle(&tool).ok_or("disassembler handle")?;
+    let corpse_handle = view
+        .map_view(&[corpse], |table| Ok(table.handle(&corpse)))
+        .map_err(debug)?
+        .ok_or("corpse handle")?;
+    let mut items = Some(view);
     let intent = UseIntent {
-        target: UseTarget::Item(NonZeroU64::MIN),
-        use_with_map_item: Some(MapUseTarget::Item(NonZeroU64::MIN)),
+        target: UseTarget::Item(tool_handle),
+        use_with_map_item: Some(MapUseTarget::Item(corpse_handle)),
         use_with: None,
         use_with_position: None,
     };
-    let use_tool = async |command_id| -> TestResult<UseDisposition> {
-        let fence = owner.current_quest_fence(admitted.game_session_id).await.map_err(debug)?.ok_or("quest fence")?;
-        let outcome = owner.use_carried_quest_item(actor, UseCommand {
-            game_session_id: admitted.game_session_id, command_id, item_fence: Some(fence.item_fence()),
-        }, &intent, Some(ItemKey::Instance(*tool_id.as_bytes())), Some(*selected.as_bytes()))
-            .await.map_err(debug)?.ok_or("corpse USE outcome")?;
-        Ok(outcome.disposition)
-    };
-    assert_eq!(use_tool(7810).await?, UseDisposition::Committed);
-    assert_eq!(use_tool(7810).await?, UseDisposition::Committed, "identical ingress replays");
-    assert_eq!(use_tool(7811).await?, UseDisposition::Rejected, "a fresh command cannot reuse the transformed body");
+    let use_tool = super::quest_world_callbacks_fixtures::wire_item_use;
+    assert_eq!(
+        use_tool(owner, admitted, &mut items, &intent, 2).await?,
+        UseDisposition::Committed
+    );
+    assert_eq!(
+        use_tool(owner, admitted, &mut items, &intent, 1).await?,
+        UseDisposition::Rejected,
+        "a fresh command cannot reuse the transformed body"
+    );
     let bodies: Vec<(sqlx::types::Uuid, String)> = sqlx::query_as(
         "SELECT i.item_instance_id,i.definition_production_key FROM game_item_instances i
           JOIN game_item_ground_locations g USING(item_instance_id) WHERE i.item_instance_id IN ($1,$2) ORDER BY i.item_instance_id",

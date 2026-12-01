@@ -109,6 +109,10 @@ pub(super) async fn exercise(
             placement: placement.clone(),
             expected_revision: world.facts().object_revision(key),
         };
+        let actor_session = (
+            admitted.runtime_actor.ok_or("scene actor")?,
+            admitted.game_session_id,
+        );
         let use_lever = fixture::wire(
             owner,
             admitted,
@@ -116,7 +120,8 @@ pub(super) async fn exercise(
             2,
             encode_use_intent(&target).map_err(debug)?,
         );
-        let result = if command == 2 && matches!(variant, "unknown_commit" | "superseded") {
+        let result = if command == 2 && matches!(variant, "unknown_commit" | "superseded" | "moved")
+        {
             let started = std::sync::Arc::new(tokio::sync::Notify::new());
             let allow = std::sync::Arc::new(tokio::sync::Notify::new());
             let check_ownership = async {
@@ -133,6 +138,8 @@ pub(super) async fn exercise(
                 .is_ok_and(|permit| permit.is_ok());
                 let advanced = if variant == "superseded" {
                     admit_successor_during_receipt_read(owner, h).await
+                } else if variant == "moved" {
+                    advance_invoker(owner, actor_session).await
                 } else {
                     Ok(())
                 };
@@ -157,6 +164,24 @@ pub(super) async fn exercise(
                 };
                 assert_eq!(error.to_string(), "no command result");
                 Vec::new()
+            } else if variant == "moved" {
+                assert!(
+                    owner
+                        .reconcile_quest_callback_receipts(actor_session.1)
+                        .await
+                );
+                assert_eq!(
+                    world.facts().object_revision(key),
+                    target.expected_revision + 1
+                );
+                for wall in walls() {
+                    assert!(
+                        !world
+                            .facts()
+                            .base_hidden(placement_key(native(wall), 1).ok_or("wall")?)
+                    );
+                }
+                return Ok(());
             } else {
                 result?
             }
@@ -320,6 +345,34 @@ pub(super) async fn exercise(
             );
         }
     }
+    Ok(())
+}
+
+async fn advance_invoker(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    (actor, session): (
+        crate::foundation::ExactActorRef,
+        crate::foundation::GameSessionId,
+    ),
+) -> TestResult {
+    let map = owner.bundle_map().ok_or("scene map")?;
+    let doors = crate::map::floor::BundleDoors(&map.facts);
+    let mut runtime = owner.runtime.lock().await;
+    let expected = runtime.read_actor_position(actor).map_err(debug)?;
+    let mut to = expected.position();
+    to.x += 1;
+    let proof = crate::map::floor::prepare_quest_callback_teleport(
+        &runtime,
+        owner.movement_cells(),
+        actor,
+        session,
+        expected,
+        to,
+        false,
+        &doors,
+    )
+    .map_err(debug)?;
+    runtime.commit_source_step(proof).map_err(debug)?;
     Ok(())
 }
 

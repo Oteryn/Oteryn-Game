@@ -274,23 +274,16 @@ fn scenario_case(
         demon_helmet::start(name)?
     } else if calassa {
         Position { y: trigger.y - 1, ..trigger }
-    } else if cartography {
-        trigger
-    } else if cursed_crystal_vortex {
+    } else if cartography || cursed_crystal_vortex {
         trigger
     } else if erayo || tinder_ice {
         Position { x: trigger.x + 1, ..trigger }
-    } else if inquisition_ward {
+    } else if inquisition_ward || yakchal || orcsoberfest {
         Position {
             y: trigger.y - 1,
             ..trigger
         }
-    } else if yakchal {
-        Position { y: trigger.y - 1, ..trigger }
-    } else if orcsoberfest {
-        Position { y: trigger.y - 1, ..trigger }
     } else if vampire_coffin {
-
         super::super::inquisition_coffin_recovery_fixtures::staging(name)?
     } else if sarina_vine {
         let reverse = if name.ends_with("-climb") {
@@ -1378,15 +1371,19 @@ fn scenario_case(
                 &[trigger, offering.position, callback.teleport.ok_or("fourth-seal landing")?],
             )?
         } else if kroazur {
-            use crate::map::overlay::TilePos;
             let room = callback.effects.encounter.as_ref().ok_or("Kroazur encounter")?;
             let exit = room.visit_timeout.ok_or("Kroazur timeout")?.exit;
-            super::super::source_world_crop::compiled_region(
-                TilePos { x: room.room_min.x, y: room.room_min.y, floor: room.room_min.floor },
-                TilePos { x: exit.x, y: room.room_max.y, floor: exit.floor },
-                TilePos { x: start.x, y: start.y, floor: start.floor },
-                generation.native_gameplay().ok_or("Kroazur native policies")?,
-            )?
+            let cells: Vec<_> = [trigger, exit]
+                .into_iter()
+                .chain(
+                    room.players
+                        .iter()
+                        .flat_map(|player| [player.from, player.to]),
+                )
+                .chain(room.monsters.iter().map(|monster| monster.position))
+                .collect();
+            let source = callback.selector.native.as_ref().ok_or("Kroazur entrance")?;
+            world_cells(&callback, trigger, source.appearance, source.ordinal, &[], &[], None, &cells)?
         } else if oteryn_gameplay_quests::quest::world_callbacks::light_period::owns(&callback) {
             use crate::map::overlay::TilePos;
             let start = TilePos { x: start.x, y: start.y, floor: start.floor };
@@ -2861,7 +2858,13 @@ fn scenario_case(
             ))
             .await?;
         } else if dreamer_riddle {
-            Box::pin(m07_dreamer_riddle_fixtures::exercise(&mut owner, &mut admitted, &callback, variant == "solved")).await?;
+            Box::pin(m07_dreamer_riddle_fixtures::exercise(
+                &mut owner,
+                &mut admitted,
+                &callback,
+                variant == "solved",
+            ))
+            .await?;
         } else if m07_dreamer {
             Box::pin(super::super::m07_dreamer_levers_fixtures::exercise(
                 &mut owner,

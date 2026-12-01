@@ -554,7 +554,11 @@ async fn power_switches(
             placement_key: placement_key(origin, 1).ok_or("barrel placement")?,
             reset_epoch: owner.reset_epoch,
         },
-        SourceItemOrigin::Door(origin),
+        SourceItemOrigin::Door {
+            tile: origin,
+            key: placement_key(origin, 1).ok_or("barrel placement")?,
+            revision: map.facts.doors().revision(placement_key(origin, 1).ok_or("barrel placement")?),
+        },
         adjacent,
     )
     .await;

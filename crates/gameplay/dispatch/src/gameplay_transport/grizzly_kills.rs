@@ -187,6 +187,10 @@ pub(super) fn participants(source: &PartySnapshot, principal: [u8; 16]) -> Optio
     })
 }
 
+#[allow(
+    clippy::too_many_arguments,
+    reason = "one exact lethal occurrence binds party and credit facts"
+)]
 fn freeze_at(
     source: Option<PartySnapshot>,
     principal: [u8; 16],

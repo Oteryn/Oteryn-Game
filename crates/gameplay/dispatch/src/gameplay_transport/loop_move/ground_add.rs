@@ -77,6 +77,7 @@ pub(super) async fn commit(
     };
     let recipient_selected = occupant.is_some();
     let mut recipient = None;
+    let mut selected_occupant = None;
     let mut slot = None;
     if let Some((occupant, lease)) = occupant {
         let durable = admission
@@ -116,6 +117,7 @@ pub(super) async fn commit(
                             .0
                             == command
                     }) {
+                        selected_occupant = Some(occupant);
                         recipient = Some(GroundAddRecipient {
                             fence: durable,
                             catalogue,
@@ -131,6 +133,18 @@ pub(super) async fn commit(
 
     let mut placement = map.overlay.base().digest().to_vec();
     placement.extend_from_slice(&key.to_be_bytes());
+    let check: &crate::durability::item_loop_move::GroundMoveCommitCheck<'_> = &|| {
+        Box::pin(async {
+            let Some(occupant) = selected_occupant else {
+                return false;
+            };
+            let runtime = admission.runtime.lock().await;
+            let states = admission.states.spell_states.lock().await;
+            runtime.current_top_actor_on_cell(local(rule.recipient)) == Ok(Some(occupant.actor))
+                && runtime.read_actor_position(occupant.actor) == Ok(occupant.at)
+                && prepare(admission, map, &runtime, &states, &occupant, rule.destination).is_ok()
+        })
+    };
     let result = admission
         .root
         .commit_item_loop_ground_add(
@@ -148,6 +162,7 @@ pub(super) async fn commit(
                 recipient_unavailable: recipient_selected && recipient.is_none(),
                 recipient,
             },
+            check,
         )
         .await;
     if let Some(slot) = &mut slot

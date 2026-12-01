@@ -39,7 +39,8 @@ impl DurabilityRoot {
             row.map(|(family, production_key, revision_ref, spatial)| {
                 let cell = super::super::spell_items_abi::decode_ground_cell(&spatial)
                     .map_err(|_| DurabilityError::InvalidStoredState)?;
-                let floor = i16::try_from(cell.z).ok().and_then(i16::checked_neg)
+                // Corpses may carry either signed bundle floors or native depth.
+                let floor = i16::try_from(cell.z).ok().and_then(i16::checked_abs)
                     .ok_or(DurabilityError::InvalidStoredState)?;
                 Ok((TypedDefinitionRef { family, production_key, revision_ref },
                     MovementLocalPosition { x: cell.x, y: cell.y, floor }))
@@ -129,7 +130,7 @@ impl DurabilityRoot {
             let actor = source.actor_position;
             if actor.x.abs_diff(cell.x) > 1
                 || actor.y.abs_diff(cell.y) > 1
-                || Some(i32::from(actor.floor)) != cell.z.checked_neg()
+                || Some(i32::from(actor.floor)) != cell.z.checked_abs()
             {
                 return Ok(Err(RewardClaimMintError::AuthorityRejected));
             }

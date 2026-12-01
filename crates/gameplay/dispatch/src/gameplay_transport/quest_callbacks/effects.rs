@@ -180,16 +180,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 && self.zelos_eligible(session)
             {
                 // A save parked inside the former guardian room can still reach the new lever.
-                let Some(staging) = self
+                let staging = self
                     .callback_content()
                     .iter()
                     .find(|callback| {
                         callback.key == "oteryn:quest-callback/questpc7-grave-knight-passage-4"
                     })
-                    .and_then(|callback| callback.teleport)
-                else {
-                    return None;
-                };
+                    .and_then(|callback| callback.teleport)?;
                 Some((local(staging), None))
             } else {
                 let portal = dynamic_to.filter(|portal| {

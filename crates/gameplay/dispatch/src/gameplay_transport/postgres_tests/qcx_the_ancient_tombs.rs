@@ -141,6 +141,11 @@ fn coal_basin_burns_with_no_recipient_and_leaves_other_items() -> TestResult {
     run("coal_basin_empty", false)
 }
 
+#[test]
+fn coal_basin_does_not_consume_coal_when_recipient_is_trade_fenced() -> TestResult {
+    run("coal_basin_trade_fenced", false)
+}
+
 const BASIN_MOVER: Position = Position {
     x: 33072,
     y: 32589,
@@ -215,6 +220,7 @@ async fn exercise_basin(
     admitted: &AdmittedSession,
     h: &Harness,
     other_player: bool,
+    trade_fenced: bool,
     disconnect: bool,
 ) -> TestResult {
     use crate::gameplay_transport::{
@@ -224,6 +230,11 @@ async fn exercise_basin(
     };
     use oteryn_protocol_oteryn::item_view::WorldTilePosition;
     let rule = basin_rule()?;
+    let ground = LoopTarget::Ground(WorldTilePosition {
+        x: i32::from(rule.anchor.x),
+        y: i32::from(rule.anchor.y),
+        floor: i16::from(rule.anchor.floor),
+    });
     let peer = if other_player {
         let session = crate::foundation::GameSessionId::decode(&id(110)).map_err(debug)?;
         let observer = {
@@ -258,22 +269,66 @@ async fn exercise_basin(
     } else {
         None
     };
+    if trade_fenced {
+        let result = owner.move_loop_item(deps.actor, UseCommand {
+            command_id: 3,
+            game_session_id: admitted.game_session_id,
+            item_fence: admitted.item_fence,
+        }, LoopMove {
+            item: ItemKey::Instance(id(72)),
+            count: None,
+            slot: None,
+            target: ground,
+        }).await;
+        assert_eq!(result, LoopMoveResult::Committed, "the basin accepts an ordinary drop");
+        let session = crate::foundation::GameSessionId::decode(&id(110)).map_err(debug)?;
+        let fence = owner
+            .current_quest_fence(session)
+            .await
+            .map_err(debug)?
+            .ok_or("recipient fence")?
+            .item_fence();
+        let binding = owner.runtime.lock().await.binding();
+        let trades = &owner.states.player_trades;
+        trades
+            .seed_offered_for_test(
+                binding,
+                session,
+                crate::foundation::GameSessionId::decode(&id(111)).map_err(debug)?,
+                id(73),
+            )
+            .ok_or("offered trade")?;
+        trades.retain_test_request(binding, fence)?;
+        assert!(
+            !trades.physical(session, None),
+            "recipient has a frozen trade"
+        );
+    }
     for (command_id, item, count) in [(1, 71, Some(1)), (2, 72, None)] {
         let request = LoopMove {
             item: ItemKey::Instance(id(item)),
-            count,
+            count: if trade_fenced { None } else { count },
             slot: None,
-            target: LoopTarget::Ground(WorldTilePosition {
-                x: i32::from(rule.anchor.x),
-                y: i32::from(rule.anchor.y),
-                floor: i16::from(rule.anchor.floor),
-            }),
+            target: ground,
         };
         let command = UseCommand {
             command_id,
             game_session_id: admitted.game_session_id,
             item_fence: admitted.item_fence,
         };
+        if trade_fenced {
+            assert_ne!(
+                owner.move_loop_item(deps.actor, command, request).await,
+                LoopMoveResult::Committed,
+                "the basin cannot consume coal until the exact recipient can arrive"
+            );
+            let receipts: i64 =
+                sqlx::query_scalar("SELECT count(*) FROM game_quest_ground_add_receipts")
+                    .fetch_one(&h.pool)
+                    .await?;
+            assert_eq!(receipts, 0);
+            return Ok(());
+        }
         if command_id == 1 && other_player {
             owner
                 .states
@@ -412,8 +467,9 @@ fn run(name: &'static str, rewards: bool) -> TestResult {
     let started = std::time::Instant::now();
     let result = super::kill_reward_e2e_fixtures::scenario_thread::run_async(async move |admin| {
         let basin = name.starts_with("coal_basin");
+        let trade_fenced = name == "coal_basin_trade_fenced";
         let disconnect = name == "coal_basin_disconnect";
-        let other_player = name == "coal_basin_other_player" || disconnect;
+        let other_player = name == "coal_basin_other_player" || disconnect || trade_fenced;
         let h =
             Harness::create_with_admission_seed(admin, "qcx_ancient_tombs", false, false).await?;
         prepare_current_session(&h).await?;
@@ -554,7 +610,7 @@ fn run(name: &'static str, rewards: bool) -> TestResult {
             let rule = basin_rule()?;
             super::item_look_fixtures::seed_main_backpack(
                 &h,
-                &[(&rule.item, 2), ("oteryn:item.tibia.i3030", 1)],
+                &[(&rule.item, if trade_fenced { 1 } else { 2 }), ("oteryn:item.tibia.i3030", 1)],
             )
             .await?;
         } else {
@@ -579,7 +635,7 @@ fn run(name: &'static str, rewards: bool) -> TestResult {
         owner.admit_progression_session(&mut admitted).await;
         deps.initialize(&owner).await;
         if basin {
-            return exercise_basin(&owner, &deps, &admitted, &h, other_player, disconnect).await;
+            return exercise_basin(&owner, &deps, &admitted, &h, other_player, trade_fenced, disconnect).await;
         }
         if !rewards {
             seed_morguthis_progress(&mut owner, &admitted, &treasure).await?;
