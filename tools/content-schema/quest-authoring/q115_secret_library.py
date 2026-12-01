@@ -73,6 +73,14 @@ def dedoras_reports():
         ("asuri", "asuras", 6, "Search for the hidden portal in the palace of the Asuri."),
         ("isle", "small_islands", 3, "Ask Captain Charles in Port Hope about the island where he ran aground."),
     ]
+    report_replies = {
+        "museum": ["This is ...", "An astonishing find to say the least! I'm certain it will help the efforts of accessing the library a lot!"],
+        "desert": ["That's simply a scientific sensation. It will provide me with lots of much needed knowledge!"],
+        "fishmen": ["You brought incredible news. This book proves an invaluable clue!"],
+        "order": ["You brought incredible news. This book proves an invaluable clue!"],
+        "asuri": ["This is incredible! Thank you so much for digging out that hint!"],
+        "isle": ["Thank you so much for your efforts to provide this valuable piece of the puzzle!"],
+    }
     rows = []
     for keyword, mission, before, instruction in leads:
         base = dict(quest=QUEST, npc="oteryn:npc.dedoras", keywords=[keyword],
@@ -89,7 +97,7 @@ def dedoras_reports():
                              storage=[dict(track=track, minimum=-1, maximum=0, set=1),
                                       dict(track=TRACK + "questlog", minimum=-1, maximum=1, set=1)]))
         rows.append(dict(base, key=f"oteryn:quest-reward/secret-library/{keyword}-report",
-                         reply=["Thank you. This gives us another lead to the Library."],
+                         reply=report_replies[keyword],
                          storage=[dict(track=track, minimum=before, maximum=before, set=before + 1)],
                          state_ops=[dict(track=TRACK + "library_permission",
                                          **{"from": dict(kind="between", minimum=-1, maximum=5)},
