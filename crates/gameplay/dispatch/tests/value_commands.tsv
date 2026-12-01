@@ -126,6 +126,7 @@ imbuement	85	pending
 imbuement_affordability	6327	pending
 imbuement_affordability	6328	pending
 imbuement_details	731	pending
+inbox_container	6467	pending
 inspection	153	pending
 item_forge	181	pending
 item_forge	668	pending
@@ -133,6 +134,7 @@ item_inscription	6246	pending
 item_inscription	6356	pending
 item_look	30	pending
 item_move	9	stack_quantity::item_move_9::antidup_move
+item_rotate	6466	pending
 logout	23	pending
 loop_training	66	pending
 loop_training	67	pending
