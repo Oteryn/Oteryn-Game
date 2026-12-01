@@ -220,13 +220,27 @@ fn token_value(value: &Value, allow_path: bool) -> bool {
     })
 }
 
+/// The production part of a source file: everything before its first test-only item, either
+/// `#[cfg(test)]` or the Dispatch unit-test gate that keeps a module out of secondary PostgreSQL
+/// shards.
+fn production_prefix(source: &str) -> &str {
+    [
+        "#[cfg(test)]",
+        "#[cfg(all(test, not(oteryn_pg_shard_secondary)))]",
+    ]
+    .iter()
+    .filter_map(|marker| source.find(marker))
+    .min()
+    .map_or(source, |end| &source[..end])
+}
+
 fn scan_emissions(root: &Path) -> Result<Vec<Emission>, String> {
     let mut result = Vec::new();
     for path in rust_sources(root)? {
         let relative = relative(root, &path);
         let source = fs::read_to_string(&path)
             .map_err(|error| format!("cannot read {}: {error}", path.display()))?;
-        let source = source.split("#[cfg(test)]").next().unwrap_or(&source);
+        let source = production_prefix(&source);
         let lines = source.lines().collect::<Vec<_>>();
         for (index, line) in lines.iter().enumerate() {
             if let Some(position) = line.find("event=") {
@@ -344,7 +358,7 @@ fn scan_console_calls(root: &Path) -> Result<Vec<ConsoleCall>, String> {
         }
         let owner = owner_for_path(&file);
         let source = fs::read_to_string(&path).map_err(|error| error.to_string())?;
-        let source = source.split("#[cfg(test)]").next().unwrap_or(&source);
+        let source = production_prefix(&source);
         for (line, text) in source.lines().enumerate() {
             if ["eprintln!(", "println!(", "eprint!(", "print!("]
                 .iter()
@@ -384,7 +398,7 @@ fn scan_raw_spawns(root: &Path) -> Result<Vec<ConsoleCall>, String> {
         }
         let owner = owner_for_path(&file);
         let source = fs::read_to_string(&path).map_err(|error| error.to_string())?;
-        let source = source.split("#[cfg(test)]").next().unwrap_or(&source);
+        let source = production_prefix(&source);
         for (line, text) in source.lines().enumerate() {
             let code = text.split("//").next().unwrap_or(text);
             if RAW_SPAWNS.iter().any(|needle| code.contains(needle)) {
@@ -697,6 +711,10 @@ mod tests {
             (
                 "crates/example/src/worker.rs",
                 "// tokio::spawn( in a comment\n#[cfg(test)]\nmod tests { fn t() { tokio::spawn(async {}); } }\n",
+            ),
+            (
+                "crates/example/src/gated.rs",
+                "#[cfg(all(test, not(oteryn_pg_shard_secondary)))]\nmod tests { fn t() { tokio::spawn(async {}); } }\n",
             ),
             (
                 "crates/example/build.rs",
