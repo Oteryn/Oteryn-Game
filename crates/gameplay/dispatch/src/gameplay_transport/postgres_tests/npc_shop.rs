@@ -1,6 +1,12 @@
 //! NPC-TRADE-SELLALL-1: command 97 bytes through `serve_admitted`, the composed NPC trade owner
 //! and runtime-role PostgreSQL: LOOK writes nothing, SELL_ALL sells every carried stack once.
-use super::npc_shop_fixtures::{ShopScenario, run_shop_scenario, scenario_for};
+use super::antidup;
+use super::npc_shop_fixtures::{ShopScenario, run_shop_scenario, scenario_for, scenario_with_cut};
+
+#[path = "npc_shop/npc_shop_97.rs"]
+mod npc_shop_97;
+#[path = "npc_shop/npc_trade_8.rs"]
+mod npc_trade_8;
 
 use super::TestResult;
 
@@ -90,4 +96,10 @@ fn suspended_featherweight_refuses_npc_purchase() -> TestResult {
     super::kill_reward_e2e_fixtures::scenario_thread::run("npc-buy-suspended", || {
         scenario_for(ShopScenario::SuspendedCapacity)
     })
+}
+
+
+#[test]
+fn value_command_guard() -> TestResult {
+    antidup::value_command_guard()
 }

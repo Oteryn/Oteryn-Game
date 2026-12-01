@@ -8,7 +8,7 @@ use bevy::{
     prelude::*,
     ui_widgets::Activate,
 };
-use oteryn_client_ui::world_interaction::menu::Menu;
+use oteryn_client_ui::world_interaction::menu::{Menu, Target};
 use oteryn_client_ui_bevy as source;
 use oteryn_renderer::TileCoord;
 
@@ -41,12 +41,13 @@ enum Content {
         report: Option<Box<rule_violation::Target>>,
         trade: Option<(TileCoord, oteryn_session::EntityRef)>,
         browse: Option<(TileCoord, i16)>,
-        marker: Option<((i32, i32, i16), u64)>,
+        marker: Option<Box<viewport_marker::Target>>,
         npc: Option<(TileCoord, oteryn_session::EntityRef)>,
         /// The name of the clicked player other than the own character.
         player: Option<String>,
         /// The clicked opponent and the attack state displayed when the menu opened.
         attack: Option<Box<AttackChoice>>,
+        follow: Option<Box<oteryn_session::EntityRef>>,
     },
 }
 #[derive(Clone, Copy, Component)]
@@ -70,6 +71,7 @@ enum Choice {
     Rotate,
     Wrap,
     Attack,
+    Follow,
     Message,
     Vip,
     Ignore,
@@ -129,156 +131,9 @@ impl HostOwner {
             self.dialogs.open(self.generation(), Content::ChannelSwitch);
         }
     }
-    pub(super) fn request_world_context(&mut self, tile: TileCoord) {
-        self.open_world_context(tile, false);
-    }
-    fn open_world_context(&mut self, tile: TileCoord, from_row: bool) {
-        let menu = self
-            .play
-            .as_ref()
-            .and_then(|play| play.view.world_context(tile, &play.link))
-            .map(Box::new);
-        // Capture the player before opening our own modal, which correctly blocks new world input.
-        let party = party::context(self, tile).map(Box::new);
-        let report = rule_violation::context(self, tile).map(Box::new);
-        let inspection = item_details::player_context(self, tile).map(|entity| (tile, entity));
-        let trade = self
-            .play
-            .as_ref()
-            .filter(|play| {
-                let panel = play.link.player_trade_panel();
-                panel.selected
-                    && !panel.pending
-                    && !panel.items.pending
-                    && crate::play::feature_0060_player_trade::view::trade_phase(&panel)
-                        == crate::play::feature_0060_player_trade::view::TradePhase::Inactive
-            })
-            .and_then(|play| play.view.player_trade_context_target(tile))
-            .map(|entity| (tile, entity));
-        let browse = self
-            .play
-            .as_ref()
-            .filter(|play| {
-                let panel = play.link.browse_field_panel();
-                panel.selected && !panel.pending
-            })
-            .map(|play| (tile, play.view.satellite_player().2));
-        let marker = self.play.as_ref().and_then(|play| {
-            let floor = play.view.satellite_player().2;
-            (!from_row
-                && !play.view.gameplay_input_blocked(&play.link)
-                && u16::try_from(tile.x).is_ok()
-                && u16::try_from(tile.y).is_ok()
-                && (0..=15).contains(&floor))
-            .then(|| {
-                (
-                    (tile.x, tile.y, floor),
-                    play.view.minimap_binding_generation(),
-                )
-            })
-        });
-        let npc = npc::target(self, tile).map(|entity| (tile, entity));
-        let player = self
-            .play
-            .as_ref()
-            .and_then(|play| play.view.party_context_target(tile)?.1);
-        let attack = self.play.as_ref().and_then(|play| {
-            use oteryn_client_ui::world_interaction::menu::Target;
-            let Target::Creature(target) = play.view.world_context_target(tile)? else {
-                return None;
-            };
-            let (position, attacking) = play.view.row_attack_target(target, &play.link)?;
-            Some(Box::new(AttackChoice {
-                position,
-                target,
-                attacking,
-                from_row,
-            }))
-        });
-        if self.phase == Phase::Playing
-            && (attack.is_some()
-                || menu.is_some()
-                || npc.is_some()
-                || party.is_some()
-                || report.is_some()
-                || inspection.is_some()
-                || trade.is_some()
-                || marker.is_some()
-                || browse.is_some())
-        {
-            self.dialogs.open(
-                self.generation(),
-                Content::Context {
-                    menu,
-                    party,
-                    inspection,
-                    report,
-                    trade,
-                    browse,
-                    marker,
-                    npc,
-                    player,
-                    attack,
-                },
-            );
-        }
-    }
-    pub(super) fn request_creature_context(&mut self, target: oteryn_session::EntityRef) {
-        use oteryn_client_ui::world_interaction::menu::Target;
-        if self.phase != Phase::Playing {
-            return;
-        }
-        let Some(play) = self.play.as_ref() else {
-            return;
-        };
-        let row = play
-            .link
-            .battle_panel()
-            .visible_actors
-            .into_iter()
-            .find(|row| row.entity == target);
-        let Some(row) = row else {
-            return;
-        };
-        let tile = TileCoord::new(row.position.x, row.position.y);
-        if play.view.world_context_target(tile) == Some(Target::Creature(target)) {
-            self.open_world_context(tile, true);
-            return;
-        }
-        let attack =
-            play.view
-                .row_attack_target(target, &play.link)
-                .map(|(position, attacking)| {
-                    Box::new(AttackChoice {
-                        position,
-                        target,
-                        attacking,
-                        from_row: true,
-                    })
-                });
-        let menu = play.view.creature_context(target, &play.link).map(Box::new);
-        if menu.is_some() || attack.is_some() {
-            self.dialogs.open(
-                self.generation(),
-                Content::Context {
-                    menu,
-                    party: None,
-                    inspection: None,
-                    report: None,
-                    trade: None,
-                    browse: None,
-                    marker: None,
-                    npc: None,
-                    player: None,
-                    attack,
-                },
-            );
-        }
-    }
     /// Tibia Global offers Rotate and Wrap/Unwrap on a clicked item; the session's house
     /// furniture lists (capabilities 445 and 207) then name the eligible furniture.
     fn furniture(&self, menu: Option<&Menu>) -> (bool, bool) {
-        use oteryn_client_ui::world_interaction::menu::Target;
         let Some(play) = self.play.as_ref().filter(|_| {
             menu.is_some_and(|menu| matches!(menu.target, Target::Item(_) | Target::Object(_)))
         }) else {
@@ -316,17 +171,11 @@ impl HostOwner {
         match (request.content, choice) {
             (
                 Content::Context {
-                    marker: Some((at, binding)),
+                    marker: Some(target),
                     ..
                 },
                 Choice::MarkTile,
-            ) => {
-                !self.modal_active()
-                    && self.play.as_ref().is_some_and(|play| {
-                        !play.view.gameplay_input_blocked(&play.link)
-                            && play.view.request_minimap_marker_edit(at, binding)
-                    })
-            }
+            ) => target.open_editor(self),
             (
                 Content::Context {
                     inspection: Some((tile, entity)),
@@ -376,7 +225,6 @@ impl HostOwner {
                 },
                 Choice::Attack,
             ) => self.play.as_ref().is_some_and(|play| {
-                use oteryn_client_ui::world_interaction::menu::Target;
                 let AttackChoice {
                     position,
                     target,
@@ -397,6 +245,20 @@ impl HostOwner {
                 play.link
                     .request_positioned_combat(target, attacking, Some(position))
             }),
+            (
+                Content::Context {
+                    follow: Some(target),
+                    ..
+                },
+                Choice::Follow,
+            ) => {
+                if self.modal_active() {
+                    return false;
+                }
+                self.play
+                    .as_mut()
+                    .is_some_and(|play| play.view.follow_context(&play.link, *target))
+            }
             (
                 Content::Context {
                     player: Some(name), ..
@@ -610,10 +472,12 @@ fn activate(
 
 pub(super) mod art;
 mod channel_switch;
+mod context;
 mod npc;
 pub(super) mod popup;
 mod projection;
 pub(super) mod scale;
+mod viewport_marker;
 use projection::project;
 
 #[cfg(test)]

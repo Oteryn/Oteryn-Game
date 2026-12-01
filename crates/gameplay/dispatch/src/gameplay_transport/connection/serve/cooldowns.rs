@@ -4,7 +4,7 @@ use crate::gameplay_transport::spell_cooldowns as owner;
 use oteryn_protocol_oteryn::presentation as wire;
 pub(super) use owner::CooldownFeed;
 
-pub(super) fn snapshot<A: FreshAdmissionAuthority>(
+pub(super) async fn snapshot<A: FreshAdmissionAuthority>(
     authority: &A,
     admitted: &AdmittedSession,
     feed: Option<&mut CooldownFeed>,
@@ -18,7 +18,9 @@ pub(super) fn snapshot<A: FreshAdmissionAuthority>(
         return Ok(());
     }
     let deadlines = feed
-        .and_then(CooldownFeed::take_snapshot)
+        .ok_or(ServeEnd::Disconnected)?
+        .take_snapshot()
+        .await
         .ok_or(ServeEnd::Disconnected)?;
     let row = rows
         .iter_mut()

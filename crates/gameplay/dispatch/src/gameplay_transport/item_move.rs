@@ -29,7 +29,6 @@ use super::item_view::corpse_open::within_reach;
 use super::item_view::{
     InventoryItems, ItemKey, ItemTargetObservation, ItemViewDelta, SessionItemView, UseItemTarget,
 };
-use crate::combat_pickup::GroundPickupError;
 pub use crate::durability::character_equipment::{EquipmentMoveRefusal, EquipmentMoveReplay};
 pub use crate::durability::item_loop_move::{LoopMoveRefusal, LoopMoveReplay};
 use crate::durability::item_transfer::{
@@ -79,6 +78,8 @@ pub struct LoopMove {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LoopMoveResult {
     Committed,
+    /// Temporary contention before any durable commit.
+    Busy,
     /// Nothing was written.
     Refused(LoopMoveRefusal),
     /// The Ground cell of a drop or a pickup is out of the actor's reach; nothing was written.
@@ -200,18 +201,34 @@ pub(super) enum ItemMoveStep {
     Disconnect,
 }
 
+/// The admission result for a corpse entry after the wire-level precheck.
+#[derive(Debug)]
+pub enum CorpsePickupError {
+    TooFar,
+    SourceMismatch,
+    Content(crate::combat_pickup::PickupContentError),
+    Transfer(ItemTransferError),
+}
+
+impl From<ItemTransferError> for CorpsePickupError {
+    fn from(error: ItemTransferError) -> Self {
+        Self::Transfer(error)
+    }
+}
+
 /// The WIRE-0 §5 result of one corpse-entry TRANSFER.
 pub(super) fn outcome_of(
-    result: &Result<ItemTransferOutcome, GroundPickupError>,
+    result: &Result<ItemTransferOutcome, CorpsePickupError>,
 ) -> ItemMoveOutcome {
     use ItemTransferRefusal as Refusal;
     match result {
         Ok(ItemTransferOutcome::Committed(_) | ItemTransferOutcome::AlreadyCommitted(_)) => {
             ItemMoveOutcome::Moved
         }
-        Err(GroundPickupError::SourceMismatch) => ItemMoveOutcome::Stale,
-        Err(GroundPickupError::Content(_)) => ItemMoveOutcome::Rejected,
-        Err(GroundPickupError::Transfer(error)) => match error {
+        Err(CorpsePickupError::TooFar) => ItemMoveOutcome::TooFar,
+        Err(CorpsePickupError::SourceMismatch) => ItemMoveOutcome::Stale,
+        Err(CorpsePickupError::Content(_)) => ItemMoveOutcome::Rejected,
+        Err(CorpsePickupError::Transfer(error)) => match error {
             ItemTransferError::Refused(refusal) => match refusal {
                 Refusal::SourceNotOnGround => ItemMoveOutcome::Stale,
                 Refusal::NoMainBackpack => ItemMoveOutcome::NoBackpack,
@@ -243,10 +260,10 @@ pub(super) fn outcome_of(
 
 /// PARITY-REFUSAL-DETAIL-1: the cause [`outcome_of`] folds into `REJECTED` that Canary names.
 pub(super) const fn detail_of(
-    result: &Result<ItemTransferOutcome, GroundPickupError>,
+    result: &Result<ItemTransferOutcome, CorpsePickupError>,
 ) -> Option<RefusalDetail> {
     match result {
-        Err(GroundPickupError::Transfer(ItemTransferError::Refused(
+        Err(CorpsePickupError::Transfer(ItemTransferError::Refused(
             ItemTransferRefusal::Overweight,
         ))) => Some(RefusalDetail::NotEnoughCapacity),
         _ => None,
@@ -510,6 +527,10 @@ async fn loop_move<A: FreshAdmissionAuthority>(
     let supported = matches!(source, ItemKey::Instance(_))
         || matches!(
             (source, target),
+            (ItemKey::InboxEntry(_), LoopTarget::MainBackpack)
+        )
+        || matches!(
+            (source, target),
             (
                 ItemKey::MapAdded(_),
                 LoopTarget::MainBackpack | LoopTarget::Container(ItemKey::Instance(_))
@@ -539,6 +560,9 @@ async fn loop_move<A: FreshAdmissionAuthority>(
     {
         LoopMoveResult::Committed => moved(authority, actor, command, view).await,
         LoopMoveResult::TooFar => ItemMoveStep::Result(ItemMoveOutcome::TooFar, Vec::new()),
+        // Command 9 already has a refresh-and-retry result for an attempt
+        // that could not obtain current proof. Keep its negotiated wire shape.
+        LoopMoveResult::Busy => ItemMoveStep::Result(ItemMoveOutcome::Stale, Vec::new()),
         LoopMoveResult::Unknown => ItemMoveStep::Disconnect,
         LoopMoveResult::Retry => ItemMoveStep::Retry,
         LoopMoveResult::Refused(refusal) => refused(
@@ -579,7 +603,7 @@ async fn take_from_corpse<A: FreshAdmissionAuthority>(
         .await;
     if matches!(
         result,
-        Err(GroundPickupError::Transfer(ItemTransferError::Unavailable(
+        Err(CorpsePickupError::Transfer(ItemTransferError::Unavailable(
             _
         )))
     ) {

@@ -1,8 +1,8 @@
 //! W18 explicit730 protocol -> selected capability -> composed owner -> PostgreSQL.
-use tokio::io::AsyncReadExt;
-use tokio::io::AsyncWriteExt;
 use super::*;
 use oteryn_protocol_oteryn::house_rotation as rotation;
+use tokio::io::AsyncReadExt;
+use tokio::io::AsyncWriteExt;
 
 pub(super) async fn scenario(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
@@ -125,8 +125,66 @@ pub(super) async fn scenario(
     assert_eq!(replay.disposition, UseDisposition::Committed);
     assert!(!replay.fresh);
     assert_eq!(item(h).await?, after);
+    if matches!(case, Case::Decoration(2358, _)) {
+        instance_receipts(owner, admitted).await?;
+    }
     eprintln!(
         "W18 POSTGRES_CASE_COMPLETED explicit730 real_catalogue_route_mutation_duplicate_and_durable_replay source={after_id}"
+    );
+    Ok(())
+}
+
+async fn instance_receipts(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+) -> TestResult {
+    use super::super::item_mutation_receipt::{recover, reserve};
+    use crate::gameplay_transport::item_rotate::{Target, execute};
+    use crate::gameplay_transport::item_view::ItemKey;
+    use oteryn_protocol_oteryn::{item_rotate, world_object};
+    let request = rotation::Request::Rotate(rotation::Target::Item {
+        item: id(71),
+        expected_revision: 2,
+    });
+    let wire = request.encode().ok_or("House rotation wire")?;
+    let (stream, reference) = reserve(owner, &admitted, &wire)?;
+    let (result, committed) = crate::durability::with_stalled_commit_response(
+        crate::gameplay_transport::house_rotation::execute(
+            owner,
+            admitted,
+            reference.command_id().get(),
+            request,
+        ),
+    )
+    .await;
+    assert!(committed);
+    assert!(result.is_none());
+    drop(stream);
+    let (admitted, payload) = recover(owner, admitted, reference).await?;
+    assert_eq!(
+        rotation::Reply::decode(&payload),
+        Some(rotation::Reply::Applied(UseDisposition::Committed))
+    );
+
+    let wire = item_rotate::encode(&world_object::UseTarget::Item(std::num::NonZeroU64::MIN))
+        .map_err(debug)?;
+    let (stream, reference) = reserve(owner, &admitted, &wire)?;
+    assert_eq!(
+        execute(
+            owner,
+            admitted,
+            reference.command_id().get(),
+            Target::Item(ItemKey::Instance(id(71))),
+            &wire
+        )
+        .await,
+        Some(UseDisposition::Committed)
+    );
+    drop(stream);
+    let (_, payload) = recover(owner, admitted, reference).await?;
+    assert_eq!(
+        world_object::decode_use_result(&payload).map_err(debug)?,
+        UseDisposition::Committed
     );
     Ok(())
 }

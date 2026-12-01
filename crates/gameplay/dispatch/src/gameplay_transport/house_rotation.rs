@@ -1,4 +1,5 @@
 //! W18: explicit, capability-gated rotation and current native House selection.
+use super::session_ingress::{ItemMutationReceipt, RotationReply};
 use super::{ComposedFreshAdmission, capabilities::OfferedCapability, connection::AdmittedSession};
 use crate::durability::consume_transform::{ConsumeTransformRequest, HouseActionContext};
 use crate::foundation::{CommandId, CommandRef};
@@ -138,6 +139,7 @@ pub(super) async fn execute(
                     item_fence: Some(fence),
                 },
                 target,
+                RotationReply::House,
             )
             .await
             .map(|reply| wire::Reply::Applied(reply.disposition));
@@ -178,6 +180,11 @@ pub(super) async fn execute(
                 target: None,
                 intent,
             };
+            owner.mark_item_mutation(request.command, ItemMutationReceipt::HouseItemRotation {
+                house: context.house().clone(),
+                request: request.clone(),
+                reply: RotationReply::House,
+            });
             let reply = owner
                 .root
                 .consume_transform_in_house(

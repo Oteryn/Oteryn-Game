@@ -85,6 +85,7 @@ fn previous_generation_and_wrong_context_target_cannot_dispatch() -> Result {
             npc: None,
             player: None,
             attack: None,
+            follow: None,
         },
     );
     let id = host.dialogs.pending.as_ref().ok_or("context")?.id;
@@ -123,6 +124,7 @@ fn context_menu_follows_tibia_order_with_shortcuts_and_uses_a_bed() -> Result {
         marker: None,
         npc: None,
         player: Some("Bryn".into()),
+        follow: None,
         attack: Some(Box::new(AttackChoice {
             position: oteryn_session::ActorPosition {
                 x: tile.x,
@@ -183,6 +185,7 @@ fn context_menu_follows_tibia_order_with_shortcuts_and_uses_a_bed() -> Result {
         marker: None,
         npc: None,
         player: None,
+        follow: None,
         attack: Some(Box::new(AttackChoice {
             position: oteryn_session::ActorPosition {
                 x: tile.x,
@@ -419,6 +422,87 @@ fn silent_connection_can_disconnect_before_a_logout_request() -> Result {
 }
 
 #[test]
+fn follow_from_map_tracks_the_opened_entity_generation() -> Result {
+    use oteryn_session::{
+        ActorPosition, EntityDetail, EntityKind, EntityRef, StepDirection, WorldSpatialEntity,
+        target_move::{TargetMoveIntent, decode_target_move_intent},
+    };
+
+    let own = TileCoord::new(100, 100);
+    let tile = TileCoord::new(101, 100);
+    let creature = WorldSpatialEntity {
+        entity: EntityRef {
+            identity: [3; 16],
+            generation: 1,
+        },
+        kind: EntityKind::Creature,
+        position: ActorPosition {
+            x: tile.x,
+            y: tile.y,
+            floor: 7,
+        },
+        detail: EntityDetail::Actor {
+            direction: StepDirection::South,
+            appearance_ref: 1,
+            health_percent: 100,
+        },
+        motion: None,
+        display_name: None,
+    };
+    let (link, mut commands, outbox) = play_channel();
+    outbox.bevy_target_walk_selected();
+    let mut host = HostOwner::new(None)?;
+    host.play = Some(super::super::owner::ActivePlay {
+        view: PlayView::new(own, 7, &[])?,
+        link,
+    });
+    host.phase = Phase::Playing;
+
+    let mut moved = creature;
+    moved.position.x += 1;
+    let mut reused = creature;
+    reused.entity.generation += 1;
+    for (after_open, should_follow) in [(Some(moved), true), (None, false), (Some(reused), false)] {
+        host.play.as_mut().ok_or("play")?.view =
+            PlayView::new(own, 7, &[])?.with_entities(vec![creature])?;
+        host.request_world_context(tile);
+        let request = host.dialogs.pending.as_ref().ok_or("creature context")?;
+        let id = request.id;
+        let items = projection::context_items(&request.content, false, false);
+        assert!(
+            items
+                .iter()
+                .any(|(_, choice)| matches!(choice, Choice::MarkTile))
+        );
+        let (_, choice) = items
+            .into_iter()
+            .find(|(_, choice)| matches!(choice, Choice::Follow))
+            .ok_or("missing Follow row")?;
+
+        host.play.as_mut().ok_or("play")?.view =
+            PlayView::new(own, 7, &[])?.with_entities(after_open.into_iter().collect())?;
+        assert_eq!(
+            host.choose_dialog(id, choice),
+            should_follow,
+            "Follow must track movement and reject a missing or replaced generation"
+        );
+        if should_follow {
+            let crate::combat_input::PlayCommand::ServerMechanic(command) = commands.try_recv()?
+            else {
+                return Err("expected follow command".into());
+            };
+            assert_eq!(
+                decode_target_move_intent(&command.payload)
+                    .map_err(|error| format!("{error:?}"))?,
+                TargetMoveIntent::Follow(creature.entity)
+            );
+        }
+        assert!(commands.try_recv().is_err());
+    }
+    Ok(())
+}
+
+#[test]
 fn secondary_list_context_keeps_attack_for_the_unambiguous_creature() -> Result {
     secondary_context(true)
 }
@@ -454,6 +538,7 @@ fn secondary_context(look: bool) -> Result {
     };
     let mut host = HostOwner::new(None)?;
     let (link, mut commands, outbox) = play_channel();
+    outbox.bevy_target_walk_selected();
     if look {
         outbox.bevy_world_look_selected();
     }
@@ -493,6 +578,40 @@ fn secondary_context(look: bool) -> Result {
     outbox.battle_publish(None, Some(7), &[creature, other]);
     let play = host.play.as_mut().ok_or("play")?;
     play.view = PlayView::new(own, 7, &[])?.with_entities(vec![creature, other])?;
+    for (from_map, target) in [
+        (true, other.entity),
+        (false, creature.entity),
+        (false, other.entity),
+    ] {
+        use oteryn_session::target_move::{
+            CAPABILITY_TARGET_MOVE_V1, COMMAND_TYPE_TARGET_MOVE_INTENT, TargetMoveIntent,
+            decode_target_move_intent,
+        };
+
+        if from_map {
+            host.request_world_context(tile);
+        } else {
+            host.request_creature_context(target);
+        }
+        let request = host.dialogs.pending.as_ref().ok_or("creature context")?;
+        let (_, choice) = projection::context_items(&request.content, false, false)
+            .into_iter()
+            .find(|(item, _)| {
+                matches!(item, super::popup::Item::Entry { label, .. } if label == "Follow")
+            })
+            .ok_or("missing Follow row")?;
+        assert!(host.choose_dialog(request.id, choice));
+        let crate::combat_input::PlayCommand::ServerMechanic(command) = commands.try_recv()? else {
+            return Err("expected follow command".into());
+        };
+        assert_eq!(command.capability, CAPABILITY_TARGET_MOVE_V1);
+        assert_eq!(command.command_type, COMMAND_TYPE_TARGET_MOVE_INTENT);
+        assert_eq!(
+            decode_target_move_intent(&command.payload).map_err(|error| format!("{error:?}"))?,
+            TargetMoveIntent::Follow(target)
+        );
+        assert!(commands.try_recv().is_err());
+    }
     for selected in [creature.entity, other.entity] {
         host.request_creature_context(selected);
         let Some(Request {

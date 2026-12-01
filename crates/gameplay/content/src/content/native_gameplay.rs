@@ -99,9 +99,9 @@ const MAX_CREATURE_PROFILES: usize = 32 * 1024 * 1024;
 const MAX_RECORDS: usize = 4096;
 /// The base provider contains 10,756 records, including 17 additional train 7c
 /// quest reward, corpse and carried-tool identities beyond the Crystal corpse
-/// train. Three SRX-1 additions and ten starter-loadout Items bring the total
-/// to 10,769. All providers remain subject to the byte bound.
-const MAX_ITEM_RECORDS: usize = 10_770;
+/// train. Thirteen SRX-1 additions and ten starter-loadout Items bring the total
+/// to 10,779. All providers remain subject to the byte bound.
+const MAX_ITEM_RECORDS: usize = 10_779;
 const LIMITS: [usize; 5] = [
     super::production::FIRST_PRODUCTION_MAX_SERVER_ARTIFACT_BYTES,
     MAX_CATALOG,

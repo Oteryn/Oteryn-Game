@@ -88,7 +88,7 @@ fn choose(app: &mut App, caption: &str) -> Result {
 }
 #[test]
 fn world_tile_marker_opens_local_editor_at_clicked_tile_and_rejects_rebinding() -> Result {
-    let (mut app, mut commands, _) = app()?;
+    let (mut app, mut commands, events) = app()?;
     let tile = TileCoord::new(102, 99);
     for rebind in [false, true] {
         app.world_mut()
@@ -115,9 +115,11 @@ fn world_tile_marker_opens_local_editor_at_clicked_tile_and_rejects_rebinding() 
         assert!(commands.try_recv().is_err());
         app.update();
     }
+    let player = player();
+    events.battle_publish(None, Some(player.position.floor), &[player]);
     app.world_mut()
         .non_send_mut::<HostOwner>()
-        .open_world_context(TileCoord::new(101, 100), true);
+        .request_creature_context(player.entity);
     app.update();
     assert!(app.world().non_send::<HostOwner>().dialogs.active());
     assert!(choose(&mut app, "Add marker on this tile").is_err());
@@ -323,6 +325,7 @@ fn combined_menu_preserves_base_look_and_real_name_and_old_choices_cannot_replac
                 npc: None,
                 player: Some("Visible player".into()),
                 attack: None,
+                follow: None,
             },
         );
     }

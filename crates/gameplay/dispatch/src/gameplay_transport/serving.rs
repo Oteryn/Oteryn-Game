@@ -78,6 +78,9 @@ pub async fn serve_gameplay(
                 })
         })
         .collect();
+    let game_reconnect_key = game_reconnect_key::GameReconnectKey::from_env()
+        .map_err(|_| GameplayServeError::InvalidReconnectSigningKey)?
+        .map(std::sync::Arc::new);
     let authority = ComposedFreshAdmission {
         server_motd: &config.server_motd,
         reset_epoch: drain.epoch(),
@@ -114,6 +117,7 @@ pub async fn serve_gameplay(
             .unwrap_or(true),
             casts,
             bulletin_source: config.bulletin_source,
+            game_reconnect_key,
             gameplay_idle_policy: owners.gameplay_idle_policy,
             ..Default::default()
         }),

@@ -351,6 +351,76 @@
       "status": "ACTIVE"
     },
     {
+      "code": 3013,
+      "name": "VALUE_LEDGER_STALE_FENCE",
+      "category": "STALE_GENERATION",
+      "progression": "TERMINAL",
+      "owner": "crates/gameplay/durability::value_ledger",
+      "contract": "oteryn-game-value-ledger-v1",
+      "hint": "Re-prove the current session, lease, runtime scope or job authority before a fresh attempt.",
+      "status": "ACTIVE"
+    },
+    {
+      "code": 3014,
+      "name": "VALUE_LEDGER_IDEMPOTENCY_CONFLICT",
+      "category": "CONFLICT",
+      "progression": "TERMINAL",
+      "owner": "crates/gameplay/durability::value_ledger",
+      "contract": "oteryn-game-value-ledger-v1",
+      "hint": "Resolve the original operation binding before issuing a genuinely new authorized operation.",
+      "status": "ACTIVE"
+    },
+    {
+      "code": 3015,
+      "name": "VALUE_LEDGER_COMMAND_DISABLED",
+      "category": "CANCELLED",
+      "progression": "TERMINAL",
+      "owner": "crates/gameplay/durability::value_ledger",
+      "contract": "oteryn-game-value-ledger-v1",
+      "hint": "Fresh execution requires a current Game enablement decision. Prior outcomes remain queryable.",
+      "status": "ACTIVE"
+    },
+    {
+      "code": 3016,
+      "name": "VALUE_LEDGER_INVARIANT_FAILED",
+      "category": "INTERNAL_UNAVAILABLE",
+      "progression": "TERMINAL",
+      "owner": "crates/gameplay/durability::value_ledger",
+      "contract": "oteryn-game-value-ledger-v1",
+      "hint": "Inspect correlated reconciliation or transaction evidence before admitting the affected value writer.",
+      "status": "ACTIVE"
+    },
+    {
+      "code": 3017,
+      "name": "VALUE_LEDGER_REVERSAL_CONFLICT",
+      "category": "CONFLICT",
+      "progression": "TERMINAL",
+      "owner": "crates/gameplay/durability::value_ledger",
+      "contract": "oteryn-game-value-ledger-v1",
+      "hint": "Re-plan and reauthorize the compensation against current authoritative custody.",
+      "status": "ACTIVE"
+    },
+    {
+      "code": 3018,
+      "name": "VALUE_LEDGER_TRANSACTION_ROLLED_BACK",
+      "category": "INTERNAL_UNAVAILABLE",
+      "progression": "RETRYABLE",
+      "owner": "crates/gameplay/durability::value_ledger",
+      "contract": "oteryn-game-value-ledger-v1",
+      "hint": "Retry the proven aborted transaction within budget under the same binding and current authority.",
+      "status": "ACTIVE"
+    },
+    {
+      "code": 3019,
+      "name": "VALUE_LEDGER_COMMIT_UNKNOWN",
+      "category": "INTERNAL_UNAVAILABLE",
+      "progression": "RETRYABLE",
+      "owner": "crates/gameplay/durability::value_ledger",
+      "contract": "oteryn-game-value-ledger-v1",
+      "hint": "Resolve the exact owning receipt before deciding whether the original transaction can safely execute again.",
+      "status": "ACTIVE"
+    },
+    {
       "code": 4001,
       "name": "PANIC",
       "category": "INTERNAL_UNAVAILABLE",

@@ -2,9 +2,10 @@
 //! The new GameSession has its own ingress; clocks, vitals and owned values do
 //! not become a new login. Saved CommandRefs and unresolved writers never move.
 use super::*;
-use crate::foundation::{CharacterLease, RuntimeScopeRefV1};
+use crate::foundation::{CharacterLease, LocalPosition, RuntimeScopeRefV1};
 use crate::gameplay_transport::ComposedFreshAdmission;
 use crate::gameplay_transport::attack::ChannelAttackStates;
+use oteryn_gameplay_entities::carrier::WriteFenceToken;
 
 /// Prepared from the actual current source, or the retained historical source
 /// of an authenticated native recovery, while its runtime/state locks are held.
@@ -89,6 +90,48 @@ impl ChannelSpellStates {
         destination: GameSessionId,
     ) -> Option<HouseTransferViews> {
         let (lease, scope) = current_owner(runtime, actor, source)?;
+        self.house_transfer_views(attack, actor, source, destination, (lease, scope))
+    }
+
+    /// Use the exact exit reservation as the predecessor while its native
+    /// write fence and Channel cell remain held through custody publication.
+    pub(in crate::gameplay_transport) fn prepare_reserved_house_exit_views(
+        &self,
+        runtime: &ChannelRuntimeV1,
+        attack: &ChannelAttackStates,
+        actor: ExactActorRef,
+        source: GameSessionId,
+        destination: GameSessionId,
+        reservation: (LocalPosition, WriteFenceToken),
+    ) -> Option<HouseTransferViews> {
+        let (position, fence) = reservation;
+        if !runtime.holds_house_exit(actor, source, destination, position, fence)
+            || runtime
+                .house_player_control_facts(actor, source)
+                .ok()?
+                .control_loss
+                .is_some()
+        {
+            return None;
+        }
+        let house = runtime.house_actor_state(actor, source).ok()?;
+        self.house_transfer_views(
+            attack,
+            actor,
+            source,
+            destination,
+            (house.lease, house.scope),
+        )
+    }
+
+    fn house_transfer_views(
+        &self,
+        attack: &ChannelAttackStates,
+        actor: ExactActorRef,
+        source: GameSessionId,
+        destination: GameSessionId,
+        (lease, scope): (CharacterLease, RuntimeScopeRefV1),
+    ) -> Option<HouseTransferViews> {
         if !self.house_transfer_data_ready(attack, actor, source, destination) {
             return None;
         }
@@ -155,21 +198,8 @@ impl ChannelSpellStates {
                 // their existing read-only restore path. Never invent a source.
                 return Some(None);
             };
-        if !self.house_transfer_data_ready(attack, actor, source, destination) {
-            return None;
-        }
-        Some(Some(HouseTransferViews {
-            actor,
-            source,
-            destination,
-            lease,
-            scope,
-            revision: self
-                .actors
-                .iter()
-                .find(|(a, s, _)| *a == actor && *s == source)
-                .map(|(_, _, state)| state.revision()),
-        }))
+        self.house_transfer_views(attack, actor, source, destination, (lease, scope))
+            .map(Some)
     }
 
     pub(in crate::gameplay_transport) fn commit_house_transfer_views(

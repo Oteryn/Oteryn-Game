@@ -117,11 +117,14 @@ where
     }
     session.admitted.continuity.next_command_id = session.commands.next_command_id();
     let forge_world_open = command.command_type == COMMAND_TYPE_FORGE_WORLD_OPEN;
-    if forge_world_open && ForgeWorldOpenRequest::decode(command.payload).is_none() {
+    if forge_world_open
+        && (!forge_world_open_selected(&session.admitted.continuity.selected_capabilities)
+            || ForgeWorldOpenRequest::decode(command.payload).is_none())
+    {
         // Ingress already handled retained and pending IDs. This refusal consumes the
         // first new ID on resume, so the Bank lookup must not move to its successor.
         session.reconcile_original_bank = false;
-        return reject_malformed_forge(stream, session, command).await;
+        return refuse_forge_before_input(stream, authority, session, command).await;
     }
     let selected_hotkey = command.command_type
         == oteryn_protocol_oteryn::hotkey_equip::COMMAND_TYPE_HOTKEY_EQUIP
@@ -170,15 +173,9 @@ where
         tokio::time::Instant::now().saturating_duration_since(received_at),
     )
     .await?;
-    let forge_unavailable = forge_world_open
-        && !forge_world_open_selected(&session.admitted.continuity.selected_capabilities);
-    let mut input_permit = if forge_unavailable {
-        None
-    } else {
-        authority
-            .enter_input(session.admitted.game_session_id)
-            .await
-    };
+    let mut input_permit = authority
+        .enter_input(session.admitted.game_session_id)
+        .await;
     let guard_deferred =
         input_permit.is_some() && !guards(authority, &mut session.admitted, command).await?;
     if guard_deferred && !session.reconcile_original_bank {
@@ -416,6 +413,22 @@ where
             autowalk::WalkOutcome::NoPath => no_path = true,
         }
     }
+    // These routes use a typed refusal internally to stop legacy fallback.
+    // An in-doubt mutation keeps its reservation for receipt recovery.
+    if matches!(
+        command.command_type,
+        oteryn_protocol_oteryn::world_object::COMMAND_TYPE_USE_INTENT
+            | oteryn_protocol_oteryn::item_rotate::COMMAND_TYPE_ITEM_ROTATE
+            | oteryn_protocol_oteryn::house_rotation::COMMAND
+    ) && let Some(ledger) = authority.session_commands()
+        && let Ok(id) = crate::foundation::CommandId::new(command.command_id)
+        && ledger.awaiting_use_receipt(crate::foundation::CommandRef::new(
+            session.admitted.game_session_id,
+            id,
+        ))
+    {
+        return Err(ServeEnd::Disconnected);
+    }
     if before_use.is_some()
         && matches!(&dispatch, Dispatch::Use(outcome) if outcome.disposition == UseDisposition::Committed)
     {
@@ -464,7 +477,7 @@ where
     session.admitted.continuity.server_sequence = session.sequence;
     outcome.training_logged_out =
         matches!(&dispatch, Dispatch::Training(result) if result.disposition == 3);
-    // Encode a typed refusal without running STEP or CHAT post-dispatch effects.
+    // Encode typed guard refusals without running their post-dispatch effects.
     let result = if guard_deferred
         && matches!(dispatch, Dispatch::Unregistered)
         && session
@@ -472,7 +485,6 @@ where
             .command_selected(command.command_type)
     {
         let mut refusal = match command.command_type {
-            COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT => Dispatch::Step(StepOutcome::rejected(), 0),
             COMMAND_TYPE_CHAT_INTENT => Dispatch::Chat(
                 ChatIntentResult {
                     disposition: ChatDisposition::Rejected,
@@ -520,8 +532,9 @@ where
     Ok(())
 }
 
-async fn reject_malformed_forge(
-    stream: &mut (impl AsyncWrite + Unpin),
+async fn refuse_forge_before_input(
+    stream: &mut (impl AsyncRead + AsyncWrite + Unpin),
+    authority: &impl FreshAdmissionAuthority,
     session: &mut ServeState,
     command: oteryn_protocol_oteryn::ClientCommandView<'_>,
 ) -> Result<(), ServeEnd> {
@@ -532,14 +545,21 @@ async fn reject_malformed_forge(
         .ok_or(ServeEnd::Disconnected)?;
     session.admitted.continuity.server_sequence = session.sequence;
     let result = result::encode(session, command, &mut dispatch)?;
-    session
-        .commands
-        .terminalize_with(command.command_id, &result, || {})
-        .ok_or(ServeEnd::Disconnected)?;
-    session.admitted.continuity.next_command_id = session.commands.next_command_id();
-    outbound::write_frame(stream, &result)
-        .await
-        .map_err(|_| ServeEnd::Disconnected)
+    outbound::finish(
+        stream,
+        authority,
+        session,
+        command,
+        dispatch,
+        (Vec::new(), result),
+        CommandOutcome {
+            second_logout: false,
+            lost_while_logging_out: false,
+            npc_relocation: None,
+            training_logged_out: false,
+        },
+    )
+    .await
 }
 
 async fn bank_inventory<A>(

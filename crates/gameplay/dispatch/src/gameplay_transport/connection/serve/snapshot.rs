@@ -443,14 +443,17 @@ pub(super) async fn sessions<A: FreshAdmissionAuthority>(
         .continuity
         .selected_capabilities
         .domain_selected(STATE_DOMAIN_NPC_CONVERSATION);
-    if chat_active || npc_active {
-        authority
-            .prepare_chat(admitted.game_session_id)
-            .await
-            .map_err(|_| ServeEnd::Disconnected)?;
-    }
-    if chat_active {
-        let rooms = authority.chat_admit(actor, admitted.game_session_id).await;
+    let rooms = if chat_active || npc_active {
+        Some(
+            authority
+                .prepare_snapshot_chat(actor, *admitted, chat_active, npc_active)
+                .await
+                .map_err(|_| ServeEnd::Disconnected)?,
+        )
+    } else {
+        None
+    };
+    if let Some(rooms) = rooms.filter(|_| chat_active) {
         let Some(revision) = admitted.continuity.chat_revision.checked_add(1) else {
             return Err(ServeEnd::Disconnected);
         };
@@ -474,7 +477,6 @@ pub(super) async fn sessions<A: FreshAdmissionAuthority>(
     // NPC-CMD-1a: with capability 3, domain 7 (no conversation: a fresh snapshot ends it) and
     // domain 8 (a closed window), each above its last revision.
     let npc_snapshots: Option<(Vec<u8>, Vec<u8>)> = if npc_active {
-        authority.npc_session_open(admitted.game_session_id).await;
         let (Some(conversation_revision), Some(window_revision)) = (
             admitted.continuity.npc.conversation_revision.checked_add(1),
             admitted.continuity.npc.window_revision.checked_add(1),

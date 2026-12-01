@@ -195,7 +195,11 @@ pub(super) async fn assert_door_does_not_hold_runtime(
         .ok_or("open door revision")?;
     let reply = super::while_spell_state_is_busy(
         owner,
-        owner.use_bundle_door(actor, admitted.game_session_id, map, &stale),
+        owner.use_bundle_door(actor, crate::gameplay_transport::connection::UseCommand {
+            game_session_id: admitted.game_session_id,
+            command_id: admitted.continuity.next_command_id,
+            item_fence: admitted.item_fence,
+        }, map, &stale),
     )
     .await?;
     assert_eq!(reply.disposition, UseDisposition::StaleState);

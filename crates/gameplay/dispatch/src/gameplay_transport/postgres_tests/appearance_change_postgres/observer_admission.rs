@@ -22,6 +22,73 @@ impl Source {
             now,
         )
     }
+
+    /// Sign a successor against the loaded runtime publication. The native
+    /// player-trade fixture publishes a different world-policy revision.
+    pub(crate) fn published_runtime_request(
+        &self,
+        session: GameSessionId,
+        transport: AuthenticatedTransportRefV1,
+        nonce: [u8; 32],
+    ) -> TestResult<FreshAdmissionCommitRequestV1> {
+        let now = self.now;
+        let current = &self.current;
+        let header = r#"{"alg":"Ed25519","kid":"fresh-1","typ":"oteryn-admission+jwt"}"#;
+        let mut payload: serde_json::Value = serde_json::from_str(&fresh_payload())?;
+        let uuid = crate::gameplay_transport::canonical_uuid;
+        payload["iat"] = now.into();
+        payload["nbf"] = now.into();
+        payload["exp"] = (now + 10).into();
+        payload["jti"] = base64::engine::general_purpose::URL_SAFE_NO_PAD
+            .encode(nonce)
+            .into();
+        payload["attempt_ref"] = "00000000-0000-7000-8000-000000000002".into();
+        payload["account_id"] = current.account_id.clone().into();
+        payload["character_id"] = uuid(current.character_id.as_bytes()).into();
+        payload["world_id"] = uuid(current.world_id.as_bytes()).into();
+        payload["channel_id"] = uuid(current.channel_id.as_bytes()).into();
+        payload["account_security_generation"] = self.security_generation.to_string().into();
+        payload["scope_ownership_generation"] =
+            current.scope_ownership_generation.to_string().into();
+        for (key, revision) in [
+            ("route_revision", &current.route_revision),
+            (
+                "runtime_observation_revision",
+                &current.runtime_observation_revision,
+            ),
+            ("ruleset_revision", &current.ruleset_revision),
+            ("content_revision", &current.content_revision),
+            ("map_revision", &current.map_revision),
+            ("world_policy_revision", &current.world_policy_revision),
+            ("offer_revision", &current.offer_revision),
+        ] {
+            payload[key] = revision.as_str().into();
+        }
+        let token = signed_token(&self.key, header, payload.to_string());
+        let facts = checked(verify_fresh_grant_durability_v1(
+            &token,
+            now,
+            &FreshDurabilityTrustContext::from_owning_source(self),
+            &FreshDurabilityCurrentAuthorityV1::from_owning_source(self),
+        ))?;
+        let authorization = checked(FreshAdmissionCommitAuthorizationV1::new(
+            &facts, session, transport, self, now,
+        ))?;
+        let transition = checked(FreshAdmissionClaimTransitionV1::prepare(
+            self,
+            &authorization,
+            now,
+        ))?;
+        let mut flow = checked(FreshAdmissionDurabilityFlowV1::begin(
+            authorization,
+            transition,
+        ))?;
+        let mut capture = Capture(None);
+        checked(flow.submit(&mut capture))?;
+        capture
+            .0
+            .ok_or_else(|| "fresh fixture did not submit".into())
+    }
 }
 
 impl Source {
