@@ -111,9 +111,12 @@ fn check_weapon_skill_damage(name: &str, aimed: bool, immune: Option<&str>) {
     // The production preview reads the lower endpoint and the paid phase draws
     // a live value. Exercise both with the real cast and damage owners in
     // isolation from charge, missile and world-presentation admission.
+    let equipment_attack = matches!(name, "Shield Slam" | "Flurry of Blows");
     let mut resolved_damage = Vec::new();
     let mut expected_damage = Vec::new();
-    let weapons: &[_] = if immune == Some("physical") {
+    let weapons: &[_] = if name == "Shield Slam" {
+        &[(3420, 0, 0)]
+    } else if equipment_attack || immune == Some("physical") {
         &[(3264, 14, 0)]
     } else if converted {
         &[(53213, 60, 54)]
@@ -137,7 +140,7 @@ fn check_weapon_skill_damage(name: &str, aimed: bool, immune: Option<&str>) {
                 revision: binding.equipment_revision,
                 combat_mode: Some(CombatMode::Attack),
                 items: vec![EquippedItem {
-                    slot: 5,
+                    slot: if name == "Shield Slam" { 6 } else { 5 },
                     item_instance_id: [2; 16],
                     state_revision: 1,
                     tier: 0,
@@ -170,7 +173,9 @@ fn check_weapon_skill_damage(name: &str, aimed: bool, immune: Option<&str>) {
         let caster = owned
             .caster(&before, spell, content, HarmonyMultiplier::ONE, now.get())
             .expect("owned skill inputs");
-        assert_eq!(caster.attack_value, attack);
+        if !equipment_attack {
+            assert_eq!(caster.attack_value, attack);
+        }
         let facts = NativeCombatFacts {
             now_ms: now.get() / 1000,
             stage: u8::from(aimed),
@@ -213,7 +218,50 @@ fn check_weapon_skill_damage(name: &str, aimed: bool, immune: Option<&str>) {
             ("paid", |_, high| high),
         ] {
             let mut draw = draw;
-            let plan = if super::super::ordinary_combat::applicable(spell) {
+            let plan = if equipment_attack {
+                use oteryn_gameplay_spell_rules::native_actor_states::{
+                    ActorSkill, EquipmentFacts, HandItem, HandKind,
+                };
+                let Execution::NativeProfile(profile) = &spell.execution else {
+                    panic!("expected a native equipment attack");
+                };
+                let shield = name == "Shield Slam";
+                let equipment = EquipmentFacts {
+                    level: caster.level,
+                    left: Some(HandItem {
+                        kind: if shield {
+                            HandKind::Shield
+                        } else {
+                            HandKind::Weapon(ActorSkill::Fist)
+                        },
+                        attack,
+                        defense: 32,
+                        bond: None,
+                    }),
+                    right: None,
+                    effective_skills: [(ActorSkill::Shielding, 100), (ActorSkill::Fist, 100)]
+                        .into(),
+                    flurry_enlarged: false,
+                    shield_slam_grade: 0,
+                    harmony: None,
+                };
+                let Plan::Equipment(equipment) = profile
+                    .plan(Facts::Equipment(&equipment), &mut draw)
+                    .expect("equipment plan")
+                else {
+                    panic!("expected equipment plan");
+                };
+                assert!(equipment.blocked_by_armor);
+                Box::new(
+                    monk_equipment::combat(
+                        &equipment,
+                        &[BTreeSet::from([target_position])],
+                        &facts,
+                        &mut draw,
+                    )
+                    .expect("lowered equipment attack"),
+                )
+            } else if super::super::ordinary_combat::applicable(spell) {
                 let paid = crate::spell::cast::prepare_ordinary_owner_cast_with_caster(
                     content.spell_book(),
                     &before,
@@ -308,10 +356,18 @@ fn check_weapon_skill_damage(name: &str, aimed: bool, immune: Option<&str>) {
             // Crystal 201189f8 combat.cpp:2099-2104 splits the shared formula
             // roll by attack points. The fixture blocks 5 or 9 physical damage
             // at the chosen armor endpoint and mitigates each component by 5%.
-            let fire_ratio = f64::from(elemental_attack) / f64::from(attack);
+            let fire_ratio = if elemental_attack == 0 {
+                0.0
+            } else {
+                f64::from(elemental_attack) / f64::from(attack)
+            };
             let raw_physical = (hit.magnitude as f64 * (1.0 - fire_ratio)).round() as i64;
             let raw_fire = (hit.magnitude as f64 * fire_ratio).round() as i64;
-            let armor = if combat.block_armor { draw(5, 9) } else { 0 };
+            let armor = if equipment_attack || combat.block_armor {
+                draw(5, 9)
+            } else {
+                0
+            };
             if converted {
                 let converted_raw = raw_physical / 2;
                 expected_damage.push((
@@ -367,4 +423,11 @@ fn native_weapon_skill_berserk_replaces_immune_secondary_with_imbuement() {
 fn native_physical_sword_weapon_spells_apply_frost_imbuement() {
     check_weapon_skill_damage("Berserk", false, Some("physical"));
     check_weapon_skill_damage("Executioner's Throw", true, Some("physical"));
+}
+
+#[test]
+fn shield_slam_and_flurry_apply_armor_after_equipment_lowering() {
+    for name in ["Shield Slam", "Flurry of Blows"] {
+        check_weapon_skill_damage(name, false, None);
+    }
 }

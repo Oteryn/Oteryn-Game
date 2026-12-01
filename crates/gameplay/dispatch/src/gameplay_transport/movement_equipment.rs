@@ -3,7 +3,7 @@
 use super::super::ComposedFreshAdmission;
 use super::ChannelSpellStates;
 use crate::content::native_gameplay::NativeGameplayState;
-use crate::durability::character_equipment::{EquipmentSnapshot, MovementEquipmentSnapshot};
+use crate::durability::character_equipment::MovementEquipmentSnapshot;
 use crate::durability::fresh_admission::FreshAdmissionStore;
 use crate::durability::item_transfer::CurrentCharacterItemFence;
 use crate::foundation::{
@@ -67,8 +67,12 @@ impl MovementEquipmentRead {
     }
 }
 
-fn equipment_delta(equipment: &EquipmentSnapshot, source: &NativeGameplayState) -> Option<i32> {
-    super::super::equipment_move::equipment_effects_owner::speed_term(equipment, source)
+fn equipment_delta(read: &MovementEquipmentSnapshot, source: &NativeGameplayState) -> Option<i32> {
+    super::super::equipment_move::equipment_effects_owner::speed_term_with_imbuements(
+        read.equipment(),
+        source,
+        read.imbuements(),
+    )
 }
 
 impl ComposedFreshAdmission<'_, '_, '_> {
@@ -127,7 +131,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .observe_movement_equipment(self.character, self.holder, session, digest)
                 .await
                 .ok()?;
-            let delta = equipment_delta(read.equipment(), source)?;
+            let delta = equipment_delta(&read, source)?;
             return Some(MovementEquipmentRead {
                 actor,
                 session,
@@ -203,7 +207,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 {
                     return Err(Rejected);
                 }
-                let delta = equipment_delta(read.equipment(), source).ok_or(Rejected)?;
+                let delta = equipment_delta(&read, source).ok_or(Rejected)?;
                 Ok((read, delta))
             })
             .await

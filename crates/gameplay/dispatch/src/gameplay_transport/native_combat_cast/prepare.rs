@@ -344,6 +344,11 @@ pub async fn prepare_from_owners(
         draw,
     )?;
     Ok(PreparedNativeCombatCast {
+        shield_slam_debuff: equipment_plan.as_ref().and_then(|plan| {
+            plan.components
+                .iter()
+                .find_map(|component| component.next_auto_attack)
+        }),
         outgoing_charms: None,
         leech_inputs: Vec::new(),
         item_spell_leech: item_spell_augments::leech(owned, spell, before, now),
@@ -403,7 +408,7 @@ async fn prepare_spatial(
         .read_actor_position(actor)
         .map_err(|_| SpellCastDisposition::Rejected)?;
     let position = tile(current.position());
-    let needs_direction = equipment_plan.is_some()
+    let needs_direction = (equipment_plan.is_some() && spell.key != monk_equipment::SHIELD_SLAM)
         || spell
             .authored
             .as_ref()
