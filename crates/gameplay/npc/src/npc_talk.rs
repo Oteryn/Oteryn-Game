@@ -56,6 +56,7 @@ const REWARD_CALLBACKS: &[&str] = &[
     include_str!("../../../../content/quests/npc-callbacks/classic-quest-rewards.json"),
     include_str!("../../../../content/quests/npc-callbacks/classic-quests.json"),
     include_str!("../../../../content/quests/npc-callbacks/classic-missions.json"),
+    include_str!("../../../../content/quests/npc-callbacks/emael-catalysts.json"),
     include_str!("../../../../content/quests/npc-callbacks/fibula.json"),
     include_str!("../../../../content/quests/npc-callbacks/hunting-tasks.json"),
     include_str!("../../../../content/quests/npc-callbacks/l13-outfits.json"),

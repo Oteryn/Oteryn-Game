@@ -3506,6 +3506,11 @@ fn scenario_case(
                 variant,
             ))
             .await?;
+        } else if name == "token-exchanges" && variant == "emael" {
+            Box::pin(super::super::emael_catalysts_fixtures::exercise(
+                &mut owner, &mut admitted, &h,
+            ))
+            .await?;
         } else if name == "token-exchanges" {
             if matches!(variant, "train-save" | "published-save") {
                 super::super::token_exchanges_fixtures::seed_unfinished_exchanges(&h, variant)

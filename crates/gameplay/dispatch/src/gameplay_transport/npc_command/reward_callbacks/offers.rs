@@ -16,6 +16,7 @@ const SOURCES: &[&str] = &[
     include_str!("../../../../../../../content/quests/npc-offers/an-interest-in-botany.json"),
     include_str!("../../../../../../../content/quests/npc-offers/ape-city.json"),
     include_str!("../../../../../../../content/quests/npc-offers/classic-quests.json"),
+    include_str!("../../../../../../../content/quests/npc-offers/emael-catalysts.json"),
     include_str!("../../../../../../../content/quests/npc-offers/explorer-society.json"),
     include_str!("../../../../../../../content/quests/npc-offers/l6-stories.json"),
     include_str!("../../../../../../../content/quests/npc-offers/m09-rookie.json"),
