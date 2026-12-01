@@ -19,9 +19,14 @@ the complete suite. Run `python3 tools/repository/check_dispatch_pg_shards.py 3`
 from the repository root to check coverage and measure the mounted sources.
 
 The value command inventory lives in `tests/value_commands.tsv` relative to the
-dispatch crate. Its `value_command_guard` test checks every command ID in the
-production mechanic manifests and reports pending coverage. Command IDs shared
-by multiple payload variants can have additional pending suboperations.
+dispatch crate. Run `cargo test -p oteryn-gameplay-dispatch --lib value_command_guard`
+with the shard selector unset to validate the whole inventory. The guard checks
+the production mechanic manifests and handwritten ingress routes. It accounts for
+the shared Bank and training write paths, which run before mechanic dispatch.
+Coverage uses `antidup::value_case!` to bind each case to its command. The guard
+checks the build's mount list and lists the compiled test harness to verify that
+each referenced case is runnable. In a sharded build each shard validates the
+cases it mounts. Shared command IDs can have additional pending payload variants.
 
 The `antidup` support module uses a fresh fixture database for each scenario
 phase. It reads the live item instances, attributes and Game-owned balances in
@@ -29,5 +34,8 @@ one PostgreSQL snapshot. Coin balances live in Platform. The Store dispatch
 fixture checks its Platform test double's debit and delivery receipt separately.
 For an interrupted write, the fixture holds a PostgreSQL table lock until the
 command is blocked, drops the serving future, then terminates the blocked
-backend before it releases the lock. A successful case emits
+backend before it releases the lock. For a competing-session phase, the fixture
+prepares the contender before the incumbent acquires its claims. After the value
+operation reaches its write, the fixture starts the independent admission commit
+and releases the lock concurrently. A successful case emits
 `ANTIDUP_EXECUTED` after its assertions. A route-less invocation emits no marker.

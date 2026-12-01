@@ -24,6 +24,8 @@ use oteryn_protocol_oteryn::{
 
 use tokio::{io::AsyncWriteExt, sync::Mutex};
 
+const TRADE_WRITE_LOCK: &str = "LOCK TABLE game_player_trade_receipts IN SHARE MODE";
+
 pub(super) fn run_scenario(inspection: bool) -> TestResult {
     run_scenario_with_offer_contention(inspection, false)
 }
@@ -224,6 +226,14 @@ async fn scenario(h: &Harness, params: ScenarioParams) -> TestResult {
         sqlx::query_scalar("SELECT floor(extract(epoch FROM clock_timestamp()))::bigint")
             .fetch_one(&h.pool)
             .await?;
+    // Trade's bootstrap allocates character IDs at admission setup. Use a
+    // different candidate Character on the first trader's Account, exercising
+    // the same account-global refusal as the one-character qualification.
+    let contender = if interrupt_commit == Some(false) {
+        Some(antidup::prepare_contender(&h.pool, id(41), id(63)).await?)
+    } else {
+        None
+    };
     let mut currents = Vec::new();
     for (character, account, session) in [(60, 63, 70), (61, 64, 71)] {
         currents.push(
@@ -1259,12 +1269,8 @@ async fn scenario(h: &Harness, params: ScenarioParams) -> TestResult {
             ).await;
             Ok((a?, b?))
         };
-        let (accepted_a, accepted_b) = if interrupt_commit == Some(false) {
-            let controller = admitted[0].controller.ok_or("trade controller")?;
-            antidup::with_competing_character(
-                &h.pool, &h.root, *currents[0].commit().character_id().as_bytes(),
-                controller.account_id, accept,
-            ).await?
+        let (accepted_a, accepted_b) = if let Some(request) = &contender {
+            antidup::with_competing_session(&h.pool, request, TRADE_WRITE_LOCK, accept).await?
         } else {
             accept.await?
         };
@@ -1562,7 +1568,7 @@ async fn scenario(h: &Harness, params: ScenarioParams) -> TestResult {
         let exchange = join_two(serving, driving);
         if interrupted {
             antidup::interrupt(
-                &h.pool, "LOCK TABLE game_player_trade_receipts IN SHARE MODE", exchange,
+                &h.pool, TRADE_WRITE_LOCK, exchange,
             ).await?;
             assert_eq!(
                 sqlx::query_scalar::<_, i64>("SELECT count(*) FROM game_player_trades")

@@ -1,5 +1,5 @@
 //! TRADE-WIRE-1: two independently admitted sessions, real ingress and atomic native writer.
-use super::player_trade_fixtures::{run_scenario, run_scenario_with_offer_contention, run_scenario_with_read_priority};
+use super::player_trade_fixtures::{run_antidup_trade, run_scenario, run_scenario_with_offer_contention, run_scenario_with_read_priority};
 
 use super::TestResult;
 
@@ -36,10 +36,13 @@ fn suspended_featherweight_refuses_player_trade() -> TestResult {
 }
 
 
-#[test]
-fn antidup_trade() -> TestResult {
-    super::antidup::run_case("antidup_trade", || {
-        super::player_trade_fixtures::run_antidup_trade(true)?;
-        super::player_trade_fixtures::run_antidup_trade(false)
-    })
-}
+super::antidup::value_case!(
+    player_trade_78,
+    78,
+    oteryn_protocol_oteryn::player_trade::COMMAND_TYPE_PLAYER_TRADE_INTENT,
+    antidup_trade,
+    {
+        run_antidup_trade(true)?;
+        run_antidup_trade(false)
+    }
+);

@@ -2,8 +2,7 @@
 
 use super::*;
 
-#[cfg(oteryn_pg_shard_primary)]
-#[path = "../../../../tests/value_command_guard.rs"]
+#[path = "../../../../tests/support/value_command_guard.rs"]
 mod value_command_guard;
 
 #[test]

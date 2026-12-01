@@ -59,6 +59,8 @@ const TRADER: &str = "oteryn:npc.alice";
 
 const RASHID: &str = "oteryn:npc.rashid";
 
+const NPC_TRADE_WRITE_LOCK: &str = "LOCK TABLE game_npc_trades IN SHARE MODE";
+
 /// One connection: when `greet` names two CommandIds, the real NPC_TALK "hi" and "trade" open
 /// the conversation and its window first, as every connection starts without one; then the
 /// command 97 under `command_id`. Answers that command's result.
@@ -256,6 +258,7 @@ pub(super) fn scenario_with_cut(case: ShopScenario, interrupt_commit: Option<boo
     run(async move |admin| {
         reset();
         let h = Harness::create_with_admission_seed(admin, "npc_shop_wire", true, false).await?;
+        let contender = antidup::prepare_session_contender(&h, interrupt_commit == Some(false)).await?;
         prepare_current_session(&h).await?;
         let seal = h.recovery.seal_current().map_err(debug)?;
         let authority = h
@@ -701,7 +704,7 @@ pub(super) fn scenario_with_cut(case: ShopScenario, interrupt_commit: Option<boo
                 let before = antidup::totals(&h.pool).await?;
                 antidup::interrupt(
                     &h.pool,
-                    "LOCK TABLE game_npc_trades IN SHARE MODE",
+                    NPC_TRADE_WRITE_LOCK,
                     bulk_exchange(&owner, &mut admitted, npc, 1, NpcTradeSide::Buy,
                         (150, packed), NpcIntentDisposition::Ok),
                 ).await?;
@@ -720,8 +723,8 @@ pub(super) fn scenario_with_cut(case: ShopScenario, interrupt_commit: Option<boo
                 (150, packed),
                 NpcIntentDisposition::Ok,
             );
-            let (window, bought) = if interrupt_commit == Some(false) {
-                antidup::with_competing_session(&h, buy).await?
+            let (window, bought) = if let Some(request) = &contender {
+                antidup::with_competing_session(&h.pool, request, NPC_TRADE_WRITE_LOCK, buy).await?
             } else {
                 buy.await?
             };
@@ -928,7 +931,7 @@ pub(super) fn scenario_with_cut(case: ShopScenario, interrupt_commit: Option<boo
             let before = antidup::totals(&h.pool).await?;
             antidup::interrupt(
                 &h.pool,
-                "LOCK TABLE game_npc_trades IN SHARE MODE",
+                NPC_TRADE_WRITE_LOCK,
                 exchange(&owner, &mut admitted, Some((4, 5)), 6, &sell_all),
             ).await?;
             relog_with_totals(&h, admitted, &before).await?;
@@ -943,8 +946,8 @@ pub(super) fn scenario_with_cut(case: ShopScenario, interrupt_commit: Option<boo
         };
         let wall_before = wall_ms()?;
         let sell = exchange(&owner, &mut admitted, Some((4, 5)), 6, &sell_all);
-        let (status, sold) = if interrupt_commit == Some(false) {
-            antidup::with_competing_session(&h, sell).await?
+        let (status, sold) = if let Some(request) = &contender {
+            antidup::with_competing_session(&h.pool, request, NPC_TRADE_WRITE_LOCK, sell).await?
         } else {
             sell.await?
         };

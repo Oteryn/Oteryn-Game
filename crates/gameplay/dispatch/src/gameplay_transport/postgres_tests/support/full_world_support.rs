@@ -263,7 +263,10 @@ pub(super) async fn relogin_from(
         crate::foundation::fresh_admission_durability::FreshAdmissionDurableOutcomeV1::Committed(_)
     ));
     // A replayed commit of the same request admits no third lease.
-    let _ = store.commit(&next).await;
+    assert!(matches!(
+        store.commit(&next).await?,
+        crate::foundation::fresh_admission_durability::FreshAdmissionDurableOutcomeV1::ExistingCommitted(_)
+    ));
     let next_session = GameSessionId::decode(&successor).map_err(debug)?;
     assert_eq!(
         store
@@ -348,36 +351,41 @@ pub(super) async fn successor_request(
         .collect::<Option<Vec<_>>>()
         .ok_or("refreshed current publications")?;
     source.current.character_lease_generation = 2;
-    // Another Channel's admission is bound to that Channel's current ownership generation.
-    if channel.is_some() {
-        for row in &source.rows {
-            if let State::Runtime {
-                ownership_generation,
-                ..
-            } = &row.state
-            {
-                source.current.scope_ownership_generation = *ownership_generation;
-            }
+    // Bind the successor to the exact current runtime publication, including
+    // the policy used by native Trade and the generation used by other Channels.
+    for row in &source.rows {
+        if let State::Runtime {
+            ownership_generation,
+            route_revision,
+            runtime_observation_revision,
+            ruleset_revision,
+            content_revision,
+            map_revision,
+            world_policy_revision,
+            offer_revision,
+            ..
+        } = &row.state
+        {
+            source.current.scope_ownership_generation = *ownership_generation;
+            source.current.route_revision = route_revision.clone();
+            source.current.runtime_observation_revision = runtime_observation_revision.clone();
+            source.current.ruleset_revision = ruleset_revision.clone();
+            source.current.content_revision = content_revision.clone();
+            source.current.map_revision = map_revision.clone();
+            source.current.world_policy_revision = world_policy_revision.clone();
+            source.current.offer_revision = offer_revision.clone();
         }
     }
-    let request = if character == id(41) && successor == id(110) && channel.is_none() {
-        source.appearance_observer_request(
-            &crate::gameplay_transport::canonical_uuid(&character),
-            now,
-        )?
+    let (transport, nonce) = if character == id(41) && successor == id(110) && channel.is_none() {
+        ([8; 16], [8; 32])
     } else {
-        source.request_with_nonce(
-            GameSessionId::decode(&successor).map_err(debug)?,
-            crate::foundation::AuthenticatedTransportRefV1::decode(&id(112)).map_err(debug)?,
-            Some((
-                &source.current.account_id,
-                &crate::gameplay_transport::canonical_uuid(&character),
-            )),
-            now,
-            Some([91; 32]),
-        )?
+        (id(112), [91; 32])
     };
-    Ok(request)
+    source.published_runtime_request(
+        GameSessionId::decode(&successor).map_err(debug)?,
+        crate::foundation::AuthenticatedTransportRefV1::decode(&transport).map_err(debug)?,
+        nonce,
+    )
 }
 
 // Shared lexical fixture: the controller, authority and owner borrow each other. Keeping

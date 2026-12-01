@@ -9,6 +9,8 @@ use crate::gameplay_transport::spell_premium_coordinator::{
 use oteryn_protocol_oteryn::{atelier as wire, wheel as wheel_wire};
 use std::time::{Duration, Instant};
 
+const ATELIER_WRITE_LOCK: &str = "LOCK TABLE game_character_atelier_state IN SHARE MODE";
+
 #[path = "wire_paid/audit.rs"]
 mod audit;
 #[path = "wire_paid/custody.rs"]
@@ -531,13 +533,16 @@ async fn scope_footprint(h: &Harness) -> TestResult<serde_json::Value> {
         .bind(id(41).as_slice()).fetch_one(&h.pool).await?)
 }
 
-#[test]
-fn antidup_wheel_gem_split() -> TestResult {
-    antidup::run_case("antidup_wheel_gem_split", || {
+super::super::antidup::value_case!(
+    atelier_424,
+    424,
+    wire::COMMAND_TYPE_ATELIER_MUTATE,
+    antidup_wheel_gem_split,
+    {
         scenario_with_cut(Case::SplitDismantle, Some(true))?;
         scenario_with_cut(Case::SplitDismantle, Some(false))
-    })
-}
+    }
+);
 
 fn scenario(case: Case) -> TestResult {
     scenario_with_cut(case, None)
@@ -547,6 +552,7 @@ fn scenario_with_cut(case: Case, interrupt_commit: Option<bool>) -> TestResult {
     run(async move |admin| {
         let h =
             Harness::create_with_admission_seed(admin, "atelier_paid_wire", true, false).await?;
+        let contender = antidup::prepare_session_contender(&h, interrupt_commit == Some(false)).await?;
         let admission_request = prepare_current_session(&h).await?;
         let seal = h.recovery.seal_current().map_err(debug)?;
         let authority = h
@@ -858,7 +864,7 @@ fn scenario_with_cut(case: Case, interrupt_commit: Option<bool>) -> TestResult {
         if interrupt_commit == Some(true) {
             antidup::interrupt(
                 &h.pool,
-                "LOCK TABLE game_character_atelier_state IN SHARE MODE",
+                ATELIER_WRITE_LOCK,
                 send_atelier(&owner, &mut admitted, wire::COMMAND_TYPE_ATELIER_MUTATE, &payload),
             )
             .await?;
@@ -879,8 +885,8 @@ fn scenario_with_cut(case: Case, interrupt_commit: Option<bool>) -> TestResult {
             wire::COMMAND_TYPE_ATELIER_MUTATE,
             &payload,
         );
-        let reply_bytes = if interrupt_commit == Some(false) {
-            antidup::with_competing_session(&h, mutation).await?
+        let reply_bytes = if let Some(request) = &contender {
+            antidup::with_competing_session(&h.pool, request, ATELIER_WRITE_LOCK, mutation).await?
         } else {
             mutation.await?
         };

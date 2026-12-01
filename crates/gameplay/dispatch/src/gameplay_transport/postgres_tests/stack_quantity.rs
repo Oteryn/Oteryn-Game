@@ -12,6 +12,8 @@ use crate::gameplay_transport::connection::{
 use oteryn_protocol_oteryn::item_view::*;
 use tokio::io::AsyncWriteExt;
 
+const MOVE_WRITE_LOCK: &str = "LOCK TABLE game_item_nested_entries IN SHARE MODE";
+
 #[test]
 fn stack_quantity_dispatch_split_merge_drop_replay_and_atomic_refusals() -> TestResult {
     if crate::bestiary_postgres_harness::configured_admin().is_none() {
@@ -53,13 +55,16 @@ fn inventory_capacity_rereads_after_own_drop_postgres() -> TestResult {
     Ok(())
 }
 
-#[test]
-fn antidup_move() -> TestResult {
-    antidup::run_case("antidup_move", || {
+super::antidup::value_case!(
+    item_move_9,
+    9,
+    oteryn_protocol_oteryn::item_view::COMMAND_TYPE_ITEM_MOVE_INTENT,
+    antidup_move,
+    {
         scenario(Mode::InterruptedMove)?;
         scenario(Mode::RelogMove)
-    })
-}
+    }
+);
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Mode {
@@ -76,6 +81,7 @@ fn scenario(mode: Mode) -> TestResult {
         let harness =
             Harness::create_with_admission_seed(admin, "stack_quantity", true, false).await?;
         super::reset();
+        let contender = antidup::prepare_session_contender(&harness, mode == Mode::RelogMove).await?;
         prepare_current_session(&harness).await?;
         let seal = harness.recovery.seal_current().map_err(debug)?;
         let authority = harness
@@ -249,13 +255,19 @@ fn scenario(mode: Mode) -> TestResult {
             let next = if mode == Mode::InterruptedMove {
                 antidup::interrupt(
                     &harness.pool,
-                    "LOCK TABLE game_item_nested_entries IN SHARE MODE",
+                    MOVE_WRITE_LOCK,
                     move_stack,
                 )
                 .await?;
                 admitted
             } else {
-                let (next, outcome, _) = antidup::with_competing_session(&harness, move_stack).await?;
+                let (next, outcome, _) = antidup::with_competing_session(
+                    &harness.pool,
+                    contender.as_ref().ok_or("missing move contender")?,
+                    MOVE_WRITE_LOCK,
+                    move_stack,
+                )
+                .await?;
                 assert_eq!(outcome, ItemMoveOutcome::Moved);
                 let nested: Vec<i64> = sqlx::query_scalar(
                     "SELECT i.quantity FROM game_item_nested_entries n
