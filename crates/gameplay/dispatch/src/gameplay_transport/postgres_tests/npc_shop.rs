@@ -91,3 +91,20 @@ fn suspended_featherweight_refuses_npc_purchase() -> TestResult {
         scenario_for(ShopScenario::SuspendedCapacity)
     })
 }
+
+
+#[test]
+fn antidup_npc_buy() -> TestResult {
+    super::antidup::run_case("antidup_npc_buy", || {
+        super::npc_shop_fixtures::scenario_with_cut(ShopScenario::PackedBuy, Some(true))?;
+        super::npc_shop_fixtures::scenario_with_cut(ShopScenario::PackedBuy, Some(false))
+    })
+}
+
+#[test]
+fn antidup_npc_sell() -> TestResult {
+    super::antidup::run_case("antidup_npc_sell", || {
+        super::npc_shop_fixtures::scenario_with_cut(ShopScenario::Sell, Some(true))?;
+        super::npc_shop_fixtures::scenario_with_cut(ShopScenario::Sell, Some(false))
+    })
+}

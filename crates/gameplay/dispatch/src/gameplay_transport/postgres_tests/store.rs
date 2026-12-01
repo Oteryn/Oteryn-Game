@@ -4,6 +4,7 @@
 //! conflicting binding or an insufficient balance writes nothing. Platform is a test double of
 //! the existing Store port (`StoreTransport`).
 #![allow(clippy::expect_used)]
+use super::antidup;
 use super::store_fixtures::{FakePlatform, Ledger, purchase, purchase_request, serve, uuid};
 
 use super::fixture::{Harness, debug, id, run};
@@ -32,6 +33,14 @@ fn store_real_dispatch_pages_purchases_mints_once_and_replays() -> TestResult {
     let result = super::kill_reward_e2e_fixtures::scenario_thread::run("store-e2e", scenario);
     eprintln!("STORE-154 POSTGRES_CASE_COMPLETED store-e2e elapsed={:?}", started.elapsed());
     result
+}
+
+#[test]
+fn antidup_store_delivery() -> TestResult {
+    antidup::run_case("antidup_store_delivery", || {
+        scenario_with_answer(Case::AntidupInterrupted)?;
+        scenario_with_answer(Case::AntidupRelog)
+    })
 }
 
 fn page_request() -> TestResult<(u32, Vec<u8>)> {
@@ -84,6 +93,8 @@ fn scenario() -> TestResult {
 #[derive(Clone, Copy)]
 enum Case {
     Normal,
+    AntidupInterrupted,
+    AntidupRelog,
     Malformed,
     Restored,
     Blessing,
@@ -968,8 +979,35 @@ fn scenario_with_answer(case: Case) -> TestResult {
         assert_eq!(ledger.lock().expect("ledger").purchases, 0);
         assert_eq!(count(&harness, "SELECT count(*) FROM store_purchase_requests").await?, 0);
 
+        if matches!(case, Case::AntidupInterrupted) {
+            let before = antidup::totals(&harness.pool).await?;
+            antidup::interrupt(
+                &harness.pool,
+                "LOCK TABLE store_delivery_receipts IN SHARE MODE",
+                purchase(&owner, &mut admitted, purchase_request(62, SWORD, 25)?),
+            ).await?;
+            antidup::unchanged_after(&harness.pool, &before, async {
+                antidup::relogin(&harness, admitted).await?;
+                Ok(())
+            }).await?;
+            assert_eq!(swords(&harness).await?, 0);
+            {
+                let ledger = ledger.lock().expect("ledger after interrupted Store delivery");
+                assert_eq!((ledger.purchases, ledger.balance, ledger.receipts), (1, 35, 0));
+            }
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            return harness.cleanup().await;
+        }
+
         // Accepted: one debit, one sword in the Inbox, one delivery receipt published.
-        let accepted = purchase(&owner, &mut admitted, purchase_request(62, SWORD, 25)?).await?;
+        let order = purchase(&owner, &mut admitted, purchase_request(62, SWORD, 25)?);
+        let accepted = if matches!(case, Case::AntidupRelog) {
+            antidup::with_competing_session(&harness, order).await?
+        } else {
+            order.await?
+        };
         assert_eq!(accepted.code, wire::StorePurchaseCode::Accepted);
         assert_eq!(accepted.order_id, Some(id(121)));
         assert_eq!(accepted.operation_id, Some(id(101)));
@@ -978,6 +1016,19 @@ fn scenario_with_answer(case: Case) -> TestResult {
         {
             let ledger = ledger.lock().expect("ledger");
             assert_eq!((ledger.purchases, ledger.balance, ledger.receipts), (1, 35, 1));
+        }
+
+        if matches!(case, Case::AntidupRelog) {
+            let after = antidup::totals(&harness.pool).await?;
+            antidup::unchanged_after(&harness.pool, &after, async {
+                antidup::relogin(&harness, admitted).await?;
+                Ok(())
+            }).await?;
+            assert_eq!(ledger.lock().expect("ledger after relog").debits, [25]);
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            return harness.cleanup().await;
         }
 
         // T130: full browse crosses the real route and ranks the durable accepted purchase.

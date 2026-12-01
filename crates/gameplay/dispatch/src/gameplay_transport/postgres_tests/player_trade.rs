@@ -34,3 +34,12 @@ fn npc_fish_hand_in_refuses_a_live_player_trade_offer() -> TestResult {
 fn suspended_featherweight_refuses_player_trade() -> TestResult {
     super::player_trade_fixtures::run_suspended_capacity()
 }
+
+
+#[test]
+fn antidup_trade() -> TestResult {
+    super::antidup::run_case("antidup_trade", || {
+        super::player_trade_fixtures::run_antidup_trade(true)?;
+        super::player_trade_fixtures::run_antidup_trade(false)
+    })
+}

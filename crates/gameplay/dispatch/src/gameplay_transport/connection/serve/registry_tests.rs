@@ -2,6 +2,10 @@
 
 use super::*;
 
+#[cfg(oteryn_pg_shard_primary)]
+#[path = "../../../../tests/value_command_guard.rs"]
+mod value_command_guard;
+
 #[test]
 fn registered_router_does_not_embed_the_largest_handler_future() {
     struct LargeLogout;

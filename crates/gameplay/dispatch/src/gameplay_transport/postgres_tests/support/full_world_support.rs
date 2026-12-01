@@ -242,6 +242,48 @@ pub(super) async fn relogin_into(
     GameSessionId,
     crate::foundation::fresh_admission_durability::FreshAdmissionCommitRequestV1,
 )> {
+    relogin_from(&h.pool, &h.root, character, account, successor, channel).await
+}
+
+pub(super) async fn relogin_from(
+    pool: &sqlx::PgPool,
+    root: &crate::durability::DurabilityRoot,
+    character: [u8; 16],
+    account: [u8; 16],
+    successor: [u8; 16],
+    channel: Option<crate::foundation::ChannelId>,
+) -> TestResult<(
+    GameSessionId,
+    crate::foundation::fresh_admission_durability::FreshAdmissionCommitRequestV1,
+)> {
+    let next = successor_request(pool, root, character, account, successor, channel).await?;
+    let store = FreshAdmissionStore::from_root(root.clone());
+    assert!(matches!(
+        store.commit(&next).await?,
+        crate::foundation::fresh_admission_durability::FreshAdmissionDurableOutcomeV1::Committed(_)
+    ));
+    // A replayed commit of the same request admits no third lease.
+    let _ = store.commit(&next).await;
+    let next_session = GameSessionId::decode(&successor).map_err(debug)?;
+    assert_eq!(
+        store
+            .current_session(next_session)
+            .await?
+            .current_character_lease()
+            .generation(),
+        3
+    );
+    Ok((next_session, next))
+}
+
+pub(super) async fn successor_request(
+    pool: &sqlx::PgPool,
+    root: &crate::durability::DurabilityRoot,
+    character: [u8; 16],
+    account: [u8; 16],
+    successor: [u8; 16],
+    channel: Option<crate::foundation::ChannelId>,
+) -> TestResult<crate::foundation::fresh_admission_durability::FreshAdmissionCommitRequestV1> {
     use crate::durability::admission_authority_guards::AdmissionGuardStore;
     use crate::foundation::admission_authority_publication::{
         AdmissionAuthorityGuardKeyV1 as Key, AdmissionAuthorityGuardStateV1 as State,
@@ -249,9 +291,9 @@ pub(super) async fn relogin_into(
     };
     let now: i64 =
         sqlx::query_scalar("SELECT floor(extract(epoch FROM clock_timestamp()))::bigint")
-            .fetch_one(&h.pool)
+            .fetch_one(pool)
             .await?;
-    let guards = AdmissionGuardStore::from_root(h.root.clone());
+    let guards = AdmissionGuardStore::from_root(root.clone());
     let template = super::fresh_fixture::fresh::Source::new(now)?;
     let mut current = crate::foundation::fnd04_verifier::FreshCurrentEvidence {
         account_id: crate::gameplay_transport::canonical_uuid(&account),
@@ -318,7 +360,7 @@ pub(super) async fn relogin_into(
             }
         }
     }
-    let next = if character == id(41) && successor == id(110) && channel.is_none() {
+    let request = if character == id(41) && successor == id(110) && channel.is_none() {
         source.appearance_observer_request(
             &crate::gameplay_transport::canonical_uuid(&character),
             now,
@@ -335,23 +377,7 @@ pub(super) async fn relogin_into(
             Some([91; 32]),
         )?
     };
-    let store = FreshAdmissionStore::from_root(h.root.clone());
-    assert!(matches!(
-        store.commit(&next).await?,
-        crate::foundation::fresh_admission_durability::FreshAdmissionDurableOutcomeV1::Committed(_)
-    ));
-    // A replayed commit of the same request admits no third lease.
-    let _ = store.commit(&next).await;
-    let next_session = GameSessionId::decode(&successor).map_err(debug)?;
-    assert_eq!(
-        store
-            .current_session(next_session)
-            .await?
-            .current_character_lease()
-            .generation(),
-        3
-    );
-    Ok((next_session, next))
+    Ok(request)
 }
 
 // Shared lexical fixture: the controller, authority and owner borrow each other. Keeping

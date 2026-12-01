@@ -1,4 +1,5 @@
 //! Counted command 9 -> real composed dispatch -> existing fenced loop receipts -> reload.
+use super::antidup;
 use super::fixture::{Harness, debug, id, run};
 use super::{Dependencies, TestResult, prepare_current_session};
 use crate::foundation::{ChannelContentPin, ChannelRuntimeV1, MovementLocalPosition};
@@ -52,11 +53,21 @@ fn inventory_capacity_rereads_after_own_drop_postgres() -> TestResult {
     Ok(())
 }
 
+#[test]
+fn antidup_move() -> TestResult {
+    antidup::run_case("antidup_move", || {
+        scenario(Mode::InterruptedMove)?;
+        scenario(Mode::RelogMove)
+    })
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Mode {
     Stack,
     BossFences,
     CapacityReread,
+    InterruptedMove,
+    RelogMove,
 }
 
 fn scenario(mode: Mode) -> TestResult {
@@ -227,6 +238,41 @@ fn scenario(mode: Mode) -> TestResult {
                     .fetch_one(&harness.pool)
                     .await?;
             assert_eq!(receipts, 1);
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            return harness.cleanup().await;
+        }
+        if matches!(mode, Mode::InterruptedMove | Mode::RelogMove) {
+            let before = antidup::totals(&harness.pool).await?;
+            let move_stack = exchange(&owner, admitted, 1, None, 100, true, true);
+            let next = if mode == Mode::InterruptedMove {
+                antidup::interrupt(
+                    &harness.pool,
+                    "LOCK TABLE game_item_nested_entries IN SHARE MODE",
+                    move_stack,
+                )
+                .await?;
+                admitted
+            } else {
+                let (next, outcome, _) = antidup::with_competing_session(&harness, move_stack).await?;
+                assert_eq!(outcome, ItemMoveOutcome::Moved);
+                let nested: Vec<i64> = sqlx::query_scalar(
+                    "SELECT i.quantity FROM game_item_nested_entries n
+                     JOIN game_item_instances i USING (item_instance_id)
+                     WHERE n.parent_item_instance_id = encode($1,'hex')::uuid",
+                )
+                .bind(id(72).as_slice())
+                .fetch_all(&harness.pool)
+                .await?;
+                assert_eq!(nested, [100]);
+                next
+            };
+            antidup::unchanged_after(&harness.pool, &before, async {
+                antidup::relogin(&harness, next).await?;
+                Ok(())
+            })
+            .await?;
             drop(owner);
             drop(authority);
             drop(seal);

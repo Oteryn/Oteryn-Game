@@ -1,3 +1,4 @@
+use super::antidup;
 use super::{Dependencies, TestResult, fixture::join_two};
 
 use crate::bestiary_postgres_harness::{self as fixture, CHANNEL, Harness, WORLD, debug, id};
@@ -102,6 +103,7 @@ fn run_trade_case(
                         check_capacity,
                         quest_hand_in: false,
                         capacity_case,
+                        interrupt_commit: None,
                     },
                 )
                 .await
@@ -136,6 +138,7 @@ pub(super) fn run_quest_hand_in_trade() -> TestResult {
                         check_capacity: false,
                         quest_hand_in: true,
                         capacity_case: None,
+                        interrupt_commit: None,
                     },
                 )
                 .await
@@ -147,6 +150,25 @@ pub(super) fn run_quest_hand_in_trade() -> TestResult {
         .join()
         .map_err(|_| "quest trade wire thread panicked")??;
     Ok(())
+}
+
+pub(super) fn run_antidup_trade(interrupt_commit: bool) -> TestResult {
+    let admin = fixture::configured_admin().ok_or("anti-duplication PostgreSQL route")?;
+    fixture::runtime().map_err(debug)?.block_on(async move {
+        let h = Harness::create(admin, "antidup_trade", true).await.map_err(debug)?;
+        let result = scenario(&h, ScenarioParams {
+            inspection: false,
+            offer_contention: false,
+            read_priority: false,
+            contents: false,
+            check_capacity: false,
+            quest_hand_in: false,
+            capacity_case: None,
+            interrupt_commit: Some(interrupt_commit),
+        }).await;
+        h.cleanup().await.map_err(debug)?;
+        result
+    })
 }
 
 pub(super) async fn seed_trade_backpack(
@@ -183,6 +205,7 @@ struct ScenarioParams {
     check_capacity: bool,
     quest_hand_in: bool,
     capacity_case: Option<CapacityCase>,
+    interrupt_commit: Option<bool>,
 }
 
 async fn scenario(h: &Harness, params: ScenarioParams) -> TestResult {
@@ -194,6 +217,7 @@ async fn scenario(h: &Harness, params: ScenarioParams) -> TestResult {
         check_capacity,
         quest_hand_in,
         capacity_case,
+        interrupt_commit,
     } = params;
     eprintln!("TRADE-WIRE-1: PostgreSQL harness started; two native Fresh admissions");
     let now: i64 =
@@ -1228,13 +1252,22 @@ async fn scenario(h: &Harness, params: ScenarioParams) -> TestResult {
                 )
                 .map_err(debug)?;
         }
-        let (accepted_a, accepted_b) = join_two(
-            a.trade(Intent::Accept { trade_id }),
-            b.trade(Intent::Accept { trade_id }),
-        )
-        .await;
-        let accepted_a = accepted_a?;
-        let accepted_b = accepted_b?;
+        let accept = async {
+            let (a, b) = join_two(
+                a.trade(Intent::Accept { trade_id }),
+                b.trade(Intent::Accept { trade_id }),
+            ).await;
+            Ok((a?, b?))
+        };
+        let (accepted_a, accepted_b) = if interrupt_commit == Some(false) {
+            let controller = admitted[0].controller.ok_or("trade controller")?;
+            antidup::with_competing_character(
+                &h.pool, &h.root, *currents[0].commit().character_id().as_bytes(),
+                controller.account_id, accept,
+            ).await?
+        } else {
+            accept.await?
+        };
         assert!(
             (accepted_a == ResultCode::Accepted.payload()
                 && accepted_b == ResultCode::Completed.payload())
@@ -1298,6 +1331,11 @@ async fn scenario(h: &Harness, params: ScenarioParams) -> TestResult {
                 .await?,
             1
         );
+        if interrupt_commit.is_some() {
+            a.close().await?;
+            b.close().await?;
+            return Ok(());
+        }
         // A fresh dialog uses the new inventory handle. Cancellation works from either side.
         tokio::time::sleep(std::time::Duration::from_secs(1)).await;
         let handle_a = a.last_inventory.as_ref().ok_or("a inventory")?.entries[0]
@@ -1519,6 +1557,31 @@ async fn scenario(h: &Harness, params: ScenarioParams) -> TestResult {
         a.close().await?;
         Ok::<_, Box<dyn std::error::Error>>(())
     };
+    if let Some(interrupted) = interrupt_commit {
+        let before = antidup::totals(&h.pool).await?;
+        let exchange = join_two(serving, driving);
+        if interrupted {
+            antidup::interrupt(
+                &h.pool, "LOCK TABLE game_player_trade_receipts IN SHARE MODE", exchange,
+            ).await?;
+            assert_eq!(
+                sqlx::query_scalar::<_, i64>("SELECT count(*) FROM game_player_trades")
+                    .fetch_one(&h.pool).await?,
+                0,
+            );
+        } else {
+            let (_, result) = tokio::time::timeout(std::time::Duration::from_secs(60), exchange).await?;
+            result?;
+        }
+        antidup::unchanged_after(&h.pool, &before, async {
+            antidup::relogin_character(
+                &h.pool, &h.root, admitted[0], *currents[0].commit().character_id().as_bytes(),
+                id(110),
+            ).await?;
+            Ok(())
+        }).await?;
+        return Ok(());
+    }
     let (_, result) = tokio::time::timeout(
         std::time::Duration::from_secs(60),
         join_two(serving, driving),
