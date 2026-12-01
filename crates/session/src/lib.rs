@@ -154,7 +154,7 @@ pub use oteryn_protocol_oteryn::{atelier, prey, wheel};
 pub use oteryn_protocol_oteryn::{creature_push, target_move};
 /// Player-trade wire values for the selected native-client feature.
 pub use oteryn_protocol_oteryn::{player_trade, player_typing};
-pub use recovery::{Recovery, RecoveryState, check_resume_selection};
+pub use recovery::{Reconnect, Recovery, RecoveryState, check_resume_selection};
 pub use replay_capture::{REPLAY_DELTA_LIMIT, RawReplayDelta};
 mod chat_extended;
 mod guild_chat;
@@ -379,9 +379,9 @@ pub struct GatedDelta {
 /// call `service_liveness` for the idle time.
 ///
 /// Dropping the session closes the connection.
-#[derive(Debug)]
 pub struct Session<S> {
     bulletin: Option<String>,
+    reconnect_proof: Option<recovery::ReconnectProof>,
     stream: S,
     deadline: Duration,
     last_received: tokio::time::Instant,
@@ -428,6 +428,20 @@ pub struct Session<S> {
     /// `Some` exactly when capability 7 is selected.
     chat: Option<ChatLog>,
     vip_presence: Option<vip_presence::VipPresenceStore>,
+}
+
+impl<S: std::fmt::Debug> std::fmt::Debug for Session<S> {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        // A transport's debug representation can contain buffered bootstrap bytes.
+        formatter
+            .debug_struct("Session")
+            .field("game_session_id", &self.join_snapshot.game_session_id)
+            .field("connection_generation", &self.connection_generation)
+            .field("last_server_sequence", &self.last_server_sequence)
+            .field("next_command_id", &self.next_command_id)
+            .field("reconnect_proof", &self.reconnect_proof)
+            .finish_non_exhaustive()
+    }
 }
 
 #[cfg(test)]

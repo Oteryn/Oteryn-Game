@@ -318,6 +318,8 @@ pub(super) struct Mailbox {
     logout_requested: Option<std::time::Instant>,
     logout_refused: Option<Option<LogoutResult>>,
     ended: Option<PlayEvent>,
+    recovery: Option<oteryn_session::RecoveryState>,
+    reconnect_target: Option<crate::native_entry::ReconnectTarget>,
     pub(super) task_board: oteryn_client_ui::task_board::TaskBoardPanel,
     pub(super) dialogue: oteryn_client_ui::npc_dialogue::DialoguePanel,
     #[cfg(test)]

@@ -3,6 +3,10 @@ mod own_actor;
 use super::*;
 
 impl<S: SessionStream + Send> Stepper for Session<S> {
+    fn disconnect_for_reentry(self) -> Option<oteryn_session::RecoveryState> {
+        Some(self.disconnect())
+    }
+
     fn game_session_id(&self) -> Option<[u8; 16]> {
         Some(*self.join_snapshot().game_session_id.as_bytes())
     }

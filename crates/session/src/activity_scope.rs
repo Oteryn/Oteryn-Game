@@ -169,6 +169,7 @@ impl<S: SessionStream> Session<S> {
             world_object_overlay_revision: next.overlay_revision,
         };
         next.install(self);
+        self.reconnect_proof = None;
         self.join_snapshot = join;
         self.connection_generation = scope.connection_generation;
         self.selected_capabilities = scope.selection.clone();

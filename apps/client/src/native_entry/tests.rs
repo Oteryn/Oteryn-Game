@@ -532,3 +532,69 @@ fn c2d_picker_cancel_persists_opt_out_after_lock_timeout() -> TestResult {
     stack.finish();
     Ok(())
 }
+
+#[test]
+fn reconnect_falls_back_to_native_entry_on_refusal() -> TestResult {
+    exercise_reentry_fallback(Some(b"committed-proof"))
+}
+
+#[test]
+fn reconnect_without_proof_uses_native_entry() -> TestResult {
+    exercise_reentry_fallback(None)
+}
+
+fn exercise_reentry_fallback(proof: Option<&'static [u8]>) -> TestResult {
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(move || {
+            let run = || -> TestResult {
+                let frames = super::test_support::admitted_frames_with_proof(proof);
+                let stack = Stack::start_with_frames(vec![], frames)?;
+                let client = crate::ClientBootstrap::new()?.with_native_login(stack.config());
+                let mut entry = crate::reentry::Reentry::new(client);
+                let deadline = Instant::now() + std::time::Duration::from_secs(10);
+                let poll = |entry: &mut crate::reentry::Reentry| {
+                    while Instant::now() < deadline {
+                        if let Some(result) = entry.poll() {
+                            return result.map_err(Into::into);
+                        }
+                        std::thread::yield_now();
+                    }
+                    Err::<_, Box<dyn std::error::Error>>("reentry timed out".into())
+                };
+                assert!(entry.request());
+                let (mut view, link) = poll(&mut entry)?;
+                while view.tick(&link).is_ok() {
+                    if Instant::now() >= deadline {
+                        return Err("session end timed out".into());
+                    }
+                    std::thread::yield_now();
+                }
+                assert!(entry.connection_lost(&link));
+                assert!(!entry.connection_lost(&link));
+                drop(link);
+                let (view, link) = poll(&mut entry)?;
+                assert!(view.preference_character().is_some());
+                assert_eq!(
+                    stack.admissions.load(Ordering::SeqCst),
+                    2 + usize::from(proof.is_some())
+                );
+                assert_eq!(
+                    stack.resume_requests.load(Ordering::SeqCst),
+                    usize::from(proof.is_some())
+                );
+                assert_eq!(
+                    super::test_support::count(&stack.requests(), "POST /api/v1/game-auth/tickets"),
+                    2
+                );
+                drop(link);
+                entry.shutdown();
+                stack.finish();
+                Ok(())
+            };
+            run().map_err(|error| error.to_string())
+        })?
+        .join()
+        .map_err(|_| "reentry fallback test thread failed")?
+        .map_err(Into::into)
+}

@@ -178,6 +178,7 @@ impl ClientBootstrap {
         );
         link.house_world(admitted.world_id());
         link.set_traffic(admitted.traffic());
+        link.set_reconnect_target(admitted.reconnect_target());
         if admitted.training_requested() {
             let remaining = self
                 .native_login

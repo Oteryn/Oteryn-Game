@@ -40,6 +40,7 @@ impl<S: SessionStream> Session<S> {
         self.events.clear();
         self.replay = Default::default();
         self.admission_snapshots = None;
+        self.reconnect_proof = None;
         self.join_snapshot.game_session_id = GameSessionId::decode(&ack.session)?;
         self.gated_snapshots
             .retain(|domain| domain.domain_id != wire::STATE_DOMAIN_HOUSE_SCOPE);

@@ -7,6 +7,7 @@ fn recovery_preserves_identity_sequences_and_selection() -> Result<(), BoxError>
                 for fault in 0..7 {
                     let (client, mut server) = tokio::io::duplex(16384);
                     let previous = RecoveryState {
+                        reconnect_proof: None,
                         game_session_id: GameSessionId::decode(&uuid_v7(1))?,
                         world_id: uuid_v7(2),
                         activity_scope: None,
@@ -186,6 +187,7 @@ fn resume_protocol_error_preserves_session_join_unavailable() -> Result<(), BoxE
         let result = Session::resume(
             client,
             RecoveryState {
+                        reconnect_proof: None,
                 game_session_id: GameSessionId::decode(&uuid_v7(1))?,
                 world_id: uuid_v7(2),
                 activity_scope: None,
@@ -217,4 +219,150 @@ fn resume_protocol_error_preserves_session_join_unavailable() -> Result<(), BoxE
         peer.await??;
         Ok(())
     })?
+}
+
+#[test]
+fn reconnect_uses_committed_proof() -> Result<(), BoxError> {
+    exercise_fast_reconnect(false)
+}
+
+#[test]
+fn reconnect_adopts_successor_proof() -> Result<(), BoxError> {
+    exercise_fast_reconnect(true)
+}
+
+fn exercise_fast_reconnect(rotate_again: bool) -> Result<(), BoxError> {
+    use oteryn_protocol_oteryn::{
+        ServerResumeAcceptedValue, encode_server_resume_accepted_with_reconnect_material,
+        recovery::{ServerResumePrepared, encode_resume_prepared},
+    };
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(move || {
+            block_on(async move {
+                let session_id = GameSessionId::decode(&uuid_v7(1))?;
+                let (initial, initial_peer) = logout_session(vec![]).await?;
+                let mut previous = initial.disconnect();
+                initial_peer.await??;
+                for (generation, current, successor) in [
+                    (2, b"current".as_slice(), b"second".as_slice()),
+                    (3, b"second".as_slice(), b"third".as_slice()),
+                ]
+                .into_iter()
+                .take(if rotate_again { 2 } else { 1 })
+                {
+                    let (client, mut server) = tokio::io::duplex(16384);
+                    let peer = tokio::spawn(async move {
+                        let prepare = read_frame(&mut server).await?;
+                        let prepare_envelope = decode_wire_envelope(&prepare)?;
+                        let prepare = prepare_envelope.client_resume()?;
+                        assert_eq!(prepare.game_session_id, session_id);
+                        assert_eq!(prepare.reconnect_material, current);
+                        assert_eq!(prepare.last_applied_server_sequence, 38 + generation);
+                        write_frame(
+                            &mut server,
+                            &encode_resume_prepared(&ServerResumePrepared {
+                                game_session_id: session_id,
+                                reconnect_attempt_ref: generation,
+                                candidate_generation: generation,
+                                reconnect_material: successor,
+                            })?,
+                        )
+                        .await?;
+                        let commit = read_frame(&mut server).await?;
+                        let commit_envelope = decode_wire_envelope(&commit)?;
+                        let commit = commit_envelope.client_resume()?;
+                        assert_eq!(commit.game_session_id, prepare.game_session_id);
+                        assert_eq!(commit.last_applied_server_sequence, prepare.last_applied_server_sequence);
+                        assert_eq!(commit.supported_capabilities, prepare.supported_capabilities);
+                        assert_eq!(commit.client_build_id, prepare.client_build_id);
+                        assert_eq!(commit.schema_revision, prepare.schema_revision);
+                        assert_eq!(commit.reconnect_material, successor);
+                        let sequence = prepare.last_applied_server_sequence + 1;
+                        write_frame(
+                            &mut server,
+                            &encode_server_resume_accepted_with_reconnect_material(
+                                &ServerResumeAcceptedValue {
+                                    game_session_id: session_id,
+                                    connection_generation: generation,
+                                    current_server_sequence: sequence,
+                                    next_command_id: 7,
+                                    schema_revision: 1,
+                                    selected_capabilities: &[logout::CAPABILITY_LOGOUT_V1],
+                                },
+                                Some(successor),
+                            )?,
+                        )
+                        .await?;
+                        for frame in encode_single_chunk_snapshot(
+                            generation,
+                            generation,
+                            sequence,
+                            &[
+                                DomainSnapshot {
+                                    domain_id: STATE_DOMAIN_WORLD_SPATIAL_VISIBILITY,
+                                    revision: 6,
+                                    snapshot_type: SNAPSHOT_TYPE_WORLD_SPATIAL_V1,
+                                    payload: &spatial(1),
+                                },
+                                DomainSnapshot {
+                                    domain_id: STATE_DOMAIN_WORLD_OBJECT_OVERLAY,
+                                    revision: 3,
+                                    snapshot_type: SNAPSHOT_TYPE_WORLD_OBJECT_OVERLAY_V1,
+                                    payload: &encode_world_object_overlay_snapshot(&[])
+                                        .map_err(|e| format!("{e:?}"))?,
+                                },
+                            ],
+                        )? {
+                            write_frame(&mut server, &frame).await?;
+                        }
+                        Ok::<_, BoxError>(())
+                    });
+                    let resume = Session::reconnect(
+                        client,
+                        previous,
+                        Reconnect {
+                            schema_revision: 1,
+                            client_build_id: "reconnect-test",
+                            deadline: DEADLINE,
+                            appearance_items: None,
+                        },
+                    );
+                    previous = resume.await?.disconnect();
+                    peer.await??;
+                }
+                Ok(())
+            })?
+        })?
+        .join()
+        .map_err(|_| "reconnect test thread failed")?
+}
+
+#[test]
+fn proof_not_in_debug_output() -> Result<(), BoxError> {
+    let proof = b"secret-reconnect-proof";
+    let recovery = Recovery {
+        reconnect_material: proof,
+        schema_revision: 1,
+        client_build_id: "test",
+        deadline: DEADLINE,
+        appearance_items: None,
+    };
+    let debug = format!("{recovery:?}");
+    assert!(!debug.contains(&format!("{:?}", proof.as_slice())));
+    assert!(!debug.contains("secret-reconnect-proof"));
+    assert_eq!(format!("{:?}", recovery::ReconnectProof::new(proof)), "[REDACTED]");
+    block_on(async {
+        let (session, peer) = logout_session(vec![]).await?;
+        let debug = format!("{session:?}");
+        assert!(debug.contains("[REDACTED]"));
+        assert!(!debug.contains("current"));
+        assert!(!debug.contains("stream"));
+        let debug = format!("{:?}", session.disconnect());
+        assert!(debug.contains("[REDACTED]"));
+        assert!(!debug.contains("current"));
+        peer.await??;
+        Ok(())
+    })?
+
 }

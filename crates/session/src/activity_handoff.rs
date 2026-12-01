@@ -152,6 +152,7 @@ impl<S: SessionStream> Session<S> {
             world_object_overlay_revision: next.overlay_revision,
         };
         next.install(self);
+        self.reconnect_proof = None;
         self.connection_generation = receipt.connection_generation;
         self.activity_scope = Some(projected_receipt);
         self.last_server_sequence = u64::from(receipt.requires_ack);

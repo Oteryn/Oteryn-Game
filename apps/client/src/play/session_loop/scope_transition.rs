@@ -49,22 +49,25 @@ pub(super) async fn query_initial_returner<T: Stepper>(
     held: &mut Vec<oteryn_session::WorldSpatialEntity>,
     modal: &mut crate::play::feature_0450_server_modal::protocol::Driver,
     armed: &mut bool,
-) -> bool {
+) -> Result<bool, oteryn_session::SessionError> {
     if !*armed {
-        return false;
+        return Ok(false);
     }
     let Some(command) = outbox.returner_initial_request() else {
-        return false;
+        return Ok(false);
     };
     match session.feature(&command).await {
         Ok(result) => outbox.daily_reward_returner_result(command.kind, &result),
         Err(error) => {
             if publish_scope_transition(&error, session, outbox, held, modal) {
-                return true;
+                return Ok(true);
+            }
+            if super::super::end::transport_lost(&error) {
+                return Err(error);
             }
             outbox.returner_unavailable();
         }
     }
     *armed = false;
-    false
+    Ok(false)
 }

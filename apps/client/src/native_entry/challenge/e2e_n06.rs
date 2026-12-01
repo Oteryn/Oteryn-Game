@@ -56,7 +56,7 @@ fn run() -> TestResult {
     let client = crate::ClientBootstrap::new()?.with_native_login(stack.config());
     let admitted = client.request_gameplay_entry()?;
     client.shutdown();
-    assert_eq!(admitted.character_name, "Ari");
+    assert_eq!(admitted.character_name(), "Ari");
     let requests = stack.requests();
     let tokens: Vec<_> = requests
         .iter()

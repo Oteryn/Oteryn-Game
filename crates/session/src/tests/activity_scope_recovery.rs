@@ -11,6 +11,7 @@ fn srx3_activity_scope_requested_successor_recovery_requires_current_scope_proof
                 for fault in 0..6 {
                     let (client, mut peer) = tokio::io::duplex(256 * 1024);
                     let previous = RecoveryState {
+                        reconnect_proof: None,
                         game_session_id: GameSessionId::decode(&uuid_v7(1))?,
                         world_id: uuid_v7(2),
                         activity_scope: None,

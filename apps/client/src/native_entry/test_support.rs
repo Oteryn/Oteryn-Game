@@ -20,7 +20,7 @@ const JWS: &str = "eyJhbGciOiJFZERTQSJ9.eyJzdWIiOiJ4In0.c2lnbmF0dXJl";
 
 #[path = "test_support/admitted.rs"]
 mod admitted;
-pub(super) use admitted::admitted_frames;
+pub(super) use admitted::{admitted_frames, admitted_frames_with_proof};
 #[path = "test_support/channel_node.rs"]
 pub(crate) mod channel_node;
 
@@ -32,6 +32,7 @@ pub(crate) struct Stack {
     requests: Arc<Mutex<Vec<String>>>,
     login_refusal: Arc<Mutex<LoginRefusal>>,
     pub(crate) admissions: Arc<AtomicUsize>,
+    pub(super) resume_requests: Arc<AtomicUsize>,
     pub(super) root_path: PathBuf,
     _fixture: tempfile::TempDir,
     pub(super) game_port: u16,
@@ -98,6 +99,8 @@ impl Stack {
         let game_port = game.local_addr()?.port();
         let admissions = Arc::new(AtomicUsize::new(0));
         let counter = Arc::clone(&admissions);
+        let resume_requests = Arc::new(AtomicUsize::new(0));
+        let resumes = Arc::clone(&resume_requests);
         let node = Arc::new(channel_node::Node::default());
         let game_node = Arc::clone(&node);
         servers.spawn(async move {
@@ -117,8 +120,18 @@ impl Stack {
                     let _ = stream.shutdown().await;
                     continue;
                 }
-                let _ = oteryn_session::read_frame(&mut stream).await;
-                if !admitted_frames.is_empty() {
+                let is_resume = oteryn_session::read_frame(&mut stream)
+                    .await
+                    .ok()
+                    .is_some_and(|frame| {
+                        oteryn_protocol_oteryn::decode_wire_envelope(&frame).is_ok_and(|envelope| {
+                            envelope.message_type()
+                                == oteryn_protocol_oteryn::MessageType::ClientResume
+                        })
+                    });
+                if is_resume {
+                    resumes.fetch_add(1, Ordering::SeqCst);
+                } else if !admitted_frames.is_empty() {
                     for frame in &admitted_frames {
                         let _ = oteryn_session::write_frame(&mut stream, frame).await;
                     }
@@ -165,6 +178,7 @@ impl Stack {
             requests,
             login_refusal,
             admissions,
+            resume_requests,
             root_path,
             _fixture: fixture,
             game_port,

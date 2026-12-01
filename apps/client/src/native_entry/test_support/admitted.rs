@@ -1,6 +1,10 @@
 /// Minimal FND-02 accepted + core join snapshot fixture. Like the refusal fixture below,
 /// this is test-only wire data; the client still decodes it through the production session.
 pub(crate) fn admitted_frames() -> Vec<Vec<u8>> {
+    admitted_frames_with_proof(None)
+}
+
+pub(crate) fn admitted_frames_with_proof(proof: Option<&[u8]>) -> Vec<Vec<u8>> {
     fn bytes(tag: u8, value: &[u8]) -> Vec<u8> {
         let mut out = vec![tag, value.len() as u8];
         out.extend_from_slice(value);
@@ -13,6 +17,9 @@ pub(crate) fn admitted_frames() -> Vec<Vec<u8>> {
     accepted.extend(bytes(18, &id));
     accepted.extend(bytes(26, &id));
     accepted.extend([32, 1, 40, 0, 48, 1, 56, 1, 64, 1, 72, 1]);
+    if let Some(proof) = proof {
+        accepted.extend(bytes(98, proof));
+    }
     let mut accepted_frame = vec![8, 2];
     accepted_frame.extend(bytes(34, &accepted));
     let mut spatial = bytes(10, &[17; 32]);

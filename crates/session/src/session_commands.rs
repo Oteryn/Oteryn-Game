@@ -285,6 +285,7 @@ impl<S: SessionStream> Session<S> {
                 capability: logout::CAPABILITY_LOGOUT_V1,
             });
         }
+        self.reconnect_proof = None;
         let outcome = self.exchange_logout().await;
         if matches!(
             outcome,

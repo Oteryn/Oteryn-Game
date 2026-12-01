@@ -27,6 +27,7 @@ mod tests;
 
 use crate::GameplayEntryError;
 pub use admitted::AdmittedSession;
+pub(crate) use admitted::ReconnectTarget;
 pub(crate) use config::BrowserEpoch;
 pub use config::{NativeLoginConfig, NativeLoginSettingError};
 use oteryn_client_runtime::connection::{AdmissionAttempt, AdmissionWait};
@@ -238,6 +239,13 @@ impl AdmissionAttempt for NativeAttempt<'_> {
         self.queue = None;
         let traffic = std::sync::Arc::new(crate::traffic::Traffic::default());
         let counted = std::sync::Arc::clone(&traffic);
+        let optimized = self
+            .config
+            .preference_path
+            .clone()
+            .and_then(|path| crate::play::PreferenceStore::load(path).ok())
+            .is_some_and(|store| store.preferences().optimise_connection);
+        let mut address = None;
         let session = oteryn_session_tcp::connection::admit_detailed_optimized_wrapped(
             &self.grant.endpoint.host,
             self.grant.endpoint.port,
@@ -252,12 +260,11 @@ impl AdmissionAttempt for NativeAttempt<'_> {
                 deadline: CONNECT_DEADLINE,
             },
             &self.root,
-            self.config
-                .preference_path
-                .clone()
-                .and_then(|path| crate::play::PreferenceStore::load(path).ok())
-                .is_some_and(|store| store.preferences().optimise_connection),
-            |stream| crate::traffic::Counting::new(stream, counted),
+            optimized,
+            |stream| {
+                address = stream.get_ref().0.peer_addr().ok();
+                crate::traffic::Counting::new(stream, counted)
+            },
         )
         .await
         .map_err(|refusal| {
@@ -268,15 +275,22 @@ impl AdmissionAttempt for NativeAttempt<'_> {
             })
         })?;
         Ok(AdmittedSession {
-            character_id: self.login.character_id.to_owned(),
-            preference_character_id: self.character_id,
-            character_name: self.character_name.clone(),
-            training_requested: self.training_requested,
+            target: ReconnectTarget {
+                character_id: self.login.character_id.to_owned(),
+                preference_character_id: self.character_id,
+                character_name: self.character_name.clone(),
+                training_requested: self.training_requested,
+                world_id: self.grant.world_id.clone(),
+                channel_id: self.grant.channel_id.clone(),
+                channels: self.channels.clone(),
+                address,
+                server_name: self.grant.endpoint.tls_server_name.clone(),
+                root: self.root.clone(),
+                optimized,
+                client_build: self.config.client_build.clone(),
+            },
             session,
             traffic,
-            world_id: self.grant.world_id.clone(),
-            channel_id: self.grant.channel_id.clone(),
-            channels: self.channels.clone(),
         })
     }
 

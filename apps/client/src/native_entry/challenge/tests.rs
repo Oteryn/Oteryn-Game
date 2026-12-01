@@ -22,7 +22,7 @@ fn login_challenge_browser_return_retries_then_enters_real_admission() -> TestRe
                 });
                 let client = crate::ClientBootstrap::new()?.with_native_login(config);
                 let admitted = client.request_gameplay_entry()?;
-                assert_eq!(admitted.character_name, "Ari");
+                assert_eq!(admitted.character_name(), "Ari");
                 client.shutdown();
                 let opened = opened.lock().map_err(|_| "browser log")?;
                 assert_eq!(opened.len(), 2);

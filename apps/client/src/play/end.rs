@@ -9,6 +9,10 @@ pub const fn public_class(_error: &SessionError) -> PublicClass {
     PublicClass::SessionUnavailable
 }
 
+pub(super) const fn transport_lost(error: &SessionError) -> bool {
+    matches!(error, SessionError::Io(_) | SessionError::Timeout(_))
+}
+
 /// How a play session ended: the server ended it (back to login with this public class), or the
 /// player logged out and the server committed it (back to character selection).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

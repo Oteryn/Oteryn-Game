@@ -104,6 +104,9 @@ impl<S: SessionStream> Session<S> {
             return Err(SessionError::NotAdmitted(accepted_envelope.message_type()));
         }
         let accepted_fields = decode_server_accepted(accepted_envelope.payload())?;
+        let reconnect_proof = accepted_envelope
+            .reconnect_material()?
+            .map(recovery::ReconnectProof::new);
         let session_generation = accepted_fields.connection_generation;
         // CAP-NEG-1: the server selects only from the advertised set; anything else is a violation.
         if let Some(&capability) = accepted_fields
@@ -134,6 +137,7 @@ impl<S: SessionStream> Session<S> {
         )
         .await?;
         session.bulletin = bulletin;
+        session.reconnect_proof = reconnect_proof;
         Ok(session)
     }
 
@@ -314,6 +318,14 @@ impl<S: SessionStream> Session<S> {
 
     /// Returns (and clears) the pushed deltas applied since the last call, in order.
     pub fn take_events(&mut self) -> Vec<SessionEvent> {
+        if self
+            .reconnect_proof
+            .as_ref()
+            .is_some_and(|proof| !proof.usable())
+        {
+            self.reconnect_proof = None;
+        }
+
         std::mem::take(&mut self.events)
     }
 

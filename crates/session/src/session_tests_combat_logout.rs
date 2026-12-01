@@ -210,7 +210,7 @@ async fn logout_server(
     read_frame(&mut stream).await?;
     write_frame(
         &mut stream,
-        &encode_server_accepted(&ServerAcceptedValue {
+        &oteryn_protocol_oteryn::encode_server_accepted_with_reconnect_material(&ServerAcceptedValue {
             game_session_id: GameSessionId::decode(&uuid_v7(1))?,
             world_id: WorldId::decode(&uuid_v7(2))?,
             channel_id: ChannelId::decode(&uuid_v7(3))?,
@@ -219,7 +219,7 @@ async fn logout_server(
             next_command_id: 7,
             schema_revision: 1,
             selected_capabilities: &[logout::CAPABILITY_LOGOUT_V1],
-        })?,
+        }, None, Some(b"current"))?,
     )
     .await?;
     let overlay = encode_world_object_overlay_snapshot(&[])
@@ -360,6 +360,21 @@ fn a_logout_is_refused_before_sending_when_capability_21_is_not_selected() -> Re
             Err(SessionError::CapabilityNotSelected { capability: 21 })
         ));
         assert_eq!(session.next_command_id(), 7);
+        Ok(())
+    })?
+}
+
+#[test]
+fn logout_clears_reconnect_proof() -> Result<(), BoxError> {
+    block_on(async {
+        let (session, peer) = logout_session(vec![]).await?;
+        assert!(session.disconnect().has_reconnect_proof());
+        peer.await??;
+        let (mut session, peer) =
+            logout_session(vec![(CommandStatus::Accepted, Some(LogoutResult::Accepted))]).await?;
+        assert_eq!(session.logout().await?.result, Some(LogoutResult::Accepted));
+        assert!(!session.disconnect().has_reconnect_proof());
+        peer.await??;
         Ok(())
     })?
 }

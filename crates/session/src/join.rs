@@ -187,6 +187,7 @@ impl<S: SessionStream> Session<S> {
         }
         Ok(Self {
             bulletin: None,
+            reconnect_proof: None,
             stream,
             deadline,
             last_received: tokio::time::Instant::now(),

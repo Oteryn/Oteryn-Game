@@ -19,7 +19,19 @@ impl HostOwner {
             PlayEnd::LoggedOut => "Logged out. Choose a character after signing in again.".into(),
             PlayEnd::Ended(class) => error_text(crate::GameplayEntryError::Rejected(class)),
         };
+        let reconnecting = matches!(end, PlayEnd::Ended(_))
+            && self.play.as_ref().is_some_and(|play| {
+                self.entry.as_mut().is_some_and(|entry| {
+                    entry.set_session_options(self.settings.preferences.miscellaneous);
+                    entry.connection_lost(&play.link)
+                })
+            });
         self.leave(&message);
+        if reconnecting {
+            self.phase = Phase::Entering;
+            self.status = tr!("Waiting for the server…").into();
+            return;
+        }
         if matches!(end, PlayEnd::LoggedOut)
             && self.entry.as_mut().is_some_and(|entry| {
                 entry.set_session_options(self.settings.preferences.miscellaneous);

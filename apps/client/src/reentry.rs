@@ -39,8 +39,8 @@ impl EntryState {
     }
 }
 
-/// One attempt at a time on the existing runtime. Every request starts native entry afresh;
-/// no credential, ticket, grant or admitted stream is retained for the next attempt.
+/// One attempt at a time on the existing runtime. Transport loss can reuse session
+/// continuity before falling back to native entry.
 pub struct Reentry {
     bulletin: Option<String>,
     client: ClientBootstrap,
@@ -111,15 +111,38 @@ impl Reentry {
     /// Starts a user-requested attempt without blocking the window. Existing native entry
     /// owns bounded admission retries; there is no automatic outer retry loop.
     pub fn request(&mut self) -> bool {
-        self.request_entry(false)
+        self.request_entry(false, None)
     }
 
     #[cfg(bevy_shell)]
     pub(crate) fn request_picker(&mut self) -> bool {
-        self.request_entry(true)
+        self.request_entry(true, None)
     }
 
-    fn request_entry(&mut self, require_character_picker: bool) -> bool {
+    /// Starts one reentry after the play task reports transport loss and closes its stream.
+    pub fn connection_lost(&mut self, link: &PlayLink) -> bool {
+        if self.state != EntryState::Playing {
+            return false;
+        }
+        let Some(reconnect) = link.take_recovery() else {
+            return false;
+        };
+        if let Some(cancel) = self.attempt_cancellation.take() {
+            cancel.cancel();
+        }
+        self.state = EntryState::Offline;
+        self.training_completion = None;
+        self.request_entry(false, Some(reconnect))
+    }
+
+    fn request_entry(
+        &mut self,
+        require_character_picker: bool,
+        reconnect: Option<(
+            crate::native_entry::ReconnectTarget,
+            oteryn_session::RecoveryState,
+        )>,
+    ) -> bool {
         if !self.state.begin() {
             return false;
         }
@@ -147,6 +170,15 @@ impl Reentry {
         let revocation = self.revocation_for_entry();
         let _task = self.client.runtime.spawn(async move {
             let work = async {
+                if let Some((target, previous)) = reconnect {
+                    if let Some(admitted) = target.reconnect(previous).await {
+                        return Ok(admitted);
+                    }
+                    if let Some(config) = &config {
+                        config.training_queue.clear();
+                    }
+                }
+
                 if let Some(mut revocation) = revocation {
                     let _ = revocation.wait_for(Option::is_some).await;
                 }

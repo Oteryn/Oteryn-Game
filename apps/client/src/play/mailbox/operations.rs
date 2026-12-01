@@ -209,8 +209,30 @@ impl Outbox {
         mailbox.logout_refused = Some(result);
     }
 
+    pub(in crate::play) fn session_ended(
+        &self,
+        session: impl crate::play::Stepper,
+        error: &oteryn_session::SessionError,
+    ) {
+        let class = super::super::public_class(error);
+        if super::super::end::transport_lost(error) {
+            self.end_with_recovery(class, session.disconnect_for_reentry());
+        } else {
+            drop(session);
+            self.end(class);
+        }
+    }
+
     /// The first end wins.
     pub(in crate::play) fn end(&self, class: PublicClass) {
+        self.end_with_recovery(class, None);
+    }
+
+    fn end_with_recovery(
+        &self,
+        class: PublicClass,
+        recovery: Option<oteryn_session::RecoveryState>,
+    ) {
         self.market_details_end();
         self.performance_reset();
         self.inventory_end();
@@ -275,6 +297,12 @@ impl Outbox {
         mailbox.skill_progress = Default::default();
         mailbox.party_effects = Default::default();
         mailbox.potion_durations = Default::default();
+        if mailbox.ended.is_none()
+            && mailbox.logout_requested.is_none()
+            && !mailbox.player_typing_shutdown
+        {
+            mailbox.recovery = recovery;
+        }
         mailbox.ended.get_or_insert(PlayEvent::Ended(class));
     }
 
@@ -342,6 +370,8 @@ impl Outbox {
         mailbox.skill_progress = Default::default();
         mailbox.party_effects = Default::default();
         mailbox.potion_durations = Default::default();
+        mailbox.recovery = None;
+        mailbox.reconnect_target = None;
         mailbox.ended.get_or_insert(PlayEvent::LoggedOut);
     }
 }
@@ -355,6 +385,21 @@ pub struct PlayLink {
 }
 
 impl PlayLink {
+    pub(crate) fn set_reconnect_target(&self, target: crate::native_entry::ReconnectTarget) {
+        lock(&self.mailbox).reconnect_target = Some(target);
+    }
+
+    pub(crate) fn take_recovery(
+        &self,
+    ) -> Option<(
+        crate::native_entry::ReconnectTarget,
+        oteryn_session::RecoveryState,
+    )> {
+        let mut mailbox = lock(&self.mailbox);
+        let previous = mailbox.recovery.take()?;
+        Some((mailbox.reconnect_target.take()?, previous))
+    }
+
     /// Select a shared desktop frontend before presenting any admitted game UI.
     /// Stored in the connection mailbox so all non-owning links use the same presenter.
     pub fn use_shared_frontend(&self) {
@@ -407,6 +452,7 @@ impl PlayLink {
             && self.commands.send(PlayCommand::Logout).is_ok()
         {
             mailbox.logout_requested = Some(std::time::Instant::now());
+            mailbox.recovery = None;
         }
     }
 
@@ -550,6 +596,8 @@ impl Drop for PlayLink {
         mailbox.chat_public_shutdown = true;
         // CL26s2: stop the player-typing native panel with the session.
         mailbox.player_typing_shutdown = true;
+        mailbox.recovery = None;
+        mailbox.reconnect_target = None;
         // CL26s3
         mailbox.daily_reward_shutdown = true;
         // CL26s4
