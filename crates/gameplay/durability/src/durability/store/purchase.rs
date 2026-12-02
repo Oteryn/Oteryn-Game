@@ -1,6 +1,6 @@
 use crate::character_recovery_fence::CharacterRecoveryFenceV1;
 use super::super::character_authority::{ReconciledCharacterAuthority, assert_recovery_fence};
-use super::super::character_progression::CurrentCharacterGameplayFence;
+use super::super::character_progression::{CurrentCharacterGameplayFence, assert_item_only_fence};
 use super::super::db::{
     begin_semantic_transaction, commit_semantic_read, commit_semantic_transaction,
     lock_admission_relations,
@@ -9,7 +9,7 @@ use super::super::runtime_scope_assignment::NodeIncarnationProof;
 use super::super::{DurabilityError, DurabilityRoot};
 use super::codec::{MAX_ANSWER_BYTES, PurchaseRequest, StoreValidationError, uuid_string, uuid_v7};
 use super::purchase_history::StorePurchaseHistoryEntry;
-use super::storage::{PurchaseRequestState, StoreDurabilityError, account_matches, assert_store_fence};
+use super::storage::{PurchaseRequestState, StoreDurabilityError, account_matches};
 use sqlx::Row;
 
 impl DurabilityRoot {
@@ -338,10 +338,18 @@ impl DurabilityRoot {
                     if let Some((recovery, node, fence)) = authority {
                         assert_recovery_fence(&mut tx, &recovery).await?;
                         lock_admission_relations(&mut tx).await?;
-                        if request.character_id != *fence.character_id.as_bytes()
-                            || !assert_store_fence(&mut tx, &fence, &node, None).await?
-                            || !account_matches(&mut tx, &fence, &request.account_id).await?
-                        {
+                        lock_request(&mut tx, &request).await?;
+                        if !assert_character_purchase_fence(&mut tx, &node, &fence, &request).await? {
+                            return Ok(Err(StoreDurabilityError::AuthorityRejected));
+                        }
+                    } else {
+                        // Serialize the service check with the first reservation insert.
+                        lock_request(&mut tx, &request).await?;
+                        let character_service: bool = sqlx::query_scalar(
+                            "SELECT EXISTS(SELECT 1 FROM game_store_character_service_reservations
+                                           WHERE purchase_request_id=encode($1,'hex')::uuid)",
+                        ).bind(request.purchase_request_id.as_slice()).fetch_one(&mut *tx).await?;
+                        if character_service {
                             return Ok(Err(StoreDurabilityError::AuthorityRejected));
                         }
                     }
@@ -401,6 +409,18 @@ impl DurabilityRoot {
             })
             .await?
     }
+}
+
+/// The Store journal and reservation release are session-owned, independent of XP.
+pub(super) async fn assert_character_purchase_fence(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    node: &NodeIncarnationProof,
+    fence: &CurrentCharacterGameplayFence,
+    request: &PurchaseRequest,
+) -> Result<bool, DurabilityError> {
+    Ok(request.character_id == *fence.character_id.as_bytes()
+        && assert_item_only_fence(tx, &fence.item_fence(), node).await?.is_ok()
+        && account_matches(tx, fence, &request.account_id).await?)
 }
 
 pub(super) async fn record_request(

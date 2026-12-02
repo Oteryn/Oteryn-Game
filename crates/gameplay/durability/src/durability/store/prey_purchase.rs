@@ -135,16 +135,23 @@ impl DurabilityRoot {
     pub async fn release_refused_prey_expansion_purchase(
         &self,
         authority: &ReconciledCharacterAuthority<'_, '_>,
+        node: &NodeIncarnationProof,
+        fence: CurrentCharacterGameplayFence,
         request: PurchaseRequest,
     ) -> Result<(), StoreDurabilityError> {
         request.validate()?;
         let recovery = authority
             .record_for(self)
             .map_err(|_| StoreDurabilityError::AuthorityRejected)?;
+        let node = node.clone();
         self.try_issue_semantic_pass()?.run(move |holder, deadline| {
             Box::pin(async move {
                 let mut tx = begin_semantic_transaction(holder, deadline).await?;
                 assert_recovery_fence(&mut tx, &recovery).await?;
+                lock_admission_relations(&mut tx).await?;
+                if !super::purchase::assert_character_purchase_fence(&mut tx, &node, &fence, &request).await? {
+                    return Ok(Err(StoreDurabilityError::AuthorityRejected));
+                }
                 sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('oteryn:prey-expansion-purchase:'||encode($1,'hex'),0))")
                     .bind(request.character_id.as_slice()).execute(&mut *tx).await?;
                 let row = sqlx::query(

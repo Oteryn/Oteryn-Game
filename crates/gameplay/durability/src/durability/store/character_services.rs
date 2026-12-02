@@ -114,76 +114,49 @@ impl DurabilityRoot {
                 assert_recovery_fence(&mut tx, &recovery).await?;
                 lock_admission_relations(&mut tx).await?;
                 lock_request(&mut tx, &request).await?;
+                if !assert_store_fence(&mut tx, &fence, &node, None).await?
+                    || !account_matches(&mut tx, &fence, &request.account_id).await?
+                {
+                    return Err(StoreDurabilityError::AuthorityRejected);
+                }
                 let purchase = Uuid::from_bytes(request.purchase_request_id);
                 let world = Uuid::from_bytes(*fence.runtime_scope.world_id().as_bytes());
                 if let Some(state) = read_request(&mut tx, &request).await? {
                     let original: Option<Uuid> = sqlx::query_scalar(
                         "SELECT original_id FROM game_store_purchase_retries
-                         WHERE retry_id=$1 AND world_id=$2",
-                    ).bind(purchase).bind(world).fetch_optional(&mut *tx).await?;
+                         WHERE retry_id=$1",
+                    ).bind(purchase).fetch_optional(&mut *tx).await?;
                     let original = original.unwrap_or(purchase);
+                    // A completed receipt or terminal refusal can replay after a World transfer.
+                    // An unfinished service still needs the World of its reservation.
                     let reserved: bool = sqlx::query_scalar(
                         "SELECT EXISTS(SELECT 1 FROM game_store_character_service_reservations
-                                       WHERE purchase_request_id=$1 AND world_id=$2)",
+                                       WHERE purchase_request_id=$1 AND (world_id=$2 OR state IN (2,3)))",
                     ).bind(original).bind(world).fetch_one(&mut *tx).await?;
-                    if !reserved || !prove_current_incarnation(&mut tx, &node).await? {
+                    if !reserved {
                         return Err(StoreDurabilityError::AuthorityRejected);
                     }
                     if original != purchase {
+                        // Preserve aliases already recorded by an earlier Game build.
                         request.purchase_request_id = *original.as_bytes();
+                        lock_request(&mut tx, &request).await?;
                         let state = read_request(&mut tx, &request).await?
                             .ok_or(DurabilityError::InvalidStoredState)?;
                         return Ok((request, state));
                     }
                     return Ok((request, state));
                 }
-                if !assert_store_fence(&mut tx, &fence, &node, None).await?
-                    || !account_matches(&mut tx, &fence, &request.account_id).await?
-                {
-                    return Err(StoreDurabilityError::AuthorityRejected);
-                }
                 let character = Uuid::from_bytes(request.character_id);
                 let session = Uuid::from_bytes(*fence.game_session_id.as_bytes());
                 let generation = fence.connection_generation.get().to_string();
-                // A successor retries the in-flight service or the matching service that
-                // produced the current Character revision. Pending reservations take priority.
-                if let Some((original, retryable)) = sqlx::query_as::<_, (Uuid, bool)>(
-                    "SELECT s.purchase_request_id,
-                            p.account_id=$2 AND p.binding_digest=$3 AND s.world_id=$4
-                            AND (s.origin_session_id,s.origin_connection_generation)
-                                IS DISTINCT FROM ($5::uuid,$6::text::numeric)
-                     FROM game_store_character_service_reservations s
-                     JOIN store_purchase_requests p USING(purchase_request_id)
-                     WHERE s.character_id=$1 AND (
-                         s.state=1 OR (
-                             s.state=2 AND p.account_id=$2 AND p.binding_digest=$3 AND s.world_id=$4
-                             AND (s.origin_session_id,s.origin_connection_generation)
-                                 IS DISTINCT FROM ($5::uuid,$6::text::numeric)
-                             AND EXISTS (
-                                 SELECT 1 FROM game_character_service_changes c
-                                 WHERE c.store_purchase_request_id=s.purchase_request_id
-                                   AND c.new_revision=$7::text::numeric
-                             )
-                         )
-                     )
-                     ORDER BY s.state LIMIT 1",
-                ).bind(character).bind(Uuid::from_bytes(request.account_id))
-                    .bind(request.binding_digest().as_slice()).bind(world).bind(session).bind(&generation)
-                    .bind(fence.expected_character_revision.get().to_string())
-                    .fetch_optional(&mut *tx).await? {
-                    if !retryable {
-                        return Err(StoreDurabilityError::CharacterServiceRefused("CHAR_CMD_LIFECYCLE_CONFLICT"));
-                    }
-                    // The active Character fence serializes new aliases with service delivery.
-                    // The original purchase ID remains the only ID sent to Platform.
-                    insert_request(&mut tx, &request).await?;
-                    sqlx::query(
-                        "INSERT INTO game_store_purchase_retries(retry_id,original_id,world_id) VALUES($1,$2,$3)",
-                    ).bind(purchase).bind(original).bind(world).execute(&mut *tx).await?;
-                    request.purchase_request_id = *original.as_bytes();
-                    let state = read_request(&mut tx, &request).await?
-                        .ok_or(DurabilityError::InvalidStoredState)?;
-                    return Ok((request, state));
+                // A new confirmation has a new purchase ID. An unresolved hold may
+                // block a new purchase until login or an exact retry resolves it.
+                let pending: bool = sqlx::query_scalar(
+                    "SELECT EXISTS(SELECT 1 FROM game_store_character_service_reservations
+                                   WHERE character_id=$1 AND state=1)",
+                ).bind(character).fetch_one(&mut *tx).await?;
+                if pending {
+                    return Err(StoreDurabilityError::CharacterServiceRefused("CHAR_CMD_LIFECYCLE_CONFLICT"));
                 }
                 let busy: bool = sqlx::query_scalar(
                     "SELECT NOT EXISTS(SELECT 1 FROM game_character_progression_state WHERE character_id=$1)
@@ -301,12 +274,14 @@ impl DurabilityRoot {
                 assert_recovery_fence(&mut tx, &recovery).await?;
                 lock_admission_relations(&mut tx).await?;
                 lock_request(&mut tx, &plan.request).await?;
+                if !assert_store_fence(&mut tx, &fence, &node, None).await?
+                    || !account_matches(&mut tx, &fence, &plan.identity.account_id).await?
+                {
+                    return Err(StoreDurabilityError::AuthorityRejected);
+                }
                 let Some(PurchaseRequestState::Answered(_)) = read_request(&mut tx, &plan.request).await? else {
                     return Err(StoreDurabilityError::AuthorityRejected);
                 };
-                if !prove_current_incarnation(&mut tx, &node).await? {
-                    return Err(StoreDurabilityError::AuthorityRejected);
-                }
                 let purchase = Uuid::from_bytes(plan.request.purchase_request_id);
                 let operation = Uuid::from_bytes(plan.operation_id);
                 sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('oteryn:store-restore-operation:'||$1::uuid::text,0))")
@@ -332,10 +307,7 @@ impl DurabilityRoot {
                         .fetch_optional(&mut *tx).await?.ok_or(StoreDurabilityError::ConflictingOperation)?;
                     return serde_json::from_slice(&bytes).map_err(|_| DurabilityError::InvalidStoredState.into());
                 }
-                if reservation.try_get::<i16, _>("state")? != 1
-                    || !assert_store_fence(&mut tx, &fence, &node, None).await?
-                    || !account_matches(&mut tx, &fence, &plan.identity.account_id).await?
-                {
+                if reservation.try_get::<i16, _>("state")? != 1 {
                     return Err(StoreDurabilityError::AuthorityRejected);
                 }
                 let root = root_facts(&mut tx, character).await?;

@@ -132,15 +132,22 @@ impl DurabilityRoot {
     pub async fn release_refused_charm_expansion_purchase(
         &self,
         authority: &ReconciledCharacterAuthority<'_, '_>,
+        node: &NodeIncarnationProof,
+        fence: CurrentCharacterGameplayFence,
         request: PurchaseRequest,
     ) -> Result<(), StoreDurabilityError> {
         request.validate()?;
         let recovery = authority
             .record_for(self)
             .map_err(|_| StoreDurabilityError::AuthorityRejected)?;
+        let node = node.clone();
         self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
             let mut tx = begin_semantic_transaction(holder, deadline).await?;
             assert_recovery_fence(&mut tx, &recovery).await?;
+            lock_admission_relations(&mut tx).await?;
+            if !super::purchase::assert_character_purchase_fence(&mut tx, &node, &fence, &request).await? {
+                return Ok(Err(StoreDurabilityError::AuthorityRejected));
+            }
             let answer: Option<Vec<u8>> = sqlx::query_scalar("SELECT answer FROM store_purchase_requests WHERE purchase_request_id=encode($1,'hex')::uuid AND character_id=encode($2,'hex')::uuid AND account_id=encode($3,'hex')::uuid AND binding_digest=$4 AND state=2")
                 .bind(request.purchase_request_id.as_slice()).bind(request.character_id.as_slice())
                 .bind(request.account_id.as_slice()).bind(request.binding_digest().as_slice()).fetch_optional(&mut *tx).await?;

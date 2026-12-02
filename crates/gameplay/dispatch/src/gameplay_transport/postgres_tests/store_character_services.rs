@@ -32,22 +32,22 @@ fn store_character_rename_commits_once_and_refuses_invalid_or_reserved_names() -
 }
 
 #[test]
-fn f3s_paid_rename_recovers_after_reconnect_with_fresh_purchase_id() -> TestResult {
+fn f3s_paid_rename_recovers_after_reconnect_with_original_purchase_id() -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
     super::kill_reward_e2e_fixtures::scenario_thread::run("store-rename-reconnect", || {
-        scenario(true, Followup::FreshRequest)
+        scenario(true, Followup::ReconnectRetry)
     })
 }
 
 #[test]
-fn f3s_paid_sex_change_recovers_after_reconnect_with_fresh_purchase_id() -> TestResult {
+fn f3s_paid_sex_change_recovers_after_reconnect_with_original_purchase_id() -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
     super::kill_reward_e2e_fixtures::scenario_thread::run("store-sex-reconnect", || {
-        scenario(false, Followup::FreshRequest)
+        scenario(false, Followup::ReconnectRetry)
     })
 }
 
@@ -65,7 +65,7 @@ fn f3s_paid_character_services_finish_at_login_without_a_store_retry() -> TestRe
 }
 
 #[test]
-fn f3s_paid_character_services_replay_fresh_id_after_login_fulfils() -> TestResult {
+fn f3s_paid_character_services_replay_original_id_after_login_fulfils() -> TestResult {
     let Ok(_admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
         return Ok(());
     };
@@ -91,13 +91,50 @@ fn f3s_paid_character_service_recovery_rolls_back_after_fence_loss() -> TestResu
     })
 }
 
+#[test]
+fn retry_after_xp_award_does_not_double_charge() -> TestResult {
+    let Ok(_admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+        return Ok(());
+    };
+    super::kill_reward_e2e_fixtures::scenario_thread::run("store-service-xp-retry", || {
+        scenario(false, Followup::LoginThenXpRetry)?;
+        scenario(true, Followup::LoginThenXpRetry)
+    })
+}
+
+#[test]
+fn second_sex_change_after_reconnect_applies() -> TestResult {
+    let Ok(_admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+        return Ok(());
+    };
+    super::kill_reward_e2e_fixtures::scenario_thread::run("store-service-second-purchase", || {
+        scenario(false, Followup::LoginThenNewPurchase)
+    })
+}
+
+#[test]
+fn command_recovery_of_sent_service_refused_after_fence_loss() -> TestResult {
+    let Ok(_admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+        return Ok(());
+    };
+    super::kill_reward_e2e_fixtures::scenario_thread::run("store-service-command-fence", || {
+        for rename in [true, false] {
+            scenario(rename, Followup::CommandLosesFence)?;
+        }
+        Ok(())
+    })
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Followup {
     OriginalRequest,
-    FreshRequest,
+    ReconnectRetry,
     Login,
     LoginThenRetry,
+    LoginThenXpRetry,
+    LoginThenNewPurchase,
     LoseFence,
+    CommandLosesFence,
 }
 
 fn scenario(rename: bool, followup: Followup) -> TestResult {
@@ -118,7 +155,7 @@ fn scenario(rename: bool, followup: Followup) -> TestResult {
                     None,
                 );
             let mut owner = deps.owner(&harness, &authority);
-            if matches!(followup, Followup::OriginalRequest | Followup::FreshRequest) {
+            if matches!(followup, Followup::OriginalRequest | Followup::ReconnectRetry) {
                 owner.active_generation = Some(controller.active().ok_or("active generation")?);
             }
             deps.initialize(&owner).await;
@@ -160,7 +197,7 @@ fn scenario(rename: bool, followup: Followup) -> TestResult {
             let price = if rename { 250 } else { 120 };
             let balance = match followup {
                 Followup::OriginalRequest => price,
-                Followup::LoseFence if rename => 0,
+                Followup::LoseFence | Followup::CommandLosesFence if rename => 0,
                 _ => 2 * price,
             };
             let ledger = Arc::new(Mutex::new(Ledger {
@@ -243,10 +280,10 @@ fn scenario(rename: bool, followup: Followup) -> TestResult {
             assert_eq!(root(&harness).await?, before);
             assert_eq!(receipt_count(&harness).await?, 0);
 
-            if matches!(followup, Followup::Login | Followup::LoginThenRetry | Followup::LoseFence) {
+            if !matches!(followup, Followup::OriginalRequest | Followup::ReconnectRetry) {
                 assert_eq!(ledger.lock().map_err(|_| "ledger")?.debits, usize::from(balance >= price));
                 let (successor, login) = relogin(&harness, &owner, admitted).await?;
-                if followup == Followup::LoseFence {
+                if matches!(followup, Followup::LoseFence | Followup::CommandLosesFence) {
                     owner.store = Some(Arc::new(tokio::sync::Mutex::new(StoreClient::new(
                         Box::new(LoseFence {
                             platform: FakePlatform(ledger.clone()),
@@ -255,7 +292,15 @@ fn scenario(rename: bool, followup: Followup) -> TestResult {
                         }),
                         "oteryn-game/store-consumer".into(),
                     ))));
-                    let _ = Box::pin(owner.finish_channel_entry(successor, &login)).await;
+                    let command_status = if followup == Followup::CommandLosesFence {
+                        let (kind, payload) = buyer;
+                        Some(crate::gameplay_transport::store::execute(
+                            &owner, successor, successor.continuity.next_command_id, kind, &payload,
+                        ).await.0)
+                    } else {
+                        let _ = Box::pin(owner.finish_channel_entry(successor, &login)).await;
+                        None
+                    };
                     let generation: String = sqlx::query_scalar(
                         "SELECT current_generation::text FROM game_durability_reconnect_sessions WHERE game_session_id=$1",
                     ).bind(sqlx::types::Uuid::from_bytes(*successor.game_session_id.as_bytes()))
@@ -269,6 +314,9 @@ fn scenario(rename: bool, followup: Followup) -> TestResult {
                     ).bind(sqlx::types::Uuid::from_bytes(id(62)))
                         .fetch_one(&harness.pool).await?;
                     assert_eq!(retained, (1, None, 0));
+                    if let Some(status) = command_status {
+                        assert_eq!(status, CommandStatus::Rejected);
+                    }
                     assert_eq!(root(&harness).await?, before);
                     assert_eq!(receipt_count(&harness).await?, 0);
                     return Ok(());
@@ -291,12 +339,47 @@ fn scenario(rename: bool, followup: Followup) -> TestResult {
                 assert_eq!(stored_receipt(&harness, id(62)).await?, receipt);
                 assert_eq!(receipt_count(&harness).await?, 1);
                 if followup == Followup::LoginThenRetry {
-                    let replay = purchase(&owner, &mut entered, request(66, name)?).await?;
+                    let replay = purchase(&owner, &mut entered, buyer.clone()).await?;
                     assert_eq!(root(&harness).await?, after);
                     assert_eq!(receipt_count(&harness).await?, 1);
                     let original = purchase(&owner, &mut entered, buyer).await?;
                     assert_eq!(original.code, wire::StorePurchaseCode::Accepted);
                     assert_eq!(replay, original);
+                } else if followup == Followup::LoginThenXpRetry {
+                    let mut fence = super::fixture::fence(after.2.parse()?)?;
+                    let item = entered.item_fence.ok_or("XP item fence")?;
+                    fence.game_session_id = item.game_session_id;
+                    fence.connection_generation = item.connection_generation;
+                    fence.character_lease_generation = item.character_lease_generation;
+                    fence.runtime_scope = item.runtime_scope;
+                    fence.scope_ownership_generation = item.scope_ownership_generation;
+                    let award = harness.root.commit_character_experience(
+                        &authority, &harness.node, fence, super::fixture::xp_request(91)?,
+                    ).await.map_err(debug)?;
+                    assert!(matches!(award, crate::durability::character_progression::ExperienceCommitOutcome::Committed(_)));
+                    let after_xp = root(&harness).await?;
+                    assert_eq!(after_xp.2.parse::<u64>()?, after.2.parse::<u64>()? + 1);
+                    let calls = ledger.lock().map_err(|_| "ledger")?.calls;
+                    let replay = purchase(&owner, &mut entered, buyer.clone()).await?;
+                    assert_eq!(replay.code, wire::StorePurchaseCode::Accepted);
+                    assert_eq!(replay, purchase(&owner, &mut entered, buyer).await?);
+                    assert_eq!(ledger.lock().map_err(|_| "ledger")?.calls, calls);
+                    assert_eq!(root(&harness).await?, after_xp);
+                    assert_eq!(stored_receipt(&harness, id(62)).await?, receipt);
+                    assert_eq!(receipt_count(&harness).await?, 1);
+                } else if followup == Followup::LoginThenNewPurchase {
+                    let original = purchase(&owner, &mut entered, buyer).await?;
+                    let second = purchase(&owner, &mut entered, request(66, None)?).await?;
+                    assert_eq!(second.code, wire::StorePurchaseCode::Accepted);
+                    let twice = root(&harness).await?;
+                    assert_service_applied(false, &after, &twice)?;
+                    assert_eq!(twice.1, before.1);
+                    assert_ne!(second.order_id, original.order_id);
+                    assert_ne!(second.operation_id, original.operation_id);
+                    assert_eq!(receipt_count(&harness).await?, 2);
+                    let ledger = ledger.lock().map_err(|_| "ledger")?;
+                    assert_eq!((ledger.debits, ledger.balance, ledger.answers.len()), (2, 0, 2));
+                    return Ok(());
                 }
                 let ledger = ledger.lock().map_err(|_| "ledger")?;
                 assert_eq!(
@@ -306,7 +389,7 @@ fn scenario(rename: bool, followup: Followup) -> TestResult {
                 return Ok(());
             }
 
-            let buyer = if followup == Followup::FreshRequest {
+            if followup == Followup::ReconnectRetry {
                 assert_eq!(ledger.lock().map_err(|_| "ledger")?.debits, 1);
                 let old = admitted;
                 let session = super::antidup::relogin(&harness, old).await?;
@@ -340,10 +423,7 @@ fn scenario(rename: bool, followup: Followup) -> TestResult {
                     selected_capabilities: old.continuity.selected_capabilities,
                     ..crate::gameplay_transport::connection::SessionContinuity::FRESH
                 };
-                request(66, name)?
-            } else {
-                buyer
-            };
+            }
             let accepted = purchase(&owner, &mut admitted, buyer.clone()).await?;
             assert_eq!(accepted.code, wire::StorePurchaseCode::Accepted);
             let after = root(&harness).await?;
@@ -353,7 +433,7 @@ fn scenario(rename: bool, followup: Followup) -> TestResult {
             ledger.lock().map_err(|_| "ledger")?.intents.clear();
             assert_eq!(purchase(&owner, &mut admitted, buyer).await?, accepted);
             assert_eq!(stored_receipt(&harness, id(62)).await?, receipt);
-            if followup == Followup::FreshRequest {
+            if followup == Followup::ReconnectRetry {
                 assert_eq!(receipt_count(&harness).await?, 1);
                 assert_eq!(root(&harness).await?, after);
                 let ledger = ledger.lock().map_err(|_| "ledger")?;

@@ -886,8 +886,17 @@ async fn purchase_retained_or_new(
         rules::DeliveryKind::Unlock { unlock_key } if unlock_key == catalogue::CHARM_EXPANSION_UNLOCK
     );
     let hireling_purchase=hireling_action.as_ref().map(|action|HirelingStorePurchase {purchase_request_id:request.purchase_request_id,origin_channel:*admitted.channel_id.as_bytes(),action:action.clone()});
+    // Capture the controller before calling Platform. Its session fence is
+    // checked again by the transaction that keeps the answer or releases a hold.
+    let service_fence = if character_service.is_some() || prey_expansion || charm_expansion
+        || binding.offer_key == TWIST_OF_FATE_OFFER
+    {
+        Some(gameplay_fence(owner, admitted).await?)
+    } else {
+        None
+    };
     let request_state=if let Some(action)=character_service.as_ref() {
-        let current=gameplay_fence(owner,admitted).await?;
+        let current = service_fence?;
         match owner.root.reserve_store_character_service(owner.character,owner.holder,journal.clone(),action.clone(),current).await {
             Ok((original, state)) => {
                 journal = original;
@@ -945,12 +954,12 @@ async fn purchase_retained_or_new(
                     owner.character, owner.holder, fence, journal.clone(), request.offer_key.clone(), content,
                 ).await.ok()?
             } else if prey_expansion {
-                let fence = gameplay_fence(owner, admitted).await?;
+                let fence = service_fence?;
                 owner.root.reserve_prey_expansion_purchase(
                     owner.character, owner.holder, fence, journal.clone()
                 ).await.ok()?
             } else if charm_expansion {
-                let fence = gameplay_fence(owner, admitted).await?;
+                let fence = service_fence?;
                 owner.root.reserve_charm_expansion_purchase(
                     owner.character, owner.holder, fence, journal.clone()
                 ).await.ok()?
@@ -962,7 +971,7 @@ async fn purchase_retained_or_new(
             } else {
                 PurchaseResult::OfferUnavailable
             };
-            retain_platform_answer(owner, &binding, &journal, &answer, None).await?
+            retain_platform_answer(owner, &binding, &journal, &answer, service_fence).await?
         }
     };
     let answer: RetainedAnswer = serde_json::from_slice(&saved).ok()?;
@@ -971,9 +980,9 @@ async fn purchase_retained_or_new(
         if cosmetic.is_some() {
             owner.root.release_store_cosmetic(journal).await.ok()?;
         } else if prey_expansion {
-            owner.root.release_refused_prey_expansion_purchase(owner.character, journal).await.ok()?;
+            owner.root.release_refused_prey_expansion_purchase(owner.character, owner.holder, service_fence?, journal).await.ok()?;
         } else if charm_expansion {
-            owner.root.release_refused_charm_expansion_purchase(owner.character, journal).await.ok()?;
+            owner.root.release_refused_charm_expansion_purchase(owner.character, owner.holder, service_fence?, journal).await.ok()?;
         }
         return Some(refusal(code));
     }

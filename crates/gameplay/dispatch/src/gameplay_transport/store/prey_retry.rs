@@ -61,14 +61,16 @@ pub(super) async fn resume(
                 quantity: 1,
                 currency: "COINS".into(),
             }, unit_kind).await)?;
-            let answer = serde_json::to_vec(&RetainedAnswer::of(&answer)).ok()?;
-            owner.root.record_store_answer(journal.clone(), answer).await.ok()?
+            let bytes = serde_json::to_vec(&RetainedAnswer::of(&answer)).ok()?;
+            owner.root.record_fenced_store_answer_with_history(
+                owner.character, owner.holder, fence, journal.clone(), bytes, None,
+            ).await.ok()?
         }
     };
     let answer: RetainedAnswer = serde_json::from_slice(&saved).ok()?;
     let code = answer.code()?;
     if code != wire::StorePurchaseCode::Accepted {
-        owner.root.release_refused_prey_expansion_purchase(owner.character, journal).await.ok()?;
+        owner.root.release_refused_prey_expansion_purchase(owner.character, owner.holder, fence, journal).await.ok()?;
         return Some(Resume::Completed(refusal(code)));
     }
     let (order_id, operation_id) = delivery_ids(&answer)?;
