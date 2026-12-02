@@ -530,23 +530,7 @@ fn activate(
             play.link.task_board_set_open(false);
             state.confirm = false;
         }
-        Kind::Tab(tab) => {
-            if state.tab == Tab::Weekly && tab != Tab::Weekly {
-                play.link.market_cancel_open_book();
-            }
-            if tab == Tab::Soulseals {
-                play.link.soulseal_catalogue_request(0);
-            }
-            state.extra = None;
-            state.tab = tab;
-            state.search.clear();
-            state.category = None;
-            state.fight_cursor = 0;
-            state.restart_fights = false;
-            state.confirm = false;
-            state.buy_talisman = false;
-            state.dirty = true;
-        }
+        Kind::Tab(tab) => extras::select_tab(&play.link, &mut state, tab),
         Kind::Extra(ref extra) => {
             state.extra = Some(extra.clone());
             state.dirty = true;
