@@ -13,7 +13,7 @@ use crate::map::view::{EntrySource, MapFacts};
 use oteryn_protocol_oteryn::arena::{self as wire, ArenaAction, ArenaDisposition};
 
 #[test]
-fn train6_arena_kick_uses_native_owner() -> TestResult {
+fn train6_arena_kick_retries_on_pinned_svargrond_layout() -> TestResult {
     if crate::bestiary_postgres_harness::configured_admin().is_none() {
         return Ok(());
     }
@@ -50,8 +50,19 @@ async fn exercise(harness: &Harness) -> TestResult {
     )?;
     let active = controller.active().ok_or("active generation")?;
     let native = active.native_gameplay().ok_or("native gameplay")?;
-    let (bytes, pins) = arena_fixture::bundle(native)?;
-    let world = arena_fixture::boot_world(&deps, native, &bytes, &pins)?;
+    let (x, y, floor) = donor::KICK;
+    let kick = MovementLocalPosition { x, y, floor };
+    let tile = TilePos {
+        x: u16::try_from(x)?,
+        y: u16::try_from(y)?,
+        floor: -i8::try_from(floor)?,
+    };
+    let world = super::qc_pinned_world::world_near(native, &[(tile.x, tile.y)])?;
+    let kick_tile = world
+        .base()
+        .tile(tile.x, tile.y, tile.floor)
+        .ok_or("pinned kick tile")?;
+    super::qc_pinned_world::ordinal(kick_tile, 6718, None)?;
     arena_fixture::runtime(&mut deps, active, &pin, &world)?;
     let cells = world
         .movement_cells(deps.room.movement_cells())
@@ -102,16 +113,10 @@ async fn exercise(harness: &Harness) -> TestResult {
         wire::decode_match_result(&bytes)
             .map_err(debug)?
             .disposition,
-        ArenaDisposition::Applied
+        ArenaDisposition::Applied,
+        "entry requires the pinned timeout landing to be walkable"
     );
 
-    let (x, y, floor) = donor::KICK;
-    let kick = MovementLocalPosition { x, y, floor };
-    let tile = TilePos {
-        x: u16::try_from(x)?,
-        y: u16::try_from(y)?,
-        floor: -i8::try_from(floor)?,
-    };
     let map = owner.bundle_map().ok_or("arena bundle map")?;
     let pillar = 1841;
     assert!(world.enterable(tile), "baked kick tile is walkable");
@@ -189,5 +194,6 @@ async fn exercise(harness: &Harness) -> TestResult {
         kicked,
         "the kick commits only once"
     );
+    eprintln!("POSTGRES_CASE_COMPLETED train6_arena_kick_retries_on_pinned_svargrond_layout");
     Ok(())
 }
