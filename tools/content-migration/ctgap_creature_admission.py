@@ -5,6 +5,7 @@ import hashlib
 import json
 import re
 import sys
+from decimal import Decimal
 
 from creature_admission_stage import Mapper, Stage, exact_definition_refs
 
@@ -53,9 +54,34 @@ class CanonicalMapper(Mapper):
         return super().key(family, key)
 
 
-def stage(root):
-    sys.path.insert(0, str(root / AUTHORING))
-    from validate_monster import read, validate
+def stage(root, *, expected_digest=None):
+    """Validate authoring inputs, or stage the exact cohort pinned for installation."""
+    validate = None
+    if expected_digest is None:
+        sys.path.insert(0, str(root / AUTHORING))
+        from validate_monster import validate
+
+    documents = list(bundles(root, lambda path: json.loads(
+        path.read_text(encoding='utf-8'), parse_float=Decimal,
+    )))
+    digest = hashlib.sha256()
+    for path, bundle in documents:
+        if validate is not None:
+            errors = validate(*(bundle[field] for field in PARTS))
+            if errors:
+                raise ValueError(f'{path}: {errors}')
+        else:
+            # The receipt renders Decimal as text. A quoted chance must not
+            # pass as the pinned number or change zero-drop handling.
+            entries = bundle['monster'].get('loot', {}).get('entries', [])
+            if any(type(entry['probability_percent']) not in (int, Decimal) for entry in entries):
+                raise ValueError(f'{path}: CTGAP loot probability must be a number')
+        for field in PARTS:
+            data = json.dumps(bundle[field], ensure_ascii=False, sort_keys=True, default=str)
+            digest.update(data.encode('utf-8') + b'\0')
+    cohort_digest = digest.hexdigest()
+    if expected_digest is not None and cohort_digest != expected_digest:
+        raise ValueError(f'CTGAP Creature cohort digest mismatch: {cohort_digest} != {expected_digest}')
 
     items = json.loads((root / 'imports/crystalserver/bindings/items.json').read_bytes())
     item_map = {
@@ -65,11 +91,7 @@ def stage(root):
     }
     cohort = Stage(CanonicalMapper(item_map))
     sources = {}
-    digest = hashlib.sha256()
-    for path, bundle in bundles(root, read):
-        errors = validate(*(bundle[field] for field in PARTS))
-        if errors:
-            raise ValueError(f'{path}: {errors}')
+    for path, bundle in documents:
         monster = bundle['monster']
         creature = monster['creature']
         key = cohort.mapper.key('Creature', creature['identity']['key'])
@@ -78,9 +100,6 @@ def stage(root):
         page = next(source for source in bundle['manifest']['sources']
                     if source.get('kind') == 'mediawiki')
         sources[key] = str(page['page_id'])
-        for field in PARTS:
-            data = json.dumps(bundle[field], ensure_ascii=False, sort_keys=True, default=str)
-            digest.update(data.encode('utf-8') + b'\0')
         if key == CHAYENNE:
             # Preserve the existing donor definition. Add the independent Wiki binding.
             continue
@@ -124,7 +143,7 @@ def stage(root):
     })
     if len(set(sources.values())) != len(sources):
         raise ValueError('duplicate CTGAP MediaWiki page ID')
-    return cohort, digest.hexdigest()
+    return cohort, cohort_digest
 
 
 def identity(row):
@@ -151,7 +170,12 @@ def install(root, world):
     from import_spell_families import canonical_bytes
     from questpc7_world_seal import refresh
 
-    cohort, digest = stage(root)
+    receipts = json.loads((root / 'content/world/provenance/imports.json').read_bytes())
+    pins = [row['source_artifact_sha256'] for row in receipts['batches']
+            if (row['batch_id'], row['source_revision']) == (BATCH, REVISION)]
+    if len(pins) != 1 or not isinstance(pins[0], str) or not re.fullmatch('[0-9a-f]{64}', pins[0]):
+        raise ValueError('CTGAP Creature cohort requires one valid provenance digest')
+    cohort, digest = stage(root, expected_digest=pins[0])
     locators = (
         'definitions/reference.json',
         'definitions/declarations.json',
