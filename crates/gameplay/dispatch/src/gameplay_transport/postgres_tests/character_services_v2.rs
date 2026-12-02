@@ -252,6 +252,9 @@ fn scenario(race: bool, tag: &'static str, projection_only: bool) -> TestResult 
             assert_eq!(body["previous_sex"], json!(sex_before));
             assert_eq!(body["sex"], json!(sex_after));
             assert_eq!(body["character_revision"], json!((revision+3).to_string()));
+            let no_op = intent("sex",14,revision+3,now,&account,&character,None)?;
+            let no_op = std::str::from_utf8(&no_op)?.replace("\"requested_sex\":1", &format!("\"requested_sex\":{sex_after}"));
+            rejected(h.root.decide_character_service(&authority,&h.node,"oteryn:character-authority:primary",("ChangeCharacterSex",&operation(14)),Input::Intent(no_op.as_bytes())).await,"CHAR_CMD_SEX_CHANGE_NOT_ALLOWED")?;
             let (stored_sex, stored_revision): (i16, String) = sqlx::query_as("SELECT sex,character_revision::text FROM game_character_roots WHERE character_id=$1::uuid").bind(&character).fetch_one(&h.pool).await?;
             assert_eq!((stored_sex, stored_revision), (sex_after, (revision+3).to_string()));
             assert_eq!(sqlx::query_scalar::<_,String>("SELECT projection_revision::text FROM game_character_account_projections WHERE account_id=$1::uuid").bind(&account).fetch_one(&h.pool).await?,lcfa_before);
