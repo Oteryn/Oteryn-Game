@@ -1,0 +1,159 @@
+{
+  "schema": "OTERYN_QUEST_DATA_RECONCILE/v1",
+  "quest_key": "oteryn:quest.serpentine_tower_quest",
+  "resolutions": [
+    {
+      "hold": {
+        "code": "reported_source_gap",
+        "count": 3,
+        "field": "interactions_with_gaps"
+      },
+      "target": "canary:interaction/others/actions_serpentine_tower_lever, canary:interaction/others/actions_serpentine_tower_torch, canary:interaction/white_pearl/movements_white_pearl",
+      "value": {
+        "interactions": [
+          {
+            "interaction_id": "canary:interaction/others/actions_serpentine_tower_lever",
+            "semantics": {
+              "action_id": 5633,
+              "wall_item_id": 2129,
+              "walls": [
+                {
+                  "position": [
+                    33148,
+                    32867,
+                    9
+                  ],
+                  "relocate_to": [
+                    33148,
+                    32869,
+                    9
+                  ]
+                },
+                {
+                  "position": [
+                    33148,
+                    32868,
+                    9
+                  ],
+                  "relocate_to": [
+                    33148,
+                    32869,
+                    9
+                  ]
+                },
+                {
+                  "position": [
+                    33149,
+                    32867,
+                    9
+                  ],
+                  "relocate_to": [
+                    33149,
+                    32869,
+                    9
+                  ]
+                },
+                {
+                  "position": [
+                    33149,
+                    32868,
+                    9
+                  ],
+                  "relocate_to": [
+                    33149,
+                    32869,
+                    9
+                  ]
+                }
+              ],
+              "at_lever_2772": "Remove the wall item if present at every configured position and transform lever to 2773.",
+              "otherwise": "Relocate tile contents, create one wall item at each configured position, then transform lever to 2772."
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/others/actions_serpentine_tower_lever.lua",
+              "line": 9
+            }
+          },
+          {
+            "interaction_id": "canary:interaction/others/actions_serpentine_tower_torch",
+            "semantics": {
+              "action_id": 5632,
+              "wall_item_id": 1345,
+              "wall_position": [
+                33151,
+                32866,
+                8
+              ],
+              "if_present": "Remove wall and show red magic effect on the player.",
+              "otherwise": "Show poff effect on the player."
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/others/actions_serpentine_tower_torch.lua",
+              "line": 3
+            }
+          },
+          {
+            "interaction_id": "canary:interaction/white_pearl/movements_white_pearl",
+            "semantics": {
+              "player_only": true,
+              "default_destinations": {
+                "5630": [
+                  33145,
+                  32863,
+                  7
+                ],
+                "5631": [
+                  33147,
+                  32864,
+                  7
+                ]
+              },
+              "alternate": {
+                "action_id": 5630,
+                "require_item_id": 3465,
+                "item_position": [
+                  33145,
+                  32862,
+                  7
+                ],
+                "destination": [
+                  33151,
+                  32864,
+                  7
+                ]
+              },
+              "destination_effect": "CONST_ME_MAGIC_GREEN"
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/white_pearl/movements_white_pearl.lua",
+              "line": 21
+            }
+          }
+        ]
+      },
+      "source": {
+        "repository": "zimbadev/crystalserver",
+        "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+        "path": "data-global/scripts/quests/others/actions_serpentine_tower_lever.lua",
+        "line": 9
+      }
+    }
+  ],
+  "unresolved": [
+    {
+      "hold": {
+        "code": "reported_source_gap",
+        "count": 13,
+        "field": "unresolved_items"
+      },
+      "target": "canary:interaction/others/actions_serpentine_tower_lever [blocked@L25, line@L11, line@L13, line@L12, line@L21, line@L24] | canary:interaction/others/actions_serpentine_tower_torch [condition@L4] | canary:interaction/white_pearl/movements_white_pearl [condition@L22, condition@L26, condition@L28, blocked@L29, blocked@L35] | scripts/quests/others/actions_serpentine_tower_lever.lua, scripts/quests/others/actions_serpentine_tower_torch.lua, scripts/quests/white_pearl/movements_white_pearl.lua",
+      "reason": "The donors expose individual lever, torch and White Pearl teleport states. The retained TibiaWiki quest describes the White Pearl reward and lacks a verified sequence connecting those states to a complete tower puzzle."
+    }
+  ]
+}

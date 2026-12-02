@@ -1,0 +1,25 @@
+{
+  "schema": "OTERYN_QUEST_DATA_RECONCILE/v1",
+  "quest_key": "oteryn:quest.in_service_of_yalahar_quest",
+  "resolutions": [],
+  "unresolved": [
+    {
+      "hold": {
+        "code": "reported_source_gap",
+        "count": 14,
+        "field": "interactions_with_gaps"
+      },
+      "target": "canary:interaction/in_service_of_yalahar/actions_charm, canary:interaction/in_service_of_yalahar/actions_ghost, canary:interaction/in_service_of_yalahar/actions_last_fight, canary:interaction/in_service_of_yalahar/actions_mechanism, canary:interaction/in_service_of_yalahar/actions_mr_west_door, canary:interaction/in_service_of_yalahar/actions_yalahar_machine_war_golems, canary:interaction/in_service_of_yalahar/creaturescritps_azerus_kill, canary:interaction/in_service_of_yalahar/creaturescritps_diseased_trio_kill, crystalserver:interaction/in_service_of_yalahar/creaturescritps_quara_leader_kill, canary:interaction/in_service_of_yalahar/movements_demon_teleport, canary:interaction/in_service_of_yalahar/movements_morik, canary:interaction/in_service_of_yalahar/movements_quara_vortex, canary:interaction/in_service_of_yalahar/movements_yalahar_machine_war_golems, canary:interaction/in_service_of_yalahar/quara_leader_kill",
+      "reason": "The group combines arena spectator selection, UID-based mechanism destinations and action-target pushes. The source does not supply a fixed map anchor for the Mr. West door pushes to toPosition. The wiki does not identify the held action destinations at that granularity."
+    },
+    {
+      "hold": {
+        "code": "reported_source_gap",
+        "count": 42,
+        "field": "unresolved_items"
+      },
+      "target": "canary:interaction/in_service_of_yalahar/actions_charm [blocked@L6, line@L8, line@L9] | canary:interaction/in_service_of_yalahar/actions_ghost [condition@L11, condition@L20] | canary:interaction/in_service_of_yalahar/actions_last_fight [condition@L66, line@L77, line@L78] | canary:interaction/in_service_of_yalahar/actions_mechanism [condition@L23, condition@L24, blocked@L26, condition@L31, blocked@L33] | canary:interaction/in_service_of_yalahar/actions_mr_west_door [blocked@L6, blocked@L14] | canary:interaction/in_service_of_yalahar/actions_yalahar_machine_war_golems [condition@L29] | canary:interaction/in_service_of_yalahar/creaturescritps_azerus_kill [blocked@L13, condition@L15, line@L16, line@L24] | canary:interaction/in_service_of_yalahar/creaturescritps_diseased_trio_kill [condition@L10, line@L14] | crystalserver:interaction/in_service_of_yalahar/creaturescritps_quara_leader_kill [condition@L10, line@L14] | canary:interaction/in_service_of_yalahar/movements_demon_teleport [condition@L17, blocked@L18, condition@L34, blocked@L41, line@L23, line@L26, line@L25] | canary:interaction/in_service_of_yalahar/movements_morik [line@L15, line@L16, line@L17] | canary:interaction/in_service_of_yalahar/movements_quara_vortex [condition@L10] | canary:interaction/in_service_of_yalahar/movements_yalahar_machine_war_golems [condition@L27, condition@L31, blocked@L38] | canary:interaction/in_service_of_yalahar/quara_leader_kill [condition@L10, line@L14] | min_level scope | canary:interaction/in_service_of_yalahar/actions_matrix [source conflict]",
+      "reason": "The group combines arena spectator selection, UID-based mechanism destinations and action-target pushes. The source does not supply a fixed map anchor for the Mr. West door pushes to toPosition. The wiki does not identify the held action destinations at that granularity. The aggregate also includes the Yalahar Matrix donor conflict and the mission-scoped level requirement."
+    }
+  ]
+}

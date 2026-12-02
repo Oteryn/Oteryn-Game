@@ -1,0 +1,16 @@
+{
+  "schema": "OTERYN_QUEST_DATA_RECONCILE/v1",
+  "quest_key": "oteryn:quest.opticording_sphere_quest",
+  "resolutions": [],
+  "unresolved": [
+    {
+      "hold": {
+        "code": "reported_source_gap",
+        "count": 1,
+        "field": "unresolved_items"
+      },
+      "target": "scripts/quests/mysterious_ornate/actions_mysterious_metal_egg.lua",
+      "reason": "Crystal’s metal egg callback reports that the egg cannot yet be opened. Canary does not supply a matching complete interaction for it. The wiki describes the egg and further rewards without supplying a verified donor implementation for the held path."
+    }
+  ]
+}

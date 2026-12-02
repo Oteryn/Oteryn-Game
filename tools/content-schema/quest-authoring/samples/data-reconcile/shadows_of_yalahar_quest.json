@@ -1,0 +1,25 @@
+{
+  "schema": "OTERYN_QUEST_DATA_RECONCILE/v1",
+  "quest_key": "oteryn:quest.shadows_of_yalahar_quest",
+  "resolutions": [],
+  "unresolved": [
+    {
+      "hold": {
+        "code": "reported_source_gap",
+        "count": 13,
+        "field": "interactions_with_gaps"
+      },
+      "target": "crystalserver:interaction/shadows_of_yalahar_quest/action_telas_teleport, crystalserver:interaction/shadows_of_yalahar_quest/actions_mission02_yalahar_core_dispenser, crystalserver:interaction/shadows_of_yalahar_quest/actions_mission02_yalahar_telescope, crystalserver:interaction/shadows_of_yalahar_quest/actions_mission09_headache_pill, crystalserver:interaction/shadows_of_yalahar_quest/actions_mission09_yalahari_folio, crystalserver:interaction/shadows_of_yalahar_quest/actions_mission09_yalahari_inkwell, crystalserver:interaction/shadows_of_yalahar_quest/actions_mission11, crystalserver:interaction/shadows_of_yalahar_quest/actions_mission12_action, crystalserver:interaction/shadows_of_yalahar_quest/actions_mission12_elevator_fenrock, crystalserver:interaction/shadows_of_yalahar_quest/actions_mission13, crystalserver:interaction/shadows_of_yalahar_quest/movements_mission11, crystalserver:interaction/shadows_of_yalahar_quest/movements_mission12_fenrock_teleport, crystalserver:interaction/shadows_of_yalahar_quest/movements_mission12_mission12_drunk_floor",
+      "reason": "Several source graphs refer to earlier Crystal blobs. The pinned Crystal files for the mission 02 telescope and mission 09 folio have changed at the referenced operands, and no equivalent Canary callback or wiki operand mapping was verified for the complete group."
+    },
+    {
+      "hold": {
+        "code": "reported_source_gap",
+        "count": 41,
+        "field": "unresolved_items"
+      },
+      "target": "crystalserver:interaction/shadows_of_yalahar_quest/action_telas_teleport [condition@L19, condition@L21, condition@L25, blocked@L29, line@L15] | crystalserver:interaction/shadows_of_yalahar_quest/actions_mission02_yalahar_core_dispenser [condition@L126, condition@L131] | crystalserver:interaction/shadows_of_yalahar_quest/actions_mission02_yalahar_telescope [condition@L71, condition@L76, condition@L81, condition@L88, condition@L94, condition@L100, condition@L103, line@L104] | crystalserver:interaction/shadows_of_yalahar_quest/actions_mission09_headache_pill [condition@L99] | crystalserver:interaction/shadows_of_yalahar_quest/actions_mission09_yalahari_folio [condition@L19, condition@L25, condition@L32, condition@L37, condition@L45, condition@L47, condition@L49] | crystalserver:interaction/shadows_of_yalahar_quest/actions_mission09_yalahari_inkwell [condition@L77] | crystalserver:interaction/shadows_of_yalahar_quest/actions_mission11 [line@L52, line@L57, line@L50] | crystalserver:interaction/shadows_of_yalahar_quest/actions_mission12_action [condition@L21, condition@L27, condition@L33] | crystalserver:interaction/shadows_of_yalahar_quest/actions_mission12_elevator_fenrock [line@L107, line@L112, line@L105] | crystalserver:interaction/shadows_of_yalahar_quest/actions_mission13 [condition@L23] | crystalserver:interaction/shadows_of_yalahar_quest/movements_mission11 [line@L29, line@L30] | crystalserver:interaction/shadows_of_yalahar_quest/movements_mission12_fenrock_teleport [condition@L23, condition@L37, blocked@L38, line@L30] | crystalserver:interaction/shadows_of_yalahar_quest/movements_mission12_mission12_drunk_floor [line@L62]",
+      "reason": "Several source graphs refer to earlier Crystal blobs. The pinned Crystal files for the mission 02 telescope and mission 09 folio have changed at the referenced operands, and no equivalent Canary callback or wiki operand mapping was verified for the complete group."
+    }
+  ]
+}

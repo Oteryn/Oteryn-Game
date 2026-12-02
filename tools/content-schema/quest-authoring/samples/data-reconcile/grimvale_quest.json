@@ -1,0 +1,25 @@
+{
+  "schema": "OTERYN_QUEST_DATA_RECONCILE/v1",
+  "quest_key": "oteryn:quest.grimvale_quest",
+  "resolutions": [],
+  "unresolved": [
+    {
+      "hold": {
+        "code": "reported_source_gap",
+        "count": 7,
+        "field": "interactions_with_gaps"
+      },
+      "target": "canary:interaction/grimvale/actions_ancient_feud_entrances, canary:interaction/grimvale/actions_closed_silvered_trap, canary:interaction/grimvale/actions_portal_minis_ancient_feud, canary:interaction/grimvale/actions_portal_minis_grimvale, canary:interaction/grimvale/creaturescripts_feroxa_transform, canary:interaction/grimvale/movements_silvered_trap, canary:interaction/grimvale/movements_strangely_glowing_mark",
+      "reason": "The Ancient Feud shortcut branch reads AncientFeudShortcut at actions_ancient_feud_entrances.lua:14 before choosing any destination. The donor storage declarations and callbacks provide the test, but no verified setter or acquisition rule for that track was identified. The wiki route does not establish how to bind it to the held source progress operand."
+    },
+    {
+      "hold": {
+        "code": "reported_source_gap",
+        "count": 43,
+        "field": "unresolved_items"
+      },
+      "target": "canary:interaction/grimvale/actions_ancient_feud_entrances [progress@canary:quest-progress/quest/u10_80/grimvale_quest/ancient_feud_shortcut, blocked@L22, line@L20] | canary:interaction/grimvale/actions_closed_silvered_trap [condition@L3, condition@L7] | canary:interaction/grimvale/actions_portal_minis_ancient_feud [condition@L78, blocked@L84, blocked@L116, blocked@L119, line@L89, line@L90, line@L91, line@L92, line@L111, line@L120, line@L121, line@L122, line@L123, line@L81] | canary:interaction/grimvale/actions_portal_minis_grimvale [condition@L91, blocked@L97, blocked@L123, blocked@L127, line@L102, line@L103, line@L104, line@L105, line@L118, line@L126, line@L128, line@L129, line@L130, line@L131, line@L94] | canary:interaction/grimvale/creaturescripts_feroxa_transform [condition@L30, condition@L32] | canary:interaction/grimvale/movements_silvered_trap [condition@L5, condition@L9, condition@L12, line@L13] | canary:interaction/grimvale/movements_strangely_glowing_mark [condition@L14, condition@L22, line@L17]",
+      "reason": "The Ancient Feud shortcut branch reads AncientFeudShortcut at actions_ancient_feud_entrances.lua:14 before choosing any destination. The donor storage declarations and callbacks provide the test, but no verified setter or acquisition rule for that track was identified. The wiki route does not establish how to bind it to the held source progress operand."
+    }
+  ]
+}

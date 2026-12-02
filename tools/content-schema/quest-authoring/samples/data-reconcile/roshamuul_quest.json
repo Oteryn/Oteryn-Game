@@ -1,0 +1,25 @@
+{
+  "schema": "OTERYN_QUEST_DATA_RECONCILE/v1",
+  "quest_key": "oteryn:quest.roshamuul_quest",
+  "resolutions": [],
+  "unresolved": [
+    {
+      "hold": {
+        "code": "reported_source_gap",
+        "count": 9,
+        "field": "interactions_with_gaps"
+      },
+      "target": "canary:interaction/roshamuul_quest/actions_bone, canary:interaction/roshamuul_quest/actions_chalk, canary:interaction/roshamuul_quest/actions_gravel, canary:interaction/roshamuul_quest/actions_mixture, canary:interaction/roshamuul_quest/actions_mortar, canary:interaction/roshamuul_quest/actions_resonance_chamber, canary:interaction/roshamuul_quest/actions_trough, canary:interaction/roshamuul_quest/creaturescripts_lower_roshamuul, canary:interaction/roshamuul_quest/movements_lower_roshamuul_lower_roshamuul1500",
+      "reason": "Both donors read the ROSHAMUUL_KILLED_FRAZZLEMAWS and ROSHAMUUL_KILLED_SILENCERS globals in creaturescripts_lower_roshamuul.lua:2–3. Neither pinned tree defines a value for either key. The grouped source gap needs those kill-counter operands as well as the other callbacks."
+    },
+    {
+      "hold": {
+        "code": "reported_source_gap",
+        "count": 29,
+        "field": "unresolved_items"
+      },
+      "target": "canary:interaction/roshamuul_quest/actions_bone [condition@L12, line@L23] | canary:interaction/roshamuul_quest/actions_chalk [condition@L12, condition@L15, line@L16, line@L18, line@L24, line@L19] | canary:interaction/roshamuul_quest/actions_gravel [condition@L6, condition@L10, condition@L15, line@L11, line@L14, line@L17] | canary:interaction/roshamuul_quest/actions_mixture [condition@L9, condition@L13] | canary:interaction/roshamuul_quest/actions_mortar [condition@L3, condition@L7] | canary:interaction/roshamuul_quest/actions_resonance_chamber [condition@L53, condition@L66, condition@L70, condition@L76, condition@L98, line@L57, line@L85] | canary:interaction/roshamuul_quest/actions_trough [condition@L4] | canary:interaction/roshamuul_quest/creaturescripts_lower_roshamuul [condition@L9, line@L13] | canary:interaction/roshamuul_quest/movements_lower_roshamuul_lower_roshamuul1500 [blocked@L40]",
+      "reason": "Both donors read the ROSHAMUUL_KILLED_FRAZZLEMAWS and ROSHAMUUL_KILLED_SILENCERS globals in creaturescripts_lower_roshamuul.lua:2–3. Neither pinned tree defines a value for either key. The grouped source gap needs those kill-counter operands as well as the other callbacks."
+    }
+  ]
+}

@@ -1,0 +1,81 @@
+{
+  "schema": "OTERYN_QUEST_DATA_RECONCILE/v1",
+  "quest_key": "oteryn:quest.grimvale_mini_world_change",
+  "resolutions": [
+    {
+      "hold": {
+        "code": "reported_source_gap",
+        "count": 1,
+        "field": "interactions_with_gaps"
+      },
+      "target": "canary:interaction/grimvale/movements_strangely_glowing_mark",
+      "value": {
+        "player_only": true,
+        "cooldown_seconds": 60,
+        "blocked_while": "player storage >= current epoch seconds",
+        "marks": [
+          {
+            "item_id": 22076,
+            "cooldown_storage": 199990,
+            "heal_health": 200
+          },
+          {
+            "item_id": 22077,
+            "cooldown_storage": 199991,
+            "haste_ms": 22000,
+            "haste_formula": [
+              0.7,
+              -56,
+              0.7,
+              -56
+            ]
+          }
+        ]
+      },
+      "source": {
+        "repository": "zimbadev/crystalserver",
+        "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+        "path": "data-global/scripts/quests/grimvale/movements_strangely_glowing_mark.lua",
+        "line": 13
+      }
+    },
+    {
+      "hold": {
+        "code": "reported_source_gap",
+        "count": 3,
+        "field": "unresolved_items"
+      },
+      "target": "canary:interaction/grimvale/movements_strangely_glowing_mark [condition@L14, condition@L22, line@L17]",
+      "value": {
+        "player_only": true,
+        "cooldown_seconds": 60,
+        "blocked_while": "player storage >= current epoch seconds",
+        "marks": [
+          {
+            "item_id": 22076,
+            "cooldown_storage": 199990,
+            "heal_health": 200
+          },
+          {
+            "item_id": 22077,
+            "cooldown_storage": 199991,
+            "haste_ms": 22000,
+            "haste_formula": [
+              0.7,
+              -56,
+              0.7,
+              -56
+            ]
+          }
+        ]
+      },
+      "source": {
+        "repository": "zimbadev/crystalserver",
+        "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+        "path": "data-global/scripts/quests/grimvale/movements_strangely_glowing_mark.lua",
+        "line": 13
+      }
+    }
+  ],
+  "unresolved": []
+}

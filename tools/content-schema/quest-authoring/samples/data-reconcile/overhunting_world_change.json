@@ -1,0 +1,16 @@
+{
+  "schema": "OTERYN_QUEST_DATA_RECONCILE/v1",
+  "quest_key": "oteryn:quest.overhunting_world_change",
+  "resolutions": [],
+  "unresolved": [
+    {
+      "hold": {
+        "code": "reported_source_gap",
+        "count": 1,
+        "field": "unresolved_items"
+      },
+      "target": "npc/benevola.lua",
+      "reason": "Benevola exposes a partial exchange and raid request. The held coverage also requires the trap capture, deer/wolf lifecycle and the raid and global restoration sequence, for which the callback and wiki do not establish a verified state mapping."
+    }
+  ]
+}
