@@ -168,6 +168,8 @@ impl DurabilityRoot {
                 let mut tx = begin_semantic_transaction(holder, deadline).await?;
                 assert_recovery_fence(&mut tx, &recovery).await?;
                 lock_admission_relations(&mut tx).await?;
+                // Store purchases take the request lock before the character row; keep that order.
+                lock_request(&mut tx, &retry).await?;
                 if assert_gameplay_fence(&mut tx, &fence, &node).await?.is_err() {
                     return Ok(Err(StoreDurabilityError::AuthorityRejected));
                 }

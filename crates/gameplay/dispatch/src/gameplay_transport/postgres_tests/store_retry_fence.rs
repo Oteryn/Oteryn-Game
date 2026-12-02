@@ -169,7 +169,13 @@ fn scenario() -> TestResult {
                 *admitted.world_id.as_bytes(),
             )
             .await;
-        assert!(linked.is_err(), "stale session linked a retry: {linked:?}");
+        assert!(
+            matches!(
+                linked,
+                Err(crate::durability::store::StoreDurabilityError::AuthorityRejected)
+            ),
+            "stale session linked a retry: {linked:?}"
+        );
         let links: i64 = sqlx::query_scalar("SELECT count(*) FROM game_store_purchase_retries")
             .fetch_one(&harness.pool)
             .await?;
