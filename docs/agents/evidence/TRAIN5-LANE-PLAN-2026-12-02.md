@@ -174,7 +174,6 @@ Files below are the counts of the exact owned-path lists above. Numbers are migr
 
 | Lane | Files | Numbers |
 | --- | ---: | --- |
-
 | T5-01 | 4 | 3571 / 724 / 6468 / 708 |
 | T5-02 | 3 | 3572 / 725 / 6469 / 709 |
 | T5-03 | 2 | 3573 / 726 / 6470 / 710 |
