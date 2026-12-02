@@ -12,6 +12,8 @@ pub enum GameplayEntryError {
     NativeProtocolUnavailable,
     /// The configured native login settings are unusable (URL, character id or dev root).
     InvalidConfiguration,
+    /// The default selector requires an available character from the authenticated account.
+    PreselectedCharacterUnavailable,
     /// The Platform directory does not list the configured World; nothing was requested.
     WorldUnavailable,
     ChannelFull,
@@ -31,6 +33,9 @@ impl Display for GameplayEntryError {
         formatter.write_str(match self {
             Self::NativeProtocolUnavailable => "native gameplay protocol is not available",
             Self::InvalidConfiguration => "native login configuration is invalid",
+            Self::PreselectedCharacterUnavailable => {
+                "Set OTERYN_CHARACTER_ID to an available character on this account."
+            }
             Self::ChannelFull => "This channel is full.",
             Self::ClientUpdateRequired { .. } => "please update the client",
             Self::Maintenance { .. } => "the game is undergoing maintenance",
