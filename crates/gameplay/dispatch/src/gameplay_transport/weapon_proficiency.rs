@@ -742,12 +742,12 @@ impl WeaponProficiencyDispatch {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[allow(clippy::expect_used, reason = "test fixtures require valid tracks")]
 #[path = "weapon_proficiency_refresh_tests.rs"]
 mod refresh_tests;
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[allow(clippy::expect_used)]
 mod tests {
     use super::*;

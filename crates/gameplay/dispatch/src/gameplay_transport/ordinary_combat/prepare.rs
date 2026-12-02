@@ -160,7 +160,7 @@ fn aimed_target_tile(
         .then(|| tile(seen))
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "aim_tests.rs"]
 mod aim_tests;
 

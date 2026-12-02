@@ -20,12 +20,12 @@ use std::{
 
 #[path = "session_ingress/buffered_step.rs"]
 mod buffered_step;
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "session_ingress/buffered_step_tests.rs"]
 mod buffered_step_tests;
 #[path = "session_ingress/native.rs"]
 mod native;
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "session_ingress/native_tests.rs"]
 mod native_tests;
 #[path = "session_ingress/pending_use.rs"]
@@ -785,7 +785,7 @@ impl Drop for SessionCommandStream {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod player_trade_tests;
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod tests;

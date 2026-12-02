@@ -12,7 +12,7 @@ use oteryn_protocol_oteryn::player_trade::{self as wire, Intent, ResultCode, Sta
 use oteryn_protocol_oteryn::world_spatial_entities::EntityRef;
 use std::{collections::HashMap, sync::Mutex};
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "player_trade/classification_tests.rs"]
 mod classification_tests;
 #[path = "player_trade/command.rs"]
@@ -644,6 +644,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "player_trade/tests.rs"]
 mod tests;

@@ -601,6 +601,6 @@ fn vocation_key(vocation: crate::spell::Vocation) -> &'static str {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "cyclopedia_tests.rs"]
 mod tests;

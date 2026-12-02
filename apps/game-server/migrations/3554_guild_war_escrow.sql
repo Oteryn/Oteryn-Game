@@ -101,8 +101,8 @@ BEGIN
  UPDATE game_guild_bank_balances SET balance=next_balance,last_entry_id=entry,ordinal=b.ordinal+1 WHERE guild_id=g;
 END $$;
 
--- The earliest committed epoch after acceptance is the actual start even if the
--- World worker missed one or more scheduler ticks.
+-- The first committed epoch after acceptance starts the duration clock even if
+-- the World worker misses a scheduler tick. War rules apply from acceptance.
 CREATE FUNCTION game_war_started_at(p_world UUID, p_accepted NUMERIC, p_committed NUMERIC)
 RETURNS BIGINT LANGUAGE sql STABLE AS $$
  SELECT floor(extract(epoch FROM activated_at)*1000)::bigint
@@ -122,7 +122,7 @@ $$;
 CREATE FUNCTION game_war_escrow_transition() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER AS $$
 DECLARE
  d BIGINT:=0; o BIGINT:=0; prize BIGINT; fee CONSTANT BIGINT:=game_war_fee();
- at_reset NUMERIC; started BIGINT;
+ at_reset NUMERIC; started BIGINT; disbanding BOOLEAN:=FALSE;
 BEGIN
  IF TG_OP='UPDATE' THEN
   IF (NEW.war_id,NEW.world_id,NEW.declaring_guild,NEW.opposing_guild,NEW.stake_gold,NEW.frag_limit,NEW.duration_days)
@@ -140,6 +140,10 @@ BEGIN
  -- Bank commands take Guild before balance. Acquire both Guilds in UUID order.
  PERFORM 1 FROM game_guilds WHERE guild_id IN (NEW.declaring_guild,NEW.opposing_guild)
   ORDER BY guild_id FOR NO KEY UPDATE;
+ IF NEW.state=3 AND NEW.ended_reason=4 THEN
+  disbanding:=EXISTS(SELECT 1 FROM game_guilds
+    WHERE guild_id IN (NEW.declaring_guild,NEW.opposing_guild) AND state>=3);
+ END IF;
  IF TG_OP='INSERT' OR NEW.state<3 THEN
   IF (SELECT count(*) FROM game_guilds WHERE guild_id IN (NEW.declaring_guild,NEW.opposing_guild)
       AND world_id=NEW.world_id AND state=2)<>2 THEN
@@ -166,13 +170,16 @@ BEGIN
   started:=game_war_started_at(NEW.world_id,OLD.accepted_reset_epoch,at_reset);
   IF started IS NULL OR NEW.started_at IS DISTINCT FROM started
     OR NEW.ends_at IS DISTINCT FROM started+NEW.duration_days::bigint*86400000 THEN RAISE EXCEPTION 'war awaits server save'; END IF;
-  -- Fees leave custody at activation. The two stakes remain held.
+  -- Materialise the duration clock. The two stakes remain held.
  ELSIF TG_OP='UPDATE' AND OLD.state=1 AND NEW.state=3 AND NEW.ended_reason IN (3,4)
+    AND (OLD.accepted_reset_epoch IS NULL OR
+         (NOT disbanding AND greatest(OLD.declaring_frags,OLD.opposing_frags)<OLD.frag_limit))
     AND NEW.accepted_reset_epoch IS NOT DISTINCT FROM OLD.accepted_reset_epoch THEN
   d:=NEW.stake_gold+fee;
   IF OLD.accepted_reset_epoch IS NOT NULL THEN o:=d; END IF;
- ELSIF TG_OP='UPDATE' AND OLD.state=2 AND NEW.state=3 AND NEW.ended_reason IN (1,2)
-    AND NEW.accepted_reset_epoch=OLD.accepted_reset_epoch THEN
+ ELSIF TG_OP='UPDATE' AND NEW.state=3 AND NEW.accepted_reset_epoch=OLD.accepted_reset_epoch
+    AND ((OLD.state=2 AND NEW.ended_reason IN (1,2))
+      OR (OLD.state=1 AND (NEW.ended_reason=1 OR (NEW.ended_reason=4 AND disbanding)))) THEN
   IF (NEW.declaring_frags,NEW.opposing_frags) IS DISTINCT FROM (OLD.declaring_frags,OLD.opposing_frags)
    OR (NEW.ended_reason=1 AND greatest(OLD.declaring_frags,OLD.opposing_frags)<OLD.frag_limit)
    OR (NEW.ended_reason=2 AND (greatest(OLD.declaring_frags,OLD.opposing_frags)>=OLD.frag_limit
@@ -209,7 +216,8 @@ CREATE OR REPLACE FUNCTION game_guild_bank_release_ready(g UUID,w UUID) RETURNS 
   WHERE c.relnamespace=(SELECT relnamespace FROM pg_class WHERE oid='game_guilds'::regclass)
    AND c.relkind IN('r','p') AND (c.relname LIKE 'game_guildhall_%' OR c.relname LIKE 'game_house_guild_%'))
  AND NOT EXISTS(SELECT 1 FROM game_guild_wars
-  WHERE stake_gold IS NOT NULL AND (state=1 OR (state=2 AND stake_gold>0))
+  WHERE stake_gold IS NOT NULL AND state<3
+    AND (stake_gold>0 OR (state=1 AND accepted_reset_epoch IS NULL))
     AND g IN (declaring_guild,opposing_guild))
 $$;
 

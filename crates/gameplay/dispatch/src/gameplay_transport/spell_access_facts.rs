@@ -948,7 +948,7 @@ mod wheel_projection_tests {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[allow(clippy::expect_used)]
 mod progression_dispatch_tests {
     use crate::gameplay_transport::actor_spell::{

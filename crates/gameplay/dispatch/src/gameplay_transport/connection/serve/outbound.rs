@@ -571,7 +571,7 @@ where
     Ok(())
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod movement_effect_tests {
     use super::*;
 

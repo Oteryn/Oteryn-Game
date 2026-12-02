@@ -265,7 +265,7 @@ async fn confirm_on_candidate(
     None
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod tests {
     use super::*;
 

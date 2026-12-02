@@ -17,8 +17,12 @@ const GUILD_WAR_PASS_MAX: i64 = 100;
 // Use the transaction's decision time and the locked score wherever a war confers privileges.
 macro_rules! active_war_predicate {
     () => {
-        "w.state=2 AND w.ends_at>floor(extract(epoch FROM transaction_timestamp())*1000)::bigint \
-         AND w.declaring_frags<w.frag_limit AND w.opposing_frags<w.frag_limit"
+        "(CASE WHEN w.state=2 THEN w.ends_at>floor(extract(epoch FROM transaction_timestamp())*1000)::bigint \
+           WHEN w.state=1 AND w.accepted_reset_epoch IS NOT NULL THEN COALESCE( \
+             game_war_started_at(w.world_id,w.accepted_reset_epoch, \
+               (SELECT reset_epoch FROM game_world_reset_active WHERE world_id=w.world_id)) \
+             +w.duration_days::bigint*86400000>floor(extract(epoch FROM transaction_timestamp())*1000)::bigint,TRUE) \
+           ELSE FALSE END) AND w.declaring_frags<w.frag_limit AND w.opposing_frags<w.frag_limit"
     };
 }
 pub(super) use active_war_predicate;
@@ -104,7 +108,8 @@ impl DurabilityRoot {
                              WHERE war_id=encode($1,'hex')::uuid AND world_id=encode($2,'hex')::uuid AND state=1
                                AND CASE WHEN $4 THEN opposing_guild=encode($3,'hex')::uuid AND accepted_reset_epoch IS NULL
                                         ELSE declaring_guild=encode($3,'hex')::uuid AND (accepted_reset_epoch IS NULL OR
-                                          accepted_reset_epoch>=coalesce((SELECT reset_epoch FROM game_world_reset_read_locked(world_id)),0)) END")
+                                          (declaring_frags<frag_limit AND opposing_frags<frag_limit AND
+                                           accepted_reset_epoch>=coalesce((SELECT reset_epoch FROM game_world_reset_read_locked(world_id)),0))) END")
                             .bind(war.as_slice()).bind(world.as_slice()).bind(actor_guild.as_slice()).bind(refused)
                             .execute(&mut *tx).await?.rows_affected();
                         if changed != 1 { return Err(GuildError::InvalidInput); }
@@ -119,7 +124,7 @@ impl DurabilityRoot {
     }
 
     /// Process bounded pages of pending and due wars under current recovery and World assignment.
-    /// Return the number of active wars settled.
+    /// Return the number of wars settled at their frag or duration limit.
     pub async fn finish_due_guild_wars(
         &self,
         authority: &ReconciledCharacterAuthority<'_, '_>,
@@ -142,10 +147,11 @@ impl DurabilityRoot {
                 .map_err(|_| crate::durability::DurabilityError::Unavailable)?;
             advance_pending_wars(&mut tx, world.as_bytes()).await?;
             let rows = sqlx::query(
-                "SELECT war_id::text,frag_limit,declaring_frags,opposing_frags,ends_at,decision.now \
+                "SELECT war_id::text,frag_limit,declaring_frags,opposing_frags,COALESCE(ends_at,9223372036854775807) AS ends_at,decision.now \
                  FROM game_guild_wars \
                  CROSS JOIN (SELECT floor(extract(epoch FROM transaction_timestamp())*1000)::bigint AS now) AS decision \
-                 WHERE world_id=encode($1,'hex')::uuid AND state=2 \
+                 WHERE world_id=encode($1,'hex')::uuid \
+                   AND (state=2 OR (state=1 AND accepted_reset_epoch IS NOT NULL)) \
                    AND (ends_at<=decision.now OR declaring_frags>=frag_limit OR opposing_frags>=frag_limit) \
                  ORDER BY war_id LIMIT $2 FOR UPDATE OF game_guild_wars",
             )
@@ -157,7 +163,7 @@ impl DurabilityRoot {
                 let opposing = u16::try_from(row.try_get::<i32, _>("opposing_frags")?).map_err(|_| crate::durability::DurabilityError::InvalidStoredState)?;
                 let Some(reason) = guild_war_end(limit, [declaring, opposing], row.try_get("ends_at")?, row.try_get("now")?) else { continue };
                 let war: String = row.try_get("war_id")?;
-                sqlx::query("UPDATE game_guild_wars SET state=3,ended_reason=$2 WHERE war_id=$1::uuid AND state=2")
+                sqlx::query("UPDATE game_guild_wars SET state=3,ended_reason=$2 WHERE war_id=$1::uuid")
                     .bind(war).bind(match reason { GuildWarEnd::FragLimit => 1i16, GuildWarEnd::Duration => 2i16 }).execute(&mut *tx).await?;
                 ended += 1;
             }
@@ -195,7 +201,7 @@ pub(crate) async fn attribute_guild_war_frag_in_transaction(
         .bind(occurrence.as_slice()).bind(&war).bind(killer).bind(victim.as_bytes().as_slice()).bind(&killer_guild).bind(victim_guild).execute(&mut **tx).await?.rows_affected();
     if inserted == 1 {
         let declaring_kill = killer_guild == declaring;
-        if sqlx::query("UPDATE game_guild_wars SET declaring_frags=declaring_frags+CASE WHEN $2 THEN 1 ELSE 0 END,opposing_frags=opposing_frags+CASE WHEN $2 THEN 0 ELSE 1 END WHERE war_id=$1::uuid AND state=2")
+        if sqlx::query("UPDATE game_guild_wars SET declaring_frags=declaring_frags+CASE WHEN $2 THEN 1 ELSE 0 END,opposing_frags=opposing_frags+CASE WHEN $2 THEN 0 ELSE 1 END WHERE war_id=$1::uuid")
             .bind(war).bind(declaring_kill).execute(&mut **tx).await?.rows_affected() != 1 {
             return Err(crate::durability::DurabilityError::InvalidStoredState);
         }

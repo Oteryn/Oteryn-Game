@@ -13,7 +13,7 @@ name: PR PostgreSQL harness
 # Queue (merge-group-gate.yml) keeps the exact-candidate qualification and
 # runs the full workspace suite and every PostgreSQL lane once (D1471). The
 # build job keeps the Merge Queue custody checks and compiles the test set
-# into nextest archives. The E2E, other library tests and each of the six
+# into nextest archives. The E2E, other library tests and each of the three
 # dispatch library shards build concurrently on separate runners.
 # Archive-affine partitions can start as soon as their archive is ready.
 # heavy-gate verifies the full inventory and worker matrix before passing.
@@ -158,14 +158,10 @@ jobs:
             fi
             git show "$BASE_SHA:tools/ci/plan_pg_partitions.py" > "$output/plan_pg_partitions.py"
           fi
-          if [[ "$(sha256sum "$output/plan_pg_partitions.py" | cut -d' ' -f1)" != 0e3cdf32579feec5d270659382d23bbe9de29b9d10d59ce994b34bcb1d4f8188 ]]; then
-            printf '%s  %s\n' '1a1cfbfecffa7f36d48fb5d37ac4d2b1667a3f2d7d8f1a4425600b27e6a9dafd' "$output/plan_pg_partitions.py" | sha256sum -c -
-          fi
+          printf '%s  %s\n' '0e3cdf32579feec5d270659382d23bbe9de29b9d10d59ce994b34bcb1d4f8188' "$output/plan_pg_partitions.py" | sha256sum -c -
           if git cat-file -e "HEAD:tools/ci/pg_archive_affinity.py" 2>/dev/null; then
             git show "HEAD:tools/ci/pg_archive_affinity.py" > "$output/pg_archive_affinity.py"
-            if [[ "$(sha256sum "$output/pg_archive_affinity.py" | cut -d' ' -f1)" != 84a076b61932722644423a5fa05e3e68edeb210b1480fb8076dc9a2d39404a8c ]]; then
-              printf '%s  %s\n' 'c6bc327d686be96ff365378a599a315e3454d4ddc20232d91c8709c0e8b4a01b' "$output/pg_archive_affinity.py" | sha256sum -c -
-            fi
+            printf '%s  %s\n' '84a076b61932722644423a5fa05e3e68edeb210b1480fb8076dc9a2d39404a8c' "$output/pg_archive_affinity.py" | sha256sum -c -
             echo 'affinity=true' >> "$GITHUB_OUTPUT"
           fi
 
@@ -197,22 +193,18 @@ jobs:
           archives = []
           if server in packages:
               archives.append('e2e')
-          # Read the checked-out build helper's role capability without importing it.
-          helper = Path('tools/ci/shared_dispatch_archive.py')
-          shard_count = 6 if helper.is_file() and 'dispatch-[1-6]' in helper.read_text() else 3
           split_dispatch = Path('tools/repository/check_dispatch_pg_shards.py').is_file()
           library = packages - {dispatch} if split_dispatch else packages
           if library:
               archives.append('lib')
           if split_dispatch and dispatch in packages:
-              archives.extend(f'lib-{shard}' for shard in range(1, shard_count + 1))
+              archives.extend(f'lib-{shard}' for shard in range(1, 4))
           # Run E2E custody for any nonempty scope, including library-only changes.
           builds = ['e2e', *(archive for archive in archives if archive != 'e2e')]
           with open(os.environ['GITHUB_OUTPUT'], 'a', encoding='utf-8') as output:
               print(f'archives={json.dumps(archives)}', file=output)
               print(f'matrix={json.dumps(builds)}', file=output)
               print(f'library={json.dumps(sorted(library))}', file=output)
-              print(f'dispatch_shards={shard_count}', file=output)
               print(f'split_dispatch={str(split_dispatch).lower()}', file=output)
               print(f'multiple={str(len(archives) > 1).lower()}', file=output)
           PY
@@ -227,9 +219,7 @@ jobs:
         run: |
           set -euo pipefail
           if [[ "$CALIBRATED" == true ]]; then
-            if [[ "$(sha256sum "$RUNNER_TEMP/pg-planner/pg_archive_affinity.py" | cut -d' ' -f1)" != 84a076b61932722644423a5fa05e3e68edeb210b1480fb8076dc9a2d39404a8c ]]; then
-              printf '%s  %s\n' 'c6bc327d686be96ff365378a599a315e3454d4ddc20232d91c8709c0e8b4a01b' "$RUNNER_TEMP/pg-planner/pg_archive_affinity.py" | sha256sum -c -
-            fi
+            printf '%s  %s\n' '84a076b61932722644423a5fa05e3e68edeb210b1480fb8076dc9a2d39404a8c' "$RUNNER_TEMP/pg-planner/pg_archive_affinity.py" | sha256sum -c -
           fi
           python3 -I - <<'PYTHON'
           import json
@@ -266,9 +256,7 @@ jobs:
 
       - name: Verify the dispatch PostgreSQL shard inventory
         if: steps.archives.outputs.split_dispatch == 'true' && contains(fromJSON(steps.scope.outputs.lib_packages), 'oteryn-gameplay-dispatch')
-        env:
-          DISPATCH_SHARDS: ${{ steps.archives.outputs.dispatch_shards }}
-        run: python3 tools/repository/check_dispatch_pg_shards.py "$DISPATCH_SHARDS"
+        run: python3 tools/repository/check_dispatch_pg_shards.py 3
 
   archive_lanes:
     name: PostgreSQL archive / ${{ matrix.archive }}
@@ -808,19 +796,12 @@ jobs:
           LIB_1_SHA256: ${{ needs.archive_lanes.outputs.lib_1_sha256 }}
           LIB_2_SHA256: ${{ needs.archive_lanes.outputs.lib_2_sha256 }}
           LIB_3_SHA256: ${{ needs.archive_lanes.outputs.lib_3_sha256 }}
-          LIB_4_SHA256: ${{ needs.archive_lanes.outputs.lib_4_sha256 }}
-          LIB_5_SHA256: ${{ needs.archive_lanes.outputs.lib_5_sha256 }}
-          LIB_6_SHA256: ${{ needs.archive_lanes.outputs.lib_6_sha256 }}
         run: |
           set -euo pipefail
           planner="$RUNNER_TEMP/pg-planner/plan_pg_partitions.py"
           affinity="$RUNNER_TEMP/pg-planner/pg_archive_affinity.py"
-          if [[ "$(sha256sum "$planner" | cut -d' ' -f1)" != 0e3cdf32579feec5d270659382d23bbe9de29b9d10d59ce994b34bcb1d4f8188 ]]; then
-            printf '%s  %s\n' '1a1cfbfecffa7f36d48fb5d37ac4d2b1667a3f2d7d8f1a4425600b27e6a9dafd' "$planner" | sha256sum -c -
-          fi
-          if [[ "$(sha256sum "$affinity" | cut -d' ' -f1)" != 84a076b61932722644423a5fa05e3e68edeb210b1480fb8076dc9a2d39404a8c ]]; then
-            printf '%s  %s\n' 'c6bc327d686be96ff365378a599a315e3454d4ddc20232d91c8709c0e8b4a01b' "$affinity" | sha256sum -c -
-          fi
+          printf '%s  %s\n' '0e3cdf32579feec5d270659382d23bbe9de29b9d10d59ce994b34bcb1d4f8188' "$planner" | sha256sum -c -
+          printf '%s  %s\n' '84a076b61932722644423a5fa05e3e68edeb210b1480fb8076dc9a2d39404a8c' "$affinity" | sha256sum -c -
           python3 -I - "$planner" "$affinity" <<'PY'
           import json
           import os

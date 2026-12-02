@@ -6,7 +6,7 @@ use oteryn_gameplay_quests::quest::world_callbacks::Storage;
 use oteryn_gameplay_quests::quest::{dark_trails::message_contains, reward_callbacks};
 use serde::Deserialize;
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod any_topic_tests;
 #[cfg(test)]
 mod fixture_offers;

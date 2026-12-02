@@ -302,6 +302,7 @@ pub(super) async fn execute(
                 return REJECTED;
             };
             if !recent && query.cursor.is_empty() && let Some(active) = CATALOGUE.as_ref() {
+                prey_retry::recover_on_open(owner, admitted).await;
                 let _ = resume_removed_item(owner, admitted, active, command_id).await;
             }
             page.encode()
@@ -368,6 +369,9 @@ pub(super) async fn execute(
             } else if wire::cosmetic_tokens::eligible(&request.category) {COSMETIC_CATALOGUE.as_ref()} else {CATALOGUE.as_ref()};
             let Some(catalogue)=catalogue else {return REJECTED};
             if let Some(active) = CATALOGUE.as_ref() {
+                if request.page_cursor.is_empty() {
+                    prey_retry::recover_on_open(owner, admitted).await;
+                }
                 let _ = resume_removed_item(owner, admitted, active, command_id).await;
             }
             let Some(page) = catalogue_page(owner, admitted, catalogue, &request).await else {
@@ -706,7 +710,7 @@ async fn purchase_retained_or_new(
         return Some(refusal(wire::StorePurchaseCode::PurchaseDisabled));
     };
     // A retained Prey purchase may already have debited Platform under an older quote.
-    // Resolve only that exact binding before applying today's catalogue to fresh requests.
+    // Resolve its reserved binding before applying today's catalogue to fresh requests.
     let prey_product = prey_retry::product(&request.offer_key);
     if let Some(product) = prey_product {
         if let prey_retry::Resume::Completed(result) =
@@ -1220,11 +1224,11 @@ pub(super) fn uuid_bytes(text: &str) -> Option<[u8; 16]> {
     Some(bytes)
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "store/platform_price_list_tests.rs"]
 mod platform_price_list_tests;
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "store/tests.rs"]
 mod tests;
 

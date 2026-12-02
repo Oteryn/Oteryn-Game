@@ -2712,7 +2712,7 @@ impl crate::player_lethal::PlayerLethalVitals for ChannelSpellStates {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "actor_spell_source_native_vitals_tests.rs"]
 mod source_native_vitals_tests;
 pub use crate::monster_combat_lane::native_ticks::{NativeOwnedPlayerTickReceipt, PlayerDeath};
@@ -3147,7 +3147,7 @@ impl ChannelSpellStates {
         })
     }
 }
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "actor_spell_owned_source_tick_tests.rs"]
 mod owned_source_tick_tests;
 
@@ -3320,7 +3320,7 @@ impl ChannelSpellStates {
         Ok(receipt)
     }
 }
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "actor_spell_source_creature_dot_owner_tests.rs"]
 mod source_creature_dot_owner_tests;
 

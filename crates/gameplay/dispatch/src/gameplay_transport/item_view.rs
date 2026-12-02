@@ -1093,6 +1093,6 @@ fn advance(revision: &mut u64) -> Result<u64, ItemViewError> {
     Ok(*revision)
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "item_view_tests.rs"]
 mod tests;

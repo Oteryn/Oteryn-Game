@@ -188,5 +188,5 @@ async fn read_acknowledgement<S: AsyncRead + Unpin>(
     Err(ServeEnd::Disconnected)
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod tests;

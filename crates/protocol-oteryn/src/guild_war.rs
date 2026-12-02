@@ -4,6 +4,7 @@ use crate::charm_wire::{
     read_varint, set_once,
 };
 pub const CAPABILITY_GUILD_WAR_V1: u32 = 103;
+pub const CAPABILITY_GUILD_WAR_ESCROW_V1: u32 = 723;
 pub const COMMAND_TYPE_GUILD_WAR_INTENT: u32 = 119;
 pub const MAX_GUILD_WAR_REQUEST_BYTES: usize = 64;
 pub const MAX_GUILD_WAR_STAKE: u32 = 2_000_000_000;
@@ -23,13 +24,20 @@ pub enum GuildWarIntent {
         duration_days: u16,
         stake_gold: u32,
     },
-    /// Reserve the opposing Guild’s share and wait for a committed World save.
+    /// Reserve the opposing Guild’s share and put the war in force.
     Accept { war: [u8; 16] },
     /// The opposing leader may refuse an unaccepted declaration.
     Refuse { war: [u8; 16] },
     /// The declaring leader may withdraw before the war qualifies to start.
     Cancel { war: [u8; 16] },
 }
+impl GuildWarIntent {
+    #[must_use]
+    pub const fn requires_escrow(self) -> bool {
+        !matches!(self, Self::Declare { .. } | Self::Accept { .. })
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct GuildWarResult {
     pub code: u8,

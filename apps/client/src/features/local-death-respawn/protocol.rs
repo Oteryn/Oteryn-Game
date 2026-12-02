@@ -7,8 +7,9 @@ use crate::play::{
 use oteryn_renderer::BatchError;
 use oteryn_session::{
     ActorVitals, CommandStatus, GatedCommandResult, SessionEvent,
-    death_protection::{DeathOccurrence, DeathOccurrenceReply, DeathReportReply, DeathType},
+    death_protection::{DeathOccurrence, DeathOccurrenceReply, DeathType},
 };
+use std::sync::Arc;
 use tokio::sync::mpsc::{UnboundedReceiver, error::TryRecvError};
 
 pub(in crate::play) fn event_actor_vitals(event: &SessionEvent) -> Option<&ActorVitals> {
@@ -32,6 +33,8 @@ pub(crate) struct DeathState {
     selected: bool,
     report_selected: bool,
     retained_report_queried: bool,
+    outcome_selected: bool,
+    loss_notice: Option<Arc<str>>,
     occurrence_selected: bool,
     occurrence_due: bool,
     report: Option<(DeathType, u64)>,
@@ -85,6 +88,10 @@ impl DeathState {
     pub(in crate::play) fn legacy_protection_selected(&self) -> bool {
         self.selected && !self.report_selected
     }
+    pub(super) fn loss_notice(&self) -> Option<&str> {
+        self.loss_notice.as_deref()
+    }
+
     pub(in crate::play) fn current_protection(
         &self,
     ) -> Option<&oteryn_client_ui::death_protection::DeathProtection> {
@@ -172,6 +179,11 @@ impl PlayLink {
 }
 
 impl PlayView {
+    #[cfg(feature = "bevy-shell")]
+    pub(crate) fn death_sequence(&self) -> u64 {
+        self.death.deaths
+    }
+
     /// Acknowledge only the displayed death, after the server restored health.
     /// This is local presentation state, never a synthetic respawn request.
     pub fn acknowledge_death(&mut self, link: &PlayLink) -> bool {
@@ -217,9 +229,11 @@ impl Outbox {
         mailbox.death.refresh = selected;
         mailbox.death.pending = false;
     }
-    pub(in crate::play) fn death_report_extensions(&self, report: bool, occurrence: bool) {
+    pub(in crate::play) fn death_report_extensions(&self, report: bool, occurrence: bool, outcome: bool) {
         let mut mailbox = lock(&self.0);
         mailbox.death.report_selected = report;
+        mailbox.death.outcome_selected = report && outcome;
+        mailbox.death.loss_notice = None;
         mailbox.death.retained_report_queried = false;
         mailbox.death.occurrence_selected = occurrence;
         mailbox.death.occurrence_due = false;
@@ -229,18 +243,23 @@ impl Outbox {
 
     pub(in crate::play) fn death_report_result(&self, result: &GatedCommandResult) {
         let mut mailbox = lock(&self.0);
-        let death = &mut mailbox.death;
-        death.pending = false;
+        mailbox.death.pending = false;
         if accepted(result)
-            && let Some(DeathReportReply(reply)) = DeathReportReply::decode(&result.payload)
+            && let Some((reply, outcome)) = oteryn_client_ui::death_outcome::decode(
+                &result.payload,
+                mailbox.death.outcome_selected,
+            )
         {
-            if let Some(report) = reply {
-                death.accept_protection(
+            mailbox.death.loss_notice = outcome.as_ref().map(|outcome| {
+                super::view::loss_notice(outcome, &mailbox.cyclopedia_character.items).into()
+            });
+            if let Some(report) = reply.0 {
+                mailbox.death.accept_protection(
                     Some(report.protection),
                     Some((report.death_type, report.experience_lost)),
                 );
             } else {
-                death.accept_protection(None, None);
+                mailbox.death.accept_protection(None, None);
             }
         }
     }
@@ -266,7 +285,11 @@ impl Outbox {
             && let Some(reply) = oteryn_client_ui::death_protection::decode(&result.payload)
         {
             // A background protection refresh can return the same immutable receipt.
-            let report = death.report.filter(|_| reply.0 == death.protection);
+            let same_receipt = reply.0 == death.protection;
+            let report = death.report.filter(|_| same_receipt);
+            if !same_receipt {
+                death.loss_notice = None;
+            }
             death.accept_protection(reply.0, report);
         }
     }

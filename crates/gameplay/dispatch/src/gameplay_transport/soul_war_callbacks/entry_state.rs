@@ -50,7 +50,7 @@ pub(crate) fn greed_at_birth() -> GoshnarsGreedRoom {
     GoshnarsGreedRoom::default()
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod tests {
     use super::*;
     #[test]

@@ -21,7 +21,10 @@ struct Peer {
 }
 impl Stepper for Peer {
     fn feature_selected(&self, capability: u32) -> bool {
-        capability == 103
+        matches!(
+            capability,
+            wire::CAPABILITY_GUILD_WAR_V1 | wire::CAPABILITY_GUILD_WAR_ESCROW_V1
+        )
     }
     async fn feature(
         &mut self,
@@ -112,6 +115,28 @@ async fn send(
 }
 use oteryn_client_runtime::guild_war as wire;
 use oteryn_client_ui::guild_war::Intent;
+
+#[test]
+fn f2g_guild_war_v1_panel_does_not_enqueue_extensions() {
+    let (link, mut commands, _) = play_channel();
+    crate::play::mailbox::lock(&link.mailbox)
+        .properties
+        .guild_war
+        .selected = true;
+    for (index, value) in ["01010101010170018001010101010101", "100", "7", "100"]
+        .into_iter()
+        .enumerate()
+    {
+        link.guild_war_edit(index, value.into());
+    }
+    for intent in [Intent::Declare, Intent::Refuse, Intent::Cancel] {
+        link.guild_war_request(intent);
+        assert!(commands.try_recv().is_err(), "V1 queued {intent:?}");
+        assert!(!link.guild_war_panel().pending);
+    }
+    link.guild_war_request(Intent::Accept);
+    assert!(commands.try_recv().is_ok());
+}
 
 #[test]
 fn pc02_guild_war_scenario() -> Result<(), Error> {

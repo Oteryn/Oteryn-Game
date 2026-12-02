@@ -480,7 +480,7 @@ pub(super) async fn resume(
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod draw_tests {
     #![allow(clippy::expect_used)]
     use super::*;

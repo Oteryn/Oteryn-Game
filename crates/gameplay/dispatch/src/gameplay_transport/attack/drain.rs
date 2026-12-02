@@ -1712,7 +1712,7 @@ fn apply_wheel_leech(
         .saturating_add(u16::try_from(wheel.mana_leech_hundredths_percent).unwrap_or(u16::MAX));
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod wheel_leech_tests {
     use super::*;
 

@@ -1246,7 +1246,7 @@ pub(super) async fn carried_target_is_current(
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod tests {
     use crate::bestiary_postgres_harness::{self as harness, TestResult, debug, id};
     use crate::durability::admission_journal::party_target_binding::read_connection_generation_for_share_in_transaction;

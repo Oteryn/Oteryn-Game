@@ -1359,7 +1359,7 @@ fn fluid_map_target_in_range(ax: i32, ay: i32, af: i16, tx: i32, ty: i32, tf: i1
     af == tf && ax.abs_diff(tx) <= 1 && ay.abs_diff(ty) <= 1
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod fluid_map_tests {
     use super::*;
 
@@ -1763,11 +1763,11 @@ mod tests {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "item_use_crystal_parity_tests.rs"]
 mod crystal_parity_tests;
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "item_use_healing_parity_tests.rs"]
 mod healing_parity_tests;
 
@@ -1829,7 +1829,7 @@ impl ItemUseGates {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod action_bar_cooldown_tests {
     use super::*;
     #[test]

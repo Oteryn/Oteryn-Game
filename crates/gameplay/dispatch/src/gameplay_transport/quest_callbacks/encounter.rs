@@ -1153,10 +1153,10 @@ fn pending_encounter_matches(
         && pending.cause == cause
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "encounter_tests.rs"]
 mod tests;
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "elemental_tests.rs"]
 mod elemental_tests;
