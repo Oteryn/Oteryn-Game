@@ -2008,7 +2008,12 @@
     "held": false,
     "carpet": false,
     "native_addition": true,
-    "quest_gate": "oteryn:quest-progress/quest/u7_24/the_white_raven_monastery/quest_log"
+    "quest_tracks": [
+      {
+        "track": "oteryn:quest-progress/quest/u7_24/the_white_raven_monastery/passage",
+        "minimum": 2
+      }
+    ]
   },
   {
     "key": "oteryn:service.travel.eremo/cormaya",
