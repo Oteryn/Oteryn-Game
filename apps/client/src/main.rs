@@ -131,7 +131,7 @@ fn main() -> std::process::ExitCode {
     report_native_entry(result, std::io::stdout(), std::io::stderr())
 }
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, all(target_os = "linux", feature = "bevy-shell"))))]
 fn report_native_entry(
     result: Result<(String, String), oteryn_client::GameplayEntryError>,
     mut stdout: impl std::io::Write,
@@ -152,7 +152,10 @@ fn report_native_entry(
     }
 }
 
-#[cfg(all(test, not(windows)))]
+#[cfg(all(
+    test,
+    not(any(windows, all(target_os = "linux", feature = "bevy-shell")))
+))]
 mod tests {
     use super::report_native_entry;
     use oteryn_client::GameplayEntryError;
