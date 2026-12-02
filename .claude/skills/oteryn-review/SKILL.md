@@ -109,8 +109,8 @@ of root `AGENTS.md`, *Review guidelines*:
 
 Owner decision 2026-11-09 (replaces the 2026-10-29 trial and its "at most 5 a
 day" limit; `docs/agents/OWNER_FUNDED_AI_POLICY.md` authorizes it): every PR
-gets an independent Codex review before it merges. The review runs in parallel
-with CI and never blocks or delays it.
+gets an independent Codex review before it merges. The review runs before CI,
+on the candidate's `-rv` branch (owner 2026-12-02, "review first, CI last").
 
 - When: once per PR, on the candidate head before CI (pushed to its `-rv`
   review branch, owner 2026-12-02), over the whole diff against the PR's base,
