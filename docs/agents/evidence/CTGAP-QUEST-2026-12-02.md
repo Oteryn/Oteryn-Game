@@ -103,7 +103,7 @@ The generator assigns readiness from typed holds and always adds a quest lowerin
 
 ### Data evidence available for reconciliation
 
-Eight quests have ready live RewardClaims with source provenance in each claim record. Their only canonical Quest hold is `claim_item_semantics_missing` from the historical SOURCE projection. Reconciliation after the snapshot, as with Botany, requires changes to the quest generator and its dependent checks. The current generator has no data-only input for that reconciliation. [Historical claim projection](../../../tools/content-schema/quest-authoring/quest_tree_authoring.py#L68) · [Botany projection](../../../tools/content-schema/quest-authoring/quest_tree_authoring.py#L388)
+Eight quests have ready live RewardClaims with source provenance in each claim record. Their only canonical Quest hold is `claim_item_semantics_missing` from the historical SOURCE projection. Reconciliation after the snapshot, as with Botany, requires changes to the quest generator and its dependent checks. The base generator had no data-only input for that reconciliation. The overlay described below provides that input. [Historical claim projection](../../../tools/content-schema/quest-authoring/quest_tree_authoring.py#L68) · [Botany projection](../../../tools/content-schema/quest-authoring/quest_tree_authoring.py#L388)
 
 | Quest | Live RewardClaim key suffix | Claim witness | Crystal reward |
 | --- | --- | --- | --- |
@@ -291,6 +291,84 @@ All 68 carry `quest_native_lowering_missing` and `authored_trigger_and_delivery_
 **Explicit no reward (1)**
 
 `jungle_camp_mini_world_change`.
+
+## Server handoff · native lowering in donor definitions
+
+Among the 241 `waiting_data` records, 225 have an explicit native lowering hold. These source-profile holds remain in place after data reconciliation. Quest keys here use the `oteryn:quest.` prefix. The authored group and its trigger and reward kinds are listed in the [68-definition handoff](#server-handoff--68-waiting-native-bindings-definitions).
+
+### Quest progress and interaction lowering (179)
+
+`25_years_of_tibia_quest`, `a_father_s_burden_quest`, `a_piece_of_cake`, `a_pirates_tail`, `adventurers_guild`, `adventures_of_galthen_quest`, `afflicted_outfits_quest`, `an_uneasy_alliance_quest`, `ancient_aucar_outfits_quest`, `assassin_outfit`, `awash_world_change`, `barbarian_arena_quest`, `barbarian_test`, `battle_mage_outfits_quest`, `between_the_lines_quest`, `bigfoot_s_burden_quest`, `blood_brothers_quest`, `bloody_tusks_quest`, `bored_mini_world_change`, `brotherhood_outfits_quest`, `cave_explorer_outfits_quest`, `chayenne_realm`, `children_of_the_revolution_quest`, `chyllfroest_mini_world_change`, `citizen_outfits_quest_on_rook`, `cradle_of_monsters`, `crystal_warlord_outfits_quest`, `cults_of_tibia_quest`, `dangerous_depths_quest`, `dawnport_quest`, `decaying_defender_outfits_quest`, `deeplings_worldchange`, `demon_oak`, `demon_outfits_quest`, `desert_dungeon_quest`, `dream_warden_outfits_quest`, `dream_warrior_outfits_quest`, `dreamer_s_challenge_quest`, `druid_outfits_quest_on_rook`, `elemental_spheres_quest`, `elementalist_outfits_quest`, `factions`, `falconer_outfits_quest`, `feaster_of_souls_quest`, `feral_trappers_quest`, `festive_outfits_quest`, `fiend_slayer_outfits_quest`, `fire_fighter_outfits_quest`, `forgotten_knowledge_quest`, `formal_dress_outfits_quest`, `formogar_mine_hoist`, `friends_and_traders`, `fury_gates_mini_world_change`, `giant_smithhammer_quest`, `glooth_engineer_outfits_quest`, `goblin_merchant_quest`, `golden_outfits_quest`, `grave_danger_quest`, `grimvale_mini_world_change`, `grimvale_quest`, `hand_of_the_inquisition_outfits_quest`, `heart_of_destruction_quest`, `hero_of_rathleton_quest`, `horse_station_world_change`, `hot_cuisine_quest`, `hunting_for_tokens`, `hydra_egg_quest`, `illuminator_outfit_quest`, `illuminator_outfits_quest`, `in_service_of_yalahar_quest`, `killing_in_the_name_of_quest`, `kilmaresh_quest`, `krailos_quest`, `life_ring_quest`, `lions_rock`, `liquid_black_quest`, `machinery_of_war_quest`, `makeshift_warrior_outfits_quest`, `marlin_trophy_quest`, `newhaven_quest`, `nightmare_isles_mini_world_change`, `nightmare_outfits_quest`, `no_rest_for_the_wicked_quest`, `nobleman_outfits_quest`, `obsidian_knife_quest`, `opticording_sphere_quest`, `oramond_quest`, `oriental_outfits_quest`, `oriental_trader_mini_world_change`, `outfit_and_addon_quests`, `overhunting_world_change`, `pick_quest`, `pilgrimage_of_ashes`, `poltergeist_outfits_quest`, `primal_ordeal_quest`, `rapier_quest`, `rascoohan_outfits_quest`, `revenant_outfits_quest`, `rift_warrior_outfits_quest`, `roshamuul_quest`, `rotten_blood_quest`, `rottin_wood_and_the_married_men_quest`, `royal_costume_outfits_quest`, `sam_s_old_backpack_quest`, `sanctuary_of_the_lizard_god`, `sea_of_light_quest`, `secret_service_quest`, `serpentine_tower_quest`, `shadows_of_yalahar_quest`, `sinatuki_quest`, `skull_of_ratha`, `small_health_potion`, `soil_guardian_outfits_quest`, `soul_war_quest`, `spike_task`, `spirithunters_quest`, `stampede_mini_world_change`, `steal_from_thieves_quest`, `steamship_world_change`, `swamp_fever_world_change`, `targuna_quest`, `thais_lighthouse_quest`, `thawing_mini_world_change`, `the_ancient_tombs_quest`, `the_ape_city_quest`, `the_beginning_quest`, `the_cursed_crystal`, `the_djinn_war_efreet_faction`, `the_djinn_war_marid_faction`, `the_dream_courts_quest`, `the_explorer_society_quest`, `the_first_dragon_quest`, `the_gravedigger_of_drefia_quest`, `the_hidden_city_of_beregar_quest`, `the_hunt_for_the_sea_serpent`, `the_ice_islands_quest`, `the_inquisition_quest`, `the_isle_of_evil_quest`, `the_mages_tower_world_change`, `the_mummys_curse_world_change`, `the_new_frontier_quest`, `the_order_of_the_lion_quest`, `the_order_of_the_stag_quest`, `the_outlaw_camp_quest`, `the_paradox_tower_quest`, `the_postman_missions_quest`, `the_queen_of_the_banshees_quest`, `the_rookie_guard_quest`, `the_roost_of_the_graveborn_quest`, `the_scatterbrained_sorcerer_quest`, `the_secret_library_quest`, `the_shattered_isles_quest`, `the_spirit_will_get_you_quest`, `the_tainted_soul`, `the_thieves_guild_quest`, `the_travelling_trader_quest`, `the_ultimate_challenges`, `the_way_of_the_monk_quest`, `the_white_raven_monastery_quest`, `their_masters_voice`, `thornfire_world_change`, `threatened_dreams_quest`, `tibia_tales`, `tinder_box_quest_chyllfroest`, `too_hot_to_handle_quest`, `tower_defence_quest`, `treasure_hunt_quest`, `treasure_island_quest`, `troll_sabotage_quest`, `tutorial`, `twenty_miles_beneath_the_sea_quest`, `unnatural_selection_quest`, `warmaster_outfits_quest`, `wayfarer_outfits_quest`, `what_a_foolish_quest`, `winterlight_solstice`, `within_the_tides_quest`, `wrath_of_the_emperor_quest`, `yalaharian_outfits_quest`.
+
+### Reward claim lowering (59 quests)
+
+Claim targets use the `canary:reward-claim/` prefix. Each target below is the exact source key in a lowering hold.
+
+| Quest key suffix | Source claim key suffixes |
+| --- | --- |
+| `barbarian_arena_quest` | `quest/u8_0/barbarian_arena/reward_greenhorn_bp`, `quest/u8_0/barbarian_arena/reward_greenhorn_present`, `quest/u8_0/barbarian_arena/reward_scrapper_bp`, `quest/u8_0/barbarian_arena/reward_scrapper_present`, `quest/u8_0/barbarian_arena/reward_warlord_bp`, `quest/u8_0/barbarian_arena/reward_warlord_present` |
+| `bear_room_quest` | `kv/bear_chest1`, `quest/key/id4601` |
+| `behemoth_quest` | `kv/behemothquest1` |
+| `berserk_potion_quest` | `quest/u8_0/shardsof_ancient_winters/helheim` |
+| `berserker_treasure_quest` | `quest/u6_4/berserker_treasure/rewards/white_pearls` |
+| `black_knight_quest` | `quest/key/id5010` |
+| `dark_trails_quest` | `quest/u10_50/dark_trails/reward05_gloth_and_belongings`, `quest/u10_50/dark_trails/reward10_gloth_and_belongings` |
+| `dawnport_quest` | `quest/key/id0010` |
+| `dead_archer_quest` | `kv/deadarcher` |
+| `deeper_fibula_quest` | `quest/key/id3980` |
+| `desert_dungeon_quest` | `kv/desert2` |
+| `devil_helmet_quest` | `quest/key/id3610`, `quest/key/id3667` |
+| `draconia_quest` | `kv/draconia1`, `kv/draconia2`, `quest/key/id3002`, `quest/key/id3008` |
+| `dragon_corpse_quest` | `kv/dragoncorpse` |
+| `dragon_tower_quest` | `quest/u7_1/dragon_tower/rewards/backpack1`, `quest/u7_1/dragon_tower/rewards/backpack2` |
+| `dreamer_s_challenge_quest` | `quest/u7_9/dreamers_challenge/bplong_sword`, `quest/u7_9/dreamers_challenge/chest_book`, `quest/u7_9/dreamers_challenge/chests_wine` |
+| `emperor_s_cookies_quest` | `quest/key/id3800`, `quest/key/id3802`, `quest/u6_1/emperors_cookies/rewards/cookies` |
+| `fanfare_quest` | `quest/key/id3520` |
+| `fire_axe_quest` | `kv/fireaxe1` |
+| `fishing_box_quest` | `quest/u8_0/fishing_box` |
+| `frost_dragon_quest` | `quest/u8_0/shardsof_ancient_winters/okolnir` |
+| `geomancer_quest` | `kv/geomancer` |
+| `ghoul_room_quest` | `quest/key/id3600` |
+| `goblin_temple_quest` | `kv/goblintemple`, `kv/goblintemple2` |
+| `inukaya_quest` | `quest/u8_0/shardsof_ancient_winters/inukaya` |
+| `iron_helmet_quest` | `kv/ironhelmet` |
+| `katana_quest` | `quest/key/id4603` |
+| `life_ring_quest` | `kv/lifering` |
+| `lion_trophy_quest` | `quest/u8_0/shardsof_ancient_winters/formorgar_mines` |
+| `longsword_quest` | `kv/longsword3` |
+| `medusa_shield_quest` | `quest/u7_3/the_medusa_quest` |
+| `minotaur_hell_quest` | `kv/minohell2` |
+| `orc_shaman_quest` | `kv/orcshaman` |
+| `ornamented_shield_quest` | `kv/ornamentedshield`, `quest/pre_u6_0/ornamented_shield/rewards/ornamented_shield` |
+| `panpipe_quest` | `kv/panpipe`, `quest/key/id4055` |
+| `parchment_room_quest` | `quest/u7_2/parchment_room/bag` |
+| `poison_daggers_quest` | `kv/poisondaggers` |
+| `power_bolts_quest` | `kv/powerbolt1`, `kv/powerbolt2` |
+| `present_quest` | `kv/present_box` |
+| `scale_armor_quest` | `kv/scalearmor` |
+| `secret_service_quest` | `quest/u8_1/secret_service/lottery_ticket` |
+| `shaman_treasure_quest` | `kv/shamantreasure` |
+| `short_sword_quest` | `kv/shortswordbook` |
+| `silver_brooch_quest` | `kv/silverbrooch` |
+| `skeleton_decoration_quest` | `quest/u8_0/shardsof_ancient_winters/tyrsung` |
+| `steel_helmet_quest` | `kv/steelhelmet4` |
+| `strong_potions_quest` | `quest/u8_1/strong_potions/reward` |
+| `the_annihilator_quest` | `quest/u7_24/the_annihilator/reward` |
+| `the_hidden_city_of_beregar_quest` | `quest/u8_4/the_hidden_city_of_beregar/bpthe_undeath_stare` |
+| `the_ice_islands_quest` | `quest/u8_0/the_ice_islands/formorgar_glacier_chest`, `quest/u8_0/the_ice_islands/formorgar_glacier_skeleton` |
+| `the_inquisition_quest` | `crystalserver:reward-claim/quest/u8_2/the_inquisition_quest/reward_room_text` |
+| `the_pits_of_inferno_quest` | `quest/key/id3700`, `quest/u7_9/the_pits_of_inferno/chest_tible`, `quest/u7_9/the_pits_of_inferno/corpse_book`, `quest/u7_9/the_pits_of_inferno/corpse_pirate_bp`, `quest/u7_9/the_pits_of_inferno/reward_chest_bp` |
+| `the_secret_library_quest` | `quest/key/id0909`, `quest/u11_80/the_secret_library/falcon_bastion/chests_timer/coast`, `quest/u11_80/the_secret_library/falcon_bastion/chests_timer/island`, `quest/u11_80/the_secret_library/falcon_bastion/chests_timer/lower_bastion`, `quest/u11_80/the_secret_library/falcon_bastion/chests_timer/shortcut`, `quest/u11_80/the_secret_library/falcon_bastion/chests_timer/throne_hall`, `quest/u11_80/the_secret_library/falcon_bastion/chests_timer/underground_bastion` |
+| `the_thieves_guild_quest` | `quest/u8_2/the_thieves_guild_quest/reward_book` |
+| `triangle_tower_quest` | `kv/triangletower` |
+| `vampire_shield_quest` | `kv/vampireshield1` |
+| `waterfall_quest` | `quest/u8_1/waterfall_quest` |
+| `what_a_foolish_quest` | `quest/u8_1/what_afoolish_quest/bag_book_knife` |
+| `wrath_of_the_emperor_quest` | `quest/u8_6/wrath_of_the_emperor/chest_bag` |
+
+## Reconciliation overlay
+
+The quest generator can apply reviewed `OTERYN_QUEST_DATA_RECONCILE/v1` packets after validating the historical 242 SOURCE keys and core digests. The production packet directory is empty on this branch. The fixtures exercise readiness promotion and preservation of unresolved and native holds. [Packet contract](../../../tools/content-schema/quest-authoring/README.md#reviewed-data-reconciliation)
 
 ## Delivery scope
 
