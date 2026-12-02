@@ -8,7 +8,10 @@ use crate::gameplay_transport::{
     item_fence_of,
     spell_premium_coordinator::purchase_fixture,
 };
-use crate::map::{overlay::TilePos, view::{MapFacts, placement_key}};
+use crate::map::{
+    overlay::TilePos,
+    view::{MapFacts, placement_key},
+};
 use oteryn_gameplay_content::content::channel_content_pin::ChannelContentPin;
 use oteryn_protocol_oteryn::world_object::{
     CAPABILITY_MULTI_OFFLINE_TRAINING_V1, COMMAND_TYPE_USE_INTENT, UseDisposition,
@@ -31,37 +34,65 @@ fn multi_offline_training_statue_use_opens_picker_without_logging_out() -> TestR
 
 fn scenario() -> TestResult {
     run(async |admin| {
-        let h = Harness::create_with_admission_seed(admin, "multi_offline_training", true, false).await?;
+        let h = Harness::create_with_admission_seed(admin, "multi_offline_training", true, false)
+            .await?;
         prepare_current_session(&h).await?;
         let seal = h.recovery.seal_current().map_err(debug)?;
-        let authority = h.root.open_character_authority(&seal).await.map_err(debug)?;
+        let authority = h
+            .root
+            .open_character_authority(&seal)
+            .await
+            .map_err(debug)?;
         let mut deps = Dependencies::new()?;
-        let (generation, pin) = super::death_ml_loss_composed_fixtures::production_generation_with_pin(
-            deps.admitted.world_id, "content-1",
-        )?;
+        let (generation, pin) =
+            super::death_ml_loss_composed_fixtures::production_generation_with_pin(
+                deps.admitted.world_id,
+                "content-1",
+            )?;
         let active = generation.active().ok_or("active generation")?;
-        let index = active.native_gameplay().and_then(|native| native.item_index()).ok_or("item index")?;
-        let world = world::training_world(index, deps.admitted, [1, 1], 0, "oteryn:item.tibia.i52963")?;
-        let cells = world.movement_cells(deps.room.movement_cells()).map_err(debug)?;
+        let index = active
+            .native_gameplay()
+            .and_then(|native| native.item_index())
+            .ok_or("item index")?;
+        let world =
+            world::training_world(index, deps.admitted, [1, 1], 0, "oteryn:item.tibia.i52963")?;
+        let cells = world
+            .movement_cells(deps.room.movement_cells())
+            .map_err(debug)?;
         let mut runtime = ChannelRuntimeV1::from_committed_assignment(
             deps.admitted.world_id,
             deps.admitted.channel_id,
             NodeId::decode(&id(1)).map_err(debug)?,
-            1, 1, 1, "runtime-scope-assignment:1", 2,
+            1,
+            1,
+            1,
+            "runtime-scope-assignment:1",
+            2,
             ChannelContentPin::from_activation(
-                deps.admitted.world_id, 1,
+                deps.admitted.world_id,
+                1,
                 active.identity().server_artifact_digest(),
                 active.identity().client_artifact_digest(),
                 pin.frame_binding().digest(),
                 world.map_revision_digest(),
                 (1, 0, 7),
             ),
-        ).map_err(debug)?;
-        let reservation = runtime.reserve_fresh_session(deps.admitted.game_session_id).map_err(debug)?;
+        )
+        .map_err(debug)?;
+        let reservation = runtime
+            .reserve_fresh_session(deps.admitted.game_session_id)
+            .map_err(debug)?;
         deps.actor = runtime.commit_fresh_session(reservation).map_err(debug)?;
-        runtime.initialize_pinned_test_position(deps.actor, MovementLocalPosition {
-            x: 1, y: 0, floor: 7,
-        }).map_err(debug)?;
+        runtime
+            .initialize_pinned_test_position(
+                deps.actor,
+                MovementLocalPosition {
+                    x: 1,
+                    y: 0,
+                    floor: 7,
+                },
+            )
+            .map_err(debug)?;
         deps.runtime = tokio::sync::Mutex::new(runtime);
 
         let (premium, expire_premium) = purchase_fixture::expiring_travel(id(40), &h.root).await?;
@@ -74,20 +105,49 @@ fn scenario() -> TestResult {
         let mut admitted = deps.admitted;
         admitted.runtime_actor = Some(deps.actor);
         admitted.first_entry = FirstEntryOutcome::Positioned;
-        admitted.item_fence = item_fence_of(FreshAdmissionStore::from_root(h.root.clone())
-            .current_session(admitted.game_session_id).await?);
+        admitted.item_fence = item_fence_of(
+            FreshAdmissionStore::from_root(h.root.clone())
+                .current_session(admitted.game_session_id)
+                .await?,
+        );
         owner.admit_loop_training(&mut admitted).await;
         let offers = owner.offered_capabilities();
-        let requested = [4, 6, 11, 15, 18, 21, 54, 604, CAPABILITY_MULTI_OFFLINE_TRAINING_V1];
+        let requested = [
+            4,
+            6,
+            11,
+            15,
+            18,
+            21,
+            54,
+            604,
+            CAPABILITY_MULTI_OFFLINE_TRAINING_V1,
+        ];
         admitted.continuity.selected_capabilities =
             SelectedCapabilities::select(offers, &requested).ok_or("selection")?;
-        assert!(admitted.continuity.selected_capabilities.contains(CAPABILITY_MULTI_OFFLINE_TRAINING_V1));
+        assert!(
+            admitted
+                .continuity
+                .selected_capabilities
+                .contains(CAPABILITY_MULTI_OFFLINE_TRAINING_V1)
+        );
         // Use the same digest, base ordinal and revision that the map view publishes.
         let map = owner.bundle_map().ok_or("bundle map")?;
-        let key = placement_key(TilePos { x: 2, y: 0, floor: -7 }, 1).ok_or("statue placement")?;
+        let key = placement_key(
+            TilePos {
+                x: 2,
+                y: 0,
+                floor: -7,
+            },
+            1,
+        )
+        .ok_or("statue placement")?;
         let mut placement = world.base().digest().to_vec();
         placement.extend_from_slice(&key.to_be_bytes());
-        let target = WorldObjectTarget { placement, expected_revision: map.facts.object_revision(key) };
+        let target = WorldObjectTarget {
+            placement,
+            expected_revision: map.facts.object_revision(key),
+        };
         let payload = encode_use_intent(&target).map_err(debug)?;
         let mut stale = target;
         stale.expected_revision += 1;
@@ -97,7 +157,9 @@ fn scenario() -> TestResult {
             let mut tx = h.pool.begin().await?;
             sqlx::query("SET LOCAL session_replication_role=replica").execute(&mut *tx).await?;
             sqlx::query(
-                "INSERT INTO game_character_pvp_state(character_id,world_id,pz_block_until) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,clock_timestamp()+interval '1 minute')",
+                "INSERT INTO game_character_pvp_state(character_id, world_id, pz_block_until)
+                 VALUES(encode($1,'hex')::uuid, encode($2,'hex')::uuid, clock_timestamp()+interval '1 minute')
+                 ON CONFLICT (character_id) DO UPDATE SET pz_block_until=EXCLUDED.pz_block_until",
             ).bind(id(41).as_slice()).bind(id(42).as_slice()).execute(&mut *tx).await?;
             tx.commit().await?;
             let reply = peer.send(peer.next, COMMAND_TYPE_USE_INTENT, &payload).await?;
@@ -118,6 +180,7 @@ fn scenario() -> TestResult {
             expire_premium();
             let reply = peer.send(peer.next, COMMAND_TYPE_USE_INTENT, &payload).await?;
             assert_eq!(decode_use_result_with_gate(&reply).map_err(debug)?.0, UseDisposition::RequirementNotMet);
+            eprintln!("PG_MARKER N13 statue_use_kept_session_active");
             Ok(())
         }).await?;
 
@@ -138,5 +201,6 @@ async fn drive(
             result = super::admitted_wire_fixtures::drive(owner, admitted, commands) => result,
             result = super::item_craft_fixtures::maintain_ready(owner) => result,
         }
-    }).await?
+    })
+    .await?
 }
