@@ -1,11 +1,29 @@
 //! Display snapshots are advisory; the ordinary trade writer rechecks every source predicate.
 use super::*;
 use crate::content::npc_catalogue::quest_shops;
-use crate::content::{ProjectV2ServiceOffer, ProjectV2ServiceOfferDirection};
+use crate::content::{
+    ProjectV2DefinitionRef, ProjectV2ServiceOffer, ProjectV2ServiceOfferDirection,
+};
 use crate::gameplay_transport::ComposedFreshAdmission;
 use std::collections::BTreeSet;
 
 type Visible = BTreeSet<(String, String, ProjectV2ServiceOfferDirection)>;
+
+fn ordinary_offer_id(item_key: &str) -> String {
+    format!("ordinary:{item_key}")
+}
+
+// The other tuple slots hold the NPC and direction. Length-prefix the item key
+// so the boundary between key and revision is unambiguous.
+fn protected_offer_id(item: &ProjectV2DefinitionRef, unit_price: u64, count: u32) -> String {
+    format!(
+        "protected:{:?}:{unit_price}:{count}:{}:{}{}",
+        item.family,
+        item.key.len(),
+        item.key,
+        item.revision
+    )
+}
 
 /// Preserve the blank scroll's additional completion and backpack requirement in the quote.
 pub(super) async fn blank_scroll_available(
@@ -100,7 +118,11 @@ pub(super) fn eligible_items(
                         || offer.item.key != quest_shops::BLANK_IMBUEMENT_SCROLL
                         || blank_scroll_available
                     {
-                        visible.insert((npc.into(), offer.item.key.clone(), offer.direction));
+                        visible.insert((
+                            npc.into(),
+                            ordinary_offer_id(&offer.item.key),
+                            offer.direction,
+                        ));
                     }
                 }
             }
@@ -128,7 +150,11 @@ pub(super) fn eligible_items(
                         )
                 },
             ) {
-                visible.insert((shop.npc.clone(), offer.item.key.clone(), offer.direction));
+                visible.insert((
+                    shop.npc.clone(),
+                    protected_offer_id(&offer.item, offer.unit_price, offer.count.unwrap_or(1)),
+                    offer.direction,
+                ));
             }
         }
     }
@@ -137,7 +163,11 @@ pub(super) fn eligible_items(
 
 pub(super) fn visible(npc: &str, offer: &ProjectV2ServiceOffer, cache: &Visible) -> bool {
     if quest_shops::ordinary_requirement(npc).is_some() {
-        return cache.contains(&(npc.into(), offer.item.key.clone(), offer.direction));
+        return cache.contains(&(
+            npc.into(),
+            ordinary_offer_id(&offer.item.key),
+            offer.direction,
+        ));
     }
     match quest_shops::shops().and_then(|shops| {
         quest_shops::required(
@@ -150,7 +180,11 @@ pub(super) fn visible(npc: &str, offer: &ProjectV2ServiceOffer, cache: &Visible)
         )
     }) {
         Ok(None) => true,
-        Ok(Some(_)) => cache.contains(&(npc.into(), offer.item.key.clone(), offer.direction)),
+        Ok(Some(source)) => cache.contains(&(
+            npc.into(),
+            protected_offer_id(&source.item, source.unit_price, source.count.unwrap_or(1)),
+            source.direction,
+        )),
         Err(_) => false,
     }
 }
@@ -160,5 +194,109 @@ impl NpcConversations {
         if let Ok(mut sessions) = self.sessions.lock() {
             sessions.entry(session).or_default().quest_shop_offers = visible;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn quest_shop_projection_requires_exact_protected_offer_identity() -> Result<(), &'static str> {
+        let shop = quest_shops::shops()?
+            .iter()
+            .find(|shop| shop.npc == "oteryn:npc.tarun")
+            .ok_or("Tarun quest shop")?;
+        let source = shop.offers.first().ok_or("Tarun source offer")?;
+        let offer = ProjectV2ServiceOffer {
+            item: source.item.clone(),
+            direction: source.direction,
+            unit_price: source.unit_price,
+            currency: None,
+            count: source.count,
+            sub_type: source.sub_type,
+            parity_pending: false,
+        };
+        let cache = |item, price, count| {
+            [(
+                shop.npc.clone(),
+                protected_offer_id(item, price, count),
+                offer.direction,
+            )]
+            .into()
+        };
+        let count = offer.count.unwrap_or(1);
+        let mut other_revision = offer.item.clone();
+        other_revision.revision.push_str("-other");
+
+        assert!(visible(
+            &shop.npc,
+            &offer,
+            &cache(&offer.item, offer.unit_price, count)
+        ));
+        assert!(
+            !visible(
+                &shop.npc,
+                &offer,
+                &cache(&offer.item, offer.unit_price + 1, count)
+            ),
+            "price aliases"
+        );
+        assert!(
+            !visible(
+                &shop.npc,
+                &offer,
+                &cache(&offer.item, offer.unit_price, count + 1)
+            ),
+            "count aliases"
+        );
+        assert!(
+            !visible(
+                &shop.npc,
+                &offer,
+                &cache(&other_revision, offer.unit_price, count)
+            ),
+            "revision aliases"
+        );
+        let mut other_family = offer.item.clone();
+        other_family.family = crate::content::ProjectV2Family::Creature;
+        assert!(
+            !visible(
+                &shop.npc,
+                &offer,
+                &cache(&other_family, offer.unit_price, count)
+            ),
+            "family aliases"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn quest_shop_projection_keeps_ordinary_unlocks_separate() {
+        let npc = quest_shops::ALBINIUS;
+        let offer = ProjectV2ServiceOffer {
+            item: ProjectV2DefinitionRef {
+                family: crate::content::ProjectV2Family::Item,
+                key: quest_shops::BLANK_IMBUEMENT_SCROLL.into(),
+                revision: "definition-r1".into(),
+            },
+            direction: ProjectV2ServiceOfferDirection::SellToPlayer,
+            unit_price: 1,
+            currency: None,
+            count: None,
+            sub_type: None,
+            parity_pending: false,
+        };
+        let cache = |id| [(npc.into(), id, offer.direction)].into();
+        assert!(visible(
+            npc,
+            &offer,
+            &cache(ordinary_offer_id(&offer.item.key))
+        ));
+        assert!(!visible(
+            npc,
+            &offer,
+            &cache(protected_offer_id(&offer.item, offer.unit_price, 1))
+        ));
     }
 }
