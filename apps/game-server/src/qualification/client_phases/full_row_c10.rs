@@ -183,9 +183,9 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     let food = full_e2ef7::acquire(&mut client, world, &provisioning::item_index()?, "oteryn:item.tibia.i3577", 1)
         .await.map_err(|error| format!("step=rest-food observed={error} need=earned-edible-food"))?;
     let BedPlan { bed, definition, house, key, entrance } = plan_bed(world, tile(client.world_spatial().actor_position)?)?;
-    let to_entrance = route(world, tile(client.world_spatial().actor_position)?, |at| at == entrance)
+    let to_entrance = rat_followup_route(world, tile(client.world_spatial().actor_position)?, |at| at == entrance)
         .ok_or("step=house-admission observed=no-route-to-catalogue-entrance")?;
-    walk(&mut client, world, &to_entrance).await?;
+    walk_town_actions(&mut client, world, &to_entrance).await?;
     enter_bed_house(&mut client, &key).await?;
     let from = tile(client.world_spatial().actor_position)?;
     if !same_house(house, world.facts().house_id(from)) {
@@ -312,7 +312,7 @@ fn soul_window_target<'a>(
     }).collect();
     candidates.sort_unstable();
     for (_, index, key) in candidates {
-        if route(world, from, |at| {
+        if hunt_approach_route(world, from, key, |at| {
             world.base().tile(at.x, at.y, at.floor).is_some_and(|tile| !tile.protection_zone())
                 && spawns.sources.iter().any(|source| source.floor == at.floor
                     && source.points.iter().any(|point| point.creature as usize == index
@@ -354,7 +354,7 @@ fn plan_bed(world: &BundleWorld, from: TilePos) -> TestResult<BedPlan> {
         if !present.contains(&house) {
             continue;
         }
-        let Some(path) = route(world, from, |at| at == entrance) else { continue };
+        let Some(path) = rat_followup_route(world, from, |at| at == entrance) else { continue };
         if closest.as_ref().is_some_and(|(length, _)| path.len() >= *length) {
             continue;
         }
