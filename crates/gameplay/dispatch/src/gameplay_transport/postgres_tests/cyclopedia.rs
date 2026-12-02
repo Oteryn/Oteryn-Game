@@ -753,9 +753,28 @@ fn scenario(canonical: bool) -> TestResult {
             "old boot cannot cross the active epoch"
         );
         owner.reset_epoch = 1;
+        let carried_pool = 15_000_000;
+        for _ in 0..2 {
+            let budget = crate::gameplay_transport::AdmissionRetryBudget::for_root(
+                &admitted.game_session_id,
+                &h.root,
+            );
+            assert!(
+                budget
+                    .retry_until(async || owner.initialize_cyclopedia_respawn().await.is_ok())
+                    .await,
+                "initialize Cyclopedia respawn after reset"
+            );
+            let persisted: i64 = sqlx::query_scalar(
+                "SELECT pool FROM game_world_cyclopedia WHERE area_id=1",
+            )
+            .fetch_one(&h.pool)
+            .await?;
+            assert_eq!(persisted, carried_pool, "settlement spends the goal once");
+        }
         let (_, epoch) = support::exchange(&owner, &mut admitted, 19, 72, &[]).await?;
         assert_eq!(epoch[28], 2);
-        assert_eq!(pool(&epoch), 0, "the winner forfeits the entire 25M pool");
+        assert_eq!(pool(&epoch), carried_pool as u64);
         let selected_areas: Vec<i64> = sqlx::query_scalar(
             "SELECT area_id FROM game_world_cyclopedia_epochs WHERE epoch=1 ORDER BY area_id",
         )
@@ -791,18 +810,9 @@ fn scenario(canonical: bool) -> TestResult {
             refused[0], 7,
             "a boosted area refuses donations before charging"
         );
-        assert_eq!(pool(&refused), 0);
+        assert_eq!(pool(&refused), carried_pool as u64);
 
-        // Fund the same area in the fixture to exercise exclusion independently of the
-        // winning-pool debit and the active-day donation guard.
-        let mut snapshot = h.pool.begin().await?;
-        sqlx::query("SET LOCAL session_replication_role=replica")
-            .execute(&mut *snapshot)
-            .await?;
-        sqlx::query("UPDATE game_world_cyclopedia SET pool=15000000 WHERE area_id=1")
-            .execute(&mut *snapshot)
-            .await?;
-        snapshot.commit().await?;
+        // The previous winner sits out with its actual retained balance.
         sqlx::query("INSERT INTO game_world_reset_epochs SELECT world_id,2,target_digest,map_revision,server_digest,client_digest,frame_digest,calendar,calendar_revision,activated_at,reset_month FROM game_world_reset_epochs WHERE reset_epoch=1").execute(&h.pool).await?;
         sqlx::query("UPDATE game_world_reset_active SET reset_epoch=2")
             .execute(&h.pool)
@@ -810,7 +820,11 @@ fn scenario(canonical: bool) -> TestResult {
         owner.reset_epoch = 2;
         let (_, epoch_two) = support::exchange(&owner, &mut admitted, 21, 72, &[]).await?;
         assert_eq!(epoch_two[28], 1, "a funded previous winner still sits out");
-        assert_eq!(pool(&epoch_two), 15_000_000, "excluded pools carry forward");
+        assert_eq!(
+            pool(&epoch_two),
+            carried_pool as u64,
+            "excluded pools carry forward"
+        );
         let GuildReply::Payload(replayed_refusal) = owner
             .cyclopedia_command(before_refusal, 20, 73, &request(4, 1))
             .await
@@ -823,7 +837,7 @@ fn scenario(canonical: bool) -> TestResult {
         )
         .fetch_one(&h.pool)
         .await?;
-        assert_eq!((improved, winner, before), (false, false, 15_000_000));
+        assert_eq!((improved, winner, before), (false, false, carried_pool));
         sqlx::query("INSERT INTO game_world_reset_epochs SELECT world_id,3,target_digest,map_revision,server_digest,client_digest,frame_digest,calendar,calendar_revision,activated_at,reset_month FROM game_world_reset_epochs WHERE reset_epoch=2").execute(&h.pool).await?;
         sqlx::query("UPDATE game_world_reset_active SET reset_epoch=3")
             .execute(&h.pool)
@@ -834,7 +848,7 @@ fn scenario(canonical: bool) -> TestResult {
             epoch_three[28], 2,
             "funded areas are eligible after a day off"
         );
-        assert_eq!(pool(&epoch_three), 0);
+        assert_eq!(pool(&epoch_three), 5_000_000);
         let (improved, winner): (bool, bool) = sqlx::query_as(
             "SELECT improved,donation_winner FROM game_world_cyclopedia_epochs WHERE epoch=3",
         )

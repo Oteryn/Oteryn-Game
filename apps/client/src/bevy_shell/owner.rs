@@ -372,6 +372,17 @@ impl HostOwner {
                 };
             }
             end = play.view.tick(&play.link).err();
+            if end.is_none() {
+                if play.link.take_multi_training_offer()
+                    && let Some(entry) = &self.entry
+                {
+                    let (rows, preselect) = entry.training_roster();
+                    self.selection.open_training(rows, preselect);
+                }
+                if let Some(batch) = self.selection.take_training() {
+                    play.link.request_training_logout(batch);
+                }
+            }
             if end.is_some() {
                 switch = play.link.channel_switch_target();
             }

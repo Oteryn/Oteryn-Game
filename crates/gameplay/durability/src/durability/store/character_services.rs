@@ -259,6 +259,7 @@ impl DurabilityRoot {
                     new_name,
                     old_lifecycle: 1,
                     new_lifecycle: 1,
+                    worlds: None,
                     now,
                 }).await?;
                 write_receipt(&mut tx, &recovery, plan.operation_id, &plan.identity, ReceiptPayload {

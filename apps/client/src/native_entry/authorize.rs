@@ -80,7 +80,7 @@ pub(super) async fn authorize(
     }
     let mut quick = !config.require_character_picker;
     let directory_client = directory_client(config)?;
-    let (character_id, channel_id, mut character_name, training_requested, mut channels) = loop {
+    let (character_id, channel_id, mut character_name, training_requested, mut channels, _roster) = loop {
         let characters = if let Some(token) = &token {
             client
                 .owner_characters(token, cancellation.clone())
@@ -184,6 +184,7 @@ pub(super) async fn authorize(
                     selected.character.name.clone(),
                     training_requested,
                     selected.channels.clone(),
+                    rows,
                 );
             }
             SelectionAction::TrainMany { .. } => return Err(rejected(PublicClass::RetryLogin)),
@@ -291,6 +292,8 @@ pub(super) async fn authorize(
         character_name,
         training_requested,
         channels,
+        #[cfg(bevy_shell)]
+        roster: _roster,
     })
 }
 
@@ -302,6 +305,8 @@ pub(super) struct Authorized {
     pub channel_id: Option<String>,
     pub character_name: String,
     pub training_requested: bool,
+    #[cfg(bevy_shell)]
+    pub roster: Vec<crate::character_selection::CharacterRow>,
     /// The Channels of the selected World, as the directory listed them (chsw, capability 513).
     pub channels: Vec<crate::character_selection::ChannelChoice>,
 }

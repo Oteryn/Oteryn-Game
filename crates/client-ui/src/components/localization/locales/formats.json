@@ -128,7 +128,7 @@
  "Podium edit refused: {reason:?}. Refresh before retrying", "Points: {}  Bounty points: {}\n", "Premium service unavailable ({:?}).",
  "Preset conflicts with a custom binding: {error}", "Preview: {kind} {} facing {direction} (unsaved)", "Preview: {} (look {}), addons {}, colours {}, mount {}\r\n",
  "Preview: {} ({}), outfit {look_type}, colors {colors:?}", "Preview: {} — {} {}\r\nOffer: {}; catalogue revision: {}", "Progress: {kills} kills",
- "Purchase {} for {} {}?", "Purchase: {:?}", "PvP expert\r\n{}\r\n{}",
+ "Public main character: {name}", "Purchase {} for {} {}?", "Purchase: {:?}", "PvP expert\r\n{}\r\n{}",
  "Quest tracker — {} / {} tracked quests\r\n", "Quest {}", "Quest {}{}",
  "Quest {}{}\r\n{}", "Queue position {n}.", "Quick loot\r\n{}\r\nConfirmed changes this session (saved settings cannot be read back):",
  "Quote refresh refused: {refreshed:?}", "Quoted cost: {} gold; success chance: {}%\n", "Race #{race}", "Race {}: {} kills, stage {}, thresholds {:?}, next {:?}\r\n",

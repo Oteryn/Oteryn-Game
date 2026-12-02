@@ -8,7 +8,8 @@ mod test_context;
 use hazards::publish_hazard;
 pub(in crate::gameplay_transport) use hazards::snapshot;
 use oteryn_gameplay_entities::runtime_actor_carrier::tibiadrome_modifiers::{
-    DromeModifier, DromeModifierEffect as Effect, DromeModifierState, DromeParticipant,
+    DromeCreatureRole, DromeModifier, DromeModifierEffect as Effect, DromeModifierState,
+    DromeParticipant, drome_rotation_modifiers,
 };
 #[cfg(test)]
 pub(super) use test_context::mechanics_test_opponent;
@@ -48,23 +49,44 @@ impl ModifierOwner {
         self.state.selected()
     }
 }
-/// No donor/current native Drome pool and room have yet passed artifact admission.
-/// A missing source context must refuse public entry, never substitute Svargrond.
+/// Build a run from the durable rotation and the current Channel's admitted map and pool.
 pub(super) fn qualified_context(
-    _owner: &ComposedFreshAdmission<'_, '_, '_>,
-    _runtime: &ChannelRuntimeV1,
-    _run: [u8; 16],
-    _players: usize,
-    _center: MovementLocalPosition,
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    runtime: &ChannelRuntimeV1,
+    run: [u8; 16],
+    rotation: u32,
+    center: MovementLocalPosition,
 ) -> Option<ModifierOwner> {
+    let room = entry_room(owner, runtime, center)?;
     #[cfg(test)]
-    {
-        test_context::context(_owner, _runtime, _run, _players, _center)
+    if let Some(context) = test_context::context(owner, runtime, run, 1, center) {
+        return Some(context);
     }
-    #[cfg(not(test))]
-    {
-        None
+
+    for role in DromeCreatureRole::ALL {
+        let policy = runtime.companion_policy(role.key()).ok()?;
+        // The generic lookup also accepts display names. Drome requires exact native keys.
+        if policy.definition_key != role.key() {
+            return None;
+        }
     }
+
+    let state = DromeModifierState::new(
+        drome_rotation_modifiers(rotation),
+        run,
+        1,
+        room,
+        owner.owner_now().get(),
+    )
+    .ok()?;
+    Some(ModifierOwner {
+        state,
+        pending: Vec::new(),
+        ordinal: 0,
+        melee_ordinal: 0,
+        admission_size: None,
+        hazards: Vec::new(),
+    })
 }
 
 pub(super) fn tick(
