@@ -356,6 +356,104 @@ fn process_session_uses_bound_enrollment_keeps_no_vault_secret_and_quick_login_r
     })
 }
 
+#[cfg(not(windows))]
+#[test]
+fn explicit_character_overrides_device_quick_login() -> TestResult {
+    explicit_character_with_device_quick_login(false)
+}
+
+#[cfg(not(windows))]
+#[test]
+fn unknown_explicit_character_refuses_before_ticket_request() -> TestResult {
+    explicit_character_with_device_quick_login(true)
+}
+
+#[cfg(not(windows))]
+fn explicit_character_with_device_quick_login(unknown: bool) -> TestResult {
+    on_large_stack(move || {
+        use crate::native_entry::test_support::{Stack, authorize_selection};
+        use crate::{NativeLoginConfig, reentry::Reentry};
+
+        let stack = Stack::start_two_channels()?;
+        let fixture = stack.config();
+        tokio::runtime::Runtime::new()?.block_on(async {
+            let mut roster: serde_json::Value =
+                serde_json::from_slice(&changed_response(&credential('A'), false)?)?;
+            let mut second = roster["characters"][0].clone();
+            let second_id = "01890a5d-ac96-774b-bcce-b302099a805b";
+            second["character_id"] = second_id.into();
+            second["name"] = "Second Knight".into();
+            roster["characters"]
+                .as_array_mut()
+                .ok_or("roster")?
+                .push(second);
+            let preselect = if unknown {
+                "01890a5d-ac96-774b-bcce-b302099a8000"
+            } else {
+                second_id
+            };
+            let server = Server::start(vec![
+                (200, serde_json::to_vec(&roster)?),
+                (200, changed_response(&credential('E'), true)?),
+            ])
+            .await?;
+            let root = tempfile::tempdir()?;
+            let vault = Arc::new(MemoryVault::default());
+            vault::Vault::write(vault.as_ref(), &enrollment_response()?)
+                .map_err(std::io::Error::other)?;
+            let login = manager(vault, root.path().into());
+            let attempt = login
+                .begin(&server.client, options(), CancellationToken::new())
+                .await?
+                .ok_or("device login disabled")?;
+            assert!(attempt.has_session());
+            attempt.remember_selection(&fixture.character_id, None);
+            drop(attempt);
+
+            let mut config = NativeLoginConfig::from_env(|name| {
+                match name {
+                    "OTERYN_PLATFORM_URL" => Some(fixture.platform_url.as_str()),
+                    "OTERYN_GATEWAY_URL" => Some(fixture.gateway_url.as_str()),
+                    "OTERYN_OAUTH_CLIENT_ID" => Some(fixture.oauth_client_id.as_str()),
+                    "OTERYN_CHARACTER_ID" => Some(preselect),
+                    _ => None,
+                }
+                .map(str::to_owned)
+            })?
+            .ok_or("missing native login config")?;
+            config.device_sessions = Arc::new(login);
+            config.session_options = Some(options());
+            config.preference_path = None;
+            let config = Reentry::prepare_attempt(config, false);
+
+            let result = authorize_selection(&server.client, &config).await;
+            let requests = server.requests.lock().map_err(|_| "requests")?.clone();
+            assert!(
+                requests[0]
+                    .starts_with("POST /api/v1/game-auth/device-sessions/native-characters ")
+            );
+            if unknown {
+                let error = result.err().ok_or("unknown character was selected")?;
+                assert_eq!(
+                    error,
+                    crate::GameplayEntryError::PreselectedCharacterUnavailable
+                );
+                assert_eq!(
+                    crate::native_login::error_text(error),
+                    "Set OTERYN_CHARACTER_ID to an available character on this account."
+                );
+                assert_eq!(requests.len(), 1, "unexpected request after the roster");
+            } else {
+                assert_eq!(result?, (second_id.to_owned(), None));
+                assert_eq!(requests.len(), 2);
+                assert!(requests[1].starts_with("POST /api/v1/game-auth/device-sessions/tickets "));
+                server.finish().await?;
+            }
+            Ok(())
+        })
+    })
+}
+
 impl DeviceLogin {
     pub(crate) async fn hold_session_for_reentry_test(&self) -> impl Sized {
         self.state.clone().lock_owned().await

@@ -47,6 +47,10 @@ pub(super) fn capture(
     if runtime.binding().runtime_scope() != scope || runtime.owner_fence().is_err() {
         return Vec::new();
     }
+    // Crystal's Player damage map includes contributors past the ordinary reward cap.
+    let Ok(damage_shares) = runtime.all_source_player_damage_shares(entry.target) else {
+        return Vec::new();
+    };
     let mut recipients = Vec::new();
     for snapshot in snapshots {
         if snapshot.observed_revision == 0
@@ -66,11 +70,10 @@ pub(super) fn capture(
         };
         let at = at.position();
         let position = [at.x, at.y, -i32::from(at.floor)];
-        let damaged = entry.damage_shares.iter().any(|share| {
-            share.character.as_bytes() == &snapshot.character
+        let damaged = damage_shares.iter().any(|share| {
+            share.actor == snapshot.actor
+                && share.character.as_bytes() == &snapshot.character
                 && share.total > 0
-                && share.session == Some(snapshot.session)
-                && share.lease_generation == Some(snapshot.lease_generation)
         });
         for key in &snapshot.objectives {
             let Some(rule) = source_deaths::rule(key) else {

@@ -433,6 +433,23 @@ pub(super) async fn exercise(
     admitted: &mut AdmittedSession,
     h: &Harness,
 ) -> TestResult {
+    use crate::gameplay_transport::quest_log::{QuestLogContinuity, QuestLogLines, QuestLogState};
+    use oteryn_gameplay_quests::quest::{
+        loader::load_embedded_quest_state, log::loader::load_embedded_quest_log,
+    };
+    use oteryn_protocol_oteryn::quest_log::{QuestLogQuery, QuestLogView, decode_quest_log};
+
+    let lowered = load_embedded_quest_state("content-1").map_err(debug)?;
+    let journal = load_embedded_quest_log(&lowered)?.content;
+    let quest_index = u32::try_from(
+        journal
+            .active()
+            .quests()
+            .iter()
+            .position(|quest| quest.key == QUEST)
+            .ok_or("Travelling Trader journal")?,
+    )?;
+    owner.quest_log_content = Some(QuestLogLines::new(journal).ok_or("journal line bounds")?);
     let model = crate::content::NpcDataCatalogue::load(
         std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../content")),
         std::ffi::OsStr::new("world"),
@@ -769,6 +786,28 @@ pub(super) async fn exercise(
         .fetch_one(&h.pool)
         .await?;
     assert_eq!(trades, 2, "cold session retains native trading eligibility");
+    let journal = owner
+        .observe_quest_log(
+            admitted.runtime_actor.ok_or("trader")?,
+            admitted.game_session_id,
+            None,
+        )
+        .await;
+    let mut continuity = QuestLogContinuity::FRESH;
+    let delta = QuestLogState::default()
+        .query(
+            &mut continuity,
+            &QuestLogQuery::Quest { quest_index },
+            journal,
+        )
+        .ok_or("Rashid journal after reload")?
+        .map_err(debug)?;
+    let Some(QuestLogView::Line(line)) = decode_quest_log(&delta.payload).map_err(debug)?.view else {
+        return Err("Rashid quest line".into());
+    };
+    assert!(line.completed);
+    assert_eq!(line.missions.len(), 7);
+    assert!(line.missions.iter().all(|mission| mission.done));
     eprintln!(
         "POSTGRES_CASE_COMPLETED questpc8_trader six_legs exact_fees premium atomic_full_output cold_replay"
     );

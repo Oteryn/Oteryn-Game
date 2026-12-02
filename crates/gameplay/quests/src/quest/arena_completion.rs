@@ -6,6 +6,14 @@ use std::sync::OnceLock;
 pub const QUEST: &str = "oteryn:quest.barbarian_arena_quest";
 pub const COMPLETE: &str = "oteryn:quest-transition/chosen-source/barbarian_arena_quest/completion";
 
+// Crystal 201189f8 data-global/lib/core/quests.lua:4346–4383.
+pub const JOURNAL_QUEST: &str = "oteryn:quest.the_ultimate_challenges";
+pub const JOURNAL_TRACKS: [&str; 3] = [
+    "oteryn:quest-progress/quest/u8_0/barbarian_arena/quest_log_greenhorn",
+    "oteryn:quest-progress/quest/u8_0/barbarian_arena/quest_log_scrapper",
+    "oteryn:quest-progress/quest/u8_0/barbarian_arena/quest_log_warlord",
+];
+
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Stage {

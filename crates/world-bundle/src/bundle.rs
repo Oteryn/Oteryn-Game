@@ -54,10 +54,12 @@ pub const MAGIC: &[u8; 4] = b"OTWB";
 /// The node's runtime-compatibility version (`identity.min_runtime_version`), not the format
 /// `VERSION`. Raise it by one only in a PR whose content needs runtime behaviour a node built
 /// from the previous value lacks; it never goes down (decision ARCH-WORLD-CONTENT-SERVE-1 §1.2).
-pub const RUNTIME_VERSION: u32 = 4;
-/// The sorted, unique capabilities the node implements. A PR adds a value only with the runtime
-/// code that implements it. Empty today.
-pub const SUPPORTED_CAPABILITIES: &[&str] = &["source-static-surfaces-v1"];
+pub const RUNTIME_VERSION: u32 = 5;
+/// The spawn-frame capability for tag 3 weighted points.
+pub const WEIGHTED_SPAWN_CAPABILITY: &str = "weighted-spawns-v1";
+/// The sorted, unique capabilities the node implements.
+pub const SUPPORTED_CAPABILITIES: &[&str] =
+    &["source-static-surfaces-v1", WEIGHTED_SPAWN_CAPABILITY];
 /// Header bytes: `"OTWB" | version u16 | reserved u16 | manifest_length u32 | sector_count u32`.
 pub const HEADER: usize = 16;
 /// Sector table row bytes.

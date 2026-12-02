@@ -26,6 +26,7 @@ import qengine_mounts
 import qmech_m39
 import questl2_ready
 import questpc7_smith_programme
+import shaman_outfits
 import taming_cosmetics
 import token_exchanges
 import wizard_cosmetics
@@ -4626,6 +4627,10 @@ def build():
             {"schema": 1, "offers": offers}
         ),
     }
+    for path, document in shaman_outfits.build().items():
+        if "callbacks" in document:
+            validate_callbacks(document)
+        generated[path] = encoded(document)
     generated[token_exchanges.SHARD] = encoded(exchange_document)
     generated[token_exchanges.VAMPIRE_OFFERS] = encoded(token_exchanges.vampire_offers(ROOT))
     generated["content/quests/npc-callbacks/l2-ready-stories.json"] = encoded(

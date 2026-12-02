@@ -24,6 +24,7 @@ pub fn error_text(error: GameplayEntryError) -> String {
                 lfmt!("Update required. Download the current client at {manual_download_url}, then sign in again.", manual_download_url = manual_download_url)
             };
         }
+        GameplayEntryError::PreselectedCharacterUnavailable => return error.to_string(),
         GameplayEntryError::Maintenance { .. } => tr!("Sign-in was paused for maintenance."),
         GameplayEntryError::ChannelFull => tr!("This channel is full."),
         GameplayEntryError::WorldUnavailable => {

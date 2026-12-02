@@ -27,11 +27,16 @@ def main():
     baseline = source[start:end]
     pattern = re.compile(r'("(oteryn:quest\.[^"]+)",\s*(?://[^\n]*\n\s*)*")[0-9a-f]{64}("\s*,)')
     keys = [match[2] for match in pattern.finditer(baseline)]
-    if OUTFIT not in keys or len(set(keys)) != len(keys):
+    outfit_pins = re.findall(
+        r'const OUTFIT_TRAIN_REWARDS_BEFORE_CITIZEN: [^\n]+::hash\(\s*b"([0-9a-f]{64})"',
+        source,
+    )
+    if not keys or OUTFIT in keys or len(set(keys)) != len(keys) or len(outfit_pins) != 1:
         raise ValueError('missing or ambiguous reward hash baseline declarations')
-    # Citizen NPC lowering keeps the full reward definition as its predecessor.
-    hashes = definition_hashes(*(key for key in keys if key != OUTFIT))
-    hashes.update(definition_hashes('--npc-predecessor', OUTFIT))
+    # This pin identifies a historical definition and its exact saved defaults.
+    if definition_hashes('--npc-predecessor', OUTFIT) != {OUTFIT: outfit_pins[0]}:
+        raise ValueError('published Outfit predecessor drift')
+    hashes = definition_hashes(*keys)
     if set(hashes) != set(keys) or any(not re.fullmatch('[0-9a-f]{64}', h) for h in hashes.values()):
         raise ValueError('canonical loader returned invalid quest hashes')
     refreshed = pattern.sub(lambda m: m[1] + hashes[m[2]] + m[3], baseline)
@@ -40,7 +45,7 @@ def main():
         raise ValueError('stale reward hash baselines')
     if not args.check:
         TARGET.write_text(updated)
-    print(f'reward quest hash baselines: {len(keys)} exact assertions')
+    print(f'reward quest hash baselines: {len(keys)} active definitions and the Outfit predecessor')
 
 
 if __name__ == '__main__':
