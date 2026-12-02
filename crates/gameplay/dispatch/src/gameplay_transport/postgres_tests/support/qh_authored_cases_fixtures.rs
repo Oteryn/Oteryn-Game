@@ -193,6 +193,7 @@ pub(super) async fn exercise(
             "cellar-and-rewards" => city_cellar_and_rewards(owner, admitted, h).await,
             "iriana-start-and-restart" => city_iriana_start_and_restart(owner, admitted, h).await,
             "jimmy-pursuit" => city_jimmy_pursuit(owner, admitted, h).await,
+            "journey" => city_journey(owner, admitted, h).await,
             _ => Err(format!("unknown Top of the City variant {variant}").into()),
         },
         DIG | BARE | WRONG_TOOL | NO_PICK => dig(name, owner, admitted, h).await,
@@ -223,6 +224,15 @@ async fn dig(
     .await?;
     let mut sequence = 2000_u64;
     start_city(owner, admitted, h, npcs, &mut sequence).await?;
+    dig_cellar(name, owner, admitted, h).await
+}
+
+async fn dig_cellar(
+    name: &str,
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    h: &Harness,
+) -> TestResult {
     let fence = owner
         .current_quest_fence(admitted.game_session_id)
         .await
@@ -869,6 +879,52 @@ async fn city_cellar_and_rewards(
         owner, admitted, h, &[(CITY_STAGE, 2), (PURSUIT, PURSUIT_COMPLETE), (ASSASSINS, 3)],
     ).await?;
     relocate_city(owner, admitted, CELLAR).await?;
+    finish_city(owner, admitted, h, [iriana, jimmy]).await
+}
+
+async fn city_journey(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    h: &Harness,
+) -> TestResult {
+    prepare_city(owner, admitted).await?;
+    super::questpc7_native_deaths_fixtures::prepare_native_hunter(owner, admitted).await?;
+    let [iriana, jimmy] = install_city_npcs(owner, admitted, &city_npc_table()?).await?;
+    assert_eq!(completion_receipts(h).await?, 0);
+    assert_eq!(track(h, CITY_STAGE).await?, -1);
+    framed_talk(
+        owner,
+        admitted,
+        iriana,
+        "quest",
+        NpcIntentDisposition::Ok,
+        None,
+    )
+    .await?;
+    assert_eq!(track(h, CITY_STAGE).await?, 1);
+
+    let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(300);
+    city_route::roof_to_door(owner, admitted, deadline).await?;
+    assert_eq!(track(h, PURSUIT).await?, PURSUIT_COMPLETE);
+    assert_eq!(
+        city_route::use_jimmy_door(owner, admitted, deadline).await?,
+        UseDisposition::Committed
+    );
+    city_route::enter_jimmy(owner, admitted, deadline).await?;
+    jimmy_ambush(owner, admitted, h, jimmy, Some("hello Jimmy")).await?;
+
+    relocate_city(owner, admitted, BEFORE_DIG).await?;
+    dig_cellar(DIG, owner, admitted, h).await?;
+    city_route::rope_out_of_tunnel(owner, admitted, deadline).await?;
+    finish_city(owner, admitted, h, [iriana, jimmy]).await
+}
+
+async fn finish_city(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    h: &Harness,
+    [iriana, jimmy]: [EntityRef; 2],
+) -> TestResult {
     let command = admitted.continuity.next_command_id;
     assert_eq!(
         use_target(
