@@ -11,6 +11,7 @@ import shutil
 import stat
 import sys
 import tempfile
+import time
 import xml.etree.ElementTree as ET
 import zipfile
 
@@ -141,7 +142,25 @@ def unpack_report(bundle, directory, role, slug):
                 shutil.copyfileobj(source, target, 1 << 20)
 
 
-def download_reports(reports, env, *, api=None):
+STEP_SETTLE_TIMEOUT = 300
+STEP_SETTLE_INTERVAL = 5
+
+
+def role_jobs(jobs, role, shard):
+    suffix = f"Unit-test archive ({role}, {shard})"
+    return [job for job in jobs if job.get("name") == suffix
+            or job.get("name", "").endswith(" / " + suffix)]
+
+
+def unsettled_steps(jobs):
+    """True while GitHub still reports a completed job with unfinished steps."""
+    return any(job.get("status") == "completed" and isinstance(job.get("steps"), list)
+               and any(not isinstance(step, dict) or step.get("status") != "completed"
+                       or step.get("completed_at") is None for step in job["steps"])
+               for job in jobs)
+
+
+def download_reports(reports, env, *, api=None, clock=time.monotonic, sleep=time.sleep):
     expected, roles, _, _, _ = plan(env)
     no_symlinks(reports)
     if reports.exists() and (not reports.is_dir() or any(reports.iterdir())):
@@ -156,12 +175,18 @@ def download_reports(reports, env, *, api=None):
     shared.validate_run(run, {"source": {"repository": repository, "head": expected["head"]}})
     if run["id"] != int(expected["run_id"]) or run["run_attempt"] != int(expected["run_attempt"]):
         raise ValueError("result workflow run or current attempt mismatch")
-    jobs = api_pages(api, base + "/jobs?filter=all", "jobs")
+    # GitHub can finalize step records after the job itself completes; wait a
+    # bounded time for them, then apply the unchanged strict evidence check.
+    deadline = clock() + STEP_SETTLE_TIMEOUT
+    while True:
+        jobs = api_pages(api, base + "/jobs?filter=all", "jobs")
+        relevant = [job for role in roles for job in role_jobs(jobs, role, expected["shard"])]
+        if not unsettled_steps(relevant) or clock() >= deadline:
+            break
+        sleep(STEP_SETTLE_INTERVAL)
     selected = {}
     for role in roles:
-        suffix = f"Unit-test archive ({role}, {expected['shard']})"
-        matches = [job for job in jobs if job.get("name") == suffix
-                   or job.get("name", "").endswith(" / " + suffix)]
+        matches = role_jobs(jobs, role, expected["shard"])
         job = shared.select_actual_execution(matches, run_id=run["id"],
                                              head_sha=expected["head"], max_attempt=run["run_attempt"])
         if job is None:

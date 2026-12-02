@@ -300,6 +300,42 @@ class CollectRustFastResultsTests(unittest.TestCase):
         self.assertFalse(self.archives.exists())
         self.assertFalse((self.root / "downloaded").exists())
 
+    def test_late_finalized_step_evidence_is_awaited_then_accepted(self):
+        api = self.api()
+        steps = api.jobs[0]["steps"]
+        final = copy.deepcopy(steps)
+        steps[0].update({"status": "in_progress", "conclusion": None, "completed_at": None})
+        reads, now = [], [0.0]
+
+        def sleep(seconds):
+            now[0] += seconds
+            reads.append(seconds)
+            if len(reads) == 2:
+                api.jobs[0]["steps"] = final
+
+        directory = self.root / "downloaded"
+        attempts = collector.download_reports(directory, self.env, api=api,
+                                              clock=lambda: now[0], sleep=sleep)
+        self.assertEqual(reads, [collector.STEP_SETTLE_INTERVAL] * 2)
+        self.assertEqual(sum("/jobs?" in call for call in api.calls), 3)
+        self.assertEqual(collector.collect(directory, self.archives, self.extract, self.env,
+                                           attempts=attempts), (0, True))
+
+    def test_never_finalized_step_evidence_is_rejected_after_the_bound(self):
+        api = self.api()
+        api.jobs[0]["steps"][0].update({"status": "in_progress", "conclusion": None,
+                                        "completed_at": None})
+        now = [0.0]
+
+        def sleep(seconds):
+            now[0] += seconds
+
+        with self.assertRaisesRegex(ValueError, "incomplete copied GitHub step evidence"):
+            collector.download_reports(self.root / "downloaded", self.env, api=api,
+                                       clock=lambda: now[0], sleep=sleep)
+        self.assertGreaterEqual(now[0], collector.STEP_SETTLE_TIMEOUT)
+        self.assertEqual(api.downloads, [])
+
     def test_latest_skipped_incomplete_or_wrong_job_identity_is_rejected(self):
         for update in ({"conclusion": "skipped"}, {"status": "in_progress"},
                        {"run_id": 72}, {"run_attempt": 3}, {"run_attempt": 0}):
