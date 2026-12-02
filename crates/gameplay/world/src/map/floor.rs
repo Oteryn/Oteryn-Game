@@ -279,6 +279,11 @@ pub trait CellBlocker: Sync {
         false
     }
 
+    /// An exact, prequalified step callback may enter a base-blocked source.
+    fn admits_blocked_native_transition(&self, _cell: LogicalCell) -> bool {
+        false
+    }
+
     /// An exact, unambiguous callback owns the tile's floor change or teleport.
     /// Ordinary movement stops at that tile so dispatch can enforce the callback.
     fn owns_native_transition(&self, _cell: LogicalCell) -> bool {
@@ -398,6 +403,7 @@ fn resolve_landing_with_teleports(
     let next = (origin.0 + dx, origin.1 + dy, origin.2);
     match ground(next) {
         Ground::Absent => Err(Refusal::Absent),
+        Ground::Blocked if owns_transition(next) => Ok((next, false)),
         Ground::Blocked => Err(Refusal::Blocked),
         Ground::Walkable => follow(&ground, &landable, &teleport, next, mask, owns_transition),
     }
@@ -804,20 +810,19 @@ fn destination(
     // A closed door blocks the entered tile and every tile a floor change resolves onto
     // before any teleport on it applies (WORLD-INTERACTION-0 §6.6); `landable` guards the
     // teleport destination.
-    let ground = ground_of(cells);
-    let ground = |cell: Cell| {
-        let at = LogicalCell {
-            x: cell.0,
-            y: cell.1,
-            z: cell.2,
-        };
-        if closed.blocks(at)
+    let base_ground = ground_of(cells);
+    let logical = |(x, y, z)| LogicalCell { x, y, z };
+    let entry_blocked = |cell| {
+        let at = logical(cell);
+        closed.blocks(at)
             || player_door_entry_blocked(cells, at, closed)
             || (!doomforge_open && is_doomforge_portal(cells, cell))
-        {
+    };
+    let ground = |cell| {
+        if entry_blocked(cell) {
             Ground::Blocked
         } else {
-            ground(cell)
+            base_ground(cell)
         }
     };
     let ((x, y, z), starts_stairhop) = resolve_landing_with_teleports(
@@ -861,7 +866,15 @@ fn destination(
                 current_teleport(cells, at)
             }
         },
-        &|(x, y, z)| closed.owns_native_transition(LogicalCell { x, y, z }),
+        &|cell| match base_ground(cell) {
+            Ground::Blocked => {
+                !entry_blocked(cell) && closed.admits_blocked_native_transition(logical(cell))
+            }
+            Ground::Walkable => {
+                !entry_blocked(cell) && closed.owns_native_transition(logical(cell))
+            }
+            Ground::Absent => false,
+        },
     )
     .map_err(movement_error)?;
     Ok((
@@ -1271,6 +1284,30 @@ mod tests {
             resolve(&t, world(&[7, 8], &[]), (2, 3, 8), CardinalStep::East),
             Ok((6, 6, 8))
         );
+    }
+
+    #[test]
+    fn callback_owned_step_admits_only_its_blocked_source() {
+        let origin = (3, 3, 7);
+        let source = (4, 3, 7);
+        let table = FloorTable::default();
+        for (direction, expected) in [
+            (CardinalStep::West, Err(Refusal::Blocked)),
+            (CardinalStep::East, Ok((source, false))),
+        ] {
+            assert_eq!(
+                resolve_landing_with_exhaust(
+                    &table,
+                    |_| Ground::Blocked,
+                    |_| true,
+                    origin,
+                    direction,
+                    &|cell| table.mask(cell),
+                    &|cell| cell == source,
+                ),
+                expected
+            );
+        }
     }
 
     #[test]
