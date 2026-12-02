@@ -217,6 +217,7 @@ pub(super) fn receive(
     items: &[oteryn_client_runtime::analyser::AnalyserItemCount],
     tracked_entries: &mut TrackedEntries,
 ) {
+    // Alert once per item type in first-occurrence order. The report still counts every row.
     let mut seen = BTreeSet::new();
     let items: VecDeque<_> = items
         .iter()

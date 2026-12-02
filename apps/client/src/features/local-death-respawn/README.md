@@ -16,8 +16,11 @@ With capability 584 selected, a retained receipt from 664 is followed by 6331.
 With capability 382 alone, the death screen shows protection details and
 explains that exact experience, skill and item losses are unavailable.
 
-Skill loss and item loss are still queued for server work. The death-report
-wire payload carries neither, so the client displays neither.
+With capability 692 selected, command 6331 also reports committed skill and
+item losses. The death screen shows item quantities and main backpack drops,
+and skill levels and progress lost. Historical skill progress may be unknown.
+Item names use the available Cyclopedia lookup, with the production key as a
+fallback. An empty item list displays “No items lost”.
 
 The retained dialog and explicit acknowledgement follow the structure of
 edubart/otclient at

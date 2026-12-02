@@ -32,10 +32,27 @@ pub(super) fn setup(mut commands: Commands, skins: Res<Skins>) {
         .spawn((
             source::text("", source::font(skins.font.clone(), false)),
             DeathText,
+            Node {
+                flex_shrink: 0.,
+                ..default()
+            },
         ))
         .insert(TextLayout::default())
         .id();
-    commands.entity(panel).add_child(text);
+    let scroll = commands
+        .spawn((
+            ScrollArea,
+            Node {
+                flex_direction: FlexDirection::Column,
+                overflow: Overflow::scroll_y(),
+                min_height: px(0.),
+                width: percent(100.),
+                ..default()
+            },
+        ))
+        .id();
+    commands.entity(scroll).add_child(text);
+    commands.entity(panel).add_child(scroll);
     commands
         .spawn((
             Banner,

@@ -98,6 +98,7 @@ pub(super) fn initialize<T: Stepper>(
             .feature_selected(oteryn_session::death_protection::CAPABILITY_DEATH_AND_BLESSINGS_V1),
         session
             .feature_selected(oteryn_session::death_protection::CAPABILITY_COMBAT_OCCURRENCES_V1),
+        session.feature_selected(oteryn_session::death_protection::CAPABILITY_DEATH_OUTCOME_V1),
     );
     outbox.quest_initialize(session.quest_state());
     outbox.server_info_initialize(session.feature_selected(500));

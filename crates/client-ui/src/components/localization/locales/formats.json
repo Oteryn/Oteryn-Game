@@ -236,5 +236,8 @@
  "Deferred loot receipts omitted: {}\r\n",
  "Additional tracked drops: {count}",
  "Tracked drop: {item} from {creature}",
- "Item #{item}"
+ "Item #{item}",
+ "{} × {} (from main backpack)",
+ "{} × {}",
+ "{} · Levels lost {} · Progress lost {}"
 ]
