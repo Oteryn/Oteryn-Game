@@ -1,0 +1,22 @@
+{
+  "schema": "OTERYN_QUEST_DATA_RECONCILE/v1",
+  "quest_key": "oteryn:quest.power_ring_quest",
+  "resolutions": [
+    {
+      "hold": "claim_item_semantics_missing",
+      "target": "canary:reward-claim/kv/powerring2",
+      "value": {
+        "item_id": 3056,
+        "count": 1,
+        "charges": 200
+      },
+      "source": {
+        "repository": "zimbadev/crystalserver",
+        "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+        "path": "data-global/startup/tables/chest.lua",
+        "line": 1766
+      }
+    }
+  ],
+  "unresolved": []
+}

@@ -1,0 +1,77 @@
+{
+  "schema": "OTERYN_QUEST_DATA_RECONCILE/v1",
+  "quest_key": "oteryn:quest.rascoohan_outfits_quest",
+  "resolutions": [
+    {
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
+      "value": {
+        "base": {
+          "outfit_ids": [
+            1371,
+            1372
+          ],
+          "condition": "Damaging player with RatmiralKilled <= 1 and neither outfit.",
+          "set_RatmiralKilled_to_1_for_any_eligible_player": true,
+          "source": {
+            "repository": "zimbadev/crystalserver",
+            "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+            "path": "data-global/scripts/quests/a_pirates_tail_quest/creaturescripts_ratmiral_death.lua",
+            "line": 11
+          }
+        },
+        "addons": [
+          {
+            "item_id": 35595,
+            "addon": 1,
+            "donor_loot_chance": 2680,
+            "loot_source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/monster/quests/a_pirates_tail_quest/ratmiral_blackwhiskers.lua",
+              "line": 97
+            }
+          },
+          {
+            "item_id": 35695,
+            "addon": 2,
+            "donor_loot_chance": 1790,
+            "loot_source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/monster/quests/a_pirates_tail_quest/ratmiral_blackwhiskers.lua",
+              "line": 98
+            }
+          }
+        ],
+        "redemption": {
+          "premium_required": true,
+          "base_required": true,
+          "requires_addon_not_owned": true,
+          "grant_both_sex_variants": true,
+          "consume": 1,
+          "achievement_with_both": "Honorary Rascoohan",
+          "source": {
+            "repository": "zimbadev/crystalserver",
+            "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+            "path": "data/scripts/actions/items/usable_outfit_items.lua",
+            "line": 57
+          }
+        }
+      },
+      "source": {
+        "repository": "zimbadev/crystalserver",
+        "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+        "path": "data/scripts/actions/items/usable_outfit_items.lua",
+        "line": 34
+      }
+    }
+  ],
+  "unresolved": [
+    {
+      "hold": "requirement_unknown",
+      "target": "min_level",
+      "reason": "The donor Ratmiral reward and outfit-use branches do not define a quest-wide level. Pinned TibiaWiki page 93016 revision 895793 has lvl=? and recommends 250."
+    }
+  ]
+}

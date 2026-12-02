@@ -471,3 +471,40 @@ component crosswalk against the final definition bytes, followed by
 `quest_binding_authoring.py` and its downstream state/candidate generators. This
 keeps file witnesses current without changing Source associations or granting
 Native admission. `quest_donor_source_authoring.py --check` remains the full replay.
+
+## Reviewed data reconciliation
+
+Place one reviewed `OTERYN_QUEST_DATA_RECONCILE/v1` packet per `waiting_data`
+quest in `samples/data-reconcile/<key suffix>.json`. The suffix omits
+`oteryn:quest.`. The `quest_key` in the packet uses the full canonical key.
+See [the packet schema](quest_data_reconcile.schema.json) and
+[example fixtures](samples/data-reconcile-fixtures/).
+
+- `hold` is the exact `missing_data[].code`. `target` is that row's `field`
+  or `source_key`, or JSON `null` when the hold has neither. Match the grouped
+  row itself for `reported_source_gap`. Cite evidence that covers every
+  occurrence counted in that row.
+- A resolution supplies its reviewed `value` and one source locator. For
+  `requirement_unknown` use a JSON boolean for `premium` or a nonnegative
+  integer for `min_level`. The generator writes those values to the canonical
+  requirements. Other values remain attached to the definition as review
+  evidence for the cleared hold.
+- Use `repository` as `owner/repository`, a full Git commit as `revision`,
+  a relative `path` and a positive `line`. Wiki evidence uses a supported
+  provider (`tibiawiki_br` or `tibia_fandom`, or the corresponding site name),
+  positive numeric `curid` and `revid`, and a nonempty `field`. The generator
+  validates locator shape offline. Reviewers verify the cited evidence and
+  that it supports the value before merging the packet.
+- Unresolved entries name the same hold and target with a `reason`. They
+  preserve the hold. Native lowering and authored binding holds can appear as
+  unresolved entries. They are ineligible for resolution by this overlay.
+
+Run `python quest_tree_authoring.py content` and
+`python quest_tree_authoring.py content --check`. Reconciliation runs after
+the canonical SOURCE recipes and their 242 core digests are verified. The
+historical readiness report and receipts continue to describe the SOURCE
+snapshot. The canonical index counts the remaining holds and adds provenance
+pins for the packets and live compiler files when packets are present. The
+output is byte-identical without packets. The historical compiler bytes for
+files shared with the overlay live in `samples/completion242/compiler-baseline/`
+and are checked against their reviewed SHA-256 hashes.

@@ -1,0 +1,17 @@
+{
+  "schema": "OTERYN_QUEST_DATA_RECONCILE/v1",
+  "quest_key": "oteryn:quest.threatened_dreams_quest",
+  "resolutions": [],
+  "unresolved": [
+    {
+      "hold": "reported_source_gap",
+      "target": "interactions_with_gaps",
+      "reason": "The swan-spot callback reads an uncertain quest track, and the moon-mirror and fairy callbacks select time, range and storage dynamically. No complete verified mapping covers those operands."
+    },
+    {
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
+      "reason": "The swan-spot callback reads an uncertain quest track, and the moon-mirror and fairy callbacks select time, range and storage dynamically. No complete verified mapping covers those operands."
+    }
+  ]
+}

@@ -412,6 +412,8 @@ def reconcile_botany_claim(root, definition, claims):
 
 
 def restore_source_holds(definition):
+    from quest_data_reconcile import restore
+    restore(definition)
     restore_source_claim_holds(definition)
     key = definition['identity']['key']
     if key == OUTLAW_QUEST:
@@ -534,7 +536,11 @@ def tree_validator():
         if name == 'quest_completion':
             schema = extend_completion_schema(here, schema)
         registry = registry.with_resource(schema['$id'], Resource.from_contents(schema))
+    from quest_data_reconcile import extend_schema, source_schema
+    reconciliation = source_schema()
+    registry = registry.with_resource(reconciliation['$id'], Resource.from_contents(reconciliation))
     schema = json.loads((here / 'quest_tree.schema.json').read_text(encoding='utf-8'))
+    extend_schema(schema)
     return jsonschema.Draft202012Validator(schema, registry=registry)
 
 
@@ -742,6 +748,10 @@ def expected_files(root, include_registration=False):
     # Reconcile the served claim after attaching the frozen SOURCE recipe evidence.
     botany, = (r['definition'] for r in records if r['definition']['identity']['key'] == BOTANY)
     reconcile_botany_claim(root, botany, claims)
+    # SOURCE selection and core digests were verified by attach() above.
+    from quest_data_reconcile import apply as reconcile_data, SCHEMA_PATH, TOOLS
+    from source_fix_guard import frozen_compiler_path
+    reconciliation_inputs = reconcile_data(root, records)
     files, shards = {'content/quests/item-key-resolution.json': compact(resolution)}, []
     for number, start in enumerate(range(0, len(records), SHARD_SIZE)):
         chunk = records[start:start + SHARD_SIZE]
@@ -751,7 +761,7 @@ def expected_files(root, include_registration=False):
         files[path] = compact({'schema': 'OTERYN_QUEST_TREE_SHARD/v1', 'family': 'Quest', 'shard': {'index': number, 'start': start, 'end': end, 'count': len(chunk)}, 'records': chunk})
     missing = Counter(issue['code'] for row in records for issue in row['definition']['missing_data'])
     by_kind = Counter(q['kind'] for q in quests)
-    files[DIRECTORY + 'index.json'] = compact({
+    index = {
         'schema': 'OTERYN_FAMILY_INDEX/v1', 'family': 'Quest', 'population_state': 'POPULATED',
         'record_count': len(records), 'shards': shards, 'scope': 'source_quests_and_explicit_oteryn_recipes',
         'classification': 'SOURCE_AND_CHOSEN_OTERYN_DATA',
@@ -765,7 +775,8 @@ def expected_files(root, include_registration=False):
         'readiness_scope': 'definition_fields_and_known_source_gaps_only',
         'quest_completeness': 'NOT_ASSESSED',
         'authoring_source': {'path': SOURCE, 'sha256': digest(root, SOURCE)},
-        'authoring_sources': [{'path': path, 'sha256': digest(root, path)} for path in (SOURCE, CLAIM_INDEX, MANIFEST, READINESS, GATES, GATE_MANIFEST, INTERACTION_MANIFEST, PROGRESS, INTERACTIONS, BUNDLE,
+        'authoring_sources': [{'path': path, 'sha256': digest(root, frozen_compiler_path(root, path))}
+                              for path in (SOURCE, CLAIM_INDEX, MANIFEST, READINESS, GATES, GATE_MANIFEST, INTERACTION_MANIFEST, PROGRESS, INTERACTIONS, BUNDLE,
             'tools/content-schema/quest-authoring/ots_readiness.py',
             'tools/content-schema/quest-authoring/quest_tree_authoring.py',
             OUTLAW_OVERLAY, CALLBACK_COVERAGE,
@@ -846,7 +857,15 @@ def expected_files(root, include_registration=False):
             'tools/content-schema/quest-authoring/samples/wiki-source-all373/source-specs-373.json')],
         'source_refs': read(root, MANIFEST)['sources'],
         'contract': 'docs/architecture/OTERYN_FULL_GAME_CONTENT_AND_RULESET_TREE_V1.md',
-    })
+    }
+    if reconciliation_inputs:
+        for source in index['authoring_sources']:
+            source['path'] = frozen_compiler_path(root, source['path'])
+        active_paths = (TOOLS + 'quest_tree_authoring.py', TOOLS + 'source_fix_guard.py',
+                        TOOLS + 'quest_data_reconcile.py', SCHEMA_PATH)
+        index['authoring_sources'].extend({'path': path, 'sha256': digest(root, path)} for path in active_paths)
+        index['authoring_sources'].extend(reconciliation_inputs)
+    files[DIRECTORY + 'index.json'] = compact(index)
     if include_registration:
         values = registered(read(root, 'content/project.json'), read(root, 'content/manifest.json'), read(root, 'content/content.lock.json'), len(records), [path for path in files if path.startswith(DIRECTORY)])
         for path, value in zip(('content/project.json', 'content/manifest.json', 'content/content.lock.json'), values):

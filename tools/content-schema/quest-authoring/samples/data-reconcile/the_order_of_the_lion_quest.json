@@ -1,0 +1,17 @@
+{
+  "schema": "OTERYN_QUEST_DATA_RECONCILE/v1",
+  "quest_key": "oteryn:quest.the_order_of_the_lion_quest",
+  "resolutions": [],
+  "unresolved": [
+    {
+      "hold": "reported_source_gap",
+      "target": "interactions_with_gaps",
+      "reason": "Two Drume and commander-kill variants select occupants and move spectators. A single verified mapping that distinguishes each variant’s player selection, room occupancy and dispatch is unavailable."
+    },
+    {
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
+      "reason": "Two Drume and commander-kill variants select occupants and move spectators. A single verified mapping that distinguishes each variant’s player selection, room occupancy and dispatch is unavailable."
+    }
+  ]
+}

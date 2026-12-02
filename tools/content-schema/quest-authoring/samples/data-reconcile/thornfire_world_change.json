@@ -1,0 +1,12 @@
+{
+  "schema": "OTERYN_QUEST_DATA_RECONCILE/v1",
+  "quest_key": "oteryn:quest.thornfire_world_change",
+  "resolutions": [],
+  "unresolved": [
+    {
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
+      "reason": "The bucket and wolf scripts supply localized effects. The full activation/reset and Coal and Flintstone delivery are unverified."
+    }
+  ]
+}
