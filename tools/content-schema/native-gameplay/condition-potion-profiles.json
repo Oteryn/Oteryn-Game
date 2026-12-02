@@ -2,19 +2,19 @@
   "canonical_inputs": [
     {
       "path": "content/items/definitions/items-21000-21499.json",
-      "sha256": "0a2df67424a91ac1a83bfba465788156e2192a18255fdf6e585856c0a6fe7c55"
+      "sha256": "b632e33e80aaa051c12d0b9d3329c70d89f387db67f6a0462222cc94bf717008"
     },
     {
       "path": "content/items/definitions/items-27000-27499.json",
-      "sha256": "aec32b38bc0c44663a5c7a0f2b71ba39224b99f17fbfa6c247b0398af4d0474d"
+      "sha256": "c0d9819ea37784011afed5a8b0850c5c9cfaeb408f524d26808c714b6929a006"
     },
     {
       "path": "content/items/definitions/items-31000-31499.json",
-      "sha256": "aa9af3957904e11384c8bc71cb9a425d7eaa5a176dc8a9c41936ff24717f1dff"
+      "sha256": "673dac18697f387144dc598cc0a591dfeeac6deedfa13491b99775e7386db10c"
     },
     {
       "path": "content/items/definitions/items-31500-31999.json",
-      "sha256": "77d7b8b4b6cd1a7467eb040585a0ac33878888cfa60aed12f0ff6293a65a2b17"
+      "sha256": "b2ec001602ada9666b333514e5d8c3987f6845a1737389247d2d8058a3f13406"
     }
   ],
   "donor_rule": "crystal/data/scripts/actions/items/potions.lua:1-42,52-54,57,62-63,78-110,115-147",

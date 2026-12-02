@@ -15,7 +15,7 @@ A typed `stackable: true` requires a known, positive stack maximum. Other
 semantic groups may remain unknown. Terrain and WorldObject pointers retain
 their separate owner. [Formal schema and routed Item pointer](../../architecture/OTERYN_ITEM_AUTHORING_FORMAL_SCHEMA_V1.md#5m-routed-item-pointer-routed_to-wo-1-2026-09-28) · [Project lowering, lines 699–748](../../../crates/gameplay/content/src/content/project.rs#L699-L748) · [Header validation, lines 1755–1792](../../../crates/gameplay/content/src/content/reference_playable.rs#L1755-L1792) · [Typed stack validation, lines 1855–1873](../../../crates/gameplay/content/src/content/reference_playable.rs#L1855-L1873)
 
-The admitted shards contain 823 `NonStackable` and 336 `StackCapable`
+The baseline shards contain 823 `NonStackable` and 336 `StackCapable`
 definitions. In the first shard, i10009 has an explicit nonstackable flag
 with an unknown maximum. The stackable i10196 has a maximum of 100.
 Both leave unrelated capability groups unknown. [First Item shard](../../../content/items/definitions/items-00000-00499.json#L1)
@@ -111,41 +111,42 @@ independent evidence. [Pinned appearance decoder](../../../tools/content-schema/
 
 ## Source-qualified lowering
 
-The authoring lowerer joins the committed native profile pins, the committed
-appearance bank, corrected Global weights and the existing world owners. It
-reconciles the Reference header and fills unknown physical and stack leaves when
-the exact native Item is already admitted to inventory. It keeps accepted
-specialized facts, navigation-only proofs and known conflicts. The CLI reports
-the candidate and hold lists against the current shards.
+The Item tree writer and round-trip validator both replay the lowerer after
+the existing Crystal and Global admission owners. It reconciles the Reference
+header and fills unknown physical and stack leaves when the exact native Item
+already has inventory admission. It uses the committed profile pins and
+appearance bank, corrected Global weights, world ownership, and the existing
+receipts that seal navigation, cookbook, Forge, modifier, mail, writable
+quest rewards and writing supplement inputs.
+The CLI reports the hold list against the regenerated shards.
 
 ```text
 python tools/content-schema/item-authoring/lower_global_item_admissions.py --list-ids
 ```
 
-| Cohort | Before | After scratch generator replay | Delta |
+| Cohort | Before | After Item tree regeneration | Delta |
 | --- | ---: | ---: | ---: |
-| Canonical materializable definitions | 1,159 | 5,026 | +3,867 |
-| Canonical held definitions | 32,980 | 29,113 | −3,867 |
-| Held definition in the Global capture | 5,271 | 1,437 | −3,834 |
-| Archive IDs without materializable definitions | 12,830 | 8,995 | −3,835 |
-| Gap IDs present in Global | 5,301 | 1,494 | −3,807 |
+| Canonical materializable definitions | 1,159 | 4,949 | +3,790 |
+| Canonical held definitions | 32,980 | 29,190 | −3,790 |
+| Held definition in the Global capture | 5,271 | 1,514 | −3,757 |
+| Archive IDs without materializable definitions | 12,830 | 9,069 | −3,761 |
+| Gap IDs present in Global | 5,301 | 1,568 | −3,733 |
 
-The scratch replay injected the lowerer after the existing Crystal admission
-step in the Item tree writer. Item i282 went from a false Reference header
-to `StackCapable` with its proven maximum of 100. The writer produced 69
-shards with the same 34,139 keys and exactly 3,867 false-to-true definitions.
-The published canonical headers still
-stand at 1,159 true and 32,980 false. The Item tree writer and round-trip
-validator both replay a fixed set of admissions from the legacy baseline.
-They need the same new replay call before generated shard changes can persist.
-The new lowerer and tests stay within Item authoring ownership. [Tree writer](../../../tools/content-migration/world_project_v2_to_tree.py#L466-L488) · [Round-trip validator](../../../tools/content-migration/validate_world_project_v2_to_tree.py#L1739-L1755)
+The real `--items-only` regression for i282 failed before wiring. It then
+passed with a `StackCapable` header and the proven maximum of 100. The writer
+retains all 34,139 keys in 69 shards. The 77 additional sealed owner holds
+relative to the scratch replay preserve 29 cookbook rows, one Forge header,
+nine numeric modifier headers, four mail rows, five writable quest rewards
+and 29 provisional Ground-only carriers for the SRX1 writing supplement.
+[Tree writer](../../../tools/content-migration/world_project_v2_to_tree.py#L481-L497) · [Round-trip validator](../../../tools/content-migration/validate_world_project_v2_to_tree.py#L1739-L1758) · [Writer regression](../../../tools/content-migration/test_item_bootstrap.py#L309)
 
-| Remaining canonical hold after candidate replay | Count | Needed evidence or owner |
+| Remaining canonical hold after Item tree regeneration | Count | Needed evidence or owner |
 | --- | ---: | --- |
 | Terrain or WorldObject owner | 21,460 | Keep existing routing. A portable variant needs its own identity and custody evidence. |
 | Nonportable appearance outside existing routes | 5,744 | Preserve map or nonportable ownership. A custody change needs a qualifying appearance. |
 | Portable appearance without a native profile | 1,829 | Register an exact native profile and resolve specialized instance requirements where present. |
 | Sealed navigation-only header | 42 | Requalify the navigation proof with the owning taxonomy producer. |
+| Sealed cookbook, Forge, modifier, mail, writable quest-reward or writing-supplement row | 77 | Requalify the affected row or header with its existing owner. |
 | Existing native profile lacks inventory admission | 1 | Resolve its owner and legal destinations. |
 | Native weight disagrees with corrected Global measurement | 15 | Resolve and replay the native weight source first. |
 | Retained Reference physical facts conflict | 21 | Reconcile the retained facts with source-backed native custody. |
@@ -159,17 +160,40 @@ XML identify 27 containers, 12 charged Items, 390 timed or transforming forms,
 2 fluid Items and 441 equipment profiles in this group. Those counts overlap
 and identify where the corresponding instance or behavior owner must qualify
 the remaining facts. Even the bound additions need a server resource decision.
-The current composition has 10,786 entries, at the
-`MAX_ITEM_RECORDS` guard, and its base section is 20,752,604 bytes against a
-20 MiB bound before composition. The existing Item sections need a qualified
-larger resource budget or a new composition strategy before bulk admission.
-[Native profile cap, lines 92–103](../../../crates/gameplay/content/src/content/native_gameplay.rs#L92-L103) · [Profile count check, lines 1387–1395](../../../crates/gameplay/content/src/content/native_gameplay.rs#L1387-L1395)
+All 3,790 newly materializable Items already have native profiles. The
+1,829 remaining portable candidates without a profile are for the resource
+owner. Content train 9 set `MAX_ITEM_RECORDS` to 10,786 for the 10,770 base
+profiles, six SRX1 identities and ten starter loadout profiles. The loader
+rejects a section above that number and the composition checks enforce
+it after adding supplements. The current composition has 10,786 distinct
+identities. The separate 20 MiB Item byte bound also
+applies. The native-entry qualification contract requires measured bounds
+and accepted failure behavior for resource changes.
+[Train 9](https://github.com/Oteryn/Oteryn-Game/commit/bfa27532c0) · [Native profile cap](../../../crates/gameplay/content/src/content/native_gameplay.rs#L92-L103) · [Profile count check](../../../crates/gameplay/content/src/content/native_gameplay.rs#L1387-L1395) · [Resource qualification contract](../../architecture/OTERYN_WORLD_PROJECT_SOURCE_PROFILE_V2_NATIVE_ENTRY_QUALIFICATION_AMENDMENT_01.md#6-resource-and-executable-release-gates)
 
 ## Local checks
 
-- Scratch Item generation and the i282 red-to-green count check passed.
-- Nine new admission tests, 48 Item authoring and schema entry points, and all
-  four Item bootstrap count tests passed.
-- The existing Global import suite had one baseline failure out of ten
-  tests. `test_generated_native_profiles_carry_client_weights` found the same
-  15 stale native weights held above. [Weight check](../../../tools/content-migration/test_import_cyclopedia_global.py#L81-L91)
+- The production Item writer regenerated 34,139 Items across 69 shards.
+  The i282 regression went red before wiring and green afterward. All
+  five Item bootstrap tests passed through the regeneration runner alongside
+  its 38 other checks. A second production replay matched the generated
+  files byte for byte. The managed-tree count test passed with 270 files
+  and 69 Item shards.
+- The focused Rust tests for the Item-profile bound, pinned Item key set,
+  and imbuement slot and family agreement passed. The materialized content
+  check passed all 97 registered projections. All 48 Item authoring and
+  schema entry points, 39 imbuement tests and 10 M04 profile tests passed.
+- Cargo formatting and both world-bundle pin commands passed. The
+  world pin remains
+  `3d4ea0e32cc99737b770e8fd69b2417a0e0ff0348694d939b3f44a6b7b043428`.
+- Nine of ten Global import tests passed. The remaining failure reproduced
+  all 15 stale weights from the baseline. The affected IDs are 4864, 4865,
+  4866, 4868, 4869, 4870, 46628, 48424, 49891, 49892, 49893, 49909, 50054,
+  50055 and 53005. Some native owners explicitly admit Crystal weights,
+  including the Explorer Society samples and the Pegasus Feather. The
+  existing late Global stats replay handles the
+  display panel fields without replaying weights across the composed
+  provider. Replaying the existing Global weight helper in memory made all
+  15 eligible for the Item writer and kept the composed profile count at
+  10,786. A durable source fix needs that replay in the native registrar
+  after the source owners qualify their inputs. [Weight test](../../../tools/content-migration/test_import_cyclopedia_global.py#L81-L91) · [Explorer source weights](../../../tools/content-migration/quest_callback_profiles.py#L54-L65) · [Pegasus source weight](../../../tools/content-migration/pegasus_feather_item_profile.py#L25-L31) · [Late Global stats replay](../../../tools/content-migration/register_spell_families.py#L2109-L2121) · [Global weight helper](../../../tools/content-migration/import_cyclopedia_global.py#L134-L138)

@@ -491,6 +491,9 @@ def materialize_item_tree(reference, declarations, editor, sources):
     extend_ordinary_corpse_references(item_records, ROOT)
     from ordinary_corpse_cohort import extend_item_references as extend_third_quarter_references
     extend_third_quarter_references(item_records, ROOT)
+    from lower_global_item_admissions import apply_admissions as apply_global_admissions
+
+    apply_global_admissions(item_records, ROOT)
     item_shards: list[str] = []
     for start in range(0, len(item_records), ITEM_SHARD_SIZE):
         rows = []

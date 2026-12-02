@@ -42,6 +42,15 @@ NAVIGATION_PROOFS = (
     "imports/tibiawiki/facts/items-bounded7-navigation-20261002.json",
     "imports/tibiawiki/facts/items-external-family18-20261001.json",
 )
+COOKBOOK = "content/quests/hot-cuisine-batch3.json"
+FORGE_PROOF = (
+    "docs/agents/evidence/OTV2-20261002-item-forge3332-source-qualification-v2.json"
+)
+MODIFIER_RECEIPT = "docs/agents/evidence/OTV2-20261002-item-numeric-modifier17-current-receipt-v13.json"
+MAIL_FACTS = "tools/content-schema/native-gameplay/mail-item-facts.json"
+QUEST_REWARDS = "tools/content-schema/native-gameplay/qengine-reward-item-profiles.json"
+WRITABLE_PROFILES = "content/items/writable-profiles.json"
+WRITING_ADMISSION = "tools/content-schema/native-gameplay/writing-item-profiles.json"
 
 
 def group_value(record, name):
@@ -54,9 +63,7 @@ def known_value(group, field):
     return leaf["value"] if leaf["state"] == "KNOWN" else None
 
 
-def qualify(
-    definition, *, flags, profile, global_weight, routed, navigation_only=False
-):
+def qualify(definition, *, flags, profile, global_weight, routed, header_hold=None):
     """Return a reconciled definition or the first reason to hold its admission."""
     identity = definition["identity"]
     key = identity["key"]
@@ -144,8 +151,8 @@ def qualify(
             retained[field] = value
         semantics[group] = known(retained)
 
-    if navigation_only:
-        return None, "sealed_navigation_header"
+    if header_hold:
+        return None, header_hold
     updated["stack_class"] = stack_class
     updated["materializable"] = True
     return updated, None
@@ -162,6 +169,46 @@ def checked(path, digest):
     return data
 
 
+def header_holds(root, ground_carriers):
+    holds = {
+        row["target"]["key"]: "sealed_navigation_header"
+        for path in NAVIGATION_PROOFS
+        for row in read(root / path)["records"]
+    }
+    # The cookbook witness compares the whole row. Forge and modifier receipts
+    # guard the header. Mail, quest rewards and writing own the transition from a
+    # Ground-only writable carrier to portable custody.
+    keys = {
+        ingredient["item"]
+        for recipe in read(root / COOKBOOK)["recipes"]
+        for ingredient in [*recipe["ingredients"], recipe["reward"]]
+    }
+    keys.add(read(root / FORGE_PROOF)["target"]["key"])
+    keys.update(
+        f"{PREFIX}{identifier}"
+        for identifier in read(root / MODIFIER_RECEIPT)["closed_ids"]
+    )
+    keys.update(f"{PREFIX}{row['id']}" for row in read(root / MAIL_FACTS)["rows"])
+    quest_rewards = read(root / QUEST_REWARDS)
+    reward_keys = {
+        row["production_definition"]["production_key"]
+        for row in quest_rewards["records"] + quest_rewards["custody_promotions"]
+    }
+    keys.update(
+        row["item"]["key"]
+        for row in read(root / WRITABLE_PROFILES)["records"]
+        if row["item"]["key"] in reward_keys
+    )
+    keys.update(
+        row["production_definition"]["production_key"]
+        for row in read(root / WRITING_ADMISSION)["records"]
+        if row["production_definition"]["production_key"] in ground_carriers
+    )
+    for key in keys:
+        holds.setdefault(key, "sealed_owner_header")
+    return holds
+
+
 def sources(root):
     # The standalone authoring command uses the same capture reader as both generators.
     migration = str(ROOT / "tools/content-migration")
@@ -172,6 +219,7 @@ def sources(root):
     content = root / "content"
     manifest = read(content / "spells.manifest.json")
     profiles = {}
+    ground_carriers = set()
     for provider in NATIVE_PROVIDERS:
         pin = manifest[provider]
         rows = json.loads(checked(content / pin["path"], pin["sha256"]))["records"]
@@ -184,6 +232,12 @@ def sources(root):
             ):
                 raise ValueError(f"unexpected native profile collision: {key}")
             profiles[key] = row
+            if (
+                provider == "item_profiles"
+                and not row["admission"]["materializable"]
+                and row["admission"]["legal_destinations"] == ["Ground"]
+            ):
+                ground_carriers.add(key)
 
     routes = set()
     for family in ("objects", "terrain"):
@@ -192,16 +246,17 @@ def sources(root):
                 if pointer := row.get("provenance", {}).get("item_pointer"):
                     routes.add(pointer["key"])
     appearances = load_appearance_objects(checked(root / CLIENT, CLIENT_SHA))
-    navigation = {
-        row["target"]["key"]
-        for path in NAVIGATION_PROOFS
-        for row in read(root / path)["records"]
-    }
-    return profiles, routes, appearances, load_weights(root), navigation
+    return (
+        profiles,
+        routes,
+        appearances,
+        load_weights(root),
+        header_holds(root, ground_carriers),
+    )
 
 
 def plan(definitions, source_facts):
-    profiles, routes, appearances, weights, navigation = source_facts
+    profiles, routes, appearances, weights, protected = source_facts
     admissions = {}
     holds = {}
     for definition in definitions:
@@ -216,7 +271,7 @@ def plan(definitions, source_facts):
             profile=profiles.get(key),
             global_weight=weights.get(identifier),
             routed=key in routes,
-            navigation_only=key in navigation,
+            header_hold=protected.get(key),
         )
         if reason:
             holds[key] = reason

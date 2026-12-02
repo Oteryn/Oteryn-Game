@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Exercise the shared Item writer without native, Prey, or World generation."""
 
+import hashlib
 import importlib.util
 import json
 import shutil
@@ -23,6 +24,17 @@ import ordinary_corpse_profiles as first_quarter
 import ordinary_corpse_slice2 as second_quarter
 import ranged_item_profiles as ranged
 from dispenser_item_profiles import APPEARANCES
+from lower_global_item_admissions import (
+    COOKBOOK,
+    FORGE_PROOF,
+    MAIL_FACTS,
+    MODIFIER_RECEIPT,
+    NATIVE_PROVIDERS,
+    NAVIGATION_PROOFS,
+    QUEST_REWARDS,
+    WRITABLE_PROFILES,
+    WRITING_ADMISSION,
+)
 from qengine_reward_item_profiles import CLIENT
 
 TOOL = Path(__file__).with_name("world_project_v2_to_tree.py")
@@ -35,6 +47,30 @@ def write(root, relative, value):
     target = root / relative
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_bytes(converter.canonical_bytes(value))
+
+
+def native_admission_inputs(root, records=()):
+    manifest = {}
+    for provider in NATIVE_PROVIDERS:
+        relative = f"items/definitions/{provider}.json"
+        path = f"content/{relative}"
+        write(
+            root, path, {"records": list(records) if provider == "item_profiles" else []}
+        )
+        manifest[provider] = {
+            "path": relative,
+            "sha256": hashlib.sha256((root / path).read_bytes()).hexdigest(),
+        }
+    write(root, "content/spells.manifest.json", manifest)
+    for relative in NAVIGATION_PROOFS:
+        write(root, relative, {"records": []})
+    write(root, COOKBOOK, {"recipes": []})
+    write(root, FORGE_PROOF, {"target": identity(3332)})
+    write(root, MODIFIER_RECEIPT, {"closed_ids": []})
+    write(root, MAIL_FACTS, {"rows": []})
+    write(root, QUEST_REWARDS, {"records": [], "custody_promotions": []})
+    write(root, WRITABLE_PROFILES, {"records": []})
+    write(root, WRITING_ADMISSION, {"records": []})
 
 
 def files(root):
@@ -173,6 +209,7 @@ def fixture(root):
     write(root, "imports/crystalserver/bindings/ordinary-doors.json", {"bindings": []})
     write(root, "fixture/census.json", {"family_assignments": {}})
     write(root, "fixture/wave.json", {})
+    native_admission_inputs(root)
     return reference, declarations, editor, sources
 
 
@@ -271,6 +308,45 @@ def input_helpers(root, *, real_conditional=False):
 
 
 class ItemBootstrapTests(unittest.TestCase):
+    def test_exact_native_inventory_policy_materializes_through_item_writer(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            reference, _, _, _ = fixture(root)
+            target = identity(282)
+            reference["records"].append(
+                {
+                    "kind": "Item",
+                    "identity": target,
+                    "materializable": False,
+                    "stack_class": "Unknown",
+                }
+            )
+            write(root, "content/world/definitions/reference.json", reference)
+            profiles = converter.load(
+                TOOL.parents[2] / "content/items/definitions/spell-native-profiles.json"
+            )
+            profile = next(
+                row
+                for row in profiles["records"]
+                if row["production_binding"]["target"] == target
+            )
+            native_admission_inputs(root, (profile,))
+            with input_helpers(root):
+                self.assertEqual(converter.cli(["--items-only"]), 0)
+            index = converter.load(root / "content/items/index.json")
+            item = next(
+                row["definition"]
+                for path in index["shards"]
+                for row in converter.load(root / path)["records"]
+                if row["definition"]["identity"] == target
+            )
+            self.assertTrue(item["materializable"])
+            self.assertEqual(item["stack_class"], "StackCapable")
+            self.assertEqual(
+                item["semantics"]["stack"]["value"]["stack_max"],
+                {"state": "KNOWN", "value": 100},
+            )
+
     def test_dangling_index_repaired_with_exact_attachments_and_no_foreign_writes(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

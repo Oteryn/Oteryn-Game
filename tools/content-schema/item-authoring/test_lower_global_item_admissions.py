@@ -85,7 +85,8 @@ class GlobalAdmissionTests(unittest.TestCase):
 
     def test_sealed_navigation_state_is_held(self):
         self.assertEqual(
-            self.qualify(navigation_only=True), (None, "sealed_navigation_header")
+            self.qualify(header_hold="sealed_navigation_header"),
+            (None, "sealed_navigation_header"),
         )
 
     def test_native_revision_must_match_exactly(self):
@@ -115,7 +116,7 @@ class GlobalAdmissionTests(unittest.TestCase):
             set(),
             {282: {"flags": self.flags}},
             {282: 80},
-            set(),
+            {},
         )
         with patch("lower_global_item_admissions.sources", return_value=source):
             self.assertEqual(apply_admissions(iter([self.definition]), None), (1, {}))
