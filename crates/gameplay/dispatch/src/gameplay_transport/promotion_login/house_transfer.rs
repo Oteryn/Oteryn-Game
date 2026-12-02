@@ -63,7 +63,7 @@ fn conflict(
     matches!((values.get(&source), values.get(&destination)), (Some(before), Some(after)) if before != after)
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod tests {
     #![allow(clippy::expect_used, reason = "native session identity fixtures")]
     use super::*;

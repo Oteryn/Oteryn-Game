@@ -473,7 +473,7 @@ macro_rules! composed_methods {
 }
 pub(super) use composed_methods;
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "charm_progression_tests.rs"]
 mod tests;
 

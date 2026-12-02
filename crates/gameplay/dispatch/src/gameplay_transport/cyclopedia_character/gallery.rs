@@ -159,7 +159,7 @@ fn page(mut entries: Vec<Entry>, offset: u16) -> Result<Page, ()> {
             .collect(),
     })
 }
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod tests {
     use super::*;
     #[test]

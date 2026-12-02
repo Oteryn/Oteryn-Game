@@ -487,7 +487,7 @@ fn familiar_progression_checkout_unavailable(error: &CharacterProgressionError) 
     matches!(error, CharacterProgressionError::Unavailable(error) if familiar_checkout_unavailable(error))
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod login_checkout_tests {
     use super::*;
     #[test]

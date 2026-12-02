@@ -634,10 +634,10 @@ fn encode_view(
     })
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "container_view_tests.rs"]
 mod tests;
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "container_view/browse_tests.rs"]
 mod browse_tests;

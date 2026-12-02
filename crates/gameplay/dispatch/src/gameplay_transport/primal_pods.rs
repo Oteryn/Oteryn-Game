@@ -452,7 +452,7 @@ pub(super) fn clear(owner: &ComposedFreshAdmission<'_, '_, '_>, runtime: &Channe
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod tests {
     use super::*;
     #[test]

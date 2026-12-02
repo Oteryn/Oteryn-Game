@@ -113,7 +113,7 @@ fn examine_qualified_item(
     .unwrap_or(ItemLookOutcome::Unavailable)
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "item_look_tests.rs"]
 mod tests;
 

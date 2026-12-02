@@ -494,7 +494,7 @@ pub(in crate::gameplay_transport) async fn resume(
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod tests {
     use super::*;
 

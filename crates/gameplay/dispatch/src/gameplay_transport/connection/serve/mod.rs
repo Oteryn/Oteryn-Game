@@ -26,7 +26,7 @@ mod party_skull;
 mod player_trade;
 mod poll;
 mod pvp_expert;
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod recovered_npc_reply_tests;
 mod refresh;
 mod setup;

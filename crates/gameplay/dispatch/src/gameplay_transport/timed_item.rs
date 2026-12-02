@@ -603,6 +603,6 @@ fn inspect_refusal_returns_stored_revision_and_rejects_read_errors() -> Result<(
     Ok(())
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "timed_item_command_tests.rs"]
 mod command_tests;

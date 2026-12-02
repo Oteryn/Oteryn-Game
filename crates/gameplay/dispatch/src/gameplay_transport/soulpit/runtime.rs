@@ -756,6 +756,6 @@ pub fn next_soulpit_deadline(
     Ok(Some(due))
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "runtime/tests.rs"]
 mod tests;

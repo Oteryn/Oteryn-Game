@@ -158,7 +158,7 @@ pub(super) fn equipment_successor(
     Ok(after)
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod tests {
     #![allow(clippy::unwrap_used)]
     use super::*;

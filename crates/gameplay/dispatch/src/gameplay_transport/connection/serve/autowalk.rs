@@ -420,6 +420,6 @@ async fn ready_input<S: AsyncRead + Unpin>(
     .await
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "autowalk_tests.rs"]
 mod tests;

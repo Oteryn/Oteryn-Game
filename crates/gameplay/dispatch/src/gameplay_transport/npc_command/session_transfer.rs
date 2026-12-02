@@ -42,7 +42,7 @@ impl NpcConversations {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod tests {
     #![allow(clippy::expect_used, reason = "native NPC owner data fixtures")]
     use super::*;

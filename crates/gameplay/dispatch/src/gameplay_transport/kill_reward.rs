@@ -4997,7 +4997,7 @@ pub(super) fn credit_soulpit_weapon_proficiency(
     })
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "kill_reward/soulpit_tests.rs"]
 mod soulpit_proficiency_tests;
 
@@ -5037,7 +5037,7 @@ fn apply_talisman_loot_bonus(
 #[path = "kill_reward_tests.rs"]
 mod tests;
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod party_loot_tests {
     use super::*;
     use crate::combat::LootDefinitionRef;
