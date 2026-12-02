@@ -1,6 +1,8 @@
 use super::fixture::{Harness, debug, id};
+use super::store_fixtures::{FakePlatform, Ledger, sha256};
 use super::{TestResult, fresh_fixture::fresh::Source};
 use crate::durability::admission_authority_guards::AdmissionGuardStore;
+use crate::durability::character_authority::ReconciledCharacterAuthority;
 use crate::durability::character_last_position::{
     FinalLastPosition, LastPositionCell, LastPositionRecord, LastPositionWrite,
 };
@@ -11,6 +13,7 @@ use crate::durability::runtime_scope_assignment::{
     AssignmentCommand, AssignmentOutcome, AssignmentRequest, ControlActor, OperationKey,
     RuntimeScopeAssignmentWriter,
 };
+use crate::durability::store::PurchaseRequest;
 use crate::foundation::admission_authority_publication::{
     AdmissionAuthorityGuardKeyV1 as Key, AdmissionAuthorityGuardStateV1 as State,
     AdmissionAuthorityPublicationV1,
@@ -21,7 +24,13 @@ use crate::foundation::{
     RuntimeScopeRefV1, WorldId,
 };
 use crate::gameplay_transport::canonical_uuid as uuid;
+use crate::gameplay_transport::connection::FirstEntryOutcome;
+use crate::gameplay_transport::store::{StorePlatform, execute};
 use crate::native_admission_source::character_commands::{Decision, Input};
+use crate::native_admission_source::store::StoreClient;
+use oteryn_gameplay_economy::store as rules;
+use oteryn_protocol_oteryn::{CommandStatus, store as wire};
+use std::sync::{Arc, Mutex};
 
 const COMMAND: &str = "TransferCharacterWorld";
 
@@ -29,6 +38,7 @@ const COMMAND: &str = "TransferCharacterWorld";
 enum Case {
     Position,
     Store,
+    PreyReplay,
     PendingPrey,
     PendingCharm,
     Gameplay,
@@ -45,6 +55,11 @@ fn world_transfer_disposition_character_bound_store_purchases() -> TestResult {
 }
 
 #[test]
+fn world_transfer_disposition_replays_fulfilled_prey_purchase_without_second_debit() -> TestResult {
+    run(Case::PreyReplay)
+}
+
+#[test]
 fn world_transfer_disposition_refuses_unfulfilled_expansions() -> TestResult {
     run(Case::PendingPrey)?;
     run(Case::PendingCharm)
@@ -56,11 +71,11 @@ fn world_transfer_disposition_pvp_and_task_board() -> TestResult {
 }
 
 fn run(case: Case) -> TestResult {
-    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+    let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
         return Ok(());
-    }
+    };
     super::journal_watchdog::run("world-transfer-disposition", move |stage| {
-        super::fixture::run(async move |admin| {
+        super::fixture::run(async move |_| {
             let h = if matches!(case, Case::Store) {
                 Harness::create_appearance(admin, "transfer_disposition").await?
             } else {
@@ -82,7 +97,7 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
         "CREATE OR REPLACE FUNCTION game_character_service_now() RETURNS BIGINT
          LANGUAGE sql STABLE SET search_path=pg_catalog,public AS 'SELECT value FROM preadm_clock.instant';
          CREATE OR REPLACE FUNCTION game_character_service_projection_now() RETURNS BIGINT
-         LANGUAGE sql STABLE SET search_path=pg_catalog,public AS 'SELECT value*1000 FROM preadm_clock.instant';",
+         LANGUAGE sql STABLE SET search_path=pg_catalog,public AS 'SELECT value FROM preadm_clock.instant';",
     )
     .execute(&h.pool)
     .await?;
@@ -150,7 +165,39 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
         )
         .await
         .map_err(debug)?;
-    seed(h, case).await?;
+    let store = FreshAdmissionStore::from_root(h.root.clone());
+    let prey = if matches!(case, Case::PreyReplay) {
+        let source_scope = RuntimeScopeRefV1::channel(from, channel);
+        let (fence, transport) =
+            admit(h, &store, now, &account, character, source_scope, Some(51)).await?;
+        let request = reserve_prey(h, &authority, fence).await?;
+        let platform_ledger = Arc::new(Mutex::new(Ledger {
+            balance: request.price * 2,
+            world: uuid(from.as_bytes()),
+            ..Ledger::default()
+        }));
+        let platform = Arc::new(tokio::sync::Mutex::new(StoreClient::new(
+            Box::new(FakePlatform(Arc::clone(&platform_ledger))),
+            "oteryn-game/store-consumer".into(),
+        )));
+        let payload = wire::encode_purchase_request(&request).map_err(debug)?;
+        let accepted = buy_prey(h, &authority, fence, transport, &platform, &payload).await?;
+        assert_eq!(accepted.code, wire::StorePurchaseCode::Accepted);
+        assert_eq!(accepted.order_id, Some(id(121)));
+        assert_eq!(accepted.operation_id, Some(id(101)));
+        let outcome = store
+            .release_logout_session(fence.game_session_id, &account, transport)
+            .await
+            .map_err(debug)?;
+        assert!(
+            matches!(outcome, ExpiredLossReleaseV1::Released { .. }),
+            "{outcome:?}"
+        );
+        Some((platform, platform_ledger, payload, accepted, request.price))
+    } else {
+        seed(h, case).await?;
+        None
+    };
 
     let operation = uuid(&id(85));
     let character_text = uuid(character.as_bytes());
@@ -199,8 +246,7 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
         "World transfer: {outcome:?}"
     );
 
-    let store = FreshAdmissionStore::from_root(h.root.clone());
-    let (fence, transport) = admit(h, &store, now, &account, character, world, channel).await?;
+    let (fence, transport) = admit(h, &store, now, &account, character, scope, None).await?;
     let domain_character = fence.character_id;
     match case {
         Case::Position => {
@@ -316,6 +362,32 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
                 .map_err(debug)?;
             assert_eq!(charm.world_id, uuid(from.as_bytes()));
             assert_eq!(charm.decided_at, "1");
+            let observed_at: i64 = sqlx::query_scalar(
+                "SELECT observed_at FROM game_character_service_outbox WHERE character_id=$1::uuid",
+            )
+            .bind(&character_text)
+            .fetch_one(&h.pool)
+            .await?;
+            assert_eq!(observed_at, now, "service projection time is in seconds");
+        }
+        Case::PreyReplay => {
+            let (platform, ledger, payload, accepted, price) =
+                prey.ok_or("source Prey purchase")?;
+            let replay = buy_prey(h, &authority, fence, transport, &platform, &payload).await?;
+            assert_eq!(replay, accepted);
+            let receipt_worlds: Vec<String> = sqlx::query_scalar(
+                "SELECT world_id::text FROM store_delivery_receipts
+                 WHERE character_id=$1::uuid AND entitlement_key='prey-list-expansion'",
+            )
+            .bind(&character_text)
+            .fetch_all(&h.pool)
+            .await?;
+            assert_eq!(receipt_worlds, [uuid(from.as_bytes())]);
+            let ledger = ledger.lock().map_err(debug)?;
+            assert_eq!(ledger.purchases, 1);
+            assert_eq!(ledger.debits, [price]);
+            assert_eq!(ledger.balance, price);
+            assert_eq!(ledger.receipts, 2);
         }
         Case::Gameplay => {
             use crate::durability::quest_state::QuestCause;
@@ -426,10 +498,9 @@ async fn admit(
     now: i64,
     account: &str,
     character: CharacterId,
-    world: WorldId,
-    channel: ChannelId,
+    scope: RuntimeScopeRefV1,
+    session_seed: Option<u8>,
 ) -> TestResult<(CurrentCharacterGameplayFence, AuthenticatedTransportRefV1)> {
-    let scope = RuntimeScopeRefV1::channel(world, channel);
     let keys = [
         Key::Account {
             account_id: account.into(),
@@ -454,8 +525,8 @@ async fn admit(
     let mut current = Source::new(now)?.current;
     current.account_id = account.into();
     current.character_id = character;
-    current.world_id = world;
-    current.channel_id = channel;
+    current.world_id = scope.world_id();
+    current.channel_id = scope.channel_id().ok_or("channel scope")?;
     current.character_lease_generation = lease_generation;
     let mut source = Source::with_current(now, current)?;
     source
@@ -464,19 +535,20 @@ async fn admit(
     let signing = AdmissionAuthorityPublicationV1::prepare(&source, now).map_err(debug)?;
     guards.publish(&signing).await.map_err(debug)?;
     source.rows.splice(..0, rows);
-    let session = GameSessionId::decode(&id(50)).map_err(debug)?;
-    let transport = AuthenticatedTransportRefV1::decode(&[9; 16]).map_err(debug)?;
+    let session = GameSessionId::decode(&id(session_seed.unwrap_or(50))).map_err(debug)?;
+    let transport =
+        AuthenticatedTransportRefV1::decode(&[session_seed.unwrap_or(9); 16]).map_err(debug)?;
     let request = source.request_with_nonce(
         session,
         transport,
         Some((account, &uuid(character.as_bytes()))),
         now,
-        None,
+        session_seed.map(|seed| [seed; 32]),
     )?;
     let outcome = store.commit(&request).await.map_err(debug)?;
     assert!(
         matches!(outcome, FreshAdmissionDurableOutcomeV1::Committed(_)),
-        "destination login: {outcome:?}"
+        "World login: {outcome:?}"
     );
     let current = store.current_session(session).await.map_err(debug)?;
     let revision: String = sqlx::query_scalar(
@@ -499,6 +571,97 @@ async fn admit(
         },
         transport,
     ))
+}
+
+async fn reserve_prey(
+    h: &Harness,
+    authority: &ReconciledCharacterAuthority<'_, '_>,
+    fence: CurrentCharacterGameplayFence,
+) -> TestResult<wire::StorePurchaseRequest> {
+    // Start after quote validation because the live catalogue disables this offer.
+    // The journal is still unanswered, so the Store command must debit and deliver.
+    let request = wire::StorePurchaseRequest {
+        purchase_request_id: id(230),
+        offer_key: "store:prey-list-expansion".into(),
+        catalog_revision: sha256(b"world transfer Prey test catalogue"),
+        price: 37,
+        currency: "TIBIA_COIN".into(),
+        requested_name: None,
+    };
+    let account = id(40);
+    let binding = rules::PurchaseStoreOffer {
+        purchase_request_id: rules::PurchaseRequestId::from_bytes(request.purchase_request_id)
+            .map_err(debug)?,
+        account_id: crate::domain::AccountId::from_bytes(account).map_err(debug)?,
+        character_id: fence.character_id,
+        offer_key: request.offer_key.clone(),
+        catalog_revision: request.catalog_revision.clone(),
+        price: request.price,
+        currency: rules::CurrencyKind::TibiaCoin,
+    };
+    let journal = PurchaseRequest {
+        purchase_request_id: request.purchase_request_id,
+        account_id: account,
+        character_id: *fence.character_id.as_bytes(),
+        binding: binding.binding_digest().to_vec(),
+    };
+    h.root
+        .record_purchase_request(journal.clone())
+        .await
+        .map_err(debug)?;
+    assert!(
+        h.root
+            .reserve_prey_expansion_purchase(authority, &h.node, fence, journal)
+            .await
+            .map_err(debug)?
+    );
+    Ok(request)
+}
+
+async fn buy_prey(
+    h: &Harness,
+    authority: &ReconciledCharacterAuthority<'_, '_>,
+    fence: CurrentCharacterGameplayFence,
+    transport: AuthenticatedTransportRefV1,
+    platform: &StorePlatform,
+    payload: &[u8],
+) -> TestResult<wire::StorePurchaseResult> {
+    let world = fence.runtime_scope.world_id();
+    let (generation, _) =
+        super::death_ml_loss_composed_fixtures::production_generation_with_pin(world, "content-1")?;
+    let deps = super::Dependencies::new()?;
+    let mut owner = deps.owner(h, authority);
+    owner.world_id = world;
+    owner.active_generation = generation.active();
+    owner.store = Some(Arc::clone(platform));
+    let admitted = super::AdmittedSession {
+        world_id: world,
+        game_session_id: fence.game_session_id,
+        controller: Some(super::ControllerBinding {
+            transport,
+            account_id: id(40),
+        }),
+        item_fence: Some(fence.item_fence()),
+        runtime_actor: None,
+        first_entry: FirstEntryOutcome::Positioned,
+        ..deps.admitted
+    };
+    let (status, bytes) = execute(
+        &owner,
+        admitted,
+        1,
+        wire::COMMAND_TYPE_STORE_PURCHASE,
+        payload,
+    )
+    .await;
+    if status != CommandStatus::Accepted {
+        return Err(format!(
+            "Prey purchase rejected in World {}: {status:?}",
+            uuid(world.as_bytes())
+        )
+        .into());
+    }
+    wire::decode_purchase_result(&bytes).map_err(debug)
 }
 
 async fn seed(h: &Harness, case: Case) -> TestResult {
@@ -631,7 +794,7 @@ async fn seed(h: &Harness, case: Case) -> TestResult {
                 .execute(&mut *tx)
                 .await?;
         }
-        Case::Position | Case::PendingPrey | Case::PendingCharm => {}
+        Case::Position | Case::PendingPrey | Case::PendingCharm | Case::PreyReplay => {}
     }
     tx.commit().await?;
     Ok(())

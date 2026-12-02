@@ -145,6 +145,8 @@ impl DurabilityRoot {
                 let character = Uuid::from_bytes(request.character_id);
                 let session = Uuid::from_bytes(*fence.game_session_id.as_bytes());
                 let generation = fence.connection_generation.get().to_string();
+                // A successor retries the in-flight service or the matching service that
+                // produced the current Character revision. Pending reservations take priority.
                 if let Some((original, retryable)) = sqlx::query_as::<_, (Uuid, bool)>(
                     "SELECT s.purchase_request_id,
                             p.account_id=$2 AND p.binding_digest=$3 AND s.world_id=$4
@@ -152,9 +154,22 @@ impl DurabilityRoot {
                                 IS DISTINCT FROM ($5::uuid,$6::text::numeric)
                      FROM game_store_character_service_reservations s
                      JOIN store_purchase_requests p USING(purchase_request_id)
-                     WHERE s.character_id=$1 AND s.state=1",
+                     WHERE s.character_id=$1 AND (
+                         s.state=1 OR (
+                             s.state=2 AND p.account_id=$2 AND p.binding_digest=$3 AND s.world_id=$4
+                             AND (s.origin_session_id,s.origin_connection_generation)
+                                 IS DISTINCT FROM ($5::uuid,$6::text::numeric)
+                             AND EXISTS (
+                                 SELECT 1 FROM game_character_service_changes c
+                                 WHERE c.store_purchase_request_id=s.purchase_request_id
+                                   AND c.new_revision=$7::text::numeric
+                             )
+                         )
+                     )
+                     ORDER BY s.state LIMIT 1",
                 ).bind(character).bind(Uuid::from_bytes(request.account_id))
                     .bind(request.binding_digest().as_slice()).bind(world).bind(session).bind(&generation)
+                    .bind(fence.expected_character_revision.get().to_string())
                     .fetch_optional(&mut *tx).await? {
                     if !retryable {
                         return Err(StoreDurabilityError::CharacterServiceRefused("CHAR_CMD_LIFECYCLE_CONFLICT"));

@@ -123,3 +123,263 @@ fn scenario(world_type: i16, npc: bool) -> TestResult {
         clean
     })
 }
+
+#[test]
+fn f3s_journaled_twist_of_fate_refuses_after_transfer_to_retro() -> TestResult {
+    let Ok(_admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+        return Ok(());
+    };
+    super::kill_reward_e2e_fixtures::scenario_thread::run("retro-twist-journal", || {
+        run(async |admin| {
+            let h = Harness::create_with_admission_seed(admin, "retro_twist_journal", true, false)
+                .await?;
+            let result = journal_then_transfer(&h).await;
+            let cleanup = h.cleanup().await;
+            result.and(cleanup)
+        })
+    })
+}
+
+async fn journal_then_transfer(h: &Harness) -> TestResult {
+    use super::fresh_fixture::fresh::Source;
+    use super::store_fixtures::{FakePlatform, Ledger};
+    use crate::durability::admission_authority_guards::AdmissionGuardStore;
+    use crate::durability::fresh_admission::{ExpiredLossReleaseV1, FreshAdmissionStore};
+    use crate::durability::runtime_scope_assignment::{
+        AssignmentCommand, AssignmentOutcome, AssignmentRequest, ControlActor, OperationKey,
+        RuntimeScopeAssignmentWriter,
+    };
+    use crate::foundation::admission_authority_publication::{
+        AdmissionAuthorityGuardKeyV1 as Key, AdmissionAuthorityGuardStateV1 as State,
+        AdmissionAuthorityPublicationV1,
+    };
+    use crate::foundation::fresh_admission_durability::FreshAdmissionDurableOutcomeV1;
+    use crate::foundation::{
+        AuthenticatedTransportRefV1, CharacterId, GameSessionId, RuntimeScopeRefV1, WorldId,
+    };
+    use crate::gameplay_transport::{item_fence_of, store};
+    use crate::native_admission_source::character_commands::{Decision, Input};
+
+    prepare_current_session(h).await?;
+    let now = super::chat_world_fixture::clock(h).await?;
+    let _clock = super::preadmission_fixtures::FrozenAdmissionClock::install(h, now).await?;
+    sqlx::raw_sql(
+        "CREATE OR REPLACE FUNCTION game_character_service_now() RETURNS BIGINT
+         LANGUAGE sql STABLE SET search_path=pg_catalog,public AS 'SELECT value FROM preadm_clock.instant';
+         CREATE OR REPLACE FUNCTION game_character_service_projection_now() RETURNS BIGINT
+         LANGUAGE sql STABLE SET search_path=pg_catalog,public AS 'SELECT value*1000 FROM preadm_clock.instant';",
+    ).execute(&h.pool).await?;
+    let deps = Dependencies::new()?;
+    let mut admitted = deps.admitted;
+    let from = admitted.world_id;
+    let target = WorldId::decode(&id(80)).map_err(debug)?;
+    let channel = admitted.channel_id;
+    let scope = RuntimeScopeRefV1::channel(target, channel);
+    let character = CharacterId::decode(&id(41)).map_err(debug)?;
+    let account = uuid(&id(40));
+    let db = FreshAdmissionStore::from_root(h.root.clone());
+
+    sqlx::query(
+        "INSERT INTO game_control_scope_grants(control_role,world_id,channel_id,operation)
+         VALUES(session_user,$1::uuid,$2::uuid,1)",
+    )
+    .bind(uuid(target.as_bytes()))
+    .bind(uuid(channel.as_bytes()))
+    .execute(&h.pool)
+    .await?;
+    let writer = RuntimeScopeAssignmentWriter::open(h.root.clone(), "sequencer-writer")
+        .await
+        .map_err(debug)?;
+    let assignment = writer
+        .submit(&AssignmentRequest {
+            operation_key: OperationKey::from_bytes([80; 32]),
+            actor: ControlActor::new("oteryn_test_admin").map_err(debug)?,
+            command: AssignmentCommand::Assign {
+                scope,
+                target: h.node.fact(),
+            },
+        })
+        .await
+        .map_err(debug)?;
+    assert!(
+        matches!(assignment, AssignmentOutcome::Committed(_)),
+        "{assignment:?}"
+    );
+
+    for (world, kind) in [(from, 2_i16), (target, 4)] {
+        sqlx::query(
+            "INSERT INTO game_control_field_policy_grants VALUES(session_user,$1::uuid,'policy-1')",
+        )
+        .bind(uuid(world.as_bytes()))
+        .execute(&h.pool)
+        .await?;
+        sqlx::query(
+            "INSERT INTO game_spell_field_world_policies(world_id,world_policy_revision,world_type,protection_level,in_fight_ms,source_pin,control_role,decision_identity)
+             VALUES($1::uuid,'policy-1',$2,20,60000,'99902524e052f37574194466c2949c576e4ab269',session_user,'retro-twist-journal')",
+        ).bind(uuid(world.as_bytes())).bind(kind).execute(&h.pool).await?;
+    }
+    let mut runtime = Source::new(now)?;
+    runtime
+        .rows
+        .retain(|row| matches!(row.key, Key::Runtime(_)));
+    runtime.rows.first_mut().ok_or("runtime publication")?.key = Key::Runtime(scope);
+    h.root
+        .publish_runtime_readiness(
+            &h.node,
+            &AdmissionAuthorityPublicationV1::prepare(&runtime, now).map_err(debug)?,
+        )
+        .await
+        .map_err(debug)?;
+
+    let source =
+        super::house_transfer_fixtures::RecoverySource::start_at(h, Some(now as u64)).await?;
+    let seal = h.recovery.seal_current().map_err(debug)?;
+    let authority = h
+        .root
+        .open_character_authority(&seal)
+        .await
+        .map_err(debug)?;
+    let mut owner = deps.owner(h, &authority);
+    admitted.item_fence = item_fence_of(db.current_session(admitted.game_session_id).await?);
+    let ledger = Arc::new(Mutex::new(Ledger {
+        balance: 25,
+        world: uuid(from.as_bytes()),
+        fail_before_debit: true,
+        ..Ledger::default()
+    }));
+    owner.store = Some(Arc::new(tokio::sync::Mutex::new(StoreClient::new(
+        Box::new(FakePlatform(ledger.clone())),
+        "oteryn-game/store-consumer".into(),
+    ))));
+    let request = wire::encode_purchase_request(&wire::StorePurchaseRequest {
+        purchase_request_id: id(79),
+        offer_key: OFFER.into(),
+        catalog_revision: store::active_catalogue_revision().into(),
+        price: 8,
+        currency: "TIBIA_COIN".into(),
+        requested_name: None,
+    })
+    .map_err(debug)?;
+    let sent = || async {
+        sqlx::query_scalar::<_, bool>(
+            "SELECT EXISTS (SELECT 1 FROM store_purchase_requests WHERE purchase_request_id=$1 AND state=1 AND answer IS NULL)",
+        ).bind(sqlx::types::Uuid::from_bytes(id(79))).fetch_one(&h.pool).await
+    };
+    assert_eq!(
+        store::execute(
+            &owner,
+            admitted,
+            1,
+            wire::COMMAND_TYPE_STORE_PURCHASE,
+            &request
+        )
+        .await
+        .0,
+        CommandStatus::Rejected,
+    );
+    assert!(sent().await?);
+    let transport = admitted.controller.ok_or("source controller")?.transport;
+    assert!(matches!(
+        db.release_logout_session(admitted.game_session_id, &account, transport)
+            .await?,
+        ExpiredLossReleaseV1::Released { .. }
+    ));
+    source
+        .evidence
+        .refresh_account(&h.root, &h.node, &account)
+        .await
+        .map_err(debug)?;
+
+    let revision: String = sqlx::query_scalar(
+        "SELECT character_revision::text FROM game_character_roots WHERE character_id=$1",
+    )
+    .bind(sqlx::types::Uuid::from_bytes(*character.as_bytes()))
+    .fetch_one(&h.pool)
+    .await?;
+    let operation = uuid(&id(85));
+    let character_text = uuid(character.as_bytes());
+    let intent = format!(
+        r#"{{"contract_version":2,"command":"TransferCharacterWorld","variant":"PLATFORM_USER_WORLD_TRANSFER","issuer_authority":"OTERYN_PLATFORM_CHARACTER_AUTHORITY","issuer_decision_id":"{}","source_revision":"85","operation_id":"{operation}","character_id":"{character_text}","account_id":"{account}","expected_character_revision":"{revision}","expected_from_world_id":"{}","target_world_id":"{}","issued_at_source":"{now}","expires_at_source":"{}","audience":"OTERYN_GAME_CHARACTER_AUTHORITY"}}"#,
+        uuid(&id(185)),
+        uuid(from.as_bytes()),
+        uuid(target.as_bytes()),
+        now + 300,
+    );
+    let moved = h
+        .root
+        .decide_character_service(
+            &authority,
+            &h.node,
+            "oteryn:character-authority:primary",
+            ("TransferCharacterWorld", &operation),
+            Input::Intent(intent.as_bytes()),
+        )
+        .await;
+    assert!(
+        matches!(&moved, Decision::Publish { result_code, .. } if result_code == "CHAR_CMD_OK"),
+        "{moved:?}"
+    );
+
+    let guards = AdmissionGuardStore::from_root(h.root.clone());
+    let mut current = Source::new(now)?.current;
+    current.world_id = target;
+    let mut destination = Source::with_current(now, current)?;
+    let keys: Vec<_> = destination.rows.iter().map(|row| row.key.clone()).collect();
+    destination.rows = guards
+        .load(&keys)
+        .await
+        .map_err(debug)?
+        .into_iter()
+        .collect::<Option<_>>()
+        .ok_or("destination admission guards")?;
+    for row in &destination.rows {
+        if let State::Character {
+            lease_generation, ..
+        } = row.state
+        {
+            destination.current.character_lease_generation = lease_generation;
+        }
+    }
+    let session = GameSessionId::decode(&id(110)).map_err(debug)?;
+    let transport = AuthenticatedTransportRefV1::decode(&[8; 16]).map_err(debug)?;
+    let login = destination.published_runtime_request(session, transport, [8; 32])?;
+    let committed = db.commit(&login).await?;
+    assert!(
+        matches!(committed, FreshAdmissionDurableOutcomeV1::Committed(_)),
+        "{committed:?}"
+    );
+    admitted.game_session_id = session;
+    admitted.world_id = target;
+    admitted.item_fence = item_fence_of(db.current_session(session).await?);
+    admitted
+        .controller
+        .as_mut()
+        .ok_or("destination controller")?
+        .transport = transport;
+    {
+        let mut ledger = ledger.lock().map_err(|_| "ledger")?;
+        ledger.fail_before_debit = false;
+        ledger.world = uuid(target.as_bytes());
+    }
+    let (status, bytes) = store::execute(
+        &owner,
+        admitted,
+        1,
+        wire::COMMAND_TYPE_STORE_PURCHASE,
+        &request,
+    )
+    .await;
+    {
+        let ledger = ledger.lock().map_err(|_| "ledger")?;
+        assert!(ledger.debits.is_empty());
+        assert_eq!(ledger.balance, 25);
+        assert_eq!(ledger.purchases, 0);
+    }
+    assert_eq!(status, CommandStatus::Accepted);
+    assert_eq!(
+        wire::decode_purchase_result(&bytes).map_err(debug)?.code,
+        wire::StorePurchaseCode::OfferUnavailable
+    );
+    assert!(sent().await?);
+    Ok(())
+}
