@@ -460,7 +460,9 @@ fn diamond_arrow_takes_a_scripted_swing_below_and_at_level_150() {
         combat_mode: None,
         items: vec![item(5, 3350), item(10, 35901)],
     };
-    let loadout = ranged::loadout(content, &equipment, &[]).flatten().unwrap();
+    let loadout = ranged::loadout(content, &equipment, &[], FACTS.level)
+        .flatten()
+        .unwrap();
     let entry = owner
         .attack
         .entry(&owner.runtime, owner.player, owner.session)

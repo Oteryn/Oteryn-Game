@@ -133,6 +133,7 @@ pub struct QuickLootCommand<'a> {
     pub loop_map_revision: Option<String>,
     pub premium: bool,
     pub input: QuickLootInput<'a>,
+    /// A click target may identify the corpse root or one item inside it.
     pub selected_corpse: Option<[u8; 16]>,
 }
 
@@ -350,7 +351,9 @@ impl DurabilityRoot {
                         OR (g.runtime_scope_ownership_generation<$4::text::numeric
                           AND (game_ordinary_corpse_loop_ground(g.item_instance_id) OR game_ordinary_corpse_drag_source(g.item_instance_id))))
                       AND i.lifecycle=1 AND r.loot_purpose_key='CORPSE_MATERIALIZATION' AND r.draw_ordinal=0
-                      AND ($5::bytea IS NULL OR i.item_instance_id=encode($5,'hex')::uuid)
+                      AND ($5::bytea IS NULL OR i.item_instance_id=COALESCE(
+                          (SELECT corpse FROM game_corpse_loot_origin(encode($5,'hex')::uuid,encode($1,'hex')::uuid)),
+                          encode($5,'hex')::uuid))
                     ORDER BY i.item_instance_id LIMIT $6 FOR UPDATE OF i")
                     .bind(world.as_slice()).bind(channel.as_bytes().as_slice()).bind(cells).bind(fence.scope_ownership_generation.get().to_string())
                     .bind(selected_corpse.as_ref().map(<[u8;16]>::as_slice)).bind(MAX_NEARBY_CORPSES as i64).bind(fence.character_id.as_bytes().as_slice()).bind(loop_cells).bind(loop_map_revision).fetch_all(&mut *tx).await?;
@@ -359,11 +362,16 @@ impl DurabilityRoot {
                     let corpse_id=uuid_text(corpse.try_get("item_instance_id")?)?;
                     let stack_ordinal: i64 = corpse.try_get("stack_ordinal")?;
                     let corpse_cell: [u8;10]=corpse.try_get::<Vec<u8>,_>("spatial_position")?.try_into().map_err(|_| DurabilityError::InvalidStoredState)?;
-                    let entries = corpse_entries(&mut tx, corpse_id, MAX_TRANSFERS_PER_COMMAND - result.items.len()).await?;
+                    let entries = match selected_corpse {
+                        Some(item) if item != corpse_id => {
+                            selected_corpse_entry(&mut tx, world, corpse_id, item).await?
+                        }
+                        _ => corpse_entries(&mut tx, corpse_id, MAX_TRANSFERS_PER_COMMAND - result.items.len()).await?,
+                    };
                     let policy_settings = LootSettings { category_targets: settings.category_targets.clone(), unassigned_target: settings.unassigned_target, fallback_to_main: settings.fallback_to_main };
                     let corpse = Corpse { key: corpse_id, distance: 0, age_millis: 0, top_damage_or_party: corpse.try_get("loot_allowed")?, items: entries.iter().map(|(item,definition)| LootItem { key: *item, category: preferred_category(content, definition, |category| settings.category_targets.contains_key(&category)), is_coin: is_loot_coin(definition), allowed_by_filter: if settings.accept_only {settings.accepted_items.contains(&definition.production_key)} else {!settings.skipped_items.contains(&definition.production_key)} }).collect() };
                     let mode = if request.action == QuickLootAction::Click { ManualLootMode::Click } else { ManualLootMode::AllNearby };
-                    let plan = plan_manual_loot(mode, selected_corpse, premium, &policy_settings, &[corpse]);
+                    let plan = plan_manual_loot(mode, selected_corpse.map(|_| corpse_id), premium, &policy_settings, &[corpse]);
                     let base_ordinal = result.items.len();
                     let source = MoveSource::Corpse { id: corpse_id, cell: corpse_cell, stack_ordinal };
                     let mut move_context = (&mut tx, permit, &record, &node, &fence, command, content, &entries, &settings, source, base_ordinal);
@@ -395,6 +403,31 @@ impl DurabilityRoot {
             }
         })).await
     }
+}
+
+// Look up the exact selected item, independently of the bulk traversal budget.
+async fn selected_corpse_entry(
+    tx: &mut Transaction<'_, Postgres>,
+    world: [u8; 16],
+    corpse: [u8; 16],
+    item: [u8; 16],
+) -> LoopResult<Vec<([u8; 16], TypedDefinitionRef)>> {
+    let row = sqlx::query(
+        "SELECT i.definition_family, i.definition_production_key, i.definition_revision_ref
+           FROM game_item_instances i
+          WHERE i.item_instance_id=encode($1,'hex')::uuid
+            AND i.world_id=encode($2,'hex')::uuid AND i.lifecycle=1
+            AND encode($3,'hex')::uuid=(SELECT corpse FROM game_corpse_loot_origin(i.item_instance_id,i.world_id))
+          FOR UPDATE OF i",
+    )
+    .bind(item.as_slice())
+    .bind(world.as_slice())
+    .bind(corpse.as_slice())
+    .fetch_optional(&mut **tx)
+    .await?;
+    row.into_iter()
+        .map(|row| Ok((item, definition_of(&row)?)))
+        .collect()
 }
 
 // Use the kill-loot custody layout and its eight-level bound. Process each bag's

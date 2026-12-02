@@ -1471,7 +1471,19 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         } else {
             Vec::new()
         };
-        let Some(ranged) = ranged::loadout(content, &equipment, &quiver_entries) else {
+        let level = if quiver_entries.is_empty() {
+            0
+        } else {
+            let runtime = self.runtime.lock().await;
+            let Ok(states) = self.states.spell_states.try_lock() else {
+                return;
+            };
+            let Some(state) = states.get(&runtime, actor, session) else {
+                return;
+            };
+            state.character_facts().level
+        };
+        let Some(ranged) = ranged::loadout(content, &equipment, &quiver_entries, level) else {
             return;
         };
         let Some(weapon) = swing_weapon(content, &equipment.items) else {

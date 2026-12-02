@@ -66,7 +66,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         } else {
             Vec::new()
         };
-        let ranged = ranged::loadout(content, &equipment, &quiver).ok_or(())?;
         let weapon = swing_weapon(content, &equipment.items).ok_or(())?;
         let equipment_only = equipment_owner::equipped_offence(&equipment, content).ok_or(())?;
         let mantra = equipment_owner::equipped_mantra(&equipment, content).ok_or(())?;
@@ -125,6 +124,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
             let mode = FightMode::Offensive;
             let facts = state.character_facts();
+            let ranged =
+                ranged::loadout(content, &snapshot.equipment, &quiver, facts.level).ok_or(())?;
             let wheel = self.wheel_stat_bonuses(
                 session,
                 vocation_key(facts.vocation),
