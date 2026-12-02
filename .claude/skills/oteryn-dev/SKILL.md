@@ -59,8 +59,8 @@ The references point here instead of repeating these.
   freezes its head by pushing it to `<branch>-rv` (no PR, so no CI) and sends
   READY with that SHA; the Codex review runs on it. A repair returns to
   AUTHORING, is pushed to `-rv` as a new frozen head, and gets a delta review
-  only under the second-review rule (substantial logic; a cosmetic or
-  metadata-only repair gets none). The PR branch then receives that exact SHA,
+  of that repair, repeated until a review finds no P0/P1 (owner 2026-12-02;
+  a cosmetic or metadata-only repair gets none). The PR branch then receives that exact SHA,
   or the PR opens on it, so CI runs once on a reviewed head.
 - A mechanic is DONE as the mechanics ledger defines it (the file
   `docs/agents/tasks/MECHANICS_STATUS.md` points to); anything less is
