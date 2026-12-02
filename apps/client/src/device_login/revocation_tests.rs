@@ -38,6 +38,86 @@ impl vault::Vault for Vault {
     }
 }
 
+#[cfg(target_os = "linux")]
+#[test]
+fn linux_ticket_rotation_retries_predecessor_clear_without_revoking_successor() -> TestResult {
+    tokio::runtime::Runtime::new()?.block_on(async {
+        let folder = tempfile::tempdir()?;
+        let enrolled = enrollment_response()?;
+        let predecessor = DeviceSession::from_vault(&enrolled, now()?)?.device_credential;
+        let successor = format!("otd1.{}E", "A".repeat(42));
+        let server = Server::start(vec![
+            (200, changed_response(&successor, true)?),
+            (
+                200,
+                changed_response(&format!("otd1.{}I", "A".repeat(42)), true)?,
+            ),
+        ])
+        .await?;
+        let vault = Arc::new(Vault::default());
+        vault::Vault::write(vault.as_ref(), &enrolled).map_err(std::io::Error::other)?;
+        let revocations = Arc::new(Vault::default());
+        revocations.denied_deletes.store(1, Ordering::Relaxed);
+        let resolve = revocations.clone();
+        let login = DeviceLogin {
+            enabled: true,
+            forget_requested: Default::default(),
+            storage_notice: Arc::default(),
+            journal: Arc::new(revocation_journal::Journal::with_vault(
+                Some(folder.path().into()),
+                Arc::new(move |_| resolve.clone()),
+            )),
+            vault: vault.clone(),
+            commerce: Default::default(),
+            state: Default::default(),
+            folder: Some(folder.path().into()),
+        };
+        let options = MiscellaneousPreferences {
+            stay_logged_in: true,
+            remember_device: true,
+            ..Default::default()
+        };
+        let cancel = CancellationToken::new();
+        let mut attempt = login
+            .begin(&server.client, options, cancel.clone())
+            .await?
+            .ok_or("remembered attempt")?;
+        assert!(attempt.remembered);
+        attempt.ticket(&server.client, cancel.clone()).await?;
+        let saved = vault::Vault::read(vault.as_ref())
+            .map_err(std::io::Error::other)?
+            .ok_or("successor stored")?;
+        assert_eq!(
+            DeviceSession::from_vault(&saved, now()?)?
+                .device_credential
+                .expose(),
+            successor
+        );
+        assert_eq!(
+            vault::Vault::read(revocations.as_ref()).map_err(std::io::Error::other)?,
+            Some(predecessor.expose().as_bytes().to_vec())
+        );
+        drop(attempt);
+
+        let mut next = login
+            .begin(&server.client, options, cancel.clone())
+            .await?
+            .ok_or("next remembered attempt")?;
+        assert!(
+            vault::Vault::read(revocations.as_ref())
+                .map_err(std::io::Error::other)?
+                .is_none(),
+            "the predecessor clear must be retried"
+        );
+        next.ticket(&server.client, cancel).await?;
+        let requests = server.requests.lock().map_err(|_| "requests")?.clone();
+        assert_eq!(requests.len(), 2);
+        assert!(requests[0].contains(&format!("OterynDevice {}", predecessor.expose())));
+        assert!(requests[1].contains(&format!("OterynDevice {successor}")));
+        server.finish().await
+    })
+}
+
 #[test]
 fn failed_vault_delete_still_revokes_and_never_reuses_the_session() -> TestResult {
     tokio::runtime::Builder::new_current_thread()

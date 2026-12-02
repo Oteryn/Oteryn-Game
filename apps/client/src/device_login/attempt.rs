@@ -97,7 +97,7 @@ impl DeviceAttempt {
         self.state.session = Some(session);
         self.state.vault_clear_failed = false;
         if let Some(predecessor) = predecessor {
-            self.journal.discard(predecessor)?;
+            self.journal.discard_after_rotation(predecessor);
         }
         Ok(())
     }

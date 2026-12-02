@@ -16,6 +16,8 @@ pub(super) struct Journal {
     folder: Option<PathBuf>,
     resolve: Arc<ResolveVault>,
     process: Mutex<ProcessCredential>,
+    #[cfg(target_os = "linux")]
+    pending_clears: Mutex<Vec<String>>,
 }
 
 impl Journal {
@@ -38,6 +40,8 @@ impl Journal {
             folder,
             resolve,
             process: Mutex::default(),
+            #[cfg(target_os = "linux")]
+            pending_clears: Mutex::default(),
         }
     }
 
@@ -139,6 +143,8 @@ impl Journal {
         let Some(folder) = &self.folder else {
             return Ok(());
         };
+        #[cfg(target_os = "linux")]
+        let pending_clears = self.retry_pending_clears();
         let entries = match std::fs::read_dir(folder) {
             Ok(entries) => entries,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
@@ -150,6 +156,10 @@ impl Journal {
             let Some(reference) = name.to_str().and_then(|name| name.strip_prefix(PREFIX)) else {
                 continue;
             };
+            #[cfg(target_os = "linux")]
+            if pending_clears.iter().any(|item| item == reference) {
+                continue;
+            }
             // The live attempt retries these under its recovery deadline. After a
             // restart the in-memory queue is empty and every marker is replayed.
             if deferred
@@ -197,18 +207,51 @@ impl Journal {
         self.discard(&credential)
     }
 
+    #[cfg(target_os = "linux")]
+    pub(super) fn discard_after_rotation(&self, credential: &DeviceCredential) {
+        let reference = credential_reference(credential.expose());
+        if self.discard_reference(&reference, false).is_err() {
+            // Platform has consumed the old credential. Retry only the local clear
+            // because revoking its family would also invalidate the saved successor.
+            self.pending_clears
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .push(reference);
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    fn retry_pending_clears(&self) -> Vec<String> {
+        let mut pending = self
+            .pending_clears
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        pending.retain(|reference| self.discard_reference(reference, true).is_err());
+        pending.clone()
+    }
+
     pub(super) fn discard(&self, credential: &DeviceCredential) -> Result<(), NativeLoginError> {
+        self.discard_reference(&credential_reference(credential.expose()), false)
+    }
+
+    fn discard_reference(
+        &self,
+        reference: &str,
+        clear_if_unmarked: bool,
+    ) -> Result<(), NativeLoginError> {
         let Some(folder) = &self.folder else {
             return Ok(());
         };
-        let reference = credential_reference(credential.expose());
         let marker = folder.join(format!("{PREFIX}{reference}"));
         let _publication =
             crate::atomic_file::lock(&folder.join("revocations")).map_err(|_| storage_error())?;
-        if marker.try_exists().map_err(|_| storage_error())? {
+        let marked = marker.try_exists().map_err(|_| storage_error())?;
+        if marked {
             std::fs::remove_file(marker).map_err(|_| storage_error())?;
             sync_directory(folder)?;
-            (self.resolve)(&reference)
+        }
+        if marked || clear_if_unmarked {
+            (self.resolve)(reference)
                 .clear()
                 .map_err(|_| storage_error())?;
         }
