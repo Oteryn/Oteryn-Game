@@ -157,13 +157,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 {
                     return Some(state);
                 }
-                let outside_protection_zone = actor_spell::qualified_protection_zone(
-                    &mut runtime,
-                    self.movement_cells(),
-                    actor,
-                ) == Some(false);
+                let tiered_legs = states
+                    .get(&runtime, actor, game_session_id)
+                    .is_some_and(|state| state.equipped_offence().legs_tier != 0);
+                let outside_protection_zone = (state.in_fight || tiered_legs)
+                    && actor_spell::qualified_protection_zone(
+                        &mut runtime,
+                        self.movement_cells(),
+                        actor,
+                    ) == Some(false);
                 let who = (actor, game_session_id);
-                let transcendence = if outside_protection_zone {
+                let transcendence = if tiered_legs && outside_protection_zone {
                     self.active_generation
                         .and_then(|active| active.native_gameplay())
                         .and_then(|content| {

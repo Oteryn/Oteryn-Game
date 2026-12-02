@@ -67,7 +67,7 @@ impl ChannelAttackStates {
             return None;
         }
         let entry = self.entry(runtime, actor, session)?;
-        let last_action = entry.last_aggressive_spell.max(entry.state.next_due(0))?;
+        let last_action = entry.last_offensive_action?;
         let since_action = now.get().checked_sub(last_action.get())?;
         if since_action >= INTERVAL_US
             || entry

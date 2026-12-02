@@ -545,8 +545,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             {
                 trained.push((entry.actor, entry.session));
             }
+            if !matches!(impact, ranged::ShotImpact::Refused) {
+                entry.record_offensive_action(selected.swing.at);
+            }
             let mut offence =
                 equipped_offence::attacker_offence(&states, &runtime, entry.actor, entry.session);
+            if let Some(state) = states.get(&runtime, entry.actor, entry.session) {
+                equipped_offence::apply_avatar_critical(&mut offence, state, now);
+            }
             // Conviction leech is part of the same primary-hit projection as equipment leech.
             // Recompute it for every due swing from the session's latest committed allocation;
             // the live spell-state Premium deadline prevents expired Premium from retaining it.

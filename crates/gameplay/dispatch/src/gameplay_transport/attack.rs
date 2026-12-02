@@ -236,7 +236,7 @@ struct ActorAttack {
     /// SHIELD-DEFENCE-1: the player's block budget, created at the first creature hit.
     defence_blocks: Option<BlockBudget>,
     momentum_tick_us: Option<u64>,
-    last_aggressive_spell: Option<SemanticTimeMicros>,
+    last_offensive_action: Option<SemanticTimeMicros>,
     transcendence_tick_us: Option<u64>,
     imbuement_fight: Option<Arc<super::imbuement_clock::LiveImbuements>>,
 }
@@ -253,6 +253,10 @@ impl ActorAttack {
                     .map_or(0, SemanticTimeMicros::get),
             );
         }
+    }
+
+    fn record_offensive_action(&mut self, now: SemanticTimeMicros) {
+        self.last_offensive_action = self.last_offensive_action.max(Some(now));
     }
 
     fn clear_target(&mut self) {
@@ -639,7 +643,7 @@ impl ChannelAttackStates {
                     shared_experience_activity: None,
                     defence_blocks: None,
                     momentum_tick_us: None,
-                    last_aggressive_spell: None,
+                    last_offensive_action: None,
                     transcendence_tick_us: None,
                     imbuement_fight: None,
                 });
@@ -965,7 +969,7 @@ impl ChannelAttackStates {
     ) {
         self.record_in_fight(runtime, actor, session, now);
         if let Some(entry) = self.entry(runtime, actor, session) {
-            entry.last_aggressive_spell = entry.last_aggressive_spell.max(Some(now));
+            entry.record_offensive_action(now);
         }
     }
 

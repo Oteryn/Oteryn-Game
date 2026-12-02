@@ -250,13 +250,14 @@ pub trait CreatureBiteVitals {
     }
 
     /// Evaluate the incoming occurrence before spending blocks or committing damage. A true
-    /// result cancels this hit; an unavailable Charm view returns false and combat proceeds.
+    /// result cancels this hit, leaving the target's defence budget intact.
     fn dodge_creature_attack(
         &mut self,
         _runtime: &ChannelRuntimeV1,
         _target: ExactActorRef,
         _session: GameSessionId,
         _base_damage: u32,
+        _now: SemanticTimeMicros,
     ) -> bool {
         false
     }
@@ -506,7 +507,13 @@ fn resolve_and_apply(
     let magnitude = vitals
         .source_combat_component_damage(runtime, intent.issuer, intent.target, magnitude, now.get())
         .ok_or(BiteRejection::InvalidPlan)?;
-    if vitals.dodge_creature_attack(runtime, intent.target, intent.target_session, magnitude) {
+    if vitals.dodge_creature_attack(
+        runtime,
+        intent.target,
+        intent.target_session,
+        magnitude,
+        now,
+    ) {
         let hit = vitals
             .apply_creature_damage(runtime, intent.target, intent.target_session, 0, now)
             .ok_or(BiteRejection::StaleTarget)?;

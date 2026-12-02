@@ -2320,9 +2320,19 @@ fn transcendence_owner_installs_stage_three_avatar_after_offense()
             assert_eq!(state.owned_conditions().outfit_at(end), None);
             assert!(state.cooldowns.spells.is_empty());
 
+            let mut active_offence = state.equipped_offence();
+            equipped_offence::apply_avatar_critical(&mut active_offence, state, at(end - 1));
+            assert_eq!(active_offence.critical(100, 10_000), 125);
+            let mut expired_offence = state.equipped_offence();
+            equipped_offence::apply_avatar_critical(&mut expired_offence, state, at(end));
+            assert_eq!(expired_offence.critical(100, 10_000), 100);
+
+            let index = attack.index(player, session).ok_or("attack entry")?;
+            let last_trial = attack.entries[index].transcendence_tick_us;
             let next = at(now.get() + 2_000_000);
             attack.record_aggressive_spell(&runtime, player, session, next);
             assert!(attack.prepare_transcendence(&runtime, &spells, &content, who, next).is_none());
+            assert_eq!(attack.entries[index].transcendence_tick_us, last_trial);
             Ok(())
         })?
         .join()

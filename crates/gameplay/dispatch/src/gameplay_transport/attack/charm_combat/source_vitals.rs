@@ -53,7 +53,8 @@ impl PlayerLethalVitals for CharmSourceVitals<'_> {
         let replay = self
             .states
             .source_hit_is_replay(target, session, occurrence);
-        let gate_magnitude = if conditions.is_some() {
+        let has_conditions = conditions.is_some();
+        let gate_magnitude = if has_conditions {
             self.states.source_incoming_magnitude(
                 runtime,
                 source,
@@ -148,7 +149,7 @@ impl PlayerLethalVitals for CharmSourceVitals<'_> {
             return None;
         }
         let before = self.states.get(runtime, target, session)?;
-        let (_, _, gate) = if native_bite && conditions.is_none() {
+        let (_, _, gate) = if native_bite && !has_conditions {
             crate::spell::actor_conditions::stage_typed_hit_with_gate(
                 runtime,
                 target,

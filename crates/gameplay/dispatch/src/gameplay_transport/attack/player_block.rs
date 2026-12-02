@@ -126,7 +126,27 @@ impl CreatureBiteVitals for PlayerBiteVitals<'_> {
         target: ExactActorRef,
         session: GameSessionId,
         base_damage: u32,
+        now: OwnerTime,
     ) -> bool {
+        if base_damage > 0
+            && self
+                .states
+                .get(runtime, target, session)
+                .is_some_and(|state| {
+                    let clock = now.get().to_le_bytes();
+                    let (occurrence, ordinal) = self
+                        .conditions
+                        .as_ref()
+                        .map_or((clock.as_slice(), state.revision()), |source| {
+                            (source.occurrence_text.as_bytes(), 0)
+                        });
+                    crate::spell::actor_conditions::ruse_dodges(
+                        runtime, target, state, occurrence, ordinal,
+                    )
+                })
+        {
+            return true;
+        }
         let Some(charm) = &mut self.charm else {
             return false;
         };
