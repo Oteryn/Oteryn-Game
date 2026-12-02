@@ -46,7 +46,13 @@
           "additionalProperties": false,
           "required": ["path", "entry"],
           "properties": {
-            "path": {"type": "string", "pattern": "^content/quests/(?!\\.{1,2}/)[a-zA-Z0-9_.-]+/r4_[a-zA-Z0-9_.-]+\\.json$"},
+            "path": {
+              "type": "string",
+              "anyOf": [
+                {"pattern": "^content/quests/(?!\\.{1,2}/)[a-zA-Z0-9_.-]+/r4_[a-zA-Z0-9_.-]+\\.json$"},
+                {"pattern": "^content/interactions/reward_claims/reward-claims-[0-9]{5}-[0-9]{5}\\.json$"}
+              ]
+            },
             "entry": {"$ref": "#/$defs/nonempty"}
           }
         },

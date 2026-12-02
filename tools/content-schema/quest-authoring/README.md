@@ -515,6 +515,7 @@ Place one `OTERYN_QUEST_NATIVE_WITNESS/v1` packet per quest in
 `samples/native-witness/<key suffix>.json`. The suffix omits `oteryn:quest.`.
 Use the full canonical quest key and its exact revision in the packet. See the
 [packet schema](quest_native_witness.schema.json).
+For a claim-only quest already admitted by a RewardClaim shard, set `native.path` to `content/interactions/reward_claims/reward-claims-NNNNN-NNNNN.json` and `native.entry` to its existing claim key.
 
 ```json
 {

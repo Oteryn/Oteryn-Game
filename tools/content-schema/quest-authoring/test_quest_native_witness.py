@@ -12,6 +12,7 @@ from test_quest_tree_authoring import source_claim, source_quest
 QUEST_HOLD = {'code': 'quest_native_lowering_missing'}
 AUTHORED_HOLD = {'code': 'authored_trigger_and_delivery_bindings_missing'}
 NATIVE = 'content/quests/authored-bindings/r4_fixture.json'
+REWARD_CLAIMS = 'content/interactions/reward_claims/reward-claims-00000-00099.json'
 HERE = Path(__file__).resolve().parent
 
 
@@ -84,6 +85,33 @@ class NativeWitnessTests(unittest.TestCase):
         self.apply()
         self.assertEqual(self.definition['missing_data'], [])
         self.assertEqual(self.definition['readiness'], 'definition_ready')
+
+    def reward_claim_witness(self, path, entry):
+        claim_key = self.claim['identity']['key']
+        shard = self.root / path
+        shard.parent.mkdir(parents=True, exist_ok=True)
+        shard.write_text(json.dumps({'records': [{'identity': self.claim['identity']}]}),
+                         encoding='utf-8')
+        self.definition['missing_data'] = [self.claim_hold]
+        witness = self.witness('claim', self.claim['identity'], self.claim_hold)
+        witness['native'] = {'path': path, 'entry': claim_key if entry is None else entry}
+        return witness
+
+    def test_reward_claim_shard_witness_accepts_existing_entry(self):
+        self.write(self.reward_claim_witness(REWARD_CLAIMS, None))
+        self.apply()
+        self.assertEqual(self.definition['missing_data'], [])
+        self.assertEqual(self.definition['readiness'], 'definition_ready')
+
+    def test_reward_claim_shard_witness_rejects_missing_entry(self):
+        self.write(self.reward_claim_witness(REWARD_CLAIMS, 'absent'))
+        with self.assertRaisesRegex(ValueError, 'native entry missing'):
+            self.apply()
+
+    def test_reward_claim_witness_rejects_other_content_path(self):
+        self.write(self.reward_claim_witness('content/interactions/reward_claims/index.json', None))
+        with self.assertRaisesRegex(ValueError, 'not valid under any of the given schemas'):
+            self.apply()
 
     def test_pending_pg_records_provenance_and_keeps_hold(self):
         self.definition['missing_data'] = [QUEST_HOLD]
