@@ -1,0 +1,51 @@
+{
+  "boss": false,
+  "paralyze_immune": false,
+  "infobox": {
+    "attacktype": "None",
+    "usespells": "no",
+    "implemented": "13.40.54ea79",
+    "creatureclass": "Elementals",
+    "primarytype": "Confectionaries",
+    "spawntype": "Triggered"
+  },
+  "archived_place": "Chocolate Mines",
+  "loot": [],
+  "fallbacks": [
+    "creature/stats/speed",
+    "creature/stats/armor",
+    "creature/stats/defense",
+    "creature/stats/critical_chance_percent",
+    "creature/resistances",
+    "creature/damage_reflection",
+    "creature/healing_from_damage",
+    "creature/immunities/damage_types",
+    "creature/flags/attackable",
+    "creature/flags/illusionable",
+    "creature/flags/health_hidden",
+    "creature/summoning/is_familiar",
+    "behavior/movement/can_walk",
+    "behavior/movement/pass_through",
+    "behavior/movement/push_creatures",
+    "behavior/movement/field_permissions/energy",
+    "behavior/movement/field_permissions/fire",
+    "behavior/movement/field_permissions/poison",
+    "behavior/targeting/can_target",
+    "behavior/targeting/target_distance_tiles",
+    "behavior/targeting/static_attack_chance_percent",
+    "behavior/targeting/flee_health",
+    "behavior/event_bindings",
+    "presentation/appearance/selection",
+    "presentation/appearance/palette_bindings",
+    "presentation/appearance/attachment_bindings",
+    "presentation/appearance/visual_effect_bindings",
+    "presentation/light",
+    "presentation/audio"
+  ],
+  "client_identity": "absent_from_creature_and_boss_tables",
+  "tibiadata": {
+    "race_slug": "truffleworker",
+    "detail_http_status": 502,
+    "listed": false
+  }
+}
