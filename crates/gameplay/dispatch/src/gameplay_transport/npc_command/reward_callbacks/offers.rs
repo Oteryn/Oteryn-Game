@@ -5,7 +5,7 @@ use std::borrow::Cow;
 use std::sync::OnceLock;
 
 // Bound the full catalogue, including any test fixture overlay.
-const MAX_OFFERS: usize = 750;
+const MAX_OFFERS: usize = 768;
 const SHARED_OFFERS: &str =
     include_str!("../../../../../../../content/quests/shared-reward-offers.json");
 const SOURCES: &[&str] = &[
