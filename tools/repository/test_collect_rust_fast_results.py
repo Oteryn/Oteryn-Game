@@ -376,6 +376,43 @@ class CollectRustFastResultsTests(unittest.TestCase):
                                            attempts=attempts), (0, True))
         self.assertEqual(api.downloads, [201, 202])
 
+    def test_duplicate_job_id_within_one_poll_fails_closed(self):
+        api = self.api()
+        api.jobs[0]["steps"][0].update({"status": "in_progress", "conclusion": None,
+                                        "completed_at": None})
+        now = [0.0]
+
+        def sleep(seconds):
+            now[0] += seconds
+            api.jobs.insert(0, {**copy.deepcopy(api.jobs[0]), "run_attempt": 2})
+            api.jobs[1]["run_attempt"] = 1
+
+        with self.assertRaisesRegex(ValueError, "duplicate archive-shard job id"):
+            collector.download_reports(self.root / "downloaded", self.env, api=api,
+                                       clock=lambda: now[0], sleep=sleep)
+        self.assertEqual(api.downloads, [])
+
+    def test_job_first_seen_during_the_wait_that_disappears_fails_closed(self):
+        api = self.api()
+        late = api.jobs.pop(1)
+        api.jobs[0]["steps"][0].update({"status": "in_progress", "conclusion": None,
+                                        "completed_at": None})
+        late["steps"][0].update({"status": "in_progress", "conclusion": None, "completed_at": None})
+        now, sleeps = [0.0], []
+
+        def sleep(seconds):
+            now[0] += seconds
+            sleeps.append(seconds)
+            if len(sleeps) == 1:
+                api.jobs.append(late)
+            else:
+                api.jobs.remove(late)
+
+        with self.assertRaisesRegex(ValueError, "inventory changed"):
+            collector.download_reports(self.root / "downloaded", self.env, api=api,
+                                       clock=lambda: now[0], sleep=sleep)
+        self.assertEqual(api.downloads, [])
+
     def test_step_wait_never_exceeds_or_accepts_data_after_the_deadline(self):
         api = self.api()
         steps = api.jobs[0]["steps"]

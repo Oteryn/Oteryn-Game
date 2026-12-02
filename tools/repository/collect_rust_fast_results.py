@@ -162,7 +162,12 @@ def unsettled_steps(jobs):
 
 
 def job_identities(jobs):
-    return {job.get("id"): (job.get("run_attempt"), job.get("name")) for job in jobs}
+    identities = {}
+    for job in jobs:
+        if job.get("id") in identities:
+            raise ValueError("duplicate archive-shard job id while awaiting step evidence")
+        identities[job.get("id")] = (job.get("run_attempt"), job.get("name"))
+    return identities
 
 
 def download_reports(reports, env, *, api=None, clock=time.monotonic, sleep=time.sleep):
