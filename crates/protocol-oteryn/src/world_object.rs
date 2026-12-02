@@ -1178,7 +1178,7 @@ mod tests {
             Ok((UseDisposition::Sealed, Some(5)))
         );
         assert_eq!(
-            decode_use_result(&[0x08, 0x18]),
+            decode_use_result(&[0x08, 0x19]),
             Err(WorldObjectError::Malformed)
         );
         assert_eq!(
@@ -1742,11 +1742,20 @@ mod tests {
         assert!(!UseDisposition::NotPossible.needs_rune_use());
         assert!(UseDisposition::NotPossible.needs_world_interaction());
         assert!(!UseDisposition::RequirementNotMet.needs_rune_use());
-        // 24 stays unknown and fails closed.
+        // 25 is the first unassigned disposition.
         assert_eq!(
-            decode_use_result(&[0x08, 24]),
+            decode_use_result(&[0x08, 25]),
             Err(WorldObjectError::Malformed)
         );
+    }
+
+    #[test]
+    fn multi_offline_training_use_result_round_trips_at_24() -> Result<(), WorldObjectError> {
+        let disposition = UseDisposition::MultiOfflineTraining;
+        let bytes = encode_use_result(disposition)?;
+        assert_eq!(bytes, [0x08, 24]);
+        assert_eq!(decode_use_result(&bytes), Ok(disposition));
+        Ok(())
     }
 }
 
