@@ -14,6 +14,16 @@ pub trait Vault: Send + Sync {
             Ok(false)
         }
     }
+    #[cfg(target_os = "linux")]
+    fn probe_write(&self) -> bool {
+        true
+    }
+
+    #[cfg(target_os = "linux")]
+    fn credential_absent(&self) -> Result<bool, String> {
+        Ok(self.read()?.is_none())
+    }
+
     fn clear(&self) -> Result<(), String>;
 }
 #[cfg(windows)]
@@ -68,6 +78,6 @@ pub(super) fn revocations(target: String) -> Arc<dyn Vault> {
 mod secret_service;
 
 #[cfg(all(test, target_os = "linux"))]
-pub(super) fn linux_without_secret_tool(path: std::path::PathBuf) -> Arc<dyn Vault> {
-    Arc::new(secret_service::SecretService::without_tool(path))
+pub(super) fn linux_with_secret_tool(path: std::path::PathBuf) -> Arc<dyn Vault> {
+    Arc::new(secret_service::SecretService::with_tool(path))
 }

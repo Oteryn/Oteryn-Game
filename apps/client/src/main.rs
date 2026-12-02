@@ -1,11 +1,8 @@
 #[macro_use]
 extern crate oteryn_client_ui;
 
-#[cfg(target_os = "linux")]
-mod linux_instance;
-
 /// Build the process runtime once for the pre-native entry.
-#[cfg(not(any(windows, target_os = "linux")))]
+#[cfg(not(any(windows, all(target_os = "linux", feature = "bevy-shell"))))]
 fn native_client() -> Option<oteryn_client::ClientBootstrap> {
     match oteryn_client::ClientBootstrap::new() {
         Ok(client) => Some(client),
@@ -39,7 +36,7 @@ fn installation_check() -> Option<std::process::ExitCode> {
 }
 
 /// Acquires the platform instance guard, then runs the Bevy desktop host.
-#[cfg(any(windows, target_os = "linux"))]
+#[cfg(any(windows, all(target_os = "linux", feature = "bevy-shell")))]
 fn main() -> std::process::ExitCode {
     #[cfg(windows)]
     if let Some(result) = oteryn_client::updater::login_update_requested() {
@@ -47,10 +44,7 @@ fn main() -> std::process::ExitCode {
     }
     oteryn_client::crash_report::install_hook();
     #[cfg(windows)]
-    let instance = oteryn_client::win_mutex::acquire_client_instance();
-    #[cfg(target_os = "linux")]
-    let instance = linux_instance::acquire_client_instance();
-    let _instance = match instance {
+    let _instance = match oteryn_client::win_mutex::acquire_client_instance() {
         Ok(instance) => instance,
         Err(error) => {
             leprintln!("Oteryn: {error}", error = error);
@@ -60,6 +54,14 @@ fn main() -> std::process::ExitCode {
     if let Some(result) = installation_check() {
         return result;
     }
+    #[cfg(target_os = "linux")]
+    let _instance = match oteryn_client::linux_instance::acquire_client_instance() {
+        Ok(instance) => instance,
+        Err(error) => {
+            leprintln!("Oteryn: {error}", error = error);
+            return std::process::ExitCode::from(3);
+        }
+    };
     if std::env::args().any(|arg| arg == "--watch") {
         return match oteryn_client::cast_watch::run() {
             Ok(()) => std::process::ExitCode::SUCCESS,
@@ -83,7 +85,7 @@ fn main() -> std::process::ExitCode {
     }
 }
 
-#[cfg(not(any(windows, target_os = "linux")))]
+#[cfg(not(any(windows, all(target_os = "linux", feature = "bevy-shell"))))]
 fn main() -> std::process::ExitCode {
     oteryn_client::crash_report::install_hook();
     if let Some(result) = installation_check() {

@@ -54,13 +54,12 @@ fn emit_launcher_version() {
     }
 }
 
-/// The Bevy host is the Windows and Linux client. Other platforms opt in with `bevy-shell`.
+/// The Bevy host is the Windows client, so `cfg(bevy_shell)` is on for every Windows build;
+/// elsewhere the `bevy-shell` feature opts in.
 fn emit_bevy_shell_cfg() {
     println!("cargo:rustc-check-cfg=cfg(bevy_shell)");
     let target_os = std::env::var("CARGO_CFG_TARGET_OS").unwrap_or_default();
-    if matches!(target_os.as_str(), "windows" | "linux")
-        || std::env::var_os("CARGO_FEATURE_BEVY_SHELL").is_some()
-    {
+    if target_os == "windows" || std::env::var_os("CARGO_FEATURE_BEVY_SHELL").is_some() {
         println!("cargo:rustc-cfg=bevy_shell");
     }
 }

@@ -34,15 +34,74 @@ impl DeviceAttempt {
         if !self.options.stay_logged_in {
             return Ok(());
         }
+        #[cfg(not(target_os = "linux"))]
         self.sign_out(client).await;
+        #[cfg(target_os = "linux")]
+        {
+            if self.has_session() {
+                self.sign_out(client).await;
+            }
+            // Platform permits one enrollment per bearer. Confirm writability before
+            // choosing its class; a read probe alone cannot detect denied writes.
+            if self.remembered && !self.vault.probe_write() {
+                self.use_process_only();
+            }
+        }
         if !self.remembered {
             self.state.key = Some(SessionKey::generate()?);
         }
         let session = client
             .enroll_device(token, self.remembered, self.state.key.as_ref(), cancel)
             .await?;
+        #[cfg(target_os = "linux")]
+        if self.remembered {
+            return self.save_for_current_login(session, None);
+        }
         self.save(client, session).await
     }
+
+    #[cfg(target_os = "linux")]
+    fn use_process_only(&mut self) {
+        self.storage_notice.store(true, Ordering::Release);
+        self.state.storage_failed = true;
+        self.state.remembered = false;
+        self.remembered = false;
+    }
+
+    #[cfg(target_os = "linux")]
+    fn save_for_current_login(
+        &mut self,
+        session: DeviceSession,
+        predecessor: Option<&DeviceCredential>,
+    ) -> Result<(), NativeLoginError> {
+        if let Some(predecessor) = predecessor {
+            self.state.pending.retain(|pending| pending != predecessor);
+        }
+        if self.vault.write(&session.vault_bytes()?).is_err() {
+            // The OAuth bearer and an issued ticket can still finish this admission.
+            // A remembered Platform family cannot become a bound process family by rotation.
+            self.use_process_only();
+            self.state.session = None;
+            self.journal
+                .retain_for_revocation(session.device_credential)?;
+            // A timed-out helper might have committed the item. Fence restart
+            // until it can be inspected, without invalidating the in-flight ticket.
+            if !self.vault.credential_absent().unwrap_or(false)
+                && let Some(folder) = &self.folder
+            {
+                revocation_intent::publish_intent(&folder.join(revocation_intent::INTENT_FILE))?;
+            }
+            return Ok(());
+        }
+        self.state.remembered = true;
+        self.state.session = Some(session);
+        self.state.vault_clear_failed = false;
+        if let Some(predecessor) = predecessor {
+            self.journal.discard(predecessor)?;
+        }
+        Ok(())
+    }
+
     fn take(&mut self) -> Result<DeviceSession, NativeLoginError> {
         if self.remembered {
             let session = self.state.session.as_ref().ok_or_else(storage_error)?;
@@ -65,10 +124,7 @@ impl DeviceAttempt {
             self.remember_revocation(session.device_credential);
             self.sign_out(client).await;
             #[cfg(target_os = "linux")]
-            {
-                self.storage_notice.store(true, Ordering::Release);
-                self.remembered = false;
-            }
+            self.use_process_only();
             return Err(storage_error());
         }
         self.journal
@@ -123,6 +179,11 @@ impl DeviceAttempt {
         };
         match result {
             Ok((session, ticket)) => {
+                #[cfg(target_os = "linux")]
+                if self.remembered {
+                    self.save_for_current_login(session, Some(&previous.device_credential))?;
+                    return Ok(ticket);
+                }
                 self.save_rotation(client, &previous.device_credential, session)
                     .await?;
                 Ok(ticket)
@@ -131,6 +192,7 @@ impl DeviceAttempt {
                 // Discard local session state even when the player has already cancelled.
                 self.forget_session();
                 let _ = self.journal.observe_process_credential(None);
+                #[cfg(not(target_os = "linux"))]
                 let _ = self.clear_vault();
                 tokio::select! {
                     biased;
@@ -148,8 +210,11 @@ impl DeviceAttempt {
         &mut self,
         client: &NativeLoginClient,
     ) -> Result<(), NativeLoginError> {
+        #[cfg(target_os = "linux")]
+        let local = self.clear_vault();
         self.forget_session();
         self.journal.observe_process_credential(None)?;
+        #[cfg(not(target_os = "linux"))]
         let local = self.clear_vault();
         let remote = self.revoke_pending(client).await;
         local.and(remote)
@@ -172,29 +237,64 @@ impl DeviceAttempt {
         }
         self.state.key = None;
         self.state.remembered = false;
-        if let Some(bytes) = self.vault.read().map_err(|_| storage_error())?
+        let readback = self.vault.read().map_err(|_| storage_error());
+        #[cfg(target_os = "linux")]
+        if readback.is_err() {
+            // Revoke the known in-process credentials even if the persistent
+            // item cannot be inspected. Keep the durable intent for the latter.
+            let _ = self.revoke_pending(client).await;
+            let _ = self.journal.replay(client, &[]).await;
+        }
+        if let Some(bytes) = readback?
             && bytes.len() <= 1024
             && let Ok(session) = serde_json::from_slice::<DeviceSession>(&bytes)
         {
             self.remember_revocation(session.device_credential);
         }
         if self.journal.has_folder() {
-            for credential in &self.state.pending {
-                self.journal.stage(credential)?;
+            let staged = self
+                .state
+                .pending
+                .iter()
+                .try_for_each(|credential| self.journal.stage(credential));
+            #[cfg(target_os = "linux")]
+            if staged.is_err() {
+                let _ = self.revoke_pending(client).await;
             }
-            self.clear_vault()?;
+            staged?;
+            #[cfg(not(target_os = "linux"))]
+            let local = self.clear_vault();
+            #[cfg(target_os = "linux")]
+            let local = self.clear_remembered_vault();
+            #[cfg(not(target_os = "linux"))]
+            local?;
             self.state.pending.clear();
-            self.journal.replay(client, &[]).await
+            let remote = self.journal.replay(client, &[]).await;
+            #[cfg(target_os = "linux")]
+            let remote = local.and(remote);
+            remote
         } else {
             self.revoke_pending(client).await?;
-            self.clear_vault()
+            #[cfg(not(target_os = "linux"))]
+            let local = self.clear_vault();
+            #[cfg(target_os = "linux")]
+            let local = self.clear_remembered_vault();
+            local
         }
     }
 
+    #[cfg(target_os = "linux")]
+    fn clear_remembered_vault(&mut self) -> Result<(), NativeLoginError> {
+        let result = self.vault.clear().map_err(|_| storage_error());
+        self.state.vault_clear_failed = result.is_err();
+        result
+    }
+
     fn clear_vault(&mut self) -> Result<(), NativeLoginError> {
+        #[cfg(not(target_os = "linux"))]
         let available = self.vault.available();
         #[cfg(target_os = "linux")]
-        let available = available || self.remembered;
+        let available = self.remembered || self.state.remembered;
         let failed = available && self.vault.clear().is_err();
         self.state.vault_clear_failed = failed;
         if failed { Err(storage_error()) } else { Ok(()) }

@@ -47,7 +47,7 @@ EXPECTED_MERGE_GATE_FINAL_JOB_SHA256 = "01c0cf568113899a59e7872e07b2ffac6e405757
 EXPECTED_MERGE_GATE_ROUTING_CONTRACT_JOB_SHA256 = "1a1f98f8f2df7b981fa6a85f0f4bf3ac218247121ab330bf5348a703ce0b1e0d"
 EXPECTED_ROUTING_CONTRACT_VALIDATOR_BLOB = "ce2fc840f22fd75c0ccb067d9807698a87650f77"
 EXPECTED_MERGE_GATE_WORLD_BUNDLE_JOB_SHA256 = "632b979eddc48c95c4a097fcc5b45b450866db2869409d5be059a49e1fd858e8"
-EXPECTED_MERGE_GROUP_GATE_BLOB = "a64a1a0ad2fdbdd6f8d3bdf470c66e5659b29faf"
+EXPECTED_MERGE_GROUP_GATE_BLOB = "b7493a8428d0af70bf7fa08d14abd62aad164077"
 EXPECTED_POST_MERGE_RUST_SHA256 = "828b31452337044b0babb6e8e051b7e531d4b266e79f5668734b767cd652f4e6"
 EXPECTED_MERGE_GROUP_GATE_TOP_LEVEL_KEYS = [
     "name",
@@ -73,6 +73,7 @@ EXPECTED_MERGE_GROUP_JOB_KEYS = [
     "durability_postgres",
     "rust_dispatch",
     "rust_windows",
+    "rust_linux_client",
     "rust_supply_chain",
     "node_boot_platform_build",
     "server_seam_build",
@@ -779,7 +780,7 @@ def main() -> int:
             "game_gate": (
                 "    name: game-gate\n",
                 "    if: always()\n",
-                "    needs: [candidate, dependency_review, codeql, atlas_fullworld, world_bundle, rust_linux, rust_dispatch, durability_postgres, rust_windows, rust_supply_chain, node_boot, server_seam]\n",
+                "    needs: [candidate, dependency_review, codeql, atlas_fullworld, world_bundle, rust_linux, rust_dispatch, durability_postgres, rust_windows, rust_linux_client, rust_supply_chain, node_boot, server_seam]\n",
                 "          EVENT_NAME: ${{ github.event_name }}\n",
                 "          CANDIDATE: ${{ needs.candidate.result }}\n",
                 "          DEPENDENCY_REVIEW: ${{ needs.dependency_review.result }}\n",

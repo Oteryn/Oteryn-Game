@@ -12,6 +12,8 @@ pub(super) struct SecretService {
     label: &'static str,
     #[cfg(test)]
     tool: Option<std::path::PathBuf>,
+    #[cfg(test)]
+    sandbox: Option<bool>,
 }
 
 impl SecretService {
@@ -22,6 +24,8 @@ impl SecretService {
             label: "--label=Oteryn remembered sign-in",
             #[cfg(test)]
             tool: None,
+            #[cfg(test)]
+            sandbox: None,
         }
     }
 
@@ -32,18 +36,27 @@ impl SecretService {
             label: "--label=Oteryn pending device revocation",
             #[cfg(test)]
             tool: None,
+            #[cfg(test)]
+            sandbox: None,
         }
     }
 
     #[cfg(test)]
-    pub(super) fn without_tool(path: std::path::PathBuf) -> Self {
+    pub(super) fn with_tool(path: std::path::PathBuf) -> Self {
         Self {
             tool: Some(path),
             ..Self::login("Oteryn/test".into())
         }
     }
 
-    fn command(&self, operation: &str) -> Command {
+    fn command(&self, operation: &str) -> Result<Command, String> {
+        #[cfg(test)]
+        let sandbox = self.sandbox.unwrap_or_else(in_sandbox);
+        #[cfg(not(test))]
+        let sandbox = in_sandbox();
+        if sandbox {
+            return Err("Secret Service storage is disabled in this sandbox".into());
+        }
         #[cfg(test)]
         let tool = self
             .tool
@@ -57,16 +70,15 @@ impl SecretService {
             command.arg(self.label);
         }
         command.args(["application", "Oteryn", self.kind, &self.target]);
-        if self.kind == "device-session" {
-            command.env("SECRET_BACKEND", "service");
-        }
-        command.stderr(Stdio::null());
         command
+            .env("SECRET_BACKEND", "service")
+            .stderr(Stdio::null());
+        Ok(command)
     }
 
     fn login_request(&self, operation: &str, capture: bool) -> Result<Option<Vec<u8>>, String> {
         let mut child = self
-            .command(operation)
+            .command(operation)?
             .stdin(Stdio::null())
             .stdout(if capture {
                 Stdio::piped()
@@ -98,6 +110,72 @@ impl SecretService {
         }
         Err("Secret Service request failed".into())
     }
+
+    fn proves_absence(&self) -> Result<bool, String> {
+        const SERVICE: &str = "org.freedesktop.Secret.Service";
+        const PATH: &str = "/org/freedesktop/secrets";
+        let alias = self.busctl(&["call", PATH, SERVICE, "ReadAlias", "s", "default"])?;
+        let collection = alias["data"][0]
+            .as_str()
+            .filter(|path| *path != "/")
+            .ok_or("Secret Service has no default collection")?;
+        let locked = self.busctl(&[
+            "get-property",
+            collection,
+            "org.freedesktop.Secret.Collection",
+            "Locked",
+        ])?;
+        // SearchItems returns separate arrays for unlocked and locked items.
+        // A successful read of the default collection alone cannot rule out another locked item.
+        let matches = self.busctl(&[
+            "call",
+            PATH,
+            SERVICE,
+            "SearchItems",
+            "a{ss}",
+            "2",
+            "application",
+            "Oteryn",
+            self.kind,
+            &self.target,
+        ])?;
+        Ok(alias["type"] == "o"
+            && locked["type"] == "b"
+            && locked["data"] == false
+            && matches["type"] == "aoao"
+            && matches["data"] == serde_json::json!([[], []]))
+    }
+
+    fn busctl(&self, args: &[&str]) -> Result<serde_json::Value, String> {
+        let [op, args @ ..] = args else {
+            return Err("Missing Secret Service operation".into());
+        };
+        #[cfg(test)]
+        let tool = self.tool.as_ref().map_or_else(
+            || std::path::PathBuf::from("busctl"),
+            |fixture| fixture.with_file_name("busctl"),
+        );
+        #[cfg(not(test))]
+        let tool = "busctl";
+        let mut child = Command::new(tool)
+            .args(["--user", "--json=short", op, "org.freedesktop.secrets"])
+            .args(args)
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .stdin(Stdio::null())
+            .spawn()
+            .map_err(|error| error.to_string())?;
+        success(wait(&mut child)?)?;
+        let mut bytes = Vec::new();
+        child
+            .stdout
+            .take()
+            .ok_or("Secret Service reply unavailable")?
+            .take(4096)
+            .read_to_end(&mut bytes)
+            .map_err(|error| error.to_string())?;
+        serde_json::from_slice(&bytes).map_err(|_| "Invalid Secret Service reply".into())
+    }
 }
 
 impl Vault for SecretService {
@@ -105,12 +183,25 @@ impl Vault for SecretService {
         self.kind == "revocation" || self.login_request("lookup", false).is_ok()
     }
 
+    fn probe_write(&self) -> bool {
+        let probe = Self {
+            target: self.target.clone(),
+            kind: "device-session-probe",
+            label: "--label=Oteryn credential storage check",
+            #[cfg(test)]
+            tool: self.tool.clone(),
+            #[cfg(test)]
+            sandbox: self.sandbox,
+        };
+        probe.write(b"storage check").is_ok() && probe.clear().is_ok()
+    }
+
     fn read(&self) -> Result<Option<Vec<u8>>, String> {
         if self.kind == "device-session" {
             return self.login_request("lookup", true);
         }
         let mut child = self
-            .command("lookup")
+            .command("lookup")?
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .spawn()
@@ -135,7 +226,7 @@ impl Vault for SecretService {
 
     fn write(&self, bytes: &[u8]) -> Result<(), String> {
         let mut child = self
-            .command("store")
+            .command("store")?
             .stdin(Stdio::piped())
             .stdout(Stdio::null())
             .spawn()
@@ -154,18 +245,37 @@ impl Vault for SecretService {
         Ok(self.write(bytes).is_ok())
     }
 
+    fn credential_absent(&self) -> Result<bool, String> {
+        Ok(self.read()?.is_none() && self.proves_absence()?)
+    }
+
     fn clear(&self) -> Result<(), String> {
         if self.kind == "device-session" {
-            return self.login_request("clear", false).map(|_| ());
+            self.login_request("clear", false)?;
+            if self.credential_absent()? {
+                return Ok(());
+            }
+            return Err("Secret Service could not confirm credential removal".into());
         }
         let mut child = self
-            .command("clear")
+            .command("clear")?
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .spawn()
             .map_err(|error| error.to_string())?;
         success(wait(&mut child)?)
     }
+}
+
+fn in_sandbox() -> bool {
+    sandboxed(
+        |name| std::env::var_os(name).is_some(),
+        std::path::Path::new("/.flatpak-info").exists(),
+    )
+}
+
+fn sandboxed(has_env: impl Fn(&str) -> bool, flatpak_info: bool) -> bool {
+    flatpak_info || has_env("FLATPAK_ID") || has_env("SNAP")
 }
 
 fn success(status: ExitStatus) -> Result<(), String> {
@@ -189,5 +299,47 @@ fn wait(child: &mut Child) -> Result<ExitStatus, String> {
             return Err("Secret Service request timed out".into());
         }
         std::thread::sleep(remaining.min(Duration::from_millis(10)));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn linux_sandbox_refuses_enrollment_and_revocation_store() {
+        for (environment, flatpak_info) in [
+            (Some("FLATPAK_ID"), false),
+            (Some("SNAP"), false),
+            (None, true),
+        ] {
+            let restricted = sandboxed(|key| environment == Some(key), flatpak_info);
+            assert!(restricted);
+            for mut vault in [
+                SecretService::login("test".into()),
+                SecretService::revocation("test".into()),
+            ] {
+                vault.sandbox = Some(restricted);
+                assert!(vault.command("store").is_err());
+                assert!(vault.write(b"fixture").is_err());
+                assert_eq!(vault.write_process(b"fixture"), Ok(false));
+            }
+        }
+    }
+
+    #[test]
+    fn linux_all_secret_tool_operations_pin_the_service_backend() -> Result<(), String> {
+        for mut vault in [
+            SecretService::login("test".into()),
+            SecretService::revocation("test".into()),
+        ] {
+            vault.sandbox = Some(false);
+            for operation in ["lookup", "clear", "store"] {
+                assert!(vault.command(operation)?.get_envs().any(|(key, value)| {
+                    key == "SECRET_BACKEND" && value == Some(std::ffi::OsStr::new("service"))
+                }));
+            }
+        }
+        Ok(())
     }
 }

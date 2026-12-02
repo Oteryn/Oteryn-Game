@@ -28,6 +28,8 @@ struct State {
     vault_clear_failed: bool,
     key: Option<SessionKey>,
     remembered: bool,
+    #[cfg(target_os = "linux")]
+    storage_failed: bool,
 }
 pub struct DeviceLogin {
     commerce: commerce::Commerce,
@@ -105,12 +107,6 @@ impl DeviceLogin {
         let Ok(lock) = self.lock_credential().await else {
             return Ok(None);
         };
-        #[cfg(target_os = "linux")]
-        let vault_available = self.vault.available();
-        #[cfg(target_os = "linux")]
-        if !vault_available && options.remember_device {
-            self.storage_notice.store(true, Ordering::Release);
-        }
         let pending = self.revocation_pending()?;
         let requested = self.forget_requested.load(Ordering::Acquire);
         let deferred = if requested {
@@ -136,20 +132,23 @@ impl DeviceLogin {
         let forget =
             pending || (requested && !self.journal.has_folder()) || state.vault_clear_failed;
         #[cfg(target_os = "linux")]
-        if !vault_available && state.remembered {
-            state.session = None;
-            state.remembered = false;
-        }
-        #[cfg(target_os = "linux")]
-        let load_remembered = vault_available;
+        // A process-bound family stays process-bound when the service recovers.
+        let remembered = if forget || (state.session.is_some() && !state.remembered) {
+            false
+        } else {
+            let available = !state.storage_failed && self.load_remembered(&mut state).is_ok();
+            if !available && options.remember_device {
+                self.storage_notice.store(true, Ordering::Release);
+            }
+            options.remember_device && available
+        };
         #[cfg(not(target_os = "linux"))]
-        let load_remembered = true;
-        if !forget && load_remembered && self.load_remembered(&mut state).is_err() {
-            return Ok(None);
-        }
-        #[cfg(not(target_os = "linux"))]
-        let vault_available = !forget && options.remember_device && self.vault.available();
-        let remembered = !forget && options.remember_device && vault_available;
+        let remembered = {
+            if !forget && self.load_remembered(&mut state).is_err() {
+                return Ok(None);
+            }
+            !forget && options.remember_device && self.vault.available()
+        };
         let mut attempt = DeviceAttempt {
             state,
             vault: self.vault.clone(),
@@ -174,6 +173,8 @@ impl DeviceLogin {
             }
         } else {
             let sign_out = !options.stay_logged_in || attempt.state.remembered != remembered;
+            #[cfg(target_os = "linux")]
+            let sign_out = sign_out && attempt.has_session();
             let revoke_first = sign_out && self.folder.is_some() && attempt.state.remembered;
             let drain = async {
                 if revoke_first {
@@ -256,6 +257,10 @@ impl DeviceLogin {
     fn load_remembered(&self, state: &mut State) -> Result<(), NativeLoginError> {
         if state.remembered {
             state.session = None;
+            #[cfg(target_os = "linux")]
+            {
+                state.remembered = false;
+            }
         }
         if state.session.is_none() {
             match self.vault.read() {
@@ -270,6 +275,9 @@ impl DeviceLogin {
                 },
                 Ok(None) => {}
                 Err(_) => {
+                    #[cfg(target_os = "linux")]
+                    return Err(storage_error());
+                    #[cfg(not(target_os = "linux"))]
                     self.vault.clear().map_err(|_| storage_error())?;
                 }
             }
@@ -286,19 +294,31 @@ impl DeviceLogin {
         &self,
         client: &NativeLoginClient,
     ) -> Result<(), NativeLoginError> {
-        let state = tokio::time::timeout(CREDENTIAL_LOCK_TIMEOUT, self.state.clone().lock_owned())
-            .await
-            .map_err(|_| storage_error())?;
+        let mut state =
+            tokio::time::timeout(CREDENTIAL_LOCK_TIMEOUT, self.state.clone().lock_owned())
+                .await
+                .map_err(|_| storage_error())?;
         let lock = self.lock_credential().await?;
-        if self.folder.is_some() && !self.revocation_pending()? {
+        if let Some(path) = self.intent_path()
+            && !self.revocation_pending()?
+        {
+            #[cfg(not(target_os = "linux"))]
             self.journal.replay(client, &[]).await?;
-            let mut state = state;
             state.session = None;
             state.remembered = false;
             state.key = None;
-            self.journal.finish()?;
-            self.forget_requested.store(false, Ordering::Release);
-            return Ok(());
+            #[cfg(target_os = "linux")]
+            {
+                self.journal.replay(client, &[]).await?;
+                revocation_intent::publish_intent(&path)?;
+            }
+            #[cfg(not(target_os = "linux"))]
+            {
+                let _ = path;
+                self.journal.finish()?;
+                self.forget_requested.store(false, Ordering::Release);
+                return Ok(());
+            }
         }
         let mut attempt = DeviceAttempt {
             state,
@@ -320,10 +340,13 @@ impl DeviceLogin {
         client: &NativeLoginClient,
     ) -> Result<(), NativeLoginError> {
         if self.journal.has_folder() && !self.revocation_pending()? {
+            #[cfg(not(target_os = "linux"))]
             self.journal.replay(client, &[]).await?;
             attempt.state.session = None;
             attempt.state.key = None;
             attempt.state.remembered = false;
+            #[cfg(target_os = "linux")]
+            self.journal.replay(client, &[]).await?;
         } else {
             attempt.revoke_before_vault_clear(client).await?;
             self.complete_local_revocation()?;
@@ -333,7 +356,7 @@ impl DeviceLogin {
         Ok(())
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(all(target_os = "linux", any(bevy_shell, test)))]
     pub(crate) fn take_storage_notice(&self) -> bool {
         self.storage_notice.swap(false, Ordering::AcqRel)
     }

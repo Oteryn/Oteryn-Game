@@ -1,5 +1,8 @@
 use super::*;
 
+#[cfg(all(test, target_os = "linux"))]
+mod linux_tests;
+
 enum ForgetAction {
     CancelLogin,
     CancelPicker(u64),
@@ -169,6 +172,10 @@ impl HostOwner {
             ForgetAction::CancelPicker(id) => {
                 self.selection
                     .respond(id, crate::character_selection::SelectionAction::Cancel);
+                #[cfg(target_os = "linux")]
+                if let Some(entry) = &mut self.entry {
+                    entry.cancel_after_sign_out();
+                }
             }
             ForgetAction::SignOut { configured } => {
                 if let Some(entry) = &mut self.entry {

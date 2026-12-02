@@ -548,11 +548,6 @@ jobs:
           swapon --show
           free -h
 
-      - name: Install native client dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libasound2-dev libudev-dev
-
       - name: Verify policy metadata and formatting
         if: matrix.shard == 'lint'
         shell: bash
@@ -674,6 +669,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y libasound2-dev libudev-dev
           cargo +1.100.0 nextest run --locked -p oteryn-client --features bevy-shell --lib --no-fail-fast
 
       - name: Compile heavy integration targets while the release compiler builds
@@ -1438,7 +1435,7 @@ jobs:
           WGPU_BACKEND: vulkan
         run: |
           set -euo pipefail
-          cargo +1.100.0 build --locked --release -p oteryn-client
+          cargo +1.100.0 build --locked --release -p oteryn-client --features bevy-shell
           payload="$RUNNER_TEMP/oteryn-client-linux"
           mkdir -p "$payload/licenses"
           cp target/release/oteryn-client "$payload/"

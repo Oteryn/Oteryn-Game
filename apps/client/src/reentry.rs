@@ -61,7 +61,7 @@ impl Reentry {
         self.state == EntryState::Entering
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(all(target_os = "linux", bevy_shell))]
     pub(crate) fn take_storage_notice(&self) -> bool {
         self.client
             .native_login

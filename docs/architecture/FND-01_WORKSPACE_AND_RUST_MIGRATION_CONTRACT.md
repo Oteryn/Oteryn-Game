@@ -439,7 +439,7 @@ Required lanes:
 
 - **Workspace policy / Ubuntu:** pinned toolchain, locked metadata, machine-boundary validation, package/source/cycle/root-lock checks, format and governance.
 - **Shared Linux:** compile, Clippy and tests for the named portable selection on `x86_64-unknown-linux-gnu`.
-- **Linux desktop client:** release build, headless smoke and Linux x86_64 package in the merge-group gate.
+- **Linux desktop client:** release build with `bevy-shell`, headless smoke and Linux x86_64 package in the merge-group gate.
 - **Windows pre-native client:** default build/tests, deterministic launch/shutdown, renderer lifecycle, ADR-0011 negative entry evidence and production dependency-closure audit.
 - **Windows synthetic harness:** separate harness build/run with deterministic fixture scenarios and no live network capability.
 - **Security/supply chain:** Windows-default and Linux-shared advisory/license/source checks, supplemental all-features, auth/redaction tests, Dependency Review and CodeQL.

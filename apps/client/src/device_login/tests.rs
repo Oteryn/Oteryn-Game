@@ -363,6 +363,14 @@ impl DeviceLogin {
     pub(crate) fn test_fixture(folder: PathBuf) -> Self {
         manager(Arc::new(MemoryVault::default()), folder)
     }
+
+    #[cfg(all(target_os = "linux", bevy_shell))]
+    pub(crate) fn test_fixture_without_secret_tool(folder: PathBuf) -> Self {
+        Self {
+            vault: vault::linux_with_secret_tool(folder.join("missing-secret-tool")),
+            ..Self::test_fixture(folder)
+        }
+    }
 }
 
 #[test]
@@ -419,6 +427,9 @@ fn sign_out_stays_failed_until_it_can_lock_and_clear_the_vault() -> TestResult {
 }
 
 mod cancellation;
+
+#[cfg(target_os = "linux")]
+mod linux_storage;
 
 #[test]
 fn refused_device_ticket_authorizes_same_character_and_channel_in_browser() -> TestResult {

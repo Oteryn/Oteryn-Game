@@ -1,10 +1,10 @@
 use std::{fs::File, io, path::Path};
 
-pub(super) fn acquire_client_instance() -> Result<File, String> {
-    let directory = std::env::var_os("XDG_RUNTIME_DIR")
-        .map(std::path::PathBuf::from)
-        .filter(|path| path.is_absolute() && path.is_dir())
-        .or_else(oteryn_client::crash_report::user_data_directory)
+pub fn acquire_client_instance() -> Result<File, String> {
+    // Use one per-user inode for desktop, terminal and development launches.
+    let directory = std::env::home_dir()
+        .filter(|path| path.is_absolute())
+        .map(|path| path.join(".local/state/oteryn"))
         .ok_or_else(|| tr!("Cannot locate the Oteryn user data directory.").to_owned())?;
     acquire(&directory).map_err(|error| {
         if error.kind() == io::ErrorKind::WouldBlock {

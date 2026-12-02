@@ -40,7 +40,7 @@ fn process_revocation(unavailable: bool) -> TestResult {
                     Some(root.path().into()),
                     Arc::new({
                         let missing = root.path().join("missing-secret-tool");
-                        move |_| vault::linux_without_secret_tool(missing.clone())
+                        move |_| vault::linux_with_secret_tool(missing.clone())
                     }),
                 ));
             }
@@ -166,7 +166,7 @@ fn linux_credential_fallback_keeps_remembered_request_in_process_only() -> TestR
                 (200, bytes),
             ])
             .await?;
-            let vault = vault::linux_without_secret_tool(folder.join("missing-secret-tool"));
+            let vault = vault::linux_with_secret_tool(folder.join("missing-secret-tool"));
             let login = || DeviceLogin {
                 vault: vault.clone(),
                 journal: Arc::new(revocation_journal::Journal::new(Some(folder.into()))),
@@ -232,4 +232,79 @@ fn linux_credential_fallback_keeps_remembered_request_in_process_only() -> TestR
             }
             server.finish().await
         })
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn linux_locked_keyring_retains_sign_out_intent() -> TestResult {
+    use std::os::unix::fs::PermissionsExt;
+
+    let root = tempfile::tempdir()?;
+    let tool = root.path().join("secret-tool");
+    std::fs::write(
+        &tool,
+        br#"#!/bin/sh
+test -f "${0%/*}/revoke.pending" || exit 2
+printf '%s\n' "$1" >> "$0.log"
+exit 1
+"#,
+    )?;
+    let bus = root.path().join("busctl");
+    std::fs::write(&bus, br#"#!/bin/sh
+case "$*" in
+  *ReadAlias*) printf '%s\n' '{"type":"o","data":["/org/freedesktop/secrets/collection/default"]}' ;;
+  *Locked*)
+    if test -f "$0.unlocked"; then
+      printf '%s\n' '{"type":"b","data":false}'
+    else
+      printf '%s\n' '{"type":"b","data":true}'
+    fi ;;
+  *SearchItems*)
+    if test -f "$0.unlocked"; then
+      printf '%s\n' '{"type":"aoao","data":[[],[]]}'
+    else
+      printf '%s\n' '{"type":"aoao","data":[[],["/org/freedesktop/secrets/collection/default/1"]]}'
+    fi ;;
+  *) exit 2 ;;
+esac
+"#)?;
+    std::fs::set_permissions(&bus, std::fs::Permissions::from_mode(0o700))?;
+    std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(0o700))?;
+    let login = DeviceLogin {
+        vault: vault::linux_with_secret_tool(tool),
+        ..manager(Arc::new(MemoryVault::default()), root.path().into())
+    };
+    tokio::runtime::Runtime::new()?.block_on(async {
+        let server = Server::start(vec![]).await?;
+        login.block_remembered()?;
+        assert!(root.path().join("revoke.pending").is_file());
+        assert!(login.finish_sign_out(&server.client).await.is_err());
+        assert!(root.path().join("revoke.pending").is_file());
+        assert_eq!(
+            std::fs::read_to_string(root.path().join("secret-tool.log"))?,
+            "lookup\nclear\nlookup\n"
+        );
+        std::fs::write(root.path().join("busctl.unlocked"), b"")?;
+        login.finish_sign_out(&server.client).await?;
+        assert!(!root.path().join("revoke.pending").exists());
+        server.finish().await
+    })
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn linux_missing_helper_records_intent_before_reporting_vault_error() -> TestResult {
+    let root = tempfile::tempdir()?;
+    let login = DeviceLogin {
+        vault: vault::linux_with_secret_tool(root.path().join("missing")),
+        ..manager(Arc::new(MemoryVault::default()), root.path().into())
+    };
+    tokio::runtime::Runtime::new()?.block_on(async {
+        let server = Server::start(vec![]).await?;
+        login.block_remembered()?;
+        assert!(root.path().join("revoke.pending").is_file());
+        assert!(login.finish_sign_out(&server.client).await.is_err());
+        assert!(root.path().join("revoke.pending").is_file());
+        server.finish().await
+    })
 }
