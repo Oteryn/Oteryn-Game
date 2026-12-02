@@ -18,14 +18,22 @@
       "display_name": "Kusuma",
       "stats": {
         "max_health": 7650,
-        "experience": 9380
+        "experience": 9380,
+        "initial_health": 7650,
+        "speed": 110,
+        "armor": 0,
+        "defense": 0,
+        "critical_chance_percent": 0
       },
       "flags": {
-        "illusionable": false
+        "illusionable": false,
+        "attackable": true,
+        "health_hidden": false
       },
       "summoning": {
         "summonable": false,
-        "convinceable": false
+        "convinceable": false,
+        "is_familiar": false
       },
       "resistances": [
         {"damage_type": "earth", "reduction_percent": {"numerator": 100, "denominator": 1}},
@@ -36,12 +44,27 @@
       "immunities": {
         "conditions": [
           "paralyze"
-        ]
+        ],
+        "damage_types": []
       },
       "loot": {
         "family": "Loot",
         "key": "oteryn:loot.creature.kusuma",
         "revision": "definition-r1"
+      },
+      "inspection": {
+        "description": "Kusuma"
+      },
+      "damage_reflection": [],
+      "healing_from_damage": [],
+      "bosstiary": {
+        "category": "archfoe",
+        "prowess_kills": 5,
+        "expertise_kills": 20,
+        "mastery_kills": 60,
+        "prowess_points": 10,
+        "expertise_points": 30,
+        "mastery_points": 60
       }
     },
     "behavior": {
@@ -56,18 +79,26 @@
           "energy": false,
           "fire": true,
           "poison": true
-        }
+        },
+        "can_walk": true,
+        "pass_through": false,
+        "push_creatures": false
       },
       "targeting": {
         "sense_invisible": true,
-        "flee_health": 0
+        "flee_health": 0,
+        "hostile": true,
+        "can_target": true,
+        "target_distance_tiles": 1,
+        "static_attack_chance_percent": 95
       },
       "attacks": [
-        {"ability": {"family": "Ability", "key": "oteryn:ability.creature.kusuma.attack-1", "revision": "definition-r1"}, "magnitude": {"minimum": 100, "maximum": 365}}
+        {"ability": {"family": "Ability", "key": "oteryn:ability.creature.kusuma.ability-1", "revision": "definition-r1"}, "interval_ms": 2000, "chance_percent": 100}
       ],
       "defenses": [
-        {"ability": {"family": "Ability", "key": "oteryn:ability.creature.kusuma.defense-2", "revision": "definition-r1"}, "magnitude": {"minimum": 200, "maximum": 430}}
-      ]
+        {"ability": {"family": "Ability", "key": "oteryn:ability.creature.kusuma.ability-2", "revision": "definition-r1"}, "interval_ms": 2000, "chance_percent": 20}
+      ],
+      "event_bindings": []
     },
     "presentation": {
       "identity": {
@@ -83,7 +114,14 @@
         ],
         "attachment_bindings": [
           {"slot": "addon", "asset_binding": "canary.appearance:outfit/1068/addon-1"}
-        ]
+        ],
+        "visual_effect_bindings": []
+      },
+      "light": {
+        "level": 0
+      },
+      "audio": {
+        "event_bindings": []
       }
     },
     "loot": {
@@ -92,42 +130,49 @@
         "revision": "definition-r1"
       },
       "entries": [
-        {"item": {"family": "Item", "key": "oteryn:item.tibia.i3066", "revision": "definition-r1"}},
-        {"min_count": 1, "max_count": 9, "item": {"family": "Item", "key": "oteryn:item.tibia.i3035", "revision": "definition-r1"}},
-        {"item": {"family": "Item", "key": "oteryn:item.tibia.i5910", "revision": "definition-r1"}},
-        {"min_count": 3, "max_count": 10, "item": {"family": "Item", "key": "oteryn:item.tibia.i25735", "revision": "definition-r1"}},
-        {"min_count": 1, "max_count": 3, "item": {"family": "Item", "key": "oteryn:item.tibia.i9058", "revision": "definition-r1"}},
-        {"item": {"family": "Item", "key": "oteryn:item.tibia.i5944", "revision": "definition-r1"}},
-        {"min_count": 1, "max_count": 2, "item": {"family": "Item", "key": "oteryn:item.tibia.i3032", "revision": "definition-r1"}},
-        {"min_count": 47, "max_count": 259, "item": {"family": "Item", "key": "oteryn:item.tibia.i3031", "revision": "definition-r1"}},
-        {"item": {"family": "Item", "key": "oteryn:item.tibia.i21975", "revision": "definition-r1"}},
-        {"min_count": 2, "max_count": 6, "item": {"family": "Item", "key": "oteryn:item.tibia.i7643", "revision": "definition-r1"}},
-        {"min_count": 2, "max_count": 3, "item": {"family": "Item", "key": "oteryn:item.tibia.i6499", "revision": "definition-r1"}},
-        {"item": {"family": "Item", "key": "oteryn:item.tibia.i3007", "revision": "definition-r1"}},
-        {"item": {"family": "Item", "key": "oteryn:item.tibia.i21974", "revision": "definition-r1"}},
-        {"min_count": 1, "max_count": 3, "item": {"family": "Item", "key": "oteryn:item.tibia.i3026", "revision": "definition-r1"}},
-        {"item": {"family": "Item", "key": "oteryn:item.tibia.i16117", "revision": "definition-r1"}},
-        {"min_count": 1, "max_count": 4, "item": {"family": "Item", "key": "oteryn:item.tibia.i6558", "revision": "definition-r1"}},
-        {"item": {"family": "Item", "key": "oteryn:item.tibia.i3069", "revision": "definition-r1"}},
-        {"item": {"family": "Item", "key": "oteryn:item.tibia.i21981", "revision": "definition-r1"}},
-        {"min_count": 1, "max_count": 2, "item": {"family": "Item", "key": "oteryn:item.tibia.i7642", "revision": "definition-r1"}},
-        {"item": {"family": "Item", "key": "oteryn:item.tibia.i830", "revision": "definition-r1"}},
-        {"item": {"family": "Item", "key": "oteryn:item.tibia.i3038", "revision": "definition-r1"}},
-        {"item": {"family": "Item", "key": "oteryn:item.tibia.i8052", "revision": "definition-r1"}},
-        {"item": {"family": "Item", "key": "oteryn:item.tibia.i32769", "revision": "definition-r1"}},
-        {"item": {"family": "Item", "key": "oteryn:item.tibia.i30060", "revision": "definition-r1"}},
-        {"item": {"family": "Item", "key": "oteryn:item.tibia.i3041", "revision": "definition-r1"}},
-        {"min_count": 1, "max_count": 1, "item": {"family": "Item", "key": "oteryn:item.tibia.i812", "revision": "definition-r1"}}
-      ]
+        {"item": {"family": "Item", "key": "oteryn:item.tibia.i3066", "revision": "definition-r1"}, "min_count": 1, "max_count": 1, "probability_percent": 0, "skip_later_same_item_after_success": false},
+        {"item": {"family": "Item", "key": "oteryn:item.tibia.i3035", "revision": "definition-r1"}, "min_count": 1, "max_count": 9, "probability_percent": 0, "skip_later_same_item_after_success": false},
+        {"item": {"family": "Item", "key": "oteryn:item.tibia.i5910", "revision": "definition-r1"}, "min_count": 1, "max_count": 1, "probability_percent": 0, "skip_later_same_item_after_success": false},
+        {"item": {"family": "Item", "key": "oteryn:item.tibia.i25735", "revision": "definition-r1"}, "min_count": 3, "max_count": 10, "probability_percent": 0, "skip_later_same_item_after_success": false},
+        {"item": {"family": "Item", "key": "oteryn:item.tibia.i9058", "revision": "definition-r1"}, "min_count": 1, "max_count": 3, "probability_percent": 0, "skip_later_same_item_after_success": false},
+        {"item": {"family": "Item", "key": "oteryn:item.tibia.i5944", "revision": "definition-r1"}, "min_count": 1, "max_count": 1, "probability_percent": 0, "skip_later_same_item_after_success": false},
+        {"item": {"family": "Item", "key": "oteryn:item.tibia.i3032", "revision": "definition-r1"}, "min_count": 1, "max_count": 2, "probability_percent": 0, "skip_later_same_item_after_success": false},
+        {"item": {"family": "Item", "key": "oteryn:item.tibia.i3031", "revision": "definition-r1"}, "min_count": 47, "max_count": 259, "probability_percent": 0, "skip_later_same_item_after_success": false},
+        {"item": {"family": "Item", "key": "oteryn:item.tibia.i21975", "revision": "definition-r1"}, "min_count": 1, "max_count": 1, "probability_percent": 0, "skip_later_same_item_after_success": false},
+        {"item": {"family": "Item", "key": "oteryn:item.tibia.i7643", "revision": "definition-r1"}, "min_count": 2, "max_count": 6, "probability_percent": 0, "skip_later_same_item_after_success": false},
+        {"item": {"family": "Item", "key": "oteryn:item.tibia.i6499", "revision": "definition-r1"}, "min_count": 2, "max_count": 3, "probability_percent": 0, "skip_later_same_item_after_success": false},
+        {"item": {"family": "Item", "key": "oteryn:item.tibia.i3007", "revision": "definition-r1"}, "min_count": 1, "max_count": 1, "probability_percent": 0, "skip_later_same_item_after_success": false},
+        {"item": {"family": "Item", "key": "oteryn:item.tibia.i21974", "revision": "definition-r1"}, "min_count": 1, "max_count": 1, "probability_percent": 0, "skip_later_same_item_after_success": false},
+        {"item": {"family": "Item", "key": "oteryn:item.tibia.i3026", "revision": "definition-r1"}, "min_count": 1, "max_count": 3, "probability_percent": 0, "skip_later_same_item_after_success": false},
+        {"item": {"family": "Item", "key": "oteryn:item.tibia.i16117", "revision": "definition-r1"}, "min_count": 1, "max_count": 1, "probability_percent": 0, "skip_later_same_item_after_success": false},
+        {"item": {"family": "Item", "key": "oteryn:item.tibia.i6558", "revision": "definition-r1"}, "min_count": 1, "max_count": 4, "probability_percent": 0, "skip_later_same_item_after_success": false},
+        {"item": {"family": "Item", "key": "oteryn:item.tibia.i3069", "revision": "definition-r1"}, "min_count": 1, "max_count": 1, "probability_percent": 0, "skip_later_same_item_after_success": false},
+        {"item": {"family": "Item", "key": "oteryn:item.tibia.i21981", "revision": "definition-r1"}, "min_count": 1, "max_count": 1, "probability_percent": 0, "skip_later_same_item_after_success": false},
+        {"item": {"family": "Item", "key": "oteryn:item.tibia.i7642", "revision": "definition-r1"}, "min_count": 1, "max_count": 2, "probability_percent": 0, "skip_later_same_item_after_success": false},
+        {"item": {"family": "Item", "key": "oteryn:item.tibia.i830", "revision": "definition-r1"}, "min_count": 1, "max_count": 1, "probability_percent": 0, "skip_later_same_item_after_success": false},
+        {"item": {"family": "Item", "key": "oteryn:item.tibia.i3038", "revision": "definition-r1"}, "min_count": 1, "max_count": 1, "probability_percent": 0, "skip_later_same_item_after_success": false},
+        {"item": {"family": "Item", "key": "oteryn:item.tibia.i8052", "revision": "definition-r1"}, "min_count": 1, "max_count": 1, "probability_percent": 0, "skip_later_same_item_after_success": false},
+        {"item": {"family": "Item", "key": "oteryn:item.tibia.i32769", "revision": "definition-r1"}, "min_count": 1, "max_count": 1, "probability_percent": 0, "skip_later_same_item_after_success": false},
+        {"item": {"family": "Item", "key": "oteryn:item.tibia.i30060", "revision": "definition-r1"}, "min_count": 1, "max_count": 1, "probability_percent": 0, "skip_later_same_item_after_success": false},
+        {"item": {"family": "Item", "key": "oteryn:item.tibia.i3041", "revision": "definition-r1"}, "min_count": 1, "max_count": 1, "probability_percent": 0, "skip_later_same_item_after_success": false},
+        {"item": {"family": "Item", "key": "oteryn:item.tibia.i812", "revision": "definition-r1"}, "min_count": 1, "max_count": 1, "probability_percent": 0, "skip_later_same_item_after_success": false}
+      ],
+      "algorithm": "IndependentBernoulli"
     }
   },
   "dependencies": {
     "abilities": [
-      {"identity": {"key": "oteryn:ability.creature.kusuma.attack-1", "revision": "definition-r1"}, "kind": "melee"},
-      {"identity": {"key": "oteryn:ability.creature.kusuma.defense-2", "revision": "definition-r1"}, "kind": "spell"}
+      {"identity": {"key": "oteryn:ability.creature.kusuma.ability-1", "revision": "definition-r1"}, "kind": "melee", "range_tiles": 1, "needs_target": true, "needs_direction": false, "effects": [{"family": "Effect", "key": "oteryn:effect.creature.kusuma.ability-1", "revision": "definition-r1"}]},
+      {"identity": {"key": "oteryn:ability.creature.kusuma.ability-2", "revision": "definition-r1"}, "kind": "spell", "range_tiles": 0, "needs_target": false, "needs_direction": false, "effects": [{"family": "Effect", "key": "oteryn:effect.creature.kusuma.ability-2", "revision": "definition-r1"}]}
     ],
-    "effects": [],
-    "formulas": [],
+    "effects": [
+      {"identity": {"key": "oteryn:effect.creature.kusuma.ability-1", "revision": "definition-r1"}, "operation": "damage", "damage_type": "physical", "mitigated_by": ["armor", "shield"], "formula": {"family": "Formula", "key": "oteryn:formula.creature.kusuma.ability-1", "revision": "definition-r1"}},
+      {"identity": {"key": "oteryn:effect.creature.kusuma.ability-2", "revision": "definition-r1"}, "operation": "heal", "damage_type": "healing", "formula": {"family": "Formula", "key": "oteryn:formula.creature.kusuma.ability-2", "revision": "definition-r1"}}
+    ],
+    "formulas": [
+      {"identity": {"key": "oteryn:formula.creature.kusuma.ability-1", "revision": "definition-r1"}, "kind": "range", "magnitude": {"minimum": 100, "maximum": 365}},
+      {"identity": {"key": "oteryn:formula.creature.kusuma.ability-2", "revision": "definition-r1"}, "kind": "range", "magnitude": {"minimum": 200, "maximum": 430}}
+    ],
     "documents": [],
     "items": [],
     "loot_tables": []
@@ -192,7 +237,21 @@
       {"name": "Giant Emerald", "source_line": 68, "item_ids": [30060], "item_definition_paths": ["content/items/definitions/items-17500-17999.json"]},
       {"name": "Blue Gem", "source_line": 69, "item_ids": [3041], "item_definition_paths": ["content/items/definitions/items-17500-17999.json"]},
       {"name": "Terra Legs", "source_line": 70, "item_ids": [812], "stated_quantity": "1", "item_definition_paths": ["content/items/definitions/items-32000-32499.json"]}
-    ]
+    ],
+    "crystal_donor": {
+      "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+      "path": "data-global/monster",
+      "same_creature_match": false
+    },
+    "completion": {
+      "defaulted_fields": 118,
+      "executable_abilities": [
+        "Melee",
+        "Healing"
+      ],
+      "evidence_only_abilities": [],
+      "admission_qualified": false
+    }
   },
   "fandom_fields": {
     "name": {
@@ -375,7 +434,8 @@
       {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "White Gem", "page_id": 89888, "revision_id": 1010910, "content_sha256": "498fad9902431ef020ad53c0e690e24f82af31c8b497513f26d23f1925461b43"},
       {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Giant Emerald", "page_id": 86762, "revision_id": 1011754, "content_sha256": "bb0f7765d11311ea3a7fa3f7d1e88a7e0291f1759e8e09337cd4c282febb3a4d"},
       {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Blue Gem", "page_id": 4801, "revision_id": 1051520, "content_sha256": "4f9b2ce4f4a78d05678eb69e761e11dfb9592099a50a0dbbc07d562b6aa36dbc"},
-      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Terra Legs", "page_id": 20446, "revision_id": 1147079, "content_sha256": "c961befc57198a8672fb5262ef57eb3e96ca3b32e8013b3ca77f917e931dbae9"}
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Terra Legs", "page_id": 20446, "revision_id": 1147079, "content_sha256": "c961befc57198a8672fb5262ef57eb3e96ca3b32e8013b3ca77f917e931dbae9"},
+      {"repository": "https://github.com/Oteryn/Oteryn-Game", "revision": "2b59f53a31bf25a7de863a20ce16bcc29947fcc9"}
     ],
     "entries": [
       {"source_index": 1, "source_file": "content/assets/files/staticdata-174bb6cf49114cde17fdc1a2e2a3dbdca5521dea086f670f8cbb04954ba1d3d8.dat", "source_line": 1, "source_field": "bosses[source_id=2287].name", "kind": "field", "status": "mapped", "resolution": "Exact current client name. Binary table row is identified by source_id.", "destination": "/monster/creature/display_name"},
@@ -407,62 +467,244 @@
       {"source_index": 0, "source_file": "Kusuma", "source_line": 22, "source_field": "walksthrough", "kind": "field", "status": "mapped", "resolution": "Archive explicitly lists this field as walked through or avoided.", "destination": "/monster/behavior/movement/field_permissions/fire"},
       {"source_index": 0, "source_file": "Kusuma", "source_line": 22, "source_field": "walksthrough", "kind": "field", "status": "mapped", "resolution": "Archive explicitly lists this field as walked through or avoided.", "destination": "/monster/behavior/movement/field_permissions/poison"},
       {"source_index": 0, "source_file": "Kusuma", "source_line": 40, "source_field": "runsat", "kind": "field", "status": "mapped", "resolution": "Transcribed from the infobox.", "destination": "/monster/behavior/targeting/flee_health"},
-      {"source_index": 0, "source_file": "Kusuma", "source_line": 16, "source_field": "abilities[0]", "kind": "field", "status": "mapped", "resolution": "Known ability and exact damage/healing bounds retained. Scheduling, targeting and effect data are open.", "destination": "/monster/behavior/attacks/0"},
-      {"source_index": 0, "source_file": "Kusuma", "source_line": 16, "source_field": "abilities[1]", "kind": "field", "status": "mapped", "resolution": "Known ability and exact damage/healing bounds retained. Scheduling, targeting and effect data are open.", "destination": "/monster/behavior/defenses/0"},
       {"source_index": 0, "source_file": "Kusuma", "source_line": 16, "source_field": "abilities", "kind": "field", "status": "metadata_only", "resolution": "Raw clauses retain stated scene geometry, summons and uncertain qualifiers."},
-      {"source_index": 0, "source_file": "Kusuma", "source_line": 44, "source_field": "loot[0]", "kind": "field", "status": "mapped", "resolution": "Confirmed item reference and only expressly stated exact quantities or chances.", "destination": "/monster/loot/entries/0"},
+      {"source_index": 13, "source_file": "Giant Shimmering Pearl", "source_line": 6, "source_field": "itemid", "kind": "dependency", "status": "approved_omission", "resolution": "The Wiki lists two valid item IDs. Binding either colour as the drop would resolve an ambiguity the source leaves open."},
+      {"source_index": 0, "source_file": "Kusuma", "source_line": 2, "source_field": "name", "kind": "field", "status": "mapped", "resolution": "The archive states the proper name without a separate actualname or article.", "destination": "/monster/creature/inspection/description"},
+      {"source_index": 30, "source_file": "tools/content-schema/monster-authoring/wiki_authored.py", "source_line": 50, "source_field": "initial_health", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. The Wiki HP is a single full-health observation, so initialize at the authored maximum.", "destination": "/monster/creature/stats/initial_health"},
+      {"source_index": 0, "source_file": "Kusuma", "source_line": 3, "source_field": "hp", "kind": "field", "status": "mapped", "resolution": "The authored initial HP is derived from the stated full health.", "destination": "/monster/creature/stats/initial_health"},
+      {"source_index": 30, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 920, "source_field": "speed", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. Missing speed uses the pinned converter fallback.", "destination": "/monster/creature/stats/speed"},
+      {"source_index": 30, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 920, "source_field": "armor", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. Missing armor uses the pinned converter fallback.", "destination": "/monster/creature/stats/armor"},
+      {"source_index": 30, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 920, "source_field": "defense", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. Missing defense uses the pinned converter fallback.", "destination": "/monster/creature/stats/defense"},
+      {"source_index": 30, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 920, "source_field": "critical_chance_percent", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. Missing critical_chance_percent uses the pinned converter fallback.", "destination": "/monster/creature/stats/critical_chance_percent"},
+      {"source_index": 30, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 931, "source_field": "damage_reflection", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. The converter starts with an empty reflection list and requires typed entries to add reflection.", "destination": "/monster/creature/damage_reflection"},
+      {"source_index": 30, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 931, "source_field": "healing_from_damage", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. The converter starts with no healing-from-damage responses.", "destination": "/monster/creature/healing_from_damage"},
+      {"source_index": 30, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 802, "source_field": "damage_types", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. There is no separate explicit damage-immunity table. Exact 0% damage taken is represented by 100% reduction.", "destination": "/monster/creature/immunities/damage_types"},
+      {"source_index": 30, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 925, "source_field": "attackable", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. Missing attackable takes the converter default.", "destination": "/monster/creature/flags/attackable"},
+      {"source_index": 30, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 925, "source_field": "health_hidden", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. Missing health_hidden takes the converter default.", "destination": "/monster/creature/flags/health_hidden"},
+      {"source_index": 30, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 927, "source_field": "is_familiar", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. Missing is_familiar takes the converter default.", "destination": "/monster/creature/summoning/is_familiar"},
+      {"source_index": 0, "source_file": "Kusuma", "source_line": 13, "source_field": "bosstiaryclass", "kind": "field", "status": "mapped", "resolution": "Archive Bosstiary category.", "destination": "/monster/creature/bosstiary/category"},
+      {"source_index": 30, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 225, "source_field": "prowess_kills", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. Value derived from the stated Bosstiary rarity table.", "destination": "/monster/creature/bosstiary/prowess_kills"},
+      {"source_index": 30, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 225, "source_field": "expertise_kills", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. Value derived from the stated Bosstiary rarity table.", "destination": "/monster/creature/bosstiary/expertise_kills"},
+      {"source_index": 30, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 225, "source_field": "mastery_kills", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. Value derived from the stated Bosstiary rarity table.", "destination": "/monster/creature/bosstiary/mastery_kills"},
+      {"source_index": 30, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 225, "source_field": "prowess_points", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. Value derived from the stated Bosstiary rarity table.", "destination": "/monster/creature/bosstiary/prowess_points"},
+      {"source_index": 30, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 225, "source_field": "expertise_points", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. Value derived from the stated Bosstiary rarity table.", "destination": "/monster/creature/bosstiary/expertise_points"},
+      {"source_index": 30, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 225, "source_field": "mastery_points", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. Value derived from the stated Bosstiary rarity table.", "destination": "/monster/creature/bosstiary/mastery_points"},
+      {"source_index": 30, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1048, "source_field": "can_walk", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. Missing can_walk takes the converter default.", "destination": "/monster/behavior/movement/can_walk"},
+      {"source_index": 30, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1048, "source_field": "pass_through", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. Missing pass_through takes the converter default.", "destination": "/monster/behavior/movement/pass_through"},
+      {"source_index": 30, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1048, "source_field": "push_creatures", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. Missing push_creatures takes the converter default.", "destination": "/monster/behavior/movement/push_creatures"},
+      {"source_index": 30, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1052, "source_field": "hostile", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. Missing hostile takes the converter default.", "destination": "/monster/behavior/targeting/hostile"},
+      {"source_index": 30, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1052, "source_field": "can_target", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. Missing can_target takes the converter default.", "destination": "/monster/behavior/targeting/can_target"},
+      {"source_index": 30, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1052, "source_field": "target_distance_tiles", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. Missing target_distance_tiles takes the converter default.", "destination": "/monster/behavior/targeting/target_distance_tiles"},
+      {"source_index": 30, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1052, "source_field": "static_attack_chance_percent", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. Missing static_attack_chance_percent takes the converter default.", "destination": "/monster/behavior/targeting/static_attack_chance_percent"},
+      {"source_index": 30, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1056, "source_field": "event_bindings", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. The converter starts with no registered event bindings.", "destination": "/monster/behavior/event_bindings"},
+      {"source_index": 30, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1142, "source_field": "visual_effect_bindings", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. No evidence of extra appearance bindings.", "destination": "/monster/presentation/appearance/visual_effect_bindings"},
+      {"source_index": 30, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1142, "source_field": "level", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. No emitted light is stated.", "destination": "/monster/presentation/light/level"},
+      {"source_index": 30, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1142, "source_field": "event_bindings", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. The converter starts with no bound audio events.", "destination": "/monster/presentation/audio/event_bindings"},
+      {"source_index": 0, "source_file": "Kusuma", "source_line": 16, "source_field": "abilities.line.16.1", "kind": "field", "status": "mapped", "resolution": "Exact stated damage or heal bounds.", "destination": "/dependencies/formulas/0/magnitude"},
+      {"source_index": 30, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 2649, "source_field": "0", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. Native melee is a one-tile targeted physical hit.", "destination": "/dependencies/abilities/0"},
+      {"source_index": 30, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 2649, "source_field": "mitigated_by", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. Native melee checks armor and shield.", "destination": "/dependencies/effects/0/mitigated_by"},
+      {"source_index": 30, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 838, "source_field": "chance_percent", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. Melee is normalized to 100% chance.", "destination": "/monster/behavior/attacks/0/chance_percent"},
+      {"source_index": 0, "source_file": "Kusuma", "source_line": 16, "source_field": "abilities.line.16.1", "kind": "field", "status": "mapped", "resolution": "Typed operation and combat element from the named attack or spell.", "destination": "/dependencies/effects/0"},
+      {"source_index": 30, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 838, "source_field": "interval_ms", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. The converter uses 2000 ms when no cast interval is given.", "destination": "/monster/behavior/attacks/0/interval_ms"},
+      {"source_index": 0, "source_file": "Kusuma", "source_line": 16, "source_field": "abilities.line.16.2", "kind": "field", "status": "mapped", "resolution": "Exact stated damage or heal bounds.", "destination": "/dependencies/formulas/1/magnitude"},
+      {"source_index": 30, "source_file": "tools/content-schema/monster-authoring/wiki_authored.py", "source_line": 100, "source_field": "chance_percent", "kind": "field", "status": "mapped", "resolution": "D44 wiki-authored baseline for imperfectly specified non-melee casts is 20%.", "destination": "/monster/behavior/defenses/0/chance_percent"},
+      {"source_index": 30, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 2692, "source_field": "1", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. Unspecified cast range uses zero. Explicit target and direction clues or exact scene range take precedence.", "destination": "/dependencies/abilities/1"},
+      {"source_index": 0, "source_file": "Kusuma", "source_line": 16, "source_field": "abilities.line.16.2", "kind": "field", "status": "mapped", "resolution": "Typed operation and combat element from the named attack or spell.", "destination": "/dependencies/effects/1"},
+      {"source_index": 30, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 838, "source_field": "interval_ms", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. The converter uses 2000 ms when no cast interval is given.", "destination": "/monster/behavior/defenses/0/interval_ms"},
+      {"source_index": 30, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1174, "source_field": "algorithm", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. The converter uses the independent Bernoulli loot table.", "destination": "/monster/loot/algorithm"},
+      {"source_index": 0, "source_file": "Kusuma", "source_line": 44, "source_field": "loot", "kind": "field", "status": "mapped", "resolution": "The archive lists this Item in the creature loot.", "destination": "/monster/loot/entries/0"},
       {"source_index": 3, "source_file": "Snakebite Rod", "source_line": 6, "source_field": "itemid", "kind": "dependency", "status": "mapped", "resolution": "Archive ID resolves to an existing Item definition.", "destination": "/monster/loot/entries/0/item"},
-      {"source_index": 0, "source_file": "Kusuma", "source_line": 45, "source_field": "loot[1]", "kind": "field", "status": "mapped", "resolution": "Confirmed item reference and only expressly stated exact quantities or chances.", "destination": "/monster/loot/entries/1"},
+      {"source_index": 30, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 889, "source_field": "min_count", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. No exact quantity stated. The converter defaults each count to one.", "destination": "/monster/loot/entries/0/min_count"},
+      {"source_index": 30, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 889, "source_field": "max_count", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. No exact quantity stated. The converter defaults each count to one.", "destination": "/monster/loot/entries/0/max_count"},
+      {"source_index": 30, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 889, "source_field": "probability_percent", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. Missing numeric chance uses zero in the converter. The Wiki rarity, if present, remains source evidence.", "destination": "/monster/loot/entries/0/probability_percent"},
+      {"source_index": 30, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 889, "source_field": "skip_later_same_item_after_success", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. Unstated uniqueness uses false in the converter.", "destination": "/monster/loot/entries/0/skip_later_same_item_after_success"},
+      {"source_index": 0, "source_file": "Kusuma", "source_line": 45, "source_field": "loot", "kind": "field", "status": "mapped", "resolution": "The archive lists this Item in the creature loot.", "destination": "/monster/loot/entries/1"},
       {"source_index": 4, "source_file": "Platinum Coin", "source_line": 6, "source_field": "itemid", "kind": "dependency", "status": "mapped", "resolution": "Archive ID resolves to an existing Item definition.", "destination": "/monster/loot/entries/1/item"},
-      {"source_index": 0, "source_file": "Kusuma", "source_line": 46, "source_field": "loot[2]", "kind": "field", "status": "mapped", "resolution": "Confirmed item reference and only expressly stated exact quantities or chances.", "destination": "/monster/loot/entries/2"},
+      {"source_index": 0, "source_file": "Kusuma", "source_line": 45, "source_field": "loot", "kind": "field", "status": "mapped", "resolution": "Exact published count or range bound.", "destination": "/monster/loot/entries/1/min_count"},
+      {"source_index": 0, "source_file": "Kusuma", "source_line": 45, "source_field": "loot", "kind": "field", "status": "mapped", "resolution": "Exact published count or range bound.", "destination": "/monster/loot/entries/1/max_count"},
+      {"source_index": 30, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 889, "source_field": "probability_percent", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. Missing numeric chance uses zero in the converter. The Wiki rarity, if present, remains source evidence.", "destination": "/monster/loot/entries/1/probability_percent"},
+      {"source_index": 30, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 889, "source_field": "skip_later_same_item_after_success", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. Unstated uniqueness uses false in the converter.", "destination": "/monster/loot/entries/1/skip_later_same_item_after_success"},
+      {"source_index": 0, "source_file": "Kusuma", "source_line": 46, "source_field": "loot", "kind": "field", "status": "mapped", "resolution": "The archive lists this Item in the creature loot.", "destination": "/monster/loot/entries/2"},
       {"source_index": 5, "source_file": "Green Piece of Cloth", "source_line": 6, "source_field": "itemid", "kind": "dependency", "status": "mapped", "resolution": "Archive ID resolves to an existing Item definition.", "destination": "/monster/loot/entries/2/item"},
-      {"source_index": 0, "source_file": "Kusuma", "source_line": 47, "source_field": "loot[3]", "kind": "field", "status": "mapped", "resolution": "Confirmed item reference and only expressly stated exact quantities or chances.", "destination": "/monster/loot/entries/3"},
+      {"source_index": 30, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 889, "source_field": "min_count", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. No exact quantity stated. The converter defaults each count to one.", "destination": "/monster/loot/entries/2/min_count"},
+      {"source_index": 30, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 889, "source_field": "max_count", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. No exact quantity stated. The converter defaults each count to one.", "destination": "/monster/loot/entries/2/max_count"},
+      {"source_index": 30, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 889, "source_field": "probability_percent", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. Missing numeric chance uses zero in the converter. The Wiki rarity, if present, remains source evidence.", "destination": "/monster/loot/entries/2/probability_percent"},
+      {"source_index": 30, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 889, "source_field": "skip_later_same_item_after_success", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. Unstated uniqueness uses false in the converter.", "destination": "/monster/loot/entries/2/skip_later_same_item_after_success"},
+      {"source_index": 0, "source_file": "Kusuma", "source_line": 47, "source_field": "loot", "kind": "field", "status": "mapped", "resolution": "The archive lists this Item in the creature loot.", "destination": "/monster/loot/entries/3"},
       {"source_index": 6, "source_file": "Leaf Star", "source_line": 6, "source_field": "itemid", "kind": "dependency", "status": "mapped", "resolution": "Archive ID resolves to an existing Item definition.", "destination": "/monster/loot/entries/3/item"},
-      {"source_index": 0, "source_file": "Kusuma", "source_line": 48, "source_field": "loot[4]", "kind": "field", "status": "mapped", "resolution": "Confirmed item reference and only expressly stated exact quantities or chances.", "destination": "/monster/loot/entries/4"},
+      {"source_index": 0, "source_file": "Kusuma", "source_line": 47, "source_field": "loot", "kind": "field", "status": "mapped", "resolution": "Exact published count or range bound.", "destination": "/monster/loot/entries/3/min_count"},
+      {"source_index": 0, "source_file": "Kusuma", "source_line": 47, "source_field": "loot", "kind": "field", "status": "mapped", "resolution": "Exact published count or range bound.", "destination": "/monster/loot/entries/3/max_count"},
+      {"source_index": 30, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 889, "source_field": "probability_percent", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. Missing numeric chance uses zero in the converter. The Wiki rarity, if present, remains source evidence.", "destination": "/monster/loot/entries/3/probability_percent"},
+      {"source_index": 30, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 889, "source_field": "skip_later_same_item_after_success", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. Unstated uniqueness uses false in the converter.", "destination": "/monster/loot/entries/3/skip_later_same_item_after_success"},
+      {"source_index": 0, "source_file": "Kusuma", "source_line": 48, "source_field": "loot", "kind": "field", "status": "mapped", "resolution": "The archive lists this Item in the creature loot.", "destination": "/monster/loot/entries/4"},
       {"source_index": 7, "source_file": "Gold Ingot", "source_line": 6, "source_field": "itemid", "kind": "dependency", "status": "mapped", "resolution": "Archive ID resolves to an existing Item definition.", "destination": "/monster/loot/entries/4/item"},
-      {"source_index": 0, "source_file": "Kusuma", "source_line": 49, "source_field": "loot[5]", "kind": "field", "status": "mapped", "resolution": "Confirmed item reference and only expressly stated exact quantities or chances.", "destination": "/monster/loot/entries/5"},
+      {"source_index": 0, "source_file": "Kusuma", "source_line": 48, "source_field": "loot", "kind": "field", "status": "mapped", "resolution": "Exact published count or range bound.", "destination": "/monster/loot/entries/4/min_count"},
+      {"source_index": 0, "source_file": "Kusuma", "source_line": 48, "source_field": "loot", "kind": "field", "status": "mapped", "resolution": "Exact published count or range bound.", "destination": "/monster/loot/entries/4/max_count"},
+      {"source_index": 30, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 889, "source_field": "probability_percent", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. Missing numeric chance uses zero in the converter. The Wiki rarity, if present, remains source evidence.", "destination": "/monster/loot/entries/4/probability_percent"},
+      {"source_index": 30, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 889, "source_field": "skip_later_same_item_after_success", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. Unstated uniqueness uses false in the converter.", "destination": "/monster/loot/entries/4/skip_later_same_item_after_success"},
+      {"source_index": 0, "source_file": "Kusuma", "source_line": 49, "source_field": "loot", "kind": "field", "status": "mapped", "resolution": "The archive lists this Item in the creature loot.", "destination": "/monster/loot/entries/5"},
       {"source_index": 8, "source_file": "Soul Orb", "source_line": 6, "source_field": "itemid", "kind": "dependency", "status": "mapped", "resolution": "Archive ID resolves to an existing Item definition.", "destination": "/monster/loot/entries/5/item"},
-      {"source_index": 0, "source_file": "Kusuma", "source_line": 50, "source_field": "loot[6]", "kind": "field", "status": "mapped", "resolution": "Confirmed item reference and only expressly stated exact quantities or chances.", "destination": "/monster/loot/entries/6"},
+      {"source_index": 30, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 889, "source_field": "min_count", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. No exact quantity stated. The converter defaults each count to one.", "destination": "/monster/loot/entries/5/min_count"},
+      {"source_index": 30, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 889, "source_field": "max_count", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. No exact quantity stated. The converter defaults each count to one.", "destination": "/monster/loot/entries/5/max_count"},
+      {"source_index": 30, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 889, "source_field": "probability_percent", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. Missing numeric chance uses zero in the converter. The Wiki rarity, if present, remains source evidence.", "destination": "/monster/loot/entries/5/probability_percent"},
+      {"source_index": 30, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 889, "source_field": "skip_later_same_item_after_success", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. Unstated uniqueness uses false in the converter.", "destination": "/monster/loot/entries/5/skip_later_same_item_after_success"},
+      {"source_index": 0, "source_file": "Kusuma", "source_line": 50, "source_field": "loot", "kind": "field", "status": "mapped", "resolution": "The archive lists this Item in the creature loot.", "destination": "/monster/loot/entries/6"},
       {"source_index": 9, "source_file": "Small Emerald", "source_line": 6, "source_field": "itemid", "kind": "dependency", "status": "mapped", "resolution": "Archive ID resolves to an existing Item definition.", "destination": "/monster/loot/entries/6/item"},
-      {"source_index": 0, "source_file": "Kusuma", "source_line": 51, "source_field": "loot[7]", "kind": "field", "status": "mapped", "resolution": "Confirmed item reference and only expressly stated exact quantities or chances.", "destination": "/monster/loot/entries/7"},
+      {"source_index": 0, "source_file": "Kusuma", "source_line": 50, "source_field": "loot", "kind": "field", "status": "mapped", "resolution": "Exact published count or range bound.", "destination": "/monster/loot/entries/6/min_count"},
+      {"source_index": 0, "source_file": "Kusuma", "source_line": 50, "source_field": "loot", "kind": "field", "status": "mapped", "resolution": "Exact published count or range bound.", "destination": "/monster/loot/entries/6/max_count"},
+      {"source_index": 30, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 889, "source_field": "probability_percent", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. Missing numeric chance uses zero in the converter. The Wiki rarity, if present, remains source evidence.", "destination": "/monster/loot/entries/6/probability_percent"},
+      {"source_index": 30, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 889, "source_field": "skip_later_same_item_after_success", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. Unstated uniqueness uses false in the converter.", "destination": "/monster/loot/entries/6/skip_later_same_item_after_success"},
+      {"source_index": 0, "source_file": "Kusuma", "source_line": 51, "source_field": "loot", "kind": "field", "status": "mapped", "resolution": "The archive lists this Item in the creature loot.", "destination": "/monster/loot/entries/7"},
       {"source_index": 10, "source_file": "Gold Coin", "source_line": 5, "source_field": "itemid", "kind": "dependency", "status": "mapped", "resolution": "Archive ID resolves to an existing Item definition.", "destination": "/monster/loot/entries/7/item"},
-      {"source_index": 0, "source_file": "Kusuma", "source_line": 52, "source_field": "loot[8]", "kind": "field", "status": "mapped", "resolution": "Confirmed item reference and only expressly stated exact quantities or chances.", "destination": "/monster/loot/entries/8"},
+      {"source_index": 0, "source_file": "Kusuma", "source_line": 51, "source_field": "loot", "kind": "field", "status": "mapped", "resolution": "Exact published count or range bound.", "destination": "/monster/loot/entries/7/min_count"},
+      {"source_index": 0, "source_file": "Kusuma", "source_line": 51, "source_field": "loot", "kind": "field", "status": "mapped", "resolution": "Exact published count or range bound.", "destination": "/monster/loot/entries/7/max_count"},
+      {"source_index": 30, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 889, "source_field": "probability_percent", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. Missing numeric chance uses zero in the converter. The Wiki rarity, if present, remains source evidence.", "destination": "/monster/loot/entries/7/probability_percent"},
+      {"source_index": 30, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 889, "source_field": "skip_later_same_item_after_success", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. Unstated uniqueness uses false in the converter.", "destination": "/monster/loot/entries/7/skip_later_same_item_after_success"},
+      {"source_index": 0, "source_file": "Kusuma", "source_line": 52, "source_field": "loot", "kind": "field", "status": "mapped", "resolution": "The archive lists this Item in the creature loot.", "destination": "/monster/loot/entries/8"},
       {"source_index": 11, "source_file": "Peacock Feather Fan", "source_line": 5, "source_field": "itemid", "kind": "dependency", "status": "mapped", "resolution": "Archive ID resolves to an existing Item definition.", "destination": "/monster/loot/entries/8/item"},
-      {"source_index": 0, "source_file": "Kusuma", "source_line": 53, "source_field": "loot[9]", "kind": "field", "status": "mapped", "resolution": "Confirmed item reference and only expressly stated exact quantities or chances.", "destination": "/monster/loot/entries/9"},
+      {"source_index": 30, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 889, "source_field": "min_count", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. No exact quantity stated. The converter defaults each count to one.", "destination": "/monster/loot/entries/8/min_count"},
+      {"source_index": 30, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 889, "source_field": "max_count", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. No exact quantity stated. The converter defaults each count to one.", "destination": "/monster/loot/entries/8/max_count"},
+      {"source_index": 30, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 889, "source_field": "probability_percent", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. Missing numeric chance uses zero in the converter. The Wiki rarity, if present, remains source evidence.", "destination": "/monster/loot/entries/8/probability_percent"},
+      {"source_index": 30, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 889, "source_field": "skip_later_same_item_after_success", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. Unstated uniqueness uses false in the converter.", "destination": "/monster/loot/entries/8/skip_later_same_item_after_success"},
+      {"source_index": 0, "source_file": "Kusuma", "source_line": 53, "source_field": "loot", "kind": "field", "status": "mapped", "resolution": "The archive lists this Item in the creature loot.", "destination": "/monster/loot/entries/9"},
       {"source_index": 12, "source_file": "Ultimate Health Potion", "source_line": 6, "source_field": "itemid", "kind": "dependency", "status": "mapped", "resolution": "Archive ID resolves to an existing Item definition.", "destination": "/monster/loot/entries/9/item"},
-      {"source_index": 13, "source_file": "Giant Shimmering Pearl", "source_line": 6, "source_field": "itemid", "kind": "dependency", "status": "unresolved_dependency", "resolution": "Wiki names more than one item variant or the ID has no exact definition in content/items."},
-      {"source_index": 0, "source_file": "Kusuma", "source_line": 55, "source_field": "loot[11]", "kind": "field", "status": "mapped", "resolution": "Confirmed item reference and only expressly stated exact quantities or chances.", "destination": "/monster/loot/entries/10"},
+      {"source_index": 0, "source_file": "Kusuma", "source_line": 53, "source_field": "loot", "kind": "field", "status": "mapped", "resolution": "Exact published count or range bound.", "destination": "/monster/loot/entries/9/min_count"},
+      {"source_index": 0, "source_file": "Kusuma", "source_line": 53, "source_field": "loot", "kind": "field", "status": "mapped", "resolution": "Exact published count or range bound.", "destination": "/monster/loot/entries/9/max_count"},
+      {"source_index": 30, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 889, "source_field": "probability_percent", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. Missing numeric chance uses zero in the converter. The Wiki rarity, if present, remains source evidence.", "destination": "/monster/loot/entries/9/probability_percent"},
+      {"source_index": 30, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 889, "source_field": "skip_later_same_item_after_success", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. Unstated uniqueness uses false in the converter.", "destination": "/monster/loot/entries/9/skip_later_same_item_after_success"},
+      {"source_index": 0, "source_file": "Kusuma", "source_line": 55, "source_field": "loot", "kind": "field", "status": "mapped", "resolution": "The archive lists this Item in the creature loot.", "destination": "/monster/loot/entries/10"},
       {"source_index": 14, "source_file": "Demonic Essence", "source_line": 5, "source_field": "itemid", "kind": "dependency", "status": "mapped", "resolution": "Archive ID resolves to an existing Item definition.", "destination": "/monster/loot/entries/10/item"},
-      {"source_index": 0, "source_file": "Kusuma", "source_line": 56, "source_field": "loot[12]", "kind": "field", "status": "mapped", "resolution": "Confirmed item reference and only expressly stated exact quantities or chances.", "destination": "/monster/loot/entries/11"},
+      {"source_index": 0, "source_file": "Kusuma", "source_line": 55, "source_field": "loot", "kind": "field", "status": "mapped", "resolution": "Exact published count or range bound.", "destination": "/monster/loot/entries/10/min_count"},
+      {"source_index": 0, "source_file": "Kusuma", "source_line": 55, "source_field": "loot", "kind": "field", "status": "mapped", "resolution": "Exact published count or range bound.", "destination": "/monster/loot/entries/10/max_count"},
+      {"source_index": 30, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 889, "source_field": "probability_percent", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. Missing numeric chance uses zero in the converter. The Wiki rarity, if present, remains source evidence.", "destination": "/monster/loot/entries/10/probability_percent"},
+      {"source_index": 30, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 889, "source_field": "skip_later_same_item_after_success", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. Unstated uniqueness uses false in the converter.", "destination": "/monster/loot/entries/10/skip_later_same_item_after_success"},
+      {"source_index": 0, "source_file": "Kusuma", "source_line": 56, "source_field": "loot", "kind": "field", "status": "mapped", "resolution": "The archive lists this Item in the creature loot.", "destination": "/monster/loot/entries/11"},
       {"source_index": 15, "source_file": "Crystal Ring", "source_line": 6, "source_field": "itemid", "kind": "dependency", "status": "mapped", "resolution": "Archive ID resolves to an existing Item definition.", "destination": "/monster/loot/entries/11/item"},
-      {"source_index": 0, "source_file": "Kusuma", "source_line": 57, "source_field": "loot[13]", "kind": "field", "status": "mapped", "resolution": "Confirmed item reference and only expressly stated exact quantities or chances.", "destination": "/monster/loot/entries/12"},
+      {"source_index": 30, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 889, "source_field": "min_count", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. No exact quantity stated. The converter defaults each count to one.", "destination": "/monster/loot/entries/11/min_count"},
+      {"source_index": 30, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 889, "source_field": "max_count", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. No exact quantity stated. The converter defaults each count to one.", "destination": "/monster/loot/entries/11/max_count"},
+      {"source_index": 30, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 889, "source_field": "probability_percent", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. Missing numeric chance uses zero in the converter. The Wiki rarity, if present, remains source evidence.", "destination": "/monster/loot/entries/11/probability_percent"},
+      {"source_index": 30, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 889, "source_field": "skip_later_same_item_after_success", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. Unstated uniqueness uses false in the converter.", "destination": "/monster/loot/entries/11/skip_later_same_item_after_success"},
+      {"source_index": 0, "source_file": "Kusuma", "source_line": 57, "source_field": "loot", "kind": "field", "status": "mapped", "resolution": "The archive lists this Item in the creature loot.", "destination": "/monster/loot/entries/12"},
       {"source_index": 16, "source_file": "Golden Lotus Brooch", "source_line": 6, "source_field": "itemid", "kind": "dependency", "status": "mapped", "resolution": "Archive ID resolves to an existing Item definition.", "destination": "/monster/loot/entries/12/item"},
-      {"source_index": 0, "source_file": "Kusuma", "source_line": 58, "source_field": "loot[14]", "kind": "field", "status": "mapped", "resolution": "Confirmed item reference and only expressly stated exact quantities or chances.", "destination": "/monster/loot/entries/13"},
+      {"source_index": 30, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 889, "source_field": "min_count", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. No exact quantity stated. The converter defaults each count to one.", "destination": "/monster/loot/entries/12/min_count"},
+      {"source_index": 30, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 889, "source_field": "max_count", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. No exact quantity stated. The converter defaults each count to one.", "destination": "/monster/loot/entries/12/max_count"},
+      {"source_index": 30, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 889, "source_field": "probability_percent", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. Missing numeric chance uses zero in the converter. The Wiki rarity, if present, remains source evidence.", "destination": "/monster/loot/entries/12/probability_percent"},
+      {"source_index": 30, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 889, "source_field": "skip_later_same_item_after_success", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. Unstated uniqueness uses false in the converter.", "destination": "/monster/loot/entries/12/skip_later_same_item_after_success"},
+      {"source_index": 0, "source_file": "Kusuma", "source_line": 58, "source_field": "loot", "kind": "field", "status": "mapped", "resolution": "The archive lists this Item in the creature loot.", "destination": "/monster/loot/entries/13"},
       {"source_index": 17, "source_file": "White Pearl", "source_line": 6, "source_field": "itemid", "kind": "dependency", "status": "mapped", "resolution": "Archive ID resolves to an existing Item definition.", "destination": "/monster/loot/entries/13/item"},
-      {"source_index": 0, "source_file": "Kusuma", "source_line": 59, "source_field": "loot[15]", "kind": "field", "status": "mapped", "resolution": "Confirmed item reference and only expressly stated exact quantities or chances.", "destination": "/monster/loot/entries/14"},
+      {"source_index": 0, "source_file": "Kusuma", "source_line": 58, "source_field": "loot", "kind": "field", "status": "mapped", "resolution": "Exact published count or range bound.", "destination": "/monster/loot/entries/13/min_count"},
+      {"source_index": 0, "source_file": "Kusuma", "source_line": 58, "source_field": "loot", "kind": "field", "status": "mapped", "resolution": "Exact published count or range bound.", "destination": "/monster/loot/entries/13/max_count"},
+      {"source_index": 30, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 889, "source_field": "probability_percent", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. Missing numeric chance uses zero in the converter. The Wiki rarity, if present, remains source evidence.", "destination": "/monster/loot/entries/13/probability_percent"},
+      {"source_index": 30, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 889, "source_field": "skip_later_same_item_after_success", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. Unstated uniqueness uses false in the converter.", "destination": "/monster/loot/entries/13/skip_later_same_item_after_success"},
+      {"source_index": 0, "source_file": "Kusuma", "source_line": 59, "source_field": "loot", "kind": "field", "status": "mapped", "resolution": "The archive lists this Item in the creature loot.", "destination": "/monster/loot/entries/14"},
       {"source_index": 18, "source_file": "Muck Rod", "source_line": 6, "source_field": "itemid", "kind": "dependency", "status": "mapped", "resolution": "Archive ID resolves to an existing Item definition.", "destination": "/monster/loot/entries/14/item"},
-      {"source_index": 0, "source_file": "Kusuma", "source_line": 60, "source_field": "loot[16]", "kind": "field", "status": "mapped", "resolution": "Confirmed item reference and only expressly stated exact quantities or chances.", "destination": "/monster/loot/entries/15"},
+      {"source_index": 30, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 889, "source_field": "min_count", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. No exact quantity stated. The converter defaults each count to one.", "destination": "/monster/loot/entries/14/min_count"},
+      {"source_index": 30, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 889, "source_field": "max_count", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. No exact quantity stated. The converter defaults each count to one.", "destination": "/monster/loot/entries/14/max_count"},
+      {"source_index": 30, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 889, "source_field": "probability_percent", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. Missing numeric chance uses zero in the converter. The Wiki rarity, if present, remains source evidence.", "destination": "/monster/loot/entries/14/probability_percent"},
+      {"source_index": 30, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 889, "source_field": "skip_later_same_item_after_success", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. Unstated uniqueness uses false in the converter.", "destination": "/monster/loot/entries/14/skip_later_same_item_after_success"},
+      {"source_index": 0, "source_file": "Kusuma", "source_line": 60, "source_field": "loot", "kind": "field", "status": "mapped", "resolution": "The archive lists this Item in the creature loot.", "destination": "/monster/loot/entries/15"},
       {"source_index": 19, "source_file": "Flask of Demonic Blood", "source_line": 6, "source_field": "itemid", "kind": "dependency", "status": "mapped", "resolution": "Archive ID resolves to an existing Item definition.", "destination": "/monster/loot/entries/15/item"},
-      {"source_index": 0, "source_file": "Kusuma", "source_line": 61, "source_field": "loot[17]", "kind": "field", "status": "mapped", "resolution": "Confirmed item reference and only expressly stated exact quantities or chances.", "destination": "/monster/loot/entries/16"},
+      {"source_index": 0, "source_file": "Kusuma", "source_line": 60, "source_field": "loot", "kind": "field", "status": "mapped", "resolution": "Exact published count or range bound.", "destination": "/monster/loot/entries/15/min_count"},
+      {"source_index": 0, "source_file": "Kusuma", "source_line": 60, "source_field": "loot", "kind": "field", "status": "mapped", "resolution": "Exact published count or range bound.", "destination": "/monster/loot/entries/15/max_count"},
+      {"source_index": 30, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 889, "source_field": "probability_percent", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. Missing numeric chance uses zero in the converter. The Wiki rarity, if present, remains source evidence.", "destination": "/monster/loot/entries/15/probability_percent"},
+      {"source_index": 30, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 889, "source_field": "skip_later_same_item_after_success", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. Unstated uniqueness uses false in the converter.", "destination": "/monster/loot/entries/15/skip_later_same_item_after_success"},
+      {"source_index": 0, "source_file": "Kusuma", "source_line": 61, "source_field": "loot", "kind": "field", "status": "mapped", "resolution": "The archive lists this Item in the creature loot.", "destination": "/monster/loot/entries/16"},
       {"source_index": 20, "source_file": "Necrotic Rod", "source_line": 6, "source_field": "itemid", "kind": "dependency", "status": "mapped", "resolution": "Archive ID resolves to an existing Item definition.", "destination": "/monster/loot/entries/16/item"},
-      {"source_index": 0, "source_file": "Kusuma", "source_line": 62, "source_field": "loot[18]", "kind": "field", "status": "mapped", "resolution": "Confirmed item reference and only expressly stated exact quantities or chances.", "destination": "/monster/loot/entries/17"},
+      {"source_index": 30, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 889, "source_field": "min_count", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. No exact quantity stated. The converter defaults each count to one.", "destination": "/monster/loot/entries/16/min_count"},
+      {"source_index": 30, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 889, "source_field": "max_count", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. No exact quantity stated. The converter defaults each count to one.", "destination": "/monster/loot/entries/16/max_count"},
+      {"source_index": 30, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 889, "source_field": "probability_percent", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. Missing numeric chance uses zero in the converter. The Wiki rarity, if present, remains source evidence.", "destination": "/monster/loot/entries/16/probability_percent"},
+      {"source_index": 30, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 889, "source_field": "skip_later_same_item_after_success", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. Unstated uniqueness uses false in the converter.", "destination": "/monster/loot/entries/16/skip_later_same_item_after_success"},
+      {"source_index": 0, "source_file": "Kusuma", "source_line": 62, "source_field": "loot", "kind": "field", "status": "mapped", "resolution": "The archive lists this Item in the creature loot.", "destination": "/monster/loot/entries/17"},
       {"source_index": 21, "source_file": "Oriental Shoes", "source_line": 5, "source_field": "itemid", "kind": "dependency", "status": "mapped", "resolution": "Archive ID resolves to an existing Item definition.", "destination": "/monster/loot/entries/17/item"},
-      {"source_index": 0, "source_file": "Kusuma", "source_line": 63, "source_field": "loot[19]", "kind": "field", "status": "mapped", "resolution": "Confirmed item reference and only expressly stated exact quantities or chances.", "destination": "/monster/loot/entries/18"},
+      {"source_index": 30, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 889, "source_field": "min_count", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. No exact quantity stated. The converter defaults each count to one.", "destination": "/monster/loot/entries/17/min_count"},
+      {"source_index": 30, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 889, "source_field": "max_count", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. No exact quantity stated. The converter defaults each count to one.", "destination": "/monster/loot/entries/17/max_count"},
+      {"source_index": 30, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 889, "source_field": "probability_percent", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. Missing numeric chance uses zero in the converter. The Wiki rarity, if present, remains source evidence.", "destination": "/monster/loot/entries/17/probability_percent"},
+      {"source_index": 30, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 889, "source_field": "skip_later_same_item_after_success", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. Unstated uniqueness uses false in the converter.", "destination": "/monster/loot/entries/17/skip_later_same_item_after_success"},
+      {"source_index": 0, "source_file": "Kusuma", "source_line": 63, "source_field": "loot", "kind": "field", "status": "mapped", "resolution": "The archive lists this Item in the creature loot.", "destination": "/monster/loot/entries/18"},
       {"source_index": 22, "source_file": "Great Spirit Potion", "source_line": 6, "source_field": "itemid", "kind": "dependency", "status": "mapped", "resolution": "Archive ID resolves to an existing Item definition.", "destination": "/monster/loot/entries/18/item"},
-      {"source_index": 0, "source_file": "Kusuma", "source_line": 64, "source_field": "loot[20]", "kind": "field", "status": "mapped", "resolution": "Confirmed item reference and only expressly stated exact quantities or chances.", "destination": "/monster/loot/entries/19"},
+      {"source_index": 0, "source_file": "Kusuma", "source_line": 63, "source_field": "loot", "kind": "field", "status": "mapped", "resolution": "Exact published count or range bound.", "destination": "/monster/loot/entries/18/min_count"},
+      {"source_index": 0, "source_file": "Kusuma", "source_line": 63, "source_field": "loot", "kind": "field", "status": "mapped", "resolution": "Exact published count or range bound.", "destination": "/monster/loot/entries/18/max_count"},
+      {"source_index": 30, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 889, "source_field": "probability_percent", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. Missing numeric chance uses zero in the converter. The Wiki rarity, if present, remains source evidence.", "destination": "/monster/loot/entries/18/probability_percent"},
+      {"source_index": 30, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 889, "source_field": "skip_later_same_item_after_success", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. Unstated uniqueness uses false in the converter.", "destination": "/monster/loot/entries/18/skip_later_same_item_after_success"},
+      {"source_index": 0, "source_file": "Kusuma", "source_line": 64, "source_field": "loot", "kind": "field", "status": "mapped", "resolution": "The archive lists this Item in the creature loot.", "destination": "/monster/loot/entries/19"},
       {"source_index": 23, "source_file": "Terra Hood", "source_line": 6, "source_field": "itemid", "kind": "dependency", "status": "mapped", "resolution": "Archive ID resolves to an existing Item definition.", "destination": "/monster/loot/entries/19/item"},
-      {"source_index": 0, "source_file": "Kusuma", "source_line": 65, "source_field": "loot[21]", "kind": "field", "status": "mapped", "resolution": "Confirmed item reference and only expressly stated exact quantities or chances.", "destination": "/monster/loot/entries/20"},
+      {"source_index": 30, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 889, "source_field": "min_count", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. No exact quantity stated. The converter defaults each count to one.", "destination": "/monster/loot/entries/19/min_count"},
+      {"source_index": 30, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 889, "source_field": "max_count", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. No exact quantity stated. The converter defaults each count to one.", "destination": "/monster/loot/entries/19/max_count"},
+      {"source_index": 30, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 889, "source_field": "probability_percent", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. Missing numeric chance uses zero in the converter. The Wiki rarity, if present, remains source evidence.", "destination": "/monster/loot/entries/19/probability_percent"},
+      {"source_index": 30, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 889, "source_field": "skip_later_same_item_after_success", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. Unstated uniqueness uses false in the converter.", "destination": "/monster/loot/entries/19/skip_later_same_item_after_success"},
+      {"source_index": 0, "source_file": "Kusuma", "source_line": 65, "source_field": "loot", "kind": "field", "status": "mapped", "resolution": "The archive lists this Item in the creature loot.", "destination": "/monster/loot/entries/20"},
       {"source_index": 24, "source_file": "Green Gem", "source_line": 6, "source_field": "itemid", "kind": "dependency", "status": "mapped", "resolution": "Archive ID resolves to an existing Item definition.", "destination": "/monster/loot/entries/20/item"},
-      {"source_index": 0, "source_file": "Kusuma", "source_line": 66, "source_field": "loot[22]", "kind": "field", "status": "mapped", "resolution": "Confirmed item reference and only expressly stated exact quantities or chances.", "destination": "/monster/loot/entries/21"},
+      {"source_index": 30, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 889, "source_field": "min_count", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. No exact quantity stated. The converter defaults each count to one.", "destination": "/monster/loot/entries/20/min_count"},
+      {"source_index": 30, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 889, "source_field": "max_count", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. No exact quantity stated. The converter defaults each count to one.", "destination": "/monster/loot/entries/20/max_count"},
+      {"source_index": 30, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 889, "source_field": "probability_percent", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. Missing numeric chance uses zero in the converter. The Wiki rarity, if present, remains source evidence.", "destination": "/monster/loot/entries/20/probability_percent"},
+      {"source_index": 30, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 889, "source_field": "skip_later_same_item_after_success", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. Unstated uniqueness uses false in the converter.", "destination": "/monster/loot/entries/20/skip_later_same_item_after_success"},
+      {"source_index": 0, "source_file": "Kusuma", "source_line": 66, "source_field": "loot", "kind": "field", "status": "mapped", "resolution": "The archive lists this Item in the creature loot.", "destination": "/monster/loot/entries/21"},
       {"source_index": 25, "source_file": "Swamplair Armor", "source_line": 6, "source_field": "itemid", "kind": "dependency", "status": "mapped", "resolution": "Archive ID resolves to an existing Item definition.", "destination": "/monster/loot/entries/21/item"},
-      {"source_index": 0, "source_file": "Kusuma", "source_line": 67, "source_field": "loot[23]", "kind": "field", "status": "mapped", "resolution": "Confirmed item reference and only expressly stated exact quantities or chances.", "destination": "/monster/loot/entries/22"},
+      {"source_index": 30, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 889, "source_field": "min_count", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. No exact quantity stated. The converter defaults each count to one.", "destination": "/monster/loot/entries/21/min_count"},
+      {"source_index": 30, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 889, "source_field": "max_count", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. No exact quantity stated. The converter defaults each count to one.", "destination": "/monster/loot/entries/21/max_count"},
+      {"source_index": 30, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 889, "source_field": "probability_percent", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. Missing numeric chance uses zero in the converter. The Wiki rarity, if present, remains source evidence.", "destination": "/monster/loot/entries/21/probability_percent"},
+      {"source_index": 30, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 889, "source_field": "skip_later_same_item_after_success", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. Unstated uniqueness uses false in the converter.", "destination": "/monster/loot/entries/21/skip_later_same_item_after_success"},
+      {"source_index": 0, "source_file": "Kusuma", "source_line": 67, "source_field": "loot", "kind": "field", "status": "mapped", "resolution": "The archive lists this Item in the creature loot.", "destination": "/monster/loot/entries/22"},
       {"source_index": 26, "source_file": "White Gem", "source_line": 6, "source_field": "itemid", "kind": "dependency", "status": "mapped", "resolution": "Archive ID resolves to an existing Item definition.", "destination": "/monster/loot/entries/22/item"},
-      {"source_index": 0, "source_file": "Kusuma", "source_line": 68, "source_field": "loot[24]", "kind": "field", "status": "mapped", "resolution": "Confirmed item reference and only expressly stated exact quantities or chances.", "destination": "/monster/loot/entries/23"},
+      {"source_index": 30, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 889, "source_field": "min_count", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. No exact quantity stated. The converter defaults each count to one.", "destination": "/monster/loot/entries/22/min_count"},
+      {"source_index": 30, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 889, "source_field": "max_count", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. No exact quantity stated. The converter defaults each count to one.", "destination": "/monster/loot/entries/22/max_count"},
+      {"source_index": 30, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 889, "source_field": "probability_percent", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. Missing numeric chance uses zero in the converter. The Wiki rarity, if present, remains source evidence.", "destination": "/monster/loot/entries/22/probability_percent"},
+      {"source_index": 30, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 889, "source_field": "skip_later_same_item_after_success", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. Unstated uniqueness uses false in the converter.", "destination": "/monster/loot/entries/22/skip_later_same_item_after_success"},
+      {"source_index": 0, "source_file": "Kusuma", "source_line": 68, "source_field": "loot", "kind": "field", "status": "mapped", "resolution": "The archive lists this Item in the creature loot.", "destination": "/monster/loot/entries/23"},
       {"source_index": 27, "source_file": "Giant Emerald", "source_line": 6, "source_field": "itemid", "kind": "dependency", "status": "mapped", "resolution": "Archive ID resolves to an existing Item definition.", "destination": "/monster/loot/entries/23/item"},
-      {"source_index": 0, "source_file": "Kusuma", "source_line": 69, "source_field": "loot[25]", "kind": "field", "status": "mapped", "resolution": "Confirmed item reference and only expressly stated exact quantities or chances.", "destination": "/monster/loot/entries/24"},
+      {"source_index": 30, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 889, "source_field": "min_count", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. No exact quantity stated. The converter defaults each count to one.", "destination": "/monster/loot/entries/23/min_count"},
+      {"source_index": 30, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 889, "source_field": "max_count", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. No exact quantity stated. The converter defaults each count to one.", "destination": "/monster/loot/entries/23/max_count"},
+      {"source_index": 30, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 889, "source_field": "probability_percent", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. Missing numeric chance uses zero in the converter. The Wiki rarity, if present, remains source evidence.", "destination": "/monster/loot/entries/23/probability_percent"},
+      {"source_index": 30, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 889, "source_field": "skip_later_same_item_after_success", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. Unstated uniqueness uses false in the converter.", "destination": "/monster/loot/entries/23/skip_later_same_item_after_success"},
+      {"source_index": 0, "source_file": "Kusuma", "source_line": 69, "source_field": "loot", "kind": "field", "status": "mapped", "resolution": "The archive lists this Item in the creature loot.", "destination": "/monster/loot/entries/24"},
       {"source_index": 28, "source_file": "Blue Gem", "source_line": 6, "source_field": "itemid", "kind": "dependency", "status": "mapped", "resolution": "Archive ID resolves to an existing Item definition.", "destination": "/monster/loot/entries/24/item"},
-      {"source_index": 0, "source_file": "Kusuma", "source_line": 70, "source_field": "loot[26]", "kind": "field", "status": "mapped", "resolution": "Confirmed item reference and only expressly stated exact quantities or chances.", "destination": "/monster/loot/entries/25"},
-      {"source_index": 29, "source_file": "Terra Legs", "source_line": 5, "source_field": "itemid", "kind": "dependency", "status": "mapped", "resolution": "Archive ID resolves to an existing Item definition.", "destination": "/monster/loot/entries/25/item"}
+      {"source_index": 30, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 889, "source_field": "min_count", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. No exact quantity stated. The converter defaults each count to one.", "destination": "/monster/loot/entries/24/min_count"},
+      {"source_index": 30, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 889, "source_field": "max_count", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. No exact quantity stated. The converter defaults each count to one.", "destination": "/monster/loot/entries/24/max_count"},
+      {"source_index": 30, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 889, "source_field": "probability_percent", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. Missing numeric chance uses zero in the converter. The Wiki rarity, if present, remains source evidence.", "destination": "/monster/loot/entries/24/probability_percent"},
+      {"source_index": 30, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 889, "source_field": "skip_later_same_item_after_success", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. Unstated uniqueness uses false in the converter.", "destination": "/monster/loot/entries/24/skip_later_same_item_after_success"},
+      {"source_index": 0, "source_file": "Kusuma", "source_line": 70, "source_field": "loot", "kind": "field", "status": "mapped", "resolution": "The archive lists this Item in the creature loot.", "destination": "/monster/loot/entries/25"},
+      {"source_index": 29, "source_file": "Terra Legs", "source_line": 5, "source_field": "itemid", "kind": "dependency", "status": "mapped", "resolution": "Archive ID resolves to an existing Item definition.", "destination": "/monster/loot/entries/25/item"},
+      {"source_index": 0, "source_file": "Kusuma", "source_line": 70, "source_field": "loot", "kind": "field", "status": "mapped", "resolution": "Exact published count or range bound.", "destination": "/monster/loot/entries/25/min_count"},
+      {"source_index": 0, "source_file": "Kusuma", "source_line": 70, "source_field": "loot", "kind": "field", "status": "mapped", "resolution": "Exact published count or range bound.", "destination": "/monster/loot/entries/25/max_count"},
+      {"source_index": 30, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 889, "source_field": "probability_percent", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. Missing numeric chance uses zero in the converter. The Wiki rarity, if present, remains source evidence.", "destination": "/monster/loot/entries/25/probability_percent"},
+      {"source_index": 30, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 889, "source_field": "skip_later_same_item_after_success", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. Unstated uniqueness uses false in the converter.", "destination": "/monster/loot/entries/25/skip_later_same_item_after_success"}
+    ]
+  },
+  "catalog": {
+    "definitions": [
+      {"family": "Item", "key": "oteryn:item.tibia.i3066", "revision": "definition-r1"},
+      {"family": "Item", "key": "oteryn:item.tibia.i3035", "revision": "definition-r1"},
+      {"family": "Item", "key": "oteryn:item.tibia.i5910", "revision": "definition-r1"},
+      {"family": "Item", "key": "oteryn:item.tibia.i25735", "revision": "definition-r1"},
+      {"family": "Item", "key": "oteryn:item.tibia.i9058", "revision": "definition-r1"},
+      {"family": "Item", "key": "oteryn:item.tibia.i5944", "revision": "definition-r1"},
+      {"family": "Item", "key": "oteryn:item.tibia.i3032", "revision": "definition-r1"},
+      {"family": "Item", "key": "oteryn:item.tibia.i3031", "revision": "definition-r1"},
+      {"family": "Item", "key": "oteryn:item.tibia.i21975", "revision": "definition-r1"},
+      {"family": "Item", "key": "oteryn:item.tibia.i7643", "revision": "definition-r1"},
+      {"family": "Item", "key": "oteryn:item.tibia.i6499", "revision": "definition-r1"},
+      {"family": "Item", "key": "oteryn:item.tibia.i3007", "revision": "definition-r1"},
+      {"family": "Item", "key": "oteryn:item.tibia.i21974", "revision": "definition-r1"},
+      {"family": "Item", "key": "oteryn:item.tibia.i3026", "revision": "definition-r1"},
+      {"family": "Item", "key": "oteryn:item.tibia.i16117", "revision": "definition-r1"},
+      {"family": "Item", "key": "oteryn:item.tibia.i6558", "revision": "definition-r1"},
+      {"family": "Item", "key": "oteryn:item.tibia.i3069", "revision": "definition-r1"},
+      {"family": "Item", "key": "oteryn:item.tibia.i21981", "revision": "definition-r1"},
+      {"family": "Item", "key": "oteryn:item.tibia.i7642", "revision": "definition-r1"},
+      {"family": "Item", "key": "oteryn:item.tibia.i830", "revision": "definition-r1"},
+      {"family": "Item", "key": "oteryn:item.tibia.i3038", "revision": "definition-r1"},
+      {"family": "Item", "key": "oteryn:item.tibia.i8052", "revision": "definition-r1"},
+      {"family": "Item", "key": "oteryn:item.tibia.i32769", "revision": "definition-r1"},
+      {"family": "Item", "key": "oteryn:item.tibia.i30060", "revision": "definition-r1"},
+      {"family": "Item", "key": "oteryn:item.tibia.i3041", "revision": "definition-r1"},
+      {"family": "Item", "key": "oteryn:item.tibia.i812", "revision": "definition-r1"}
+    ],
+    "assets": [
+      "canary.appearance:outfit/1068",
+      "canary.appearance:outfit/1068/addon-1",
+      "canary.appearance:palette/3",
+      "canary.appearance:palette/42",
+      "canary.appearance:palette/71"
     ]
   }
 }
