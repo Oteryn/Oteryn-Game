@@ -44,9 +44,10 @@ impl Policy {
             .ok_or(TaskBoardRefusal::InvalidInput)
     }
     pub fn weights(&self, misses: u16) -> [u32; 3] {
+        let bonus_misses = u32::from(misses) * 2;
         std::array::from_fn(|i| {
             self.base_basis_points[i]
-                .saturating_add(u32::from(misses).saturating_mul(self.increment_basis_points[i]))
+                .saturating_add(bonus_misses.saturating_mul(self.increment_basis_points[i]))
                 .min(self.cap_basis_points[i])
         })
     }
@@ -62,6 +63,7 @@ impl Policy {
             0
         }
     }
+    // The stored miss count keeps its original bound even when the roll caps earlier.
     fn maximum_misses(&self) -> u16 {
         (0..3)
             .map(|i| {

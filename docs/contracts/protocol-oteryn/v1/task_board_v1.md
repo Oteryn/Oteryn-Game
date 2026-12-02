@@ -198,9 +198,10 @@ assertions of measured Global probabilities. Platinum base 0 means a creature
 must have been passed over at least once before it can roll Platinum. A single 1..10000 draw partitions
 Platinum, Gold, Silver, then ordinary outcomes. Selecting an improved offer resets
 that race's history; selecting an ordinary task retains its history. Other offers
-advance once on selection, or all offers advance once when rerolled. Counters
-saturate when all content-defined caps have been reached. The existing Character
-board and immutable receipts retain at most 4096 race counters, bounded by 1 MiB
+advance once on selection, or all offers advance once when rerolled. The Winter
+Update doubles the accumulated skip bonus before applying the existing probability
+caps. The stored miss count keeps its original saturation bound. The existing
+Character board and immutable receipts retain at most 4096 race counters, bounded by 1 MiB
 JSON; migration 2724 widens the existing storage checks and records the completion
 dust selection key in the existing kill receipt. No probability is
 accepted from the client. The runtime parses the content table with no fallback.
