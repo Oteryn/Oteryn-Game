@@ -88,6 +88,31 @@ impl DurabilityRoot {
                 .bind(identity.character_id.as_slice()).bind(identity.world_id.as_slice()).bind(identity.account_id.as_slice()).fetch_one(&mut *tx).await?;
             let Some(purchase_id) = reserved else { return Ok(Err(StoreDurabilityError::ConflictingOperation)); };
             let Ok(purchase_uuid): Result<&[u8; 16], _> = purchase_id.as_slice().try_into() else { return Ok(Err(StoreDurabilityError::ConflictingOperation)); };
+            // A fulfilled reservation travels with the Character; its receipt keeps
+            // the original delivery binding and decision time.
+            let replay: Option<(bool, Vec<u8>)> = sqlx::query_as(
+                "SELECT ROW(account_id,character_id,purchase_request_id,entitlement_key,fulfilment_unit_id)
+                        IS NOT DISTINCT FROM ROW(encode($2,'hex')::uuid,encode($3,'hex')::uuid,
+                                                 $4::uuid,'charm-expansion'::text,$5::text),
+                        receipt
+                 FROM store_delivery_receipts WHERE operation_id=encode($1,'hex')::uuid",
+            )
+            .bind(operation_id.as_slice())
+            .bind(identity.account_id.as_slice())
+            .bind(identity.character_id.as_slice())
+            .bind(uuid_string(purchase_uuid))
+            .bind(&identity.fulfilment_unit_id)
+            .fetch_optional(&mut *tx)
+            .await?;
+            if let Some((matches, bytes)) = replay {
+                if !matches {
+                    return Ok(Err(StoreDurabilityError::ConflictingOperation));
+                }
+                let receipt = serde_json::from_slice(&bytes)
+                    .map_err(|_| super::super::DurabilityError::InvalidStoredState)?;
+                commit_semantic_transaction(tx, deadline).await?;
+                return Ok(Ok(receipt));
+            }
             sqlx::query("INSERT INTO game_character_charm_expansions(character_id) VALUES(encode($1,'hex')::uuid) ON CONFLICT DO NOTHING")
                 .bind(identity.character_id.as_slice()).execute(&mut *tx).await?;
             let now: i64 = sqlx::query_scalar("SELECT floor(extract(epoch FROM statement_timestamp()))::bigint").fetch_one(&mut *tx).await?;

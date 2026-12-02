@@ -26,6 +26,7 @@ pub(super) async fn refusal(
     if housing {
         return Ok(Some("CHAR_CMD_HOUSING_NOT_PREPARED"));
     }
+    // An unfinished expansion still needs its original World-bound Store delivery.
     let blocked: bool = sqlx::query_scalar(
         "SELECT EXISTS (SELECT 1 FROM game_guild_members WHERE character_id=$1::uuid)
          OR EXISTS (SELECT 1 FROM game_account_guild_leadership WHERE character_id=$1::uuid)
@@ -36,6 +37,20 @@ pub(super) async fn refusal(
          OR EXISTS (SELECT 1 FROM game_item_character_depot_locations WHERE character_id=$1::uuid)
          OR EXISTS (SELECT 1 FROM game_item_character_inbox_locations WHERE character_id=$1::uuid)
          OR EXISTS (SELECT 1 FROM game_character_stash_balances WHERE character_id=$1::uuid AND quantity>0)
+         OR EXISTS (
+             SELECT 1 FROM game_prey_expansion_purchases p WHERE p.character_id=$1::uuid
+             AND NOT EXISTS (
+                 SELECT 1 FROM game_character_prey_expansions e WHERE e.character_id=p.character_id
+             )
+         )
+         OR EXISTS (
+             SELECT 1 FROM game_charm_expansion_purchases p WHERE p.character_id=$1::uuid
+             AND NOT EXISTS (
+                 SELECT 1 FROM store_delivery_receipts r
+                 WHERE r.purchase_request_id=p.purchase_id AND r.character_id=p.character_id
+                   AND r.entitlement_key='charm-expansion'
+             )
+         )
          OR EXISTS (SELECT 1 FROM game_character_pending_arrivals WHERE character_id=$1::uuid)
          OR EXISTS (SELECT 1 FROM game_character_pending_respawns WHERE character_id=$1::uuid)
          OR EXISTS (SELECT 1 FROM game_mail_operations m JOIN game_mail_outbox o USING(mail_id)

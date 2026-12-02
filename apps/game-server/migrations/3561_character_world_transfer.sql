@@ -132,3 +132,167 @@ REVOKE ALL ON FUNCTION game_character_world_transfer_proven() FROM PUBLIC;
 
 CREATE CONSTRAINT TRIGGER game_character_world_transfer_proven AFTER INSERT ON game_character_world_transfers
     DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION game_character_world_transfer_proven();
+
+-- A rekey is valid only after the fenced root update in this transfer transaction.
+CREATE FUNCTION game_character_world_transfer_rekeys(p_character UUID, p_from UUID, p_to UUID)
+RETURNS BOOLEAN LANGUAGE sql STABLE SET search_path=pg_catalog,public,pg_temp AS $$
+    SELECT EXISTS (
+        SELECT 1 FROM game_character_world_transfers t
+        JOIN game_character_roots r USING (character_id)
+        WHERE t.character_id=p_character AND t.from_world_id=p_from AND t.to_world_id=p_to
+          AND t.created_xact_id=pg_current_xact_id()
+          AND r.world_id=p_to AND r.character_revision=t.new_revision
+    )
+$$;
+REVOKE ALL ON FUNCTION game_character_world_transfer_rekeys(UUID,UUID,UUID) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION game_character_world_transfer_rekeys(UUID,UUID,UUID) TO oteryn_game_runtime;
+
+-- Only the World key can change on an otherwise immutable entitlement or ledger entry.
+CREATE FUNCTION game_character_world_transfer_rekey_only() RETURNS trigger
+LANGUAGE plpgsql SET search_path=pg_catalog,public,pg_temp AS $$
+BEGIN
+    IF (to_jsonb(NEW) - 'world_id') = (to_jsonb(OLD) - 'world_id')
+        AND game_character_world_transfer_rekeys(OLD.character_id,OLD.world_id,NEW.world_id) THEN
+        RETURN NEW;
+    END IF;
+    RAISE EXCEPTION 'a World rekey requires its exact Character transfer' USING ERRCODE='23514';
+END $$;
+REVOKE ALL ON FUNCTION game_character_world_transfer_rekey_only() FROM PUBLIC;
+
+CREATE TRIGGER world_transfer_rekey_only BEFORE UPDATE OF world_id ON game_character_cosmetic_tokens
+    FOR EACH ROW EXECUTE FUNCTION game_character_world_transfer_rekey_only();
+CREATE TRIGGER world_transfer_rekey_only BEFORE UPDATE OF world_id ON game_character_cosmetic_token_spends
+    FOR EACH ROW EXECUTE FUNCTION game_character_world_transfer_rekey_only();
+CREATE TRIGGER world_transfer_rekey_only BEFORE UPDATE OF world_id ON game_character_bounty_reroll_tokens
+    FOR EACH ROW EXECUTE FUNCTION game_character_world_transfer_rekey_only();
+
+DROP TRIGGER prey_expansion_immutable ON game_character_prey_expansions;
+CREATE TRIGGER prey_expansion_immutable BEFORE DELETE ON game_character_prey_expansions
+    FOR EACH ROW EXECUTE FUNCTION game_character_immutable();
+CREATE TRIGGER world_transfer_rekey_only BEFORE UPDATE ON game_character_prey_expansions
+    FOR EACH ROW EXECUTE FUNCTION game_character_world_transfer_rekey_only();
+
+DROP TRIGGER cosmetic_token_entries_immutable ON game_character_cosmetic_token_entries;
+CREATE TRIGGER cosmetic_token_entries_immutable BEFORE DELETE OR TRUNCATE ON game_character_cosmetic_token_entries
+    FOR EACH STATEMENT EXECUTE FUNCTION game_daily_reward_immutable();
+CREATE TRIGGER world_transfer_rekey_only BEFORE UPDATE ON game_character_cosmetic_token_entries
+    FOR EACH ROW EXECUTE FUNCTION game_character_world_transfer_rekey_only();
+
+DROP TRIGGER cosmetic_token_purchases_immutable ON game_cosmetic_token_purchases;
+CREATE TRIGGER cosmetic_token_purchases_immutable BEFORE DELETE OR TRUNCATE ON game_cosmetic_token_purchases
+    FOR EACH STATEMENT EXECUTE FUNCTION game_daily_reward_immutable();
+CREATE TRIGGER world_transfer_rekey_only BEFORE UPDATE ON game_cosmetic_token_purchases
+    FOR EACH ROW EXECUTE FUNCTION game_character_world_transfer_rekey_only();
+
+DROP TRIGGER bounty_reroll_token_entries_immutable ON game_character_bounty_reroll_token_entries;
+CREATE TRIGGER bounty_reroll_token_entries_immutable BEFORE DELETE OR TRUNCATE ON game_character_bounty_reroll_token_entries
+    FOR EACH STATEMENT EXECUTE FUNCTION game_daily_reward_immutable();
+CREATE TRIGGER world_transfer_rekey_only BEFORE UPDATE ON game_character_bounty_reroll_token_entries
+    FOR EACH ROW EXECUTE FUNCTION game_character_world_transfer_rekey_only();
+
+DO $migration$
+DECLARE body TEXT;
+BEGIN
+    SELECT pg_get_functiondef('game_task_board_state_row_guard()'::regprocedure) INTO STRICT body;
+    EXECUTE regexp_replace(body, E'\\mBEGIN\\M', $branch$BEGIN
+    IF TG_OP='UPDATE'
+        AND (to_jsonb(NEW) - 'world_id') = (to_jsonb(OLD) - 'world_id')
+        AND game_character_world_transfer_rekeys(OLD.character_id,OLD.world_id,NEW.world_id) THEN
+        RETURN NEW;
+    END IF;$branch$);
+
+    SELECT pg_get_functiondef('game_task_board_state_guard()'::regprocedure) INTO STRICT body;
+    EXECUTE regexp_replace(body, E'\\mBEGIN\\M', $branch$BEGIN
+    IF TG_OP='UPDATE'
+        AND (to_jsonb(NEW) - 'world_id') = (to_jsonb(OLD) - 'world_id')
+        AND game_character_world_transfer_rekeys(OLD.character_id,OLD.world_id,NEW.world_id) THEN
+        RETURN NULL;
+    END IF;$branch$);
+
+    SELECT pg_get_functiondef('game_character_pvp_state_guard()'::regprocedure) INTO STRICT body;
+    EXECUTE regexp_replace(body, E'\\mBEGIN\\M', $branch$BEGIN
+    IF TG_OP='UPDATE' AND NEW.revision=OLD.revision+1
+        AND (to_jsonb(NEW) - ARRAY['world_id','revision']) =
+            (to_jsonb(OLD) - ARRAY['world_id','revision'])
+        AND game_character_world_transfer_rekeys(OLD.character_id,OLD.world_id,NEW.world_id) THEN
+        RETURN NEW;
+    END IF;$branch$);
+
+    SELECT pg_get_functiondef('game_character_pvp_delete_guard()'::regprocedure) INTO STRICT body;
+    EXECUTE regexp_replace(body, E'\\mBEGIN\\M', $branch$BEGIN
+    IF TG_TABLE_NAME='game_character_pvp_ledger' THEN
+        IF EXISTS (
+            SELECT 1 FROM game_character_world_transfers t
+            JOIN game_character_roots r USING (character_id)
+            WHERE t.character_id IN (OLD.victim_character_id,OLD.contributor_character_id)
+              AND t.created_xact_id=pg_current_xact_id()
+              AND r.world_id=t.to_world_id AND r.character_revision=t.new_revision
+        ) THEN
+            RETURN OLD;
+        END IF;
+    END IF;$branch$);
+END
+$migration$;
+
+CREATE INDEX game_character_pvp_ledger_contributor ON game_character_pvp_ledger(contributor_character_id);
+CREATE INDEX game_character_pvp_aggression_target ON game_character_pvp_aggression(target);
+
+-- Keep cleanup privileges inside the root transition. Its deferred receipt proof
+-- also covers every disposition made here.
+CREATE FUNCTION game_character_world_transfer_dispose() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public,pg_temp AS $$
+BEGIN
+    IF NOT game_character_world_transfer_rekeys(OLD.character_id,OLD.world_id,NEW.world_id) THEN
+        RAISE EXCEPTION 'World dispositions require a fenced transfer' USING ERRCODE='23514';
+    END IF;
+
+    -- Cells and house origins are only meaningful in their source World.
+    DELETE FROM game_character_last_positions WHERE character_id=OLD.character_id;
+    -- Timers, skulls and forfeiture follow the Character. Live opponent edges
+    -- expire on leaving their World; immutable PvP receipts retain the history.
+    UPDATE game_character_pvp_state SET world_id=NEW.world_id,revision=revision+1
+        WHERE character_id=OLD.character_id AND world_id=OLD.world_id;
+    DELETE FROM game_character_pvp_ledger
+        WHERE victim_character_id=OLD.character_id OR contributor_character_id=OLD.character_id;
+    DELETE FROM game_character_pvp_aggression WHERE attacker=OLD.character_id OR target=OLD.character_id;
+    UPDATE game_character_task_boards SET world_id=NEW.world_id
+        WHERE character_id=OLD.character_id AND world_id=OLD.world_id;
+
+    -- The entitlement and fulfilled reservation follow the Character. Store
+    -- delivery receipts and daily claim receipts preserve the original World.
+    UPDATE game_character_prey_expansions SET world_id=NEW.world_id
+        WHERE character_id=OLD.character_id AND world_id=OLD.world_id;
+    UPDATE game_prey_expansion_purchases SET world_id=NEW.world_id
+        WHERE character_id=OLD.character_id AND world_id=OLD.world_id;
+    UPDATE game_charm_expansion_purchases SET world_id=NEW.world_id
+        WHERE character_id=OLD.character_id AND world_id=OLD.world_id;
+    -- Charm entitlement itself has only a Character key.
+
+    -- Move each ledger with its head in one statement so the composite foreign
+    -- keys still cover the chain. Cosmetic grants are read by Character.
+    WITH credit_entries AS (
+        UPDATE game_character_cosmetic_token_entries SET world_id=NEW.world_id
+            WHERE character_id=OLD.character_id AND world_id=OLD.world_id
+    ), spend_entries AS (
+        UPDATE game_cosmetic_token_purchases SET world_id=NEW.world_id
+            WHERE character_id=OLD.character_id AND world_id=OLD.world_id
+    ), credit_head AS (
+        UPDATE game_character_cosmetic_tokens SET world_id=NEW.world_id
+            WHERE character_id=OLD.character_id AND world_id=OLD.world_id
+    )
+    UPDATE game_character_cosmetic_token_spends SET world_id=NEW.world_id
+        WHERE character_id=OLD.character_id AND world_id=OLD.world_id;
+
+    WITH entries AS (
+        UPDATE game_character_bounty_reroll_token_entries SET world_id=NEW.world_id
+            WHERE character_id=OLD.character_id AND world_id=OLD.world_id
+    )
+    UPDATE game_character_bounty_reroll_tokens SET world_id=NEW.world_id
+        WHERE character_id=OLD.character_id AND world_id=OLD.world_id;
+    RETURN NULL;
+END $$;
+REVOKE ALL ON FUNCTION game_character_world_transfer_dispose() FROM PUBLIC;
+
+CREATE TRIGGER game_character_world_transfer_dispose AFTER UPDATE OF world_id ON game_character_roots
+    FOR EACH ROW WHEN (OLD.world_id IS DISTINCT FROM NEW.world_id)
+    EXECUTE FUNCTION game_character_world_transfer_dispose();
