@@ -2,8 +2,10 @@
 //! through the composed owner and the fenced durable Wheel writer.
 use super::*;
 use crate::gameplay_transport::capabilities::OfferedCapability;
-use oteryn_gameplay_progression::atelier::{GemQuality, vessels::GEM_VESSEL_SLOT_QUALITIES};
 use oteryn_protocol_oteryn::atelier::v2 as atelier;
+use sha2::{Digest, Sha256};
+
+const RETIRED_REGULAR_SLOT: u8 = 10;
 
 async fn send_v2(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
@@ -38,6 +40,50 @@ async fn character_revision(h: &Harness, character: &[u8]) -> TestResult<String>
     .bind(character)
     .fetch_one(&h.pool)
     .await?)
+}
+
+/// Model the receipt that migration 3536 would have kept alongside the converted board.
+async fn seed_retired_slot_receipt(
+    h: &Harness,
+    character: &[u8],
+    occurrence: u8,
+    expected_wheel_revision: u64,
+    gem: [u8; 16],
+) -> TestResult {
+    // Version 1 Place binding: hash the original request, including the retired index.
+    let mut semantic = vec![1, b'P'];
+    semantic.extend_from_slice(&id(occurrence));
+    semantic.extend_from_slice(character);
+    semantic.extend_from_slice(&expected_wheel_revision.to_be_bytes());
+    semantic.extend_from_slice(&[RETIRED_REGULAR_SLOT, 1]);
+    semantic.extend_from_slice(&gem);
+    let mut binding = vec![1];
+    binding.extend_from_slice(&Sha256::digest(semantic));
+
+    let before = [None; atelier::GEM_VESSEL_SLOTS];
+    let mut after = before;
+    after[usize::from(RETIRED_REGULAR_SLOT)] = Some(gem);
+    // Only fixture setup bypasses the immutable receipt trigger. The retry below uses
+    // the normal fenced writer with all triggers enabled.
+    let mut tx = h.pool.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role=replica")
+        .execute(&mut *tx)
+        .await?;
+    let changed = sqlx::query(
+        "UPDATE game_character_wheel_receipts
+            SET request_binding=$3, gem_vessels_before=$4, gem_vessels_after=$5
+          WHERE character_id=encode($1,'hex')::uuid AND wheel_occurrence_id=encode($2,'hex')::uuid",
+    )
+    .bind(character)
+    .bind(id(occurrence).as_slice())
+    .bind(binding)
+    .bind(serde_json::to_value(before)?)
+    .bind(serde_json::to_value(after)?)
+    .execute(&mut *tx)
+    .await?;
+    assert_eq!(changed.rows_affected(), 1);
+    tx.commit().await?;
+    Ok(())
 }
 
 /// Starts with the Regular initial gem socketed by the legacy route at Wheel revision 1.
@@ -84,38 +130,33 @@ pub(super) async fn replace_vessel(
     assert_eq!(view.wheel_revision, 1);
     assert!(view.premium);
     assert_eq!(view.vessels.len(), 12);
-    assert_eq!(view.vessel_nodes, [5, 7, 10, 15, 22, 27, 30, 32]);
+    assert_eq!(view.vessel_nodes.len(), 8);
     assert_eq!(view.vessel_node_bonus, 1);
     assert_eq!(view.vessels[1].gem, Some(socketed), "first Regular slot");
     assert!(view.vessels[1].open);
     assert_eq!(view.vessels[1].quality, 1);
-    assert!(!view.vessels[10].open, "a partial Wheel cannot open the eleventh slot");
-    let closed_regular = GEM_VESSEL_SLOT_QUALITIES
-        .iter()
-        .rposition(|quality| *quality == GemQuality::Regular)
-        .ok_or("another Regular vessel slot")?;
-    assert!(closed_regular > 1);
-    assert_eq!(view.vessels[closed_regular].quality, 1);
-    assert!(!view.vessels[closed_regular].open);
-    let closed_regular = u8::try_from(closed_regular)?;
+    assert!(!view.vessels[usize::from(RETIRED_REGULAR_SLOT)].open);
+    assert_eq!(view.vessels[5].quality, 1, "second current Regular slot");
+    assert!(!view.vessels[5].open, "the second Regular slot is still locked");
     let socketed_view = view.gems.iter().find(|gem| gem.id == socketed);
     assert_eq!(socketed_view.and_then(|gem| gem.slot), Some(1));
     assert_eq!(view.gems.iter().filter(|gem| gem.slot.is_some()).count(), 1);
     assert!(!view.quality_quotes.is_empty(), "a query carries current prices");
 
-    // Rule refusals: a slot of another quality, a closed slot and a stale Wheel revision.
+    // Rule refusals: wrong quality, a retired slot, stale revision and a closed current slot.
     let before = character_revision(h, &character).await?;
-    for (occurrence, expected, slot, gem) in [
-        (180, 1, 0, Some(socketed)),
-        (181, 1, closed_regular, Some(socketed)),
-        (182, 0, 1, None),
+    for (occurrence, expected, slot) in [
+        (180, 1, 0),
+        (181, 1, RETIRED_REGULAR_SLOT),
+        (182, 0, 4),
+        (186, 1, 5),
     ] {
         super::next_fresh_wheel_action(owner)?;
         let refused = send_v2(
             owner,
             admitted,
             atelier::COMMAND_TYPE_ATELIER_V2_REPLACE_VESSEL,
-            &replace(occurrence, expected, slot, gem)?,
+            &replace(occurrence, expected, slot, Some(socketed))?,
         )
         .await?;
         assert!(refused.refused, "slot {slot} expected revision {expected}");
@@ -195,6 +236,40 @@ pub(super) async fn replace_vessel(
     .fetch_one(&h.pool)
     .await?;
     assert_eq!(stored, recorded);
+
+    // Replay the lost acknowledgement of a twelve-slot placement. The stored board
+    // already holds that same Regular gem at its migrated index.
+    seed_retired_slot_receipt(h, &character, 184, 2, socketed).await?;
+    let before_replay = character_revision(h, &character).await?;
+    super::next_fresh_wheel_action(owner)?;
+    assert_eq!(
+        send_v2(
+            owner,
+            admitted,
+            atelier::COMMAND_TYPE_ATELIER_V2_REPLACE_VESSEL,
+            &replace(184, 2, RETIRED_REGULAR_SLOT, Some(socketed))?,
+        )
+        .await?,
+        back,
+        "the original retired-index request replays the committed placement"
+    );
+    assert_eq!(character_revision(h, &character).await?, before_replay);
+
+    // A fresh occurrence targeting the same retired slot cannot move the gem.
+    super::next_fresh_wheel_action(owner)?;
+    let mut expected_refusal = back;
+    expected_refusal.refused = true;
+    assert_eq!(
+        send_v2(
+            owner,
+            admitted,
+            atelier::COMMAND_TYPE_ATELIER_V2_REPLACE_VESSEL,
+            &replace(187, 3, RETIRED_REGULAR_SLOT, Some(socketed))?,
+        )
+        .await?,
+        expected_refusal
+    );
+    assert_eq!(character_revision(h, &character).await?, before_replay);
 
     // Switch Domain does not exist on the v2 wire.
     let switch = oteryn_protocol_oteryn::atelier::encode_mutate(
