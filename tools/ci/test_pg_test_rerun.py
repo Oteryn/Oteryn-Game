@@ -77,9 +77,6 @@ class RerunArchiveTests(unittest.TestCase):
             "lib-1": (DISPATCH, MOUNT + "one"),
             "lib-2": (DISPATCH, MOUNT + "two"),
             "lib-3": (DISPATCH, MOUNT + "three"),
-            "lib-4": (DISPATCH, MOUNT + "four"),
-            "lib-5": (DISPATCH, MOUNT + "five"),
-            "lib-6": (DISPATCH, MOUNT + "six"),
         }
         for name, case in cases.items():
             self.bundle(name, [case, ORDINARY] if name.startswith("lib-") else [case])
@@ -108,7 +105,7 @@ class RerunArchiveTests(unittest.TestCase):
                          {"pg-lib": 55})
         for entries in ([artifact("lib", run=RUN + 1)], [artifact("lib", head="2" * 40)],
                         [artifact("lib", repo=REPO + 1)], [artifact("lib", expired=True)],
-                        [artifact("lib-7")], [valid, valid], [valid, artifact("lib-1")], []):
+                        [artifact("lib-4")], [valid, valid], [valid, artifact("lib-1")], []):
             with self.subTest(entries=entries), self.assertRaises(ValueError):
                 artifact_catalog([{"artifacts": entries}], RUN, HEAD, REPO)
 

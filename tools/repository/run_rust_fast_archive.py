@@ -13,8 +13,7 @@ import subprocess
 # A newly updated PR workflow can qualify an older exact head. Its helper is
 # then checked out from the immutable workflow SHA in a separate control tree.
 ROOT = Path(os.environ.get("GITHUB_WORKSPACE", Path(__file__).resolve().parents[2])).resolve()
-SHARDED_ROLES = {f"{kind}-{n}": n for kind in ("lib", "dispatch") for n in range(1, 7)}
-ROLES = {"all", "bins", "lib", *SHARDED_ROLES}
+ROLES = {"all", "bins", "lib", *(f"{kind}-{n}" for kind in ("lib", "dispatch") for n in range(1, 4))}
 PRIORITIES = '''[profile.rust-fast.junit]
 path = "junit.xml"
 
@@ -106,7 +105,7 @@ def run(directory, artifact, extract):
         raise ValueError("fast-test archive executable or test bundle is missing")
     nextest.chmod(0o755)
     expression = "|".join(f"package(={name})" for name in result["pending_packages"])
-    if SHARDED_ROLES.get(result["role"], 0) > 1:
+    if re.fullmatch(r"(?:lib|dispatch)-[23]", result["role"]):
         expression = f"({expression}) & test(gameplay_transport::monk_save::postgres_tests::)"
     extract.mkdir(parents=True, exist_ok=True)
     configuration = extract.with_suffix(".toml")
