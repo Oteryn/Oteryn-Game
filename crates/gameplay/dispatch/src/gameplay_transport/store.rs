@@ -870,12 +870,7 @@ async fn purchase_retained_or_new(
             hireling::request_binding(binding.binding_digest(), hireling_action.as_ref())?
         },
     };
-    if binding.offer_key == TWIST_OF_FATE_OFFER
-        && !owner.root.has_store_purchase_request(journal.purchase_request_id, account, character_id).await.ok()?
-        && !twist_of_fate_available(owner, admitted).await?
-    {
-        return Some(refusal(wire::StorePurchaseCode::OfferUnavailable));
-    }
+    let twist_of_fate = binding.offer_key == TWIST_OF_FATE_OFFER;
     let delivery = &catalogue.rules.offer(&binding.offer_key)?.delivery;
     let prey_expansion = matches!(
         &catalogue.rules.offer(&binding.offer_key)?.delivery,
@@ -889,13 +884,29 @@ async fn purchase_retained_or_new(
     // Capture the controller before calling Platform. Its session fence is
     // checked again by the transaction that keeps the answer or releases a hold.
     let service_fence = if character_service.is_some() || prey_expansion || charm_expansion
-        || binding.offer_key == TWIST_OF_FATE_OFFER
+        || twist_of_fate
     {
         Some(gameplay_fence(owner, admitted).await?)
     } else {
         None
     };
-    let request_state=if let Some(action)=character_service.as_ref() {
+    // Platform binds the original World in its idempotent request. Delivery
+    // still uses the current admitted World for the Character entitlement.
+    let mut checkout_world = purchase_world;
+    let request_state=if twist_of_fate {
+        use crate::durability::store::TwistOfFateCheckout;
+        match owner.root.prepare_store_twist_of_fate_checkout(
+            owner.character, owner.holder, service_fence?, journal.clone(),
+        ).await.ok()? {
+            TwistOfFateCheckout::Unavailable => return Some(refusal(wire::StorePurchaseCode::OfferUnavailable)),
+            TwistOfFateCheckout::Pending => return None,
+            TwistOfFateCheckout::Sent(world) => {
+                checkout_world = world;
+                PurchaseRequestState::Sent
+            }
+            TwistOfFateCheckout::Answered(bytes) => PurchaseRequestState::Answered(bytes),
+        }
+    } else if let Some(action)=character_service.as_ref() {
         let current = service_fence?;
         match owner.root.reserve_store_character_service(owner.character,owner.holder,journal.clone(),action.clone(),current).await {
             Ok((original, state)) => {
@@ -942,11 +953,6 @@ async fn purchase_retained_or_new(
     let saved = match request_state {
         PurchaseRequestState::Answered(saved) => saved,
         PurchaseRequestState::Sent => {
-            if binding.offer_key == TWIST_OF_FATE_OFFER
-                && !twist_of_fate_available(owner, admitted).await?
-            {
-                return Some(refusal(wire::StorePurchaseCode::OfferUnavailable));
-            }
             let reserved = if cosmetic.is_some() {
                 let fence = gameplay_fence(owner, admitted).await?;
                 let content = owner.active_generation?.native_gameplay()?.cosmetics()?.clone();
@@ -966,7 +972,7 @@ async fn purchase_retained_or_new(
             } else { true };
             let answer = if reserved {
                 request_platform_purchase(
-                    &platform, &binding, &journal, purchase_world, platform_currency, unit_kind,
+                    &platform, &binding, &journal, checkout_world, platform_currency, unit_kind,
                 ).await?
             } else {
                 PurchaseResult::OfferUnavailable

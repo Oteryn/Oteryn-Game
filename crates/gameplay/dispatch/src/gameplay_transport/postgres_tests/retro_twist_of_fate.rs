@@ -125,7 +125,7 @@ fn scenario(world_type: i16, npc: bool) -> TestResult {
 }
 
 #[test]
-fn f3s_journaled_twist_of_fate_refuses_after_transfer_to_retro() -> TestResult {
+fn f3s_legacy_twist_of_fate_without_checkout_world_stays_pending_in_retro() -> TestResult {
     let Ok(_admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
         return Ok(());
     };
@@ -133,14 +133,75 @@ fn f3s_journaled_twist_of_fate_refuses_after_transfer_to_retro() -> TestResult {
         run(async |admin| {
             let h = Harness::create_with_admission_seed(admin, "retro_twist_journal", true, false)
                 .await?;
-            let result = journal_then_transfer(&h).await;
+            let result = journal_then_transfer(&h, InterruptedCheckout::Legacy).await;
             let cleanup = h.cleanup().await;
             result.and(cleanup)
         })
     })
 }
 
-async fn journal_then_transfer(h: &Harness) -> TestResult {
+#[test]
+fn retro_resolves_sent_twist_of_fate_by_platform_outcome() -> TestResult {
+    let Ok(_admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+        return Ok(());
+    };
+    super::kill_reward_e2e_fixtures::scenario_thread::run("retro-paid-twist-journal", || {
+        run(async |admin| {
+            let h =
+                Harness::create_with_admission_seed(admin, "retro_paid_twist", true, false).await?;
+            let result = journal_then_transfer(&h, InterruptedCheckout::Paid).await;
+            let cleanup = h.cleanup().await;
+            result.and(cleanup)
+        })?;
+        run(async |admin| {
+            let h = Harness::create_with_admission_seed(admin, "retro_unfunded_twist", true, false)
+                .await?;
+            let result = journal_then_transfer(&h, InterruptedCheckout::Unfunded).await;
+            let cleanup = h.cleanup().await;
+            result.and(cleanup)
+        })
+    })
+}
+
+struct LoseTwistAnswer(super::store_fixtures::FakePlatform);
+
+impl crate::native_admission_source::store::StoreTransport for LoseTwistAnswer {
+    fn exchange<'a>(
+        &'a mut self,
+        operation: crate::native_admission_source::descriptor::Operation,
+        body: &'a str,
+    ) -> std::pin::Pin<
+        Box<
+            dyn std::future::Future<
+                    Output = Result<
+                        Vec<u8>,
+                        crate::native_admission_source::store::TransportFailure,
+                    >,
+                > + Send
+                + 'a,
+        >,
+    > {
+        let answer = self.0.exchange(operation, body);
+        Box::pin(async move {
+            let bytes = answer.await?;
+            if operation
+                == crate::native_admission_source::descriptor::Operation::PurchaseStoreOfferV1
+            {
+                return Err(crate::native_admission_source::store::TransportFailure::Unavailable);
+            }
+            Ok(bytes)
+        })
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum InterruptedCheckout {
+    Legacy,
+    Paid,
+    Unfunded,
+}
+
+async fn journal_then_transfer(h: &Harness, interruption: InterruptedCheckout) -> TestResult {
     use super::fresh_fixture::fresh::Source;
     use super::store_fixtures::{FakePlatform, Ledger};
     use crate::durability::admission_authority_guards::AdmissionGuardStore;
@@ -242,13 +303,18 @@ async fn journal_then_transfer(h: &Harness) -> TestResult {
     let mut owner = deps.owner(h, &authority);
     admitted.item_fence = item_fence_of(db.current_session(admitted.game_session_id).await?);
     let ledger = Arc::new(Mutex::new(Ledger {
-        balance: 25,
+        balance: if interruption == InterruptedCheckout::Unfunded {
+            0
+        } else {
+            25
+        },
         world: uuid(from.as_bytes()),
-        fail_before_debit: true,
+        fail_before_debit: interruption != InterruptedCheckout::Paid,
+        unit_kind_override: Some("COSMETIC"),
         ..Ledger::default()
     }));
     owner.store = Some(Arc::new(tokio::sync::Mutex::new(StoreClient::new(
-        Box::new(FakePlatform(ledger.clone())),
+        Box::new(LoseTwistAnswer(FakePlatform(ledger.clone()))),
         "oteryn-game/store-consumer".into(),
     ))));
     let request = wire::encode_purchase_request(&wire::StorePurchaseRequest {
@@ -265,18 +331,45 @@ async fn journal_then_transfer(h: &Harness) -> TestResult {
             "SELECT EXISTS (SELECT 1 FROM store_purchase_requests WHERE purchase_request_id=$1 AND state=1 AND answer IS NULL)",
         ).bind(sqlx::types::Uuid::from_bytes(id(79))).fetch_one(&h.pool).await
     };
-    assert_eq!(
-        store::execute(
-            &owner,
-            admitted,
-            1,
-            wire::COMMAND_TYPE_STORE_PURCHASE,
-            &request
-        )
-        .await
-        .0,
-        CommandStatus::Rejected,
-    );
+    if interruption == InterruptedCheckout::Legacy {
+        use crate::durability::store::PurchaseRequest;
+        use oteryn_gameplay_economy::store as rules;
+
+        let binding = rules::PurchaseStoreOffer {
+            purchase_request_id: rules::PurchaseRequestId::from_bytes(id(79)).map_err(debug)?,
+            account_id: crate::domain::AccountId::from_bytes(id(40)).map_err(debug)?,
+            character_id: crate::domain::CharacterId::from_bytes(id(41)).map_err(debug)?,
+            offer_key: OFFER.into(),
+            catalog_revision: store::active_catalogue_revision().into(),
+            price: 8,
+            currency: rules::CurrencyKind::TibiaCoin,
+        };
+        h.root
+            .record_purchase_request(PurchaseRequest {
+                purchase_request_id: id(79),
+                account_id: id(40),
+                character_id: id(41),
+                binding: binding.binding_digest().into(),
+            })
+            .await
+            .map_err(debug)?;
+    } else {
+        assert_eq!(
+            store::execute(
+                &owner,
+                admitted,
+                1,
+                wire::COMMAND_TYPE_STORE_PURCHASE,
+                &request
+            )
+            .await
+            .0,
+            CommandStatus::Rejected,
+        );
+        if interruption == InterruptedCheckout::Paid {
+            assert_eq!(ledger.lock().map_err(|_| "ledger")?.debits.as_slice(), [8]);
+        }
+    }
     assert!(sent().await?);
     let transport = admitted.controller.ok_or("source controller")?.transport;
     assert!(matches!(
@@ -359,8 +452,11 @@ async fn journal_then_transfer(h: &Harness) -> TestResult {
     {
         let mut ledger = ledger.lock().map_err(|_| "ledger")?;
         ledger.fail_before_debit = false;
-        ledger.world = uuid(target.as_bytes());
     }
+    owner.store = Some(Arc::new(tokio::sync::Mutex::new(StoreClient::new(
+        Box::new(FakePlatform(ledger.clone())),
+        "oteryn-game/store-consumer".into(),
+    ))));
     let (status, bytes) = store::execute(
         &owner,
         admitted,
@@ -369,17 +465,53 @@ async fn journal_then_transfer(h: &Harness) -> TestResult {
         &request,
     )
     .await;
-    {
+    if interruption == InterruptedCheckout::Legacy {
+        assert_eq!((status, bytes), (CommandStatus::Rejected, Vec::new()));
+        assert!(sent().await?);
         let ledger = ledger.lock().map_err(|_| "ledger")?;
         assert!(ledger.debits.is_empty());
         assert_eq!(ledger.balance, 25);
         assert_eq!(ledger.purchases, 0);
+        return Ok(());
     }
+
     assert_eq!(status, CommandStatus::Accepted);
-    assert_eq!(
-        wire::decode_purchase_result(&bytes).map_err(debug)?.code,
-        wire::StorePurchaseCode::OfferUnavailable
-    );
-    assert!(sent().await?);
+    let code = wire::decode_purchase_result(&bytes).map_err(debug)?.code;
+    assert!(!sent().await?);
+    let replay = store::execute(
+        &owner,
+        admitted,
+        2,
+        wire::COMMAND_TYPE_STORE_PURCHASE,
+        &request,
+    )
+    .await;
+    assert_eq!(replay, (status, bytes));
+    let copies: Option<i64> = sqlx::query_scalar(
+        "SELECT copies FROM game_character_store_blessing_copies WHERE character_id=$1
+           AND blessing_key='oteryn:blessing.twist_of_fate'",
+    )
+    .bind(sqlx::types::Uuid::from_bytes(*character.as_bytes()))
+    .fetch_optional(&h.pool)
+    .await?;
+    let ledger = ledger.lock().map_err(|_| "ledger")?;
+    match interruption {
+        InterruptedCheckout::Paid => {
+            assert_eq!(code, wire::StorePurchaseCode::Accepted);
+            assert_eq!(copies, Some(1));
+            assert_eq!(ledger.debits.as_slice(), [8]);
+            assert_eq!(ledger.balance, 17);
+            assert_eq!(ledger.answers.len(), 1);
+            assert_eq!(ledger.purchases, 2);
+        }
+        InterruptedCheckout::Unfunded => {
+            assert_eq!(code, wire::StorePurchaseCode::InsufficientBalance);
+            assert_eq!(copies, None);
+            assert!(ledger.debits.is_empty());
+            assert_eq!(ledger.balance, 0);
+            assert_eq!(ledger.purchases, 1);
+        }
+        InterruptedCheckout::Legacy => return Err("legacy checkout already asserted".into()),
+    }
     Ok(())
 }

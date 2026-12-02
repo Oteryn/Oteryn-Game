@@ -483,16 +483,27 @@ pub(super) async fn insert_request(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     request: &PurchaseRequest,
 ) -> Result<(), StoreDurabilityError> {
+    insert_request_with_checkout_world(tx, request, None)
+        .await
+        .map_err(Into::into)
+}
+
+pub(super) async fn insert_request_with_checkout_world(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    request: &PurchaseRequest,
+    checkout_world: Option<sqlx::types::Uuid>,
+) -> Result<(), DurabilityError> {
     let digest = request.binding_digest();
     sqlx::query(
         "INSERT INTO store_purchase_requests \
-         (purchase_request_id,account_id,character_id,binding_digest,state) \
-         VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,encode($3,'hex')::uuid,$4,1)",
+         (purchase_request_id,account_id,character_id,binding_digest,state,checkout_world_id) \
+         VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,encode($3,'hex')::uuid,$4,1,$5)",
     )
     .bind(request.purchase_request_id.as_slice())
     .bind(request.account_id.as_slice())
     .bind(request.character_id.as_slice())
     .bind(digest.as_slice())
+    .bind(checkout_world)
     .execute(&mut **tx)
     .await?;
     Ok(())

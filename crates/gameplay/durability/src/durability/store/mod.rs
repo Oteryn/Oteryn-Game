@@ -18,7 +18,7 @@ mod prey_purchase;
 mod purchase;
 mod purchase_history;
 mod storage;
-pub use blessing_delivery::StoreBlessingDelivery;
+pub use blessing_delivery::{StoreBlessingDelivery, TwistOfFateCheckout};
 pub use character_services::{CHARACTER_SEX_CHANGE_OFFER, StoreCharacterService, StoreCharacterServiceDelivery};
 pub use codec::{
     DeliveryIdentity, DeliveryPlan, DeliveryReceipt, PurchaseRequest, StoreValidationError,
