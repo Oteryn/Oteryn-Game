@@ -42,6 +42,7 @@ fn console_filters_route_real_notices_store_results_and_private_tabs()
         catalog_revision: "rev-7".into(),
         price: 25,
         currency: "coins".into(),
+        requested_name: None,
     };
     link.store_request(
         185,

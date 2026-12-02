@@ -350,6 +350,7 @@ pub(super) fn purchase_request(seed: u8, offer: &str, price: u64) -> TestResult<
         catalog_revision: crate::gameplay_transport::store::active_catalogue_revision().into(),
         price,
         currency: "TIBIA_COIN".into(),
+        requested_name: None,
     };
     Ok((
         wire::COMMAND_TYPE_STORE_PURCHASE,

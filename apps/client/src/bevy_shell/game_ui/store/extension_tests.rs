@@ -270,7 +270,7 @@ fn store_gap_0587_name_input() -> ResultTest {
                 let browse = receive(&mut peer, browse::COMMAND_TYPE, FEATURED_QUERY).await?;
                 let mut result = page(250);
                 result.products[0].offer.title = "Character Name Change".into();
-                result.products[0].offer.offer_key = "store:character-name-change".into();
+                result.products[0].offer.offer_key = wire::CHARACTER_NAME_CHANGE_OFFER.into();
                 respond(
                     &mut peer,
                     browse,
@@ -312,6 +312,18 @@ fn store_gap_0587_name_input() -> ResultTest {
                 until(|| self::link(&app).is_ok_and(|link| !link.store_panel().pending)).await?;
                 app.update();
                 assert!(text(&mut app).contains("Name syntax is valid"));
+                click(&mut app, Kind::Buy)?;
+                assert!(text(&mut app).contains("New character name: Al Dric"));
+                click(&mut app, Kind::Confirm)?;
+
+                let frame = tokio::time::timeout(DEADLINE, read_frame(&mut peer)).await??;
+                let envelope = protocol::decode_wire_envelope(&frame)?;
+                let command = envelope.client_command(1)?;
+                assert_eq!(command.command_type, wire::COMMAND_TYPE_STORE_PURCHASE);
+                let request = wire::decode_purchase_request(command.payload)
+                    .map_err(|error| format!("{error:?}"))?;
+                assert_eq!(request.offer_key, wire::CHARACTER_NAME_CHANGE_OFFER);
+                assert_eq!(request.requested_name.as_deref(), Some("Al Dric"));
                 Ok(())
             })
     })
