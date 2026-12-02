@@ -275,6 +275,40 @@ pub(in crate::durability) async fn earned_points(
         .collect()
 }
 
+/// Batch the immutable earnings for the highscore job's bounded page in its snapshot cut.
+pub(in crate::durability) async fn earned_points_page(
+    connection: &mut PgConnection,
+    characters: &[String],
+) -> std::result::Result<Vec<(crate::foundation::CharacterId, u64)>, DurabilityError> {
+    let bound = i64::try_from(MAX_VIEW_RACES).map_err(|_| DurabilityError::InvalidStoredState)?;
+    let rows: Vec<(Vec<u8>, i64, i64)> = sqlx::query_as(
+        "SELECT uuid_send(wanted.character_id), earned.points, earned.entries \
+           FROM unnest($1::text[]::uuid[]) AS wanted(character_id) \
+           CROSS JOIN LATERAL ( \
+             SELECT sum(charm_points) AS points, count(*) AS entries FROM ( \
+               SELECT charm_points FROM game_character_echo_warden_rewards \
+                WHERE character_id=wanted.character_id ORDER BY species_key LIMIT $2 \
+             ) AS rewards \
+           ) AS earned WHERE earned.entries > 0",
+    )
+    .bind(characters)
+    .bind(bound + 1)
+    .fetch_all(connection)
+    .await?;
+    rows.into_iter()
+        .map(|(character, points, entries)| {
+            if entries > bound {
+                return Err(DurabilityError::InvalidStoredState);
+            }
+            Ok((
+                crate::foundation::CharacterId::decode(&character)
+                    .map_err(|_| DurabilityError::InvalidStoredState)?,
+                u64::try_from(points).map_err(|_| DurabilityError::InvalidStoredState)?,
+            ))
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
