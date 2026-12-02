@@ -160,14 +160,14 @@ async fn journal_then_transfer(h: &Harness) -> TestResult {
     use crate::gameplay_transport::{item_fence_of, store};
     use crate::native_admission_source::character_commands::{Decision, Input};
 
-    prepare_current_session(h).await?;
+    super::house_transfer_fixtures::prepare_owned_session(h).await?;
     let now = super::chat_world_fixture::clock(h).await?;
     let _clock = super::preadmission_fixtures::FrozenAdmissionClock::install(h, now).await?;
     sqlx::raw_sql(
         "CREATE OR REPLACE FUNCTION game_character_service_now() RETURNS BIGINT
          LANGUAGE sql STABLE SET search_path=pg_catalog,public AS 'SELECT value FROM preadm_clock.instant';
          CREATE OR REPLACE FUNCTION game_character_service_projection_now() RETURNS BIGINT
-         LANGUAGE sql STABLE SET search_path=pg_catalog,public AS 'SELECT value*1000 FROM preadm_clock.instant';",
+         LANGUAGE sql STABLE SET search_path=pg_catalog,public AS 'SELECT value FROM preadm_clock.instant';",
     ).execute(&h.pool).await?;
     let deps = Dependencies::new()?;
     let mut admitted = deps.admitted;
