@@ -173,8 +173,8 @@ pub(super) async fn trusted_now(tx: &mut Tx<'_>, account: Option<&str>) -> Resul
         .await?;
     let now = now.filter(|n| *n > 0).ok_or(DurabilityError::Unavailable)?;
     if let Some(account) = account {
-        // Decisions use Unix seconds. The publication high-water is in milliseconds.
-        let future: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM game_character_service_revisions WHERE account_id=$1::uuid AND revised_at/1000>$2)")
+        // The service projection writer and decision clock both use Unix seconds.
+        let future: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM game_character_service_revisions WHERE account_id=$1::uuid AND revised_at>$2)")
             .bind(account).bind(now).fetch_one(&mut **tx).await?;
         if future {
             return Err(DurabilityError::Unavailable);

@@ -509,6 +509,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let actor = source.runtime_actor.ok_or(Unavailable)?;
         let controller = source.controller.ok_or(Unavailable)?;
         let character_id = source.item_fence.ok_or(Unavailable)?.character_id;
+        Box::pin(super::super::store::recover_at_login(self, source)).await;
         // #935: only after both COMMITs, revalidate current authority and let
         // the Channel owner write the first-entry position. A failure here
         // writes nothing and fabricates no rollback: the committed actor stays

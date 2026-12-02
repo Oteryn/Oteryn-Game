@@ -219,6 +219,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             },
             item_fence: Some(fence),
         };
+        Box::pin(crate::gameplay_transport::store::recover_at_login(
+            self,
+            pending_source,
+        ))
+        .await;
         let Some((saved, prepared)) = self.prepare_house_source(pending_source, request).await?
         else {
             // The existing source owner selected respawn/arrival/tutorial or a

@@ -6,6 +6,7 @@
 mod cosmetic_tokens;
 #[path = "store/character_services.rs"]
 mod character_services;
+pub(super) use character_services::recover_at_login;
 #[path = "store/claim.rs"]
 mod claim;
 #[path = "store/coin_history.rs"]
@@ -447,6 +448,22 @@ pub(super) async fn execute(
     encoded.map_or(REJECTED, |bytes| (CommandStatus::Accepted, bytes))
 }
 
+const TWIST_OF_FATE_OFFER: &str = "store:blessing:twist_of_fate";
+
+async fn twist_of_fate_available(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+) -> Option<bool> {
+    let fence = gameplay_fence(owner, admitted).await?;
+    if !matches!(fence.runtime_scope, crate::foundation::RuntimeScopeRefV1::Channel { .. }) {
+        return Some(false);
+    }
+    owner.root
+        .store_twist_of_fate_available(owner.character, owner.holder, fence)
+        .await
+        .ok()
+}
+
 /// One page of a category, keyed after the cursor's offer key, with the Platform balances.
 async fn catalogue_page(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
@@ -467,6 +484,11 @@ async fn catalogue_page(
         String::new()
     };
     rows.retain(|row| character_services::visible(&row.key, admitted));
+    if rows.iter().any(|row| row.key == TWIST_OF_FATE_OFFER)
+        && !twist_of_fate_available(owner, admitted).await.unwrap_or(false)
+    {
+        rows.retain(|row| row.key != TWIST_OF_FATE_OFFER);
+    }
     if request.category == "extras.extra-services" {
         rows.sort_by_key(|row| catalogue.offer_order(&row.key));
     }
@@ -838,7 +860,7 @@ async fn purchase_retained_or_new(
     let purchase_world = pending.as_ref().map_or(*admitted.world_id.as_bytes(), |pending| pending.world_id);
     let character_id = *binding.character_id.as_bytes();
     let unit_kind = platform_unit_kind(catalogue.rules.revision(), &binding.offer_key)?;
-    let journal = PurchaseRequest {
+    let mut journal = PurchaseRequest {
         purchase_request_id: *binding.purchase_request_id.as_bytes(),
         account_id: account,
         character_id,
@@ -848,6 +870,12 @@ async fn purchase_retained_or_new(
             hireling::request_binding(binding.binding_digest(), hireling_action.as_ref())?
         },
     };
+    if binding.offer_key == TWIST_OF_FATE_OFFER
+        && !owner.root.has_store_purchase_request(journal.purchase_request_id, account, character_id).await.ok()?
+        && !twist_of_fate_available(owner, admitted).await?
+    {
+        return Some(refusal(wire::StorePurchaseCode::OfferUnavailable));
+    }
     let delivery = &catalogue.rules.offer(&binding.offer_key)?.delivery;
     let prey_expansion = matches!(
         &catalogue.rules.offer(&binding.offer_key)?.delivery,
@@ -861,7 +889,10 @@ async fn purchase_retained_or_new(
     let request_state=if let Some(action)=character_service.as_ref() {
         let current=gameplay_fence(owner,admitted).await?;
         match owner.root.reserve_store_character_service(owner.character,owner.holder,journal.clone(),action.clone(),current).await {
-            Ok(state) => state,
+            Ok((original, state)) => {
+                journal = original;
+                state
+            }
             Err(crate::durability::store::StoreDurabilityError::CharacterServiceRefused(_)) => {
                 return Some(refusal(wire::StorePurchaseCode::OfferUnavailable));
             }
@@ -920,37 +951,13 @@ async fn purchase_retained_or_new(
                 ).await.ok()?
             } else { true };
             let answer = if reserved {
-                purchase_answer(platform.lock().await.purchase(&PurchaseStoreOffer {
-                    purchase_request_id: uuid_text(&journal.purchase_request_id),
-                    account_id: uuid_text(&account),
-                    character_id: uuid_text(&character_id),
-                    offer_key: binding.offer_key.clone(),
-                    catalog_revision: binding.catalog_revision.clone(),
-                    unit_price: binding.price.to_string(),
-                    world_id: uuid_text(&purchase_world),
-                    quantity: 1,
-                    currency: platform_currency.into(),
-                }, unit_kind).await)?
+                request_platform_purchase(
+                    &platform, &binding, &journal, purchase_world, platform_currency, unit_kind,
+                ).await?
             } else {
                 PurchaseResult::OfferUnavailable
             };
-            let history = match &answer {
-                PurchaseResult::Accepted { order_id, .. } => {
-                    uuid_bytes(order_id).map(|order_id| StorePurchaseHistoryEntry {
-                        order_id,
-                        offer_key: binding.offer_key.clone(),
-                        catalog_revision: binding.catalog_revision.clone(),
-                        price: binding.price,
-                        currency: currency_text(binding.currency).into(),
-                    })
-                }
-                _ => None,
-            };
-            let bytes = serde_json::to_vec(&RetainedAnswer::of(&answer)).ok()?;
-            owner.root
-                .record_store_answer_with_history(journal.clone(), bytes, history)
-                .await
-                .ok()?
+            retain_platform_answer(owner, &binding, &journal, &answer).await?
         }
     };
     let answer: RetainedAnswer = serde_json::from_slice(&saved).ok()?;
@@ -970,9 +977,9 @@ async fn purchase_retained_or_new(
         // before committing its entitlement.
         prey_retry::delivery_ids(&answer)?;
     }
-    if character_service.is_some() {
+    if let Some(action) = character_service.as_ref() {
         if let Err(code) = character_services::fulfil(
-            owner, &platform, admitted, &binding, journal, purchase_world, &answer,
+            owner, admitted, &binding, journal, purchase_world, &answer, action,
         ).await? {
             return Some(refusal(code));
         }
@@ -988,6 +995,62 @@ async fn purchase_retained_or_new(
         order_id: Some(uuid_bytes(answer.order_id.as_deref()?)?),
         operation_id: Some(uuid_bytes(answer.operation_ids.first()?)?),
     })
+}
+
+async fn request_platform_purchase(
+    platform: &StorePlatform,
+    binding: &rules::PurchaseStoreOffer,
+    journal: &PurchaseRequest,
+    world: [u8; 16],
+    currency: &str,
+    unit_kind: &str,
+) -> Option<PurchaseResult> {
+    purchase_answer(
+        platform
+            .lock()
+            .await
+            .purchase(
+                &PurchaseStoreOffer {
+                    purchase_request_id: uuid_text(&journal.purchase_request_id),
+                    account_id: uuid_text(&journal.account_id),
+                    character_id: uuid_text(&journal.character_id),
+                    offer_key: binding.offer_key.clone(),
+                    catalog_revision: binding.catalog_revision.clone(),
+                    unit_price: binding.price.to_string(),
+                    world_id: uuid_text(&world),
+                    quantity: 1,
+                    currency: currency.into(),
+                },
+                unit_kind,
+            )
+            .await,
+    )
+}
+
+async fn retain_platform_answer(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    binding: &rules::PurchaseStoreOffer,
+    journal: &PurchaseRequest,
+    answer: &PurchaseResult,
+) -> Option<Vec<u8>> {
+    let history = match answer {
+        PurchaseResult::Accepted { order_id, .. } => {
+            uuid_bytes(order_id).map(|order_id| StorePurchaseHistoryEntry {
+                order_id,
+                offer_key: binding.offer_key.clone(),
+                catalog_revision: binding.catalog_revision.clone(),
+                price: binding.price,
+                currency: currency_text(binding.currency).into(),
+            })
+        }
+        _ => None,
+    };
+    let bytes = serde_json::to_vec(&RetainedAnswer::of(answer)).ok()?;
+    owner
+        .root
+        .record_store_answer_with_history(journal.clone(), bytes, history)
+        .await
+        .ok()
 }
 
 /// Read the Platform intent and apply its effect under the current gameplay fence.

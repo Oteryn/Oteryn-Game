@@ -10,6 +10,7 @@ use super::super::{
     },
     runtime_scope_assignment::{NodeIncarnationProof, prove_current_incarnation},
 };
+use super::PendingStorePurchase;
 use super::codec::{DeliveryIdentity, DeliveryReceipt, PurchaseRequest, uuid_v7};
 use super::purchase::{insert_request, lock_request, read_request};
 use super::storage::{
@@ -34,14 +35,71 @@ pub struct StoreCharacterServiceDelivery {
 }
 
 impl DurabilityRoot {
+    /// Read the one pending confirmation belonging to the previous controller.
+    pub async fn pending_store_character_service(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        node: &NodeIncarnationProof,
+        fence: CurrentCharacterGameplayFence,
+        account: [u8; 16],
+    ) -> Result<Option<(PendingStorePurchase, StoreCharacterService, PurchaseRequestState)>, StoreDurabilityError> {
+        let recovery = authority
+            .record_for(self)
+            .map_err(|_| StoreDurabilityError::AuthorityRejected)?;
+        let node = node.clone();
+        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
+            let mut tx = begin_semantic_transaction(holder, deadline).await?;
+            assert_recovery_fence(&mut tx, &recovery).await?;
+            let character = *fence.character_id.as_bytes();
+            let world = *fence.runtime_scope.world_id().as_bytes();
+            let pending = sqlx::query(
+                "SELECT s.purchase_request_id,p.binding_digest,s.requested_name,p.answer
+                 FROM game_store_character_service_reservations s
+                 JOIN store_purchase_requests p USING(purchase_request_id)
+                 WHERE s.character_id=$1 AND p.account_id=$2 AND s.world_id=$3 AND s.state=1
+                   AND (s.origin_session_id,s.origin_connection_generation)
+                        IS DISTINCT FROM ($4::uuid,$5::text::numeric)",
+            )
+            .bind(Uuid::from_bytes(character))
+            .bind(Uuid::from_bytes(account))
+            .bind(Uuid::from_bytes(world))
+            .bind(Uuid::from_bytes(*fence.game_session_id.as_bytes()))
+            .bind(fence.connection_generation.get().to_string())
+            .fetch_optional(&mut *tx).await?;
+            let Some(row) = pending else {
+                commit_semantic_read(tx, deadline).await?;
+                return Ok(Ok(None));
+            };
+            lock_admission_relations(&mut tx).await?;
+            if !assert_store_fence(&mut tx, &fence, &node, None).await?
+                || !account_matches(&mut tx, &fence, &account).await?
+            {
+                return Ok(Err(StoreDurabilityError::AuthorityRejected));
+            }
+            let purchase_id: Uuid = row.try_get("purchase_request_id")?;
+            let pending = PendingStorePurchase {
+                purchase_id: *purchase_id.as_bytes(),
+                character_id: character,
+                world_id: world,
+                binding_digest: row.try_get("binding_digest")?,
+            };
+            let action = row.try_get::<Option<String>, _>("requested_name")?
+                .map_or(StoreCharacterService::SexChange, StoreCharacterService::Rename);
+            let state = row.try_get::<Option<Vec<u8>>, _>("answer")?
+                .map_or(PurchaseRequestState::Sent, PurchaseRequestState::Answered);
+            commit_semantic_read(tx, deadline).await?;
+            Ok(Ok(Some((pending, action, state))))
+        })).await?
+    }
+
     pub async fn reserve_store_character_service(
         &self,
         authority: &ReconciledCharacterAuthority<'_, '_>,
         node: &NodeIncarnationProof,
-        request: PurchaseRequest,
+        mut request: PurchaseRequest,
         action: StoreCharacterService,
         fence: CurrentCharacterGameplayFence,
-    ) -> Result<PurchaseRequestState, StoreDurabilityError> {
+    ) -> Result<(PurchaseRequest, PurchaseRequestState), StoreDurabilityError> {
         request.validate()?;
         if request.character_id != *fence.character_id.as_bytes() {
             return Err(StoreDurabilityError::AuthorityRejected);
@@ -59,14 +117,25 @@ impl DurabilityRoot {
                 let purchase = Uuid::from_bytes(request.purchase_request_id);
                 let world = Uuid::from_bytes(*fence.runtime_scope.world_id().as_bytes());
                 if let Some(state) = read_request(&mut tx, &request).await? {
+                    let original: Option<Uuid> = sqlx::query_scalar(
+                        "SELECT original_id FROM game_store_purchase_retries
+                         WHERE retry_id=$1 AND world_id=$2",
+                    ).bind(purchase).bind(world).fetch_optional(&mut *tx).await?;
+                    let original = original.unwrap_or(purchase);
                     let reserved: bool = sqlx::query_scalar(
                         "SELECT EXISTS(SELECT 1 FROM game_store_character_service_reservations
                                        WHERE purchase_request_id=$1 AND world_id=$2)",
-                    ).bind(purchase).bind(world).fetch_one(&mut *tx).await?;
+                    ).bind(original).bind(world).fetch_one(&mut *tx).await?;
                     if !reserved || !prove_current_incarnation(&mut tx, &node).await? {
                         return Err(StoreDurabilityError::AuthorityRejected);
                     }
-                    return Ok(state);
+                    if original != purchase {
+                        request.purchase_request_id = *original.as_bytes();
+                        let state = read_request(&mut tx, &request).await?
+                            .ok_or(DurabilityError::InvalidStoredState)?;
+                        return Ok((request, state));
+                    }
+                    return Ok((request, state));
                 }
                 if !assert_store_fence(&mut tx, &fence, &node, None).await?
                     || !account_matches(&mut tx, &fence, &request.account_id).await?
@@ -74,10 +143,35 @@ impl DurabilityRoot {
                     return Err(StoreDurabilityError::AuthorityRejected);
                 }
                 let character = Uuid::from_bytes(request.character_id);
+                let session = Uuid::from_bytes(*fence.game_session_id.as_bytes());
+                let generation = fence.connection_generation.get().to_string();
+                if let Some((original, retryable)) = sqlx::query_as::<_, (Uuid, bool)>(
+                    "SELECT s.purchase_request_id,
+                            p.account_id=$2 AND p.binding_digest=$3 AND s.world_id=$4
+                            AND (s.origin_session_id,s.origin_connection_generation)
+                                IS DISTINCT FROM ($5::uuid,$6::text::numeric)
+                     FROM game_store_character_service_reservations s
+                     JOIN store_purchase_requests p USING(purchase_request_id)
+                     WHERE s.character_id=$1 AND s.state=1",
+                ).bind(character).bind(Uuid::from_bytes(request.account_id))
+                    .bind(request.binding_digest().as_slice()).bind(world).bind(session).bind(&generation)
+                    .fetch_optional(&mut *tx).await? {
+                    if !retryable {
+                        return Err(StoreDurabilityError::CharacterServiceRefused("CHAR_CMD_LIFECYCLE_CONFLICT"));
+                    }
+                    // The active Character fence serializes new aliases with service delivery.
+                    // The original purchase ID remains the only ID sent to Platform.
+                    insert_request(&mut tx, &request).await?;
+                    sqlx::query(
+                        "INSERT INTO game_store_purchase_retries(retry_id,original_id,world_id) VALUES($1,$2,$3)",
+                    ).bind(purchase).bind(original).bind(world).execute(&mut *tx).await?;
+                    request.purchase_request_id = *original.as_bytes();
+                    let state = read_request(&mut tx, &request).await?
+                        .ok_or(DurabilityError::InvalidStoredState)?;
+                    return Ok((request, state));
+                }
                 let busy: bool = sqlx::query_scalar(
-                    "SELECT EXISTS(SELECT 1 FROM game_store_character_service_reservations
-                                   WHERE character_id=$1 AND state=1)
-                         OR NOT EXISTS(SELECT 1 FROM game_character_progression_state WHERE character_id=$1)
+                    "SELECT NOT EXISTS(SELECT 1 FROM game_character_progression_state WHERE character_id=$1)
                          OR game_account_closure_closed($2)",
                 ).bind(character).bind(Uuid::from_bytes(request.account_id)).fetch_one(&mut *tx).await?;
                 if busy {
@@ -101,11 +195,12 @@ impl DurabilityRoot {
                 insert_request(&mut tx, &request).await?;
                 sqlx::query(
                     "INSERT INTO game_store_character_service_reservations
-                        (purchase_request_id,character_id,world_id,requested_name,old_sex,new_sex)
-                     VALUES ($1,$2,$3,$4,$5,$6)",
+                        (purchase_request_id,character_id,world_id,requested_name,old_sex,new_sex,
+                         origin_session_id,origin_connection_generation)
+                     VALUES ($1,$2,$3,$4,$5,$6,$7,$8::text::numeric)",
                 ).bind(purchase).bind(character).bind(world).bind(name).bind(old_sex).bind(new_sex)
-                    .execute(&mut *tx).await?;
-                Ok(PurchaseRequestState::Sent)
+                    .bind(session).bind(generation).execute(&mut *tx).await?;
+                Ok((request, PurchaseRequestState::Sent))
             }.await;
             if result.is_ok() {
                 commit_semantic_transaction(tx, deadline).await?;
