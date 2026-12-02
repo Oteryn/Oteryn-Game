@@ -236,7 +236,7 @@ impl DurabilityRoot {
         // require this queue to drain. Record its exact census and immutable intent
         // without a chest, then let the existing timeout writer close the room.
         // Current authority and conflicting/future death checks still fail closed.
-        let outcome = match classify_and_record_defeat_in_transaction(
+        let (outcome, difficulty) = match classify_and_record_defeat_in_transaction(
             tx,
             scope,
             generation,
@@ -246,9 +246,25 @@ impl DurabilityRoot {
         )
         .await?
         {
-            BossRoomDefeatDecision::Recorded | BossRoomDefeatDecision::Unrelated => 1_i16,
-            BossRoomDefeatDecision::Late => 2,
+            BossRoomDefeatDecision::Recorded { difficulty } => (1_i16, difficulty),
+            BossRoomDefeatDecision::Unrelated => (1, None),
+            BossRoomDefeatDecision::Late => (2, None),
             BossRoomDefeatDecision::Conflict => return Ok(false),
+        };
+        // The encounter's committed selection is the authority for threshold
+        // loot. Keep the frozen roll in the replay intent and preserve its
+        // ordinals so a suppressed scrap cannot renumber other entitlements.
+        // https://www.tibiawiki.com.br/wiki/Scraps_of_a_Radiant_Attire
+        let eligible_item = |item: &BossRewardItem| {
+            item.definition.production_key != "oteryn:item.tibia.i54640"
+                || difficulty.is_some_and(|level| level >= 5)
+        };
+        let earned_item_count = |chest: &BossRewardChestPlan| {
+            chest
+                .items
+                .iter()
+                .filter(|item| eligible_item(item))
+                .count() as i32
         };
         sqlx::query("INSERT INTO game_boss_reward_deaths(world_id,death_id,scope_kind,channel_id,instance_id,scope_generation,boss_key,minted_at,expires_at,participant_count,eligible_count,intent,settlement_outcome) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,$3,encode($4,'hex')::uuid,encode($5,'hex')::uuid,$6::text::numeric,$7,$8,$9,$10,$11,$12,$13) ON CONFLICT(world_id,death_id) DO NOTHING")
                 .bind(world.as_bytes().as_slice()).bind(death.death.as_slice()).bind(kind)
@@ -265,7 +281,7 @@ impl DurabilityRoot {
                     .bind(participant.session_id.as_bytes().as_slice()).bind(participant.lease_generation.to_string())
                     .bind(participant.contribution.damage_dealt.to_string()).bind(participant.contribution.damage_received.to_string())
                     .bind(participant.contribution.healing_others.to_string()).bind(chest.is_some())
-                    .bind(if outcome == 2 { 0 } else { chest.map_or(0, |chest| chest.items.len()) as i32 }).execute(&mut **tx).await?;
+                    .bind(if outcome == 2 { 0 } else { chest.map_or(0, earned_item_count) }).execute(&mut **tx).await?;
         }
         if outcome == 2 {
             return Ok(true);
@@ -291,9 +307,14 @@ impl DurabilityRoot {
         for chest in death.chests {
             sqlx::query("INSERT INTO game_character_boss_reward_chests(character_id,world_id,death_id,boss_key,minted_at,expires_at,item_count) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,encode($3,'hex')::uuid,$4,$5,$6,$7)")
                     .bind(chest.character_id.as_bytes().as_slice()).bind(world.as_bytes().as_slice()).bind(death.death.as_slice())
-                    .bind(&death.boss_key).bind(minted).bind(expires).bind(if now >= expires { 0_i32 } else { chest.items.len() as i32 })
+                    .bind(&death.boss_key).bind(minted).bind(expires).bind(if now >= expires { 0_i32 } else { earned_item_count(&chest) })
                     .execute(&mut **tx).await?;
-            for (index, item) in chest.items.into_iter().enumerate() {
+            for (index, item) in chest
+                .items
+                .into_iter()
+                .enumerate()
+                .filter(|(_, item)| eligible_item(item))
+            {
                 sqlx::query("INSERT INTO game_boss_reward_items(character_id,world_id,death_id,item_ordinal,definition_family,definition_production_key,definition_revision_ref,quantity,expired,parent_item_ordinal) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,encode($3,'hex')::uuid,$4,$5,$6,$7,$8,$9,$10)")
                         .bind(chest.character_id.as_bytes().as_slice()).bind(world.as_bytes().as_slice()).bind(death.death.as_slice())
                         .bind((index + 1) as i32).bind(item.definition.family).bind(item.definition.production_key)

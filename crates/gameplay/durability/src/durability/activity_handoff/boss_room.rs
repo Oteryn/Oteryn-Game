@@ -1,11 +1,11 @@
 //! Crystal boss-lever policy, current catalogue and durable room lifecycle.
 //! Crystal@201189f `boss_lever.lua`:151-158,183-218,243,266-280;
 //! `boss_lever_death.lua`:21-32. Values and placements come from authored content.
-use crate::durability::db::commit_semantic_read;
 use super::super::boss_encounter::cooldown_storage::{
     BossCooldownAdmissionData, BossCooldownChange, BossRewardKey, set_boss_cooldowns_data,
 };
 use super::*;
+use crate::durability::db::commit_semantic_read;
 use oteryn_gameplay_encounter_rules::boss_room::{
     AdmissionRefusal, BossRoomPolicy, ParticipantFact, plan_fresh_room,
 };
@@ -518,8 +518,8 @@ pub(super) async fn prepare_in_transaction<
     };
     // Read the selection after locking the pointer so a concurrent first draw
     // that held the exclusive lock is visible to this transaction.
-    let boosted_epoch = cooldown::latest_boss_boost_epoch(tx, world, &definition.boss_creature_key)
-        .await?;
+    let boosted_epoch =
+        cooldown::latest_boss_boost_epoch(tx, world, &definition.boss_creature_key).await?;
     let mut facts = Vec::with_capacity(r.participants.len());
     for p in &r.participants {
         if !super::quest_encounter::permits_entry(
@@ -605,7 +605,10 @@ pub(super) async fn prepare_in_transaction<
         definition,
         now,
         reset_epoch: parse_u64(reset)?,
-        boosted_epoch: boosted_epoch.as_deref().map(str::parse).transpose()
+        boosted_epoch: boosted_epoch
+            .as_deref()
+            .map(str::parse)
+            .transpose()
             .map_err(|_| DurabilityError::InvalidStoredState)?,
         difficulty,
     }))
@@ -674,7 +677,7 @@ pub(super) async fn commit_in_transaction(
 /// conflict. A captured late lethal must not keep timeout's queue drain pending.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum BossRoomDefeatDecision {
-    Recorded,
+    Recorded { difficulty: Option<i16> },
     Unrelated,
     Late,
     Conflict,
@@ -706,7 +709,7 @@ pub(crate) async fn classify_and_record_defeat_in_transaction(
     // vulnerable profile still settles that exact Megalomania room.
     let megalomania_terminal =
         SoulWarBoss::from_creature(boss_key) == Some(SoulWarBoss::Megalomania);
-    let row=sqlx::query("SELECT a.admission,a.state,a.opened_at,a.deadline,a.after_kill_ms,uuid_send(a.defeat_id) AS defeat_id,a.terminal_at FROM game_boss_room_activities a \
+    let row=sqlx::query("SELECT a.admission,a.state,a.opened_at,a.deadline,a.after_kill_ms,a.difficulty,uuid_send(a.defeat_id) AS defeat_id,a.terminal_at FROM game_boss_room_activities a \
         JOIN game_activity_handoff_groups g ON g.handoff_id=a.admission WHERE a.world_id=encode($1,'hex')::uuid AND a.instance_id=encode($2,'hex')::uuid \
           AND g.ownership_generation=$3::text::numeric AND g.state=2 AND (a.boss_creature_key=$4 OR a.boss_key=$4 \
             OR ($5 AND a.boss_key='oteryn:boss.goshnar_s_megalomania' AND a.boss_creature_key='oteryn:creature.goshnar_s_megalomania_purple')) FOR UPDATE OF a")
@@ -719,11 +722,12 @@ pub(crate) async fn classify_and_record_defeat_in_transaction(
     }
     let state: i16 = row.try_get("state")?;
     let recorded: Option<Vec<u8>> = row.try_get("defeat_id")?;
+    let difficulty = row.try_get("difficulty")?;
     if matches!(state, 2 | 4)
         && recorded.as_deref() == Some(death.as_slice())
         && row.try_get::<Option<i64>, _>("terminal_at")? == Some(minted)
     {
-        return Ok(BossRoomDefeatDecision::Recorded);
+        return Ok(BossRoomDefeatDecision::Recorded { difficulty });
     }
     if !matches!(state, 1 | 3) || recorded.is_some() {
         return Ok(BossRoomDefeatDecision::Conflict);
@@ -752,7 +756,7 @@ pub(crate) async fn classify_and_record_defeat_in_transaction(
     // Credit the admitted roster, including participants whose connection has since ended.
     sqlx::query("INSERT INTO game_character_boss_difficulty_records(character_id,boss_key,highest_defeated) SELECT p.character_id,a.boss_key,a.difficulty FROM game_boss_room_activities a JOIN game_boss_room_participants p ON p.admission=a.admission WHERE a.world_id=encode($1,'hex')::uuid AND a.instance_id=encode($2,'hex')::uuid AND a.difficulty IS NOT NULL ORDER BY p.character_id ON CONFLICT(character_id,boss_key) DO UPDATE SET highest_defeated=greatest(game_character_boss_difficulty_records.highest_defeated,excluded.highest_defeated)")
         .bind(world_id.as_bytes().as_slice()).bind(instance_id.as_slice()).execute(&mut **tx).await?;
-    Ok(BossRoomDefeatDecision::Recorded)
+    Ok(BossRoomDefeatDecision::Recorded { difficulty })
 }
 
 /// Record the exact W02 victory before consuming its Quest/Hazard entitlement.
@@ -781,7 +785,7 @@ pub async fn record_native_defeat_earned_in_transaction(
     )
     .await?
     {
-        BossRoomDefeatDecision::Recorded => Ok(true),
+        BossRoomDefeatDecision::Recorded { .. } => Ok(true),
         BossRoomDefeatDecision::Late | BossRoomDefeatDecision::Unrelated => Ok(false),
         BossRoomDefeatDecision::Conflict => Err(DurabilityError::InvalidStoredState),
     }
