@@ -4,8 +4,15 @@ use super::*;
 use std::borrow::Cow;
 use std::sync::OnceLock;
 
-// Bound the full catalogue, including any test fixture overlay.
+#[cfg(test)]
+#[path = "r4a3_offer_entries.rs"]
+mod r4a3_offer_entries;
+
+// Bound the shared catalogue and preserve its existing fixture allowance.
 const MAX_OFFERS: usize = 750;
+// Each Phase B key may publish a shard. Bound their combined rows separately
+// from the existing sources, which already use nearly all of MAX_OFFERS.
+const MAX_ENTRY_OFFERS: usize = oteryn_gameplay_quests::quest::authored_bindings::MAX_BOUND_QUESTS;
 const SHARED_OFFERS: &str =
     include_str!("../../../../../../../content/quests/shared-reward-offers.json");
 const SOURCES: &[&str] = &[
@@ -53,36 +60,100 @@ pub(super) fn load(
     if let Some(rows) = admission.states.npc_conversations.fixture_offer_rows.get() {
         let mut combined = offers.offers.clone();
         combined.extend(rows.iter().cloned());
-        return valid(&combined).then_some(Cow::Owned(combined));
+        let capacity = if crate::r4_entries::R4_NPC_OFFERS.is_empty() {
+            MAX_OFFERS
+        } else {
+            MAX_OFFERS + MAX_ENTRY_OFFERS
+        };
+        return valid(&combined, capacity).then_some(Cow::Owned(combined));
     }
     Some(Cow::Borrowed(&offers.offers))
 }
 
 pub(super) fn embedded() -> Option<&'static Offers> {
     static OFFERS: OnceLock<Option<Offers>> = OnceLock::new();
-    OFFERS.get_or_init(|| parse(SOURCES)).as_ref()
+    OFFERS
+        .get_or_init(|| parse(SOURCES, crate::r4_entries::R4_NPC_OFFERS))
+        .as_ref()
 }
 
-fn parse(sources: &[&str]) -> Option<Offers> {
+fn parse(sources: &[&str], entries: &[(&str, &str)]) -> Option<Offers> {
     let mut offers = Offers {
         schema: 1,
         offers: Vec::new(),
     };
     for source in sources {
-        let document: Offers = serde_json::from_str(source).ok()?;
-        if document.schema != 1 {
-            return None;
-        }
-        offers.offers.extend(document.offers);
+        offers.offers.extend(parse_document(source)?.offers);
     }
     offers
         .offers
         .extend(super::offer_match::rafzan_offers()?.offers);
-    valid(&offers.offers).then_some(offers)
+    if !valid(&offers.offers, MAX_OFFERS) {
+        return None;
+    }
+    let entry_start = offers.offers.len();
+    for &(_, source) in entries {
+        for offer in parse_document(source)?.offers {
+            if offers.offers.len() - entry_start >= MAX_ENTRY_OFFERS
+                || offers
+                    .offers
+                    .iter()
+                    .any(|existing| same_offer_event(existing, &offer))
+            {
+                return None;
+            }
+            offers.offers.push(offer);
+        }
+    }
+    valid(&offers.offers[entry_start..], MAX_ENTRY_OFFERS).then_some(offers)
 }
 
-fn valid(offers: &[Offer]) -> bool {
-    offers.len() <= MAX_OFFERS
+fn parse_document(source: &str) -> Option<Offers> {
+    let document: Offers = serde_json::from_str(source).ok()?;
+    (document.schema == 1).then_some(document)
+}
+
+fn same_offer_event(left: &Offer, right: &Offer) -> bool {
+    let same_speaker = left.matches_npc(&right.npc)
+        || right.matches_npc(&left.npc)
+        || right
+            .shared_with
+            .as_deref()
+            .is_some_and(|npc| left.matches_npc(npc));
+    let same_topic = if left.any_topic {
+        right.any_topic || left.matches_topic(right.topic)
+    } else {
+        left.matches_topic(left.topic) && right.matches_topic(left.topic)
+    };
+    same_speaker
+        && same_topic
+        && (matches_phrase(left) && matches_phrase(right)
+            || left
+                .keywords
+                .iter()
+                .chain(&right.keywords)
+                .any(|word| left.matches_keyword(word) && right.matches_keyword(word)))
+}
+
+fn matches_phrase(offer: &Offer) -> bool {
+    offer.keywords.iter().any(|word| {
+        offer.msg_contains
+            || offer.crystal_keyword
+            || matches!(
+                (offer.npc.as_str(), word.as_str()),
+                ("oteryn:npc.skjaar", _)
+                    | (
+                        "oteryn:npc.gnomargery",
+                        "deliver" | "delivery" | "temperature" | "report"
+                    )
+                    | ("oteryn:npc.gnomilly", "track" | "tracking" | "report")
+                    | ("oteryn:npc.jorge", "souvenir")
+            )
+    })
+}
+
+fn valid(offers: &[Offer], capacity: usize) -> bool {
+    offers.len() <= capacity
         && !offers.iter().any(|offer| {
             // Only the two Explorer Society leaders share these source offers.
             offer.shared_with.as_deref().is_some_and(|other| {
@@ -173,6 +244,12 @@ mod tests {
         );
         let expected: usize = SOURCES
             .iter()
+            .copied()
+            .chain(
+                crate::r4_entries::R4_NPC_OFFERS
+                    .iter()
+                    .map(|&(_, text)| text),
+            )
             .map(|source| serde_json::from_str::<Offers>(source).map(|shard| shard.offers.len()))
             .sum::<Result<_, _>>()
             .map_err(|error| error.to_string())?;
@@ -190,13 +267,17 @@ mod tests {
                 (if next_topic % 2 == 0 { "premium" } else { "requires_premium" }): next_topic % 2 != 0
             })).collect::<Vec<_>>(),
         });
-        let parsed = parse(&[&offers.to_string()]).ok_or("composed offer schema and extent")?;
+        let parsed =
+            parse(&[&offers.to_string()], &[]).ok_or("composed offer schema and extent")?;
         assert!(parsed.offers.len() > 512);
-        assert!(registered.offers.len() <= MAX_OFFERS);
+        assert!(parse(SOURCES, &[]).is_some_and(|legacy| legacy.offers.len() <= MAX_OFFERS));
         for (index, offer) in parsed.offers.iter().take(529).enumerate() {
             assert_eq!(offer.requires_premium, Some(index % 2 != 0));
         }
-        assert!(!valid(&vec![parsed.offers[0].clone(); MAX_OFFERS + 1]));
+        assert!(!valid(
+            &vec![parsed.offers[0].clone(); MAX_OFFERS + 1],
+            MAX_OFFERS
+        ));
         Ok(())
     }
 }
