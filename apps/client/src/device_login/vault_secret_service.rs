@@ -240,13 +240,14 @@ impl Vault for SecretService {
             .stdout
             .take()
             .ok_or_else(|| "Secret Service stdout unavailable".to_owned())?
-            .take(50)
+            .take(87)
             .read_to_end(&mut bytes)
             .map_err(|error| error.to_string())?;
         if bytes.last() == Some(&b'\n') {
             bytes.pop();
         }
-        if bytes.len() != 48 {
+        // Rotation entries add a space and the 36-byte family UUID.
+        if !matches!(bytes.len(), 48 | 85) {
             return Err("Secret Service returned an invalid revocation credential".into());
         }
         Ok(Some(bytes))

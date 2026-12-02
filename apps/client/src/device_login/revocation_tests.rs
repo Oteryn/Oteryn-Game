@@ -11,6 +11,8 @@ use std::sync::{
 struct Vault {
     bytes: Mutex<Option<Vec<u8>>>,
     denied_deletes: AtomicUsize,
+    #[cfg(target_os = "linux")]
+    unreadable: std::sync::atomic::AtomicBool,
 }
 
 impl vault::Vault for Vault {
@@ -19,6 +21,10 @@ impl vault::Vault for Vault {
     }
 
     fn read(&self) -> Result<Option<Vec<u8>>, String> {
+        #[cfg(target_os = "linux")]
+        if self.unreadable.load(Ordering::Relaxed) {
+            return Err("read refused".into());
+        }
         Ok(self.bytes.lock().map_err(|_| "vault")?.clone())
     }
 
@@ -41,29 +47,65 @@ impl vault::Vault for Vault {
 }
 
 #[cfg(target_os = "linux")]
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Cleanup {
+    Retry,
+    Restart,
+    LostSuccessor,
+    LostSuccessorWithoutRestart,
+}
+
+#[cfg(target_os = "linux")]
+impl Cleanup {
+    fn loses_successor(self) -> bool {
+        matches!(
+            self,
+            Self::LostSuccessor | Self::LostSuccessorWithoutRestart
+        )
+    }
+}
+
+#[cfg(target_os = "linux")]
 #[test]
 fn linux_ticket_rotation_retries_predecessor_clear_without_revoking_successor() -> TestResult {
-    ticket_rotation_cleanup(false)
+    ticket_rotation_cleanup(Cleanup::Retry)
 }
 
 #[cfg(target_os = "linux")]
 #[test]
 fn linux_ticket_rotation_restarts_after_predecessor_marker_remove_fails() -> TestResult {
-    ticket_rotation_cleanup(true)
+    ticket_rotation_cleanup(Cleanup::Restart)
 }
 
 #[cfg(target_os = "linux")]
-fn ticket_rotation_cleanup(restart: bool) -> TestResult {
+#[test]
+fn linux_ticket_rotation_revokes_after_restart_when_successor_is_lost() -> TestResult {
+    ticket_rotation_cleanup(Cleanup::LostSuccessor)
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn linux_ticket_rotation_rechecks_vault_before_retrying_marker_removal() -> TestResult {
+    ticket_rotation_cleanup(Cleanup::LostSuccessorWithoutRestart)
+}
+
+#[cfg(target_os = "linux")]
+fn ticket_rotation_cleanup(cleanup: Cleanup) -> TestResult {
     tokio::runtime::Runtime::new()?.block_on(async {
         let folder = tempfile::tempdir()?;
         let enrolled = enrollment_response()?;
-        let predecessor = DeviceSession::from_vault(&enrolled, now()?)?.device_credential;
+        let previous = DeviceSession::from_vault(&enrolled, now()?)?;
+        let predecessor = &previous.device_credential;
         let successor = format!("otd1.{}E", "A".repeat(42));
         let server = Server::start(vec![
             (200, changed_response(&successor, true)?),
             (
                 200,
-                changed_response(&format!("otd1.{}I", "A".repeat(42)), true)?,
+                if cleanup.loses_successor() {
+                    fixture("revoke-response.json")?
+                } else {
+                    changed_response(&format!("otd1.{}I", "A".repeat(42)), true)?
+                },
             ),
         ])
         .await?;
@@ -71,12 +113,8 @@ fn ticket_rotation_cleanup(restart: bool) -> TestResult {
         vault::Vault::write(vault.as_ref(), &enrolled).map_err(std::io::Error::other)?;
         let revocations = Arc::new(Vault::default());
         let new_login = || login_with_revocation_vault(folder.path(), &vault, &revocations);
-        let reference: String = sha2::Sha256::digest(predecessor.expose().as_bytes())
-            .iter()
-            .map(|byte| format!("{byte:02x}"))
-            .collect();
-        let predecessor_marker = folder.path().join(format!("revoke-credential-{reference}"));
-        if restart {
+        let predecessor_marker = marker_path(folder.path(), predecessor);
+        if cleanup != Cleanup::Retry {
             revocation_journal::fail_next_marker_remove(predecessor_marker.clone());
         } else {
             revocations.denied_deletes.store(1, Ordering::Relaxed);
@@ -105,10 +143,10 @@ fn ticket_rotation_cleanup(restart: bool) -> TestResult {
         );
         assert_eq!(
             vault::Vault::read(revocations.as_ref()).map_err(std::io::Error::other)?,
-            Some(predecessor.expose().as_bytes().to_vec())
+            Some(format!("{} {}", predecessor.expose(), previous.family_id).into_bytes())
         );
         drop(attempt);
-        if restart {
+        if cleanup != Cleanup::Retry {
             assert!(
                 predecessor_marker.is_file(),
                 "injected removal must leave the marker"
@@ -116,11 +154,34 @@ fn ticket_rotation_cleanup(restart: bool) -> TestResult {
             let marker = std::fs::read_to_string(&predecessor_marker)?;
             assert!(!marker.contains(predecessor.expose()));
             assert!(!marker.contains(&successor));
-            drop(login);
-            login = new_login();
+            let marker_name = predecessor_marker
+                .file_name()
+                .and_then(|name| name.to_str());
+            assert_eq!(
+                marker_name.and_then(|name| name.strip_prefix("revoke-credential-")),
+                Some(marker.as_str())
+            );
+            if cleanup.loses_successor() {
+                vault::Vault::clear(vault.as_ref()).map_err(std::io::Error::other)?;
+            }
+            if cleanup != Cleanup::LostSuccessorWithoutRestart {
+                drop(login);
+                login = new_login();
+            }
         }
 
         let next = login.begin(&server.client, options, cancel.clone()).await?;
+        if cleanup.loses_successor() {
+            assert!(!next.ok_or("attempt after revocation")?.has_session());
+            assert_revocation_request(&server, predecessor, 1)?;
+            assert!(!predecessor_marker.exists());
+            assert!(
+                vault::Vault::read(revocations.as_ref())
+                    .map_err(std::io::Error::other)?
+                    .is_none()
+            );
+            return server.finish().await;
+        }
         assert_eq!(server.requests.lock().map_err(|_| "requests")?.len(), 1);
         let mut next = next.ok_or("next remembered attempt")?;
         assert!(next.has_session() && next.remembered);
@@ -141,6 +202,28 @@ fn ticket_rotation_cleanup(restart: bool) -> TestResult {
 }
 
 #[cfg(target_os = "linux")]
+fn marker_path(folder: &std::path::Path, credential: &DeviceCredential) -> PathBuf {
+    let reference: String = sha2::Sha256::digest(credential.expose().as_bytes())
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    folder.join(format!("revoke-credential-{reference}"))
+}
+
+#[cfg(target_os = "linux")]
+fn assert_revocation_request(
+    server: &Server,
+    credential: &DeviceCredential,
+    index: usize,
+) -> TestResult {
+    let requests = server.requests.lock().map_err(|_| "requests")?;
+    assert_eq!(requests.len(), index + 1);
+    assert!(requests[index].contains("/device-sessions/revoke"));
+    assert!(requests[index].contains(&format!("OterynDevice {}", credential.expose())));
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
 fn login_with_revocation_vault(
     folder: &std::path::Path,
     vault: &Arc<Vault>,
@@ -151,10 +234,13 @@ fn login_with_revocation_vault(
         enabled: true,
         forget_requested: Default::default(),
         storage_notice: Arc::default(),
-        journal: Arc::new(revocation_journal::Journal::with_vault(
-            Some(folder.into()),
-            Arc::new(move |_| resolve.clone()),
-        )),
+        journal: Arc::new(
+            revocation_journal::Journal::with_vault(
+                Some(folder.into()),
+                Arc::new(move |_| resolve.clone()),
+            )
+            .with_remembered_vault(vault.clone()),
+        ),
         vault: vault.clone(),
         commerce: Default::default(),
         state: Default::default(),
@@ -169,10 +255,10 @@ fn linux_interrupted_ticket_rotation_still_revokes_predecessor_after_restart() -
         let folder = tempfile::tempdir()?;
         let vault = Arc::new(Vault::default());
         let revocations = Arc::new(Vault::default());
-        let predecessor =
-            DeviceSession::from_vault(&enrollment_response()?, now()?)?.device_credential;
+        let previous = DeviceSession::from_vault(&enrollment_response()?, now()?)?;
+        let predecessor = &previous.device_credential;
         let first = login_with_revocation_vault(folder.path(), &vault, &revocations);
-        first.journal.stage(&predecessor)?;
+        first.journal.stage_rotation(&previous)?;
         drop(first);
 
         let server = Server::start(vec![(200, fixture("revoke-response.json")?)]).await?;
@@ -186,16 +272,85 @@ fn linux_interrupted_ticket_rotation_still_revokes_predecessor_after_restart() -
             .await?
             .ok_or("attempt after replay")?;
         assert!(!attempt.has_session());
-        let requests = server.requests.lock().map_err(|_| "requests")?.clone();
-        assert_eq!(requests.len(), 1);
-        assert!(requests[0].contains("/device-sessions/revoke"));
-        assert!(requests[0].contains(&format!("OterynDevice {}", predecessor.expose())));
+        assert_revocation_request(&server, predecessor, 0)?;
+        assert!(!marker_path(folder.path(), predecessor).exists());
         assert!(
             vault::Vault::read(revocations.as_ref())
                 .map_err(std::io::Error::other)?
                 .is_none()
         );
         server.finish().await
+    })
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn linux_edited_rotation_marker_cannot_suppress_revocation() -> TestResult {
+    enum Remembered {
+        Predecessor,
+        OtherFamily,
+        Unreadable,
+        Expired,
+    }
+
+    tokio::runtime::Runtime::new()?.block_on(async {
+        for (content, remembered) in [
+            (b"\ncommitted".as_slice(), Remembered::Predecessor),
+            (b"garbage", Remembered::OtherFamily),
+            (b"\xff", Remembered::Unreadable),
+            (b"", Remembered::Expired),
+        ] {
+            let folder = tempfile::tempdir()?;
+            let vault = Arc::new(Vault::default());
+            let revocations = Arc::new(Vault::default());
+            let previous = DeviceSession::from_vault(&enrollment_response()?, now()?)?;
+            let predecessor = &previous.device_credential;
+            let first = login_with_revocation_vault(folder.path(), &vault, &revocations);
+            first.journal.stage_rotation(&previous)?;
+            drop(first);
+            let marker = marker_path(folder.path(), predecessor);
+            if matches!(remembered, Remembered::Predecessor) {
+                let mut forged = std::fs::read(&marker)?;
+                forged.extend_from_slice(content);
+                std::fs::write(&marker, forged)?;
+            } else {
+                std::fs::write(&marker, content)?;
+            }
+
+            let mut session = previous.clone();
+            if !matches!(remembered, Remembered::Predecessor) {
+                session.device_credential =
+                    DeviceCredential::parse(&format!("otd1.{}E", "A".repeat(42)))?;
+            }
+            match remembered {
+                Remembered::Predecessor => {}
+                Remembered::OtherFamily => {
+                    session.family_id = "00000000-0000-4000-8000-000000000001".into();
+                }
+                Remembered::Unreadable => vault.unreadable.store(true, Ordering::Relaxed),
+                Remembered::Expired => session.idle_expires_at = now()?,
+            }
+            vault::Vault::write(vault.as_ref(), &session.vault_bytes()?)
+                .map_err(std::io::Error::other)?;
+
+            let server = Server::start(vec![(200, fixture("revoke-response.json")?)]).await?;
+            let restarted = login_with_revocation_vault(folder.path(), &vault, &revocations);
+            let _ = restarted
+                .begin(
+                    &server.client,
+                    MiscellaneousPreferences {
+                        stay_logged_in: true,
+                        remember_device: true,
+                        ..Default::default()
+                    },
+                    CancellationToken::new(),
+                )
+                .await?;
+            assert_revocation_request(&server, predecessor, 0)?;
+            assert!(!marker.exists());
+            server.finish().await?;
+        }
+        Ok(())
     })
 }
 

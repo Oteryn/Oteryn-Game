@@ -92,9 +92,6 @@ impl DeviceAttempt {
             self.journal
                 .observe_process_credential(Some(&session.device_credential))?;
         } else {
-            if let Some(predecessor) = predecessor {
-                self.journal.record_rotation_commit(predecessor)?;
-            }
             self.state.remembered = true;
         }
         self.state.session = Some(session);
@@ -110,6 +107,9 @@ impl DeviceAttempt {
             let session = self.state.session.as_ref().ok_or_else(storage_error)?;
             // A cancellation can arrive after the live vault is cleared but before
             // the Platform returns the successor. Preserve the family for replay.
+            #[cfg(target_os = "linux")]
+            self.journal.stage_rotation(session)?;
+            #[cfg(not(target_os = "linux"))]
             self.journal.stage(&session.device_credential)?;
         }
         let session = self.state.session.take().ok_or_else(storage_error)?;

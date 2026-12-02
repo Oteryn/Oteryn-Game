@@ -1,11 +1,11 @@
 use super::*;
 use sha2::{Digest, Sha256};
-use std::{io::Read, path::Path, sync::Mutex};
+#[cfg(not(target_os = "linux"))]
+use std::io::Read;
+use std::{path::Path, sync::Mutex};
 
 type ResolveVault = dyn Fn(&str) -> Arc<dyn vault::Vault> + Send + Sync;
 const PREFIX: &str = "revoke-credential-";
-#[cfg(target_os = "linux")]
-const COMMITTED_SUFFIX: &str = "\ncommitted";
 
 #[cfg(all(test, target_os = "linux"))]
 thread_local! {
@@ -29,6 +29,8 @@ pub(super) struct Journal {
     resolve: Arc<ResolveVault>,
     process: Mutex<ProcessCredential>,
     #[cfg(target_os = "linux")]
+    remembered: Arc<dyn vault::Vault>,
+    #[cfg(target_os = "linux")]
     pending_clears: Mutex<Vec<String>>,
 }
 
@@ -39,12 +41,18 @@ impl Journal {
             .and_then(|path| path.file_name())
             .map(|name| name.to_string_lossy().into_owned())
             .unwrap_or_default();
-        Self::with_vault(
+        // The profile folder name is the vault key used by DeviceLogin::configured.
+        #[cfg(target_os = "linux")]
+        let remembered = vault::system(format!("Oteryn/NativeDevice/{namespace}"));
+        let journal = Self::with_vault(
             folder,
             Arc::new(move |reference| {
                 vault::revocations(format!("Oteryn/NativeRevoke/{namespace}/{reference}"))
             }),
-        )
+        );
+        #[cfg(target_os = "linux")]
+        let journal = journal.with_remembered_vault(remembered);
+        journal
     }
 
     pub(super) fn with_vault(folder: Option<PathBuf>, resolve: Arc<ResolveVault>) -> Self {
@@ -53,8 +61,16 @@ impl Journal {
             resolve,
             process: Mutex::default(),
             #[cfg(target_os = "linux")]
+            remembered: Arc::new(vault::Unavailable),
+            #[cfg(target_os = "linux")]
             pending_clears: Mutex::default(),
         }
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(super) fn with_remembered_vault(mut self, remembered: Arc<dyn vault::Vault>) -> Self {
+        self.remembered = remembered;
+        self
     }
 
     /// Returns true when a specific process credential, rather than the remembered vault
@@ -90,7 +106,17 @@ impl Journal {
     }
 
     pub(super) fn stage(&self, credential: &DeviceCredential) -> Result<(), NativeLoginError> {
-        self.publish(credential, false).map(|_| ())
+        self.publish(credential, credential.expose().as_bytes(), false)
+            .map(|_| ())
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(super) fn stage_rotation(&self, session: &DeviceSession) -> Result<(), NativeLoginError> {
+        let credential = &session.device_credential;
+        // Keep the family binding in the same vault item as the predecessor.
+        let entry = format!("{} {}", credential.expose(), session.family_id);
+        self.publish(credential, entry.as_bytes(), false)
+            .map(|_| ())
     }
 
     fn stage_process(
@@ -98,7 +124,9 @@ impl Journal {
         process: &mut ProcessCredential,
         credential: &DeviceCredential,
     ) -> Result<(), NativeLoginError> {
-        if !self.publish(credential, true)? && !process.pending.contains(credential) {
+        if !self.publish(credential, credential.expose().as_bytes(), true)?
+            && !process.pending.contains(credential)
+        {
             process.pending.push(credential.clone());
         }
         Ok(())
@@ -107,6 +135,7 @@ impl Journal {
     fn publish(
         &self,
         credential: &DeviceCredential,
+        bytes: &[u8],
         process_only: bool,
     ) -> Result<bool, NativeLoginError> {
         let Some(folder) = &self.folder else {
@@ -117,7 +146,6 @@ impl Journal {
         let _publication = crate::atomic_file::try_lock(&folder.join("revocations"))
             .map_err(|_| storage_error())?;
         let vault = (self.resolve)(&reference);
-        let bytes = credential.expose().as_bytes();
         if process_only {
             if !vault.write_process(bytes).map_err(|_| storage_error())? {
                 return Ok(false);
@@ -156,7 +184,7 @@ impl Journal {
             return Ok(());
         };
         #[cfg(target_os = "linux")]
-        let pending_clears = self.retry_pending_clears();
+        self.retry_pending_clears();
         let entries = match std::fs::read_dir(folder) {
             Ok(entries) => entries,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
@@ -168,10 +196,6 @@ impl Journal {
             let Some(reference) = name.to_str().and_then(|name| name.strip_prefix(PREFIX)) else {
                 continue;
             };
-            #[cfg(target_os = "linux")]
-            if pending_clears.iter().any(|item| item == reference) {
-                continue;
-            }
             // The live attempt retries these under its recovery deadline. After a
             // restart the in-memory queue is empty and every marker is replayed.
             if deferred
@@ -180,46 +204,58 @@ impl Journal {
             {
                 continue;
             }
-            let marker = entry.path();
-            self.revoke_reference(client, &marker, reference).await?;
+            self.replay_reference(
+                client,
+                #[cfg(not(target_os = "linux"))]
+                &entry.path(),
+                reference,
+            )
+            .await?;
         }
         Ok(())
     }
 
-    async fn revoke_reference(
+    async fn replay_reference(
         &self,
         client: &NativeLoginClient,
-        marker: &Path,
+        #[cfg(not(target_os = "linux"))] marker: &Path,
         reference: &str,
     ) -> Result<(), NativeLoginError> {
-        let mut readback = String::new();
-        #[cfg(target_os = "linux")]
-        let read_limit = 65 + COMMITTED_SUFFIX.len() as u64;
-        #[cfg(not(target_os = "linux"))]
-        let read_limit = 65;
-        std::fs::File::open(marker)
-            .and_then(|file| file.take(read_limit).read_to_string(&mut readback))
-            .map_err(|_| storage_error())?;
         if reference.len() != 64 || !reference.bytes().all(|byte| byte.is_ascii_hexdigit()) {
             return Err(storage_error());
         }
-        #[cfg(target_os = "linux")]
-        if readback.strip_suffix(COMMITTED_SUFFIX) == Some(reference) {
-            self.cleanup_rotated_reference(reference.to_owned());
-            return Ok(());
-        }
-        if readback != reference {
-            return Err(storage_error());
+        #[cfg(not(target_os = "linux"))]
+        {
+            let mut readback = String::new();
+            std::fs::File::open(marker)
+                .and_then(|file| file.take(65).read_to_string(&mut readback))
+                .map_err(|_| storage_error())?;
+            if readback != reference {
+                return Err(storage_error());
+            }
         }
         let vault = (self.resolve)(reference);
         let bytes = vault
             .read()
             .map_err(|_| storage_error())?
             .ok_or_else(storage_error)?;
-        let credential =
-            DeviceCredential::parse(std::str::from_utf8(&bytes).map_err(|_| storage_error())?)?;
+        let raw = std::str::from_utf8(&bytes).map_err(|_| storage_error())?;
+        // Only the filename selects the vault item on Linux. Content from old or
+        // edited markers carries no authority.
+        #[cfg(target_os = "linux")]
+        let (raw, family) = raw
+            .split_once(' ')
+            .map_or((raw, None), |(raw, family)| (raw, Some(family)));
+        let credential = DeviceCredential::parse(raw)?;
         if credential_reference(credential.expose()) != reference {
             return Err(storage_error());
+        }
+        #[cfg(target_os = "linux")]
+        if let Some(family) = family
+            && self.has_remembered_successor(&credential, family)
+        {
+            self.cleanup_rotated_reference(reference.to_owned());
+            return Ok(());
         }
         // The revoke route acknowledges already-absent families with the same success body.
         client
@@ -228,22 +264,16 @@ impl Journal {
         self.discard(&credential)
     }
 
-    /// Record the completed vault write before attempting to remove the predecessor.
     #[cfg(target_os = "linux")]
-    pub(super) fn record_rotation_commit(
-        &self,
-        predecessor: &DeviceCredential,
-    ) -> Result<(), NativeLoginError> {
-        let Some(folder) = &self.folder else {
-            return Ok(());
+    fn has_remembered_successor(&self, predecessor: &DeviceCredential, family: &str) -> bool {
+        let Ok(Some(bytes)) = self.remembered.read() else {
+            return false;
         };
-        let reference = credential_reference(predecessor.expose());
-        let marker = folder.join(format!("{PREFIX}{reference}"));
-        let _publication =
-            crate::atomic_file::lock(&folder.join("revocations")).map_err(|_| storage_error())?;
-        let committed = format!("{reference}{COMMITTED_SUFFIX}");
-        crate::atomic_file::publish_durable(&marker, committed.as_bytes())
-            .map_err(|_| storage_error())
+        now()
+            .and_then(|time| DeviceSession::from_vault(&bytes, time))
+            .is_ok_and(|session| {
+                session.family_id == family && session.device_credential != *predecessor
+            })
     }
 
     #[cfg(target_os = "linux")]
@@ -264,13 +294,12 @@ impl Journal {
     }
 
     #[cfg(target_os = "linux")]
-    fn retry_pending_clears(&self) -> Vec<String> {
+    fn retry_pending_clears(&self) {
         let mut pending = self
             .pending_clears
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         pending.retain(|reference| self.discard_reference(reference, true).is_err());
-        pending.clone()
     }
 
     pub(super) fn discard(&self, credential: &DeviceCredential) -> Result<(), NativeLoginError> {
@@ -280,7 +309,7 @@ impl Journal {
     fn discard_reference(
         &self,
         reference: &str,
-        clear_if_unmarked: bool,
+        clear_only_unmarked: bool,
     ) -> Result<(), NativeLoginError> {
         let Some(folder) = &self.folder else {
             return Ok(());
@@ -289,6 +318,10 @@ impl Journal {
         let _publication =
             crate::atomic_file::lock(&folder.join("revocations")).map_err(|_| storage_error())?;
         let marked = marker.try_exists().map_err(|_| storage_error())?;
+        // A surviving marker must go through the vault check on replay.
+        if marked == clear_only_unmarked {
+            return Ok(());
+        }
         if marked {
             #[cfg(all(test, target_os = "linux"))]
             if let Some(path) = FAIL_MARKER_REMOVE.take() {
@@ -300,12 +333,9 @@ impl Journal {
             std::fs::remove_file(marker).map_err(|_| storage_error())?;
             sync_directory(folder)?;
         }
-        if marked || clear_if_unmarked {
-            (self.resolve)(reference)
-                .clear()
-                .map_err(|_| storage_error())?;
-        }
-        Ok(())
+        (self.resolve)(reference)
+            .clear()
+            .map_err(|_| storage_error())
     }
 
     pub(super) fn has_folder(&self) -> bool {
