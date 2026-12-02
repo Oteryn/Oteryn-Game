@@ -92,6 +92,9 @@ impl DeviceAttempt {
             self.journal
                 .observe_process_credential(Some(&session.device_credential))?;
         } else {
+            if let Some(predecessor) = predecessor {
+                self.journal.record_rotation_commit(predecessor)?;
+            }
             self.state.remembered = true;
         }
         self.state.session = Some(session);

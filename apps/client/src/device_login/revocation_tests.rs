@@ -1,5 +1,7 @@
 use super::test_server::*;
 use super::*;
+#[cfg(target_os = "linux")]
+use sha2::Digest;
 use std::sync::{
     Mutex,
     atomic::{AtomicUsize, Ordering},
@@ -41,6 +43,17 @@ impl vault::Vault for Vault {
 #[cfg(target_os = "linux")]
 #[test]
 fn linux_ticket_rotation_retries_predecessor_clear_without_revoking_successor() -> TestResult {
+    ticket_rotation_cleanup(false)
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn linux_ticket_rotation_restarts_after_predecessor_marker_remove_fails() -> TestResult {
+    ticket_rotation_cleanup(true)
+}
+
+#[cfg(target_os = "linux")]
+fn ticket_rotation_cleanup(restart: bool) -> TestResult {
     tokio::runtime::Runtime::new()?.block_on(async {
         let folder = tempfile::tempdir()?;
         let enrolled = enrollment_response()?;
@@ -57,21 +70,18 @@ fn linux_ticket_rotation_retries_predecessor_clear_without_revoking_successor() 
         let vault = Arc::new(Vault::default());
         vault::Vault::write(vault.as_ref(), &enrolled).map_err(std::io::Error::other)?;
         let revocations = Arc::new(Vault::default());
-        revocations.denied_deletes.store(1, Ordering::Relaxed);
-        let resolve = revocations.clone();
-        let login = DeviceLogin {
-            enabled: true,
-            forget_requested: Default::default(),
-            storage_notice: Arc::default(),
-            journal: Arc::new(revocation_journal::Journal::with_vault(
-                Some(folder.path().into()),
-                Arc::new(move |_| resolve.clone()),
-            )),
-            vault: vault.clone(),
-            commerce: Default::default(),
-            state: Default::default(),
-            folder: Some(folder.path().into()),
-        };
+        let new_login = || login_with_revocation_vault(folder.path(), &vault, &revocations);
+        let reference: String = sha2::Sha256::digest(predecessor.expose().as_bytes())
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect();
+        let predecessor_marker = folder.path().join(format!("revoke-credential-{reference}"));
+        if restart {
+            revocation_journal::fail_next_marker_remove(predecessor_marker.clone());
+        } else {
+            revocations.denied_deletes.store(1, Ordering::Relaxed);
+        }
+        let mut login = new_login();
         let options = MiscellaneousPreferences {
             stay_logged_in: true,
             remember_device: true,
@@ -98,11 +108,23 @@ fn linux_ticket_rotation_retries_predecessor_clear_without_revoking_successor() 
             Some(predecessor.expose().as_bytes().to_vec())
         );
         drop(attempt);
+        if restart {
+            assert!(
+                predecessor_marker.is_file(),
+                "injected removal must leave the marker"
+            );
+            let marker = std::fs::read_to_string(&predecessor_marker)?;
+            assert!(!marker.contains(predecessor.expose()));
+            assert!(!marker.contains(&successor));
+            drop(login);
+            login = new_login();
+        }
 
-        let mut next = login
-            .begin(&server.client, options, cancel.clone())
-            .await?
-            .ok_or("next remembered attempt")?;
+        let next = login.begin(&server.client, options, cancel.clone()).await?;
+        assert_eq!(server.requests.lock().map_err(|_| "requests")?.len(), 1);
+        let mut next = next.ok_or("next remembered attempt")?;
+        assert!(next.has_session() && next.remembered);
+        assert!(!predecessor_marker.exists());
         assert!(
             vault::Vault::read(revocations.as_ref())
                 .map_err(std::io::Error::other)?
@@ -114,6 +136,65 @@ fn linux_ticket_rotation_retries_predecessor_clear_without_revoking_successor() 
         assert_eq!(requests.len(), 2);
         assert!(requests[0].contains(&format!("OterynDevice {}", predecessor.expose())));
         assert!(requests[1].contains(&format!("OterynDevice {successor}")));
+        server.finish().await
+    })
+}
+
+#[cfg(target_os = "linux")]
+fn login_with_revocation_vault(
+    folder: &std::path::Path,
+    vault: &Arc<Vault>,
+    revocations: &Arc<Vault>,
+) -> DeviceLogin {
+    let resolve = revocations.clone();
+    DeviceLogin {
+        enabled: true,
+        forget_requested: Default::default(),
+        storage_notice: Arc::default(),
+        journal: Arc::new(revocation_journal::Journal::with_vault(
+            Some(folder.into()),
+            Arc::new(move |_| resolve.clone()),
+        )),
+        vault: vault.clone(),
+        commerce: Default::default(),
+        state: Default::default(),
+        folder: Some(folder.into()),
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn linux_interrupted_ticket_rotation_still_revokes_predecessor_after_restart() -> TestResult {
+    tokio::runtime::Runtime::new()?.block_on(async {
+        let folder = tempfile::tempdir()?;
+        let vault = Arc::new(Vault::default());
+        let revocations = Arc::new(Vault::default());
+        let predecessor =
+            DeviceSession::from_vault(&enrollment_response()?, now()?)?.device_credential;
+        let first = login_with_revocation_vault(folder.path(), &vault, &revocations);
+        first.journal.stage(&predecessor)?;
+        drop(first);
+
+        let server = Server::start(vec![(200, fixture("revoke-response.json")?)]).await?;
+        let restarted = login_with_revocation_vault(folder.path(), &vault, &revocations);
+        let attempt = restarted
+            .begin(
+                &server.client,
+                MiscellaneousPreferences::default(),
+                CancellationToken::new(),
+            )
+            .await?
+            .ok_or("attempt after replay")?;
+        assert!(!attempt.has_session());
+        let requests = server.requests.lock().map_err(|_| "requests")?.clone();
+        assert_eq!(requests.len(), 1);
+        assert!(requests[0].contains("/device-sessions/revoke"));
+        assert!(requests[0].contains(&format!("OterynDevice {}", predecessor.expose())));
+        assert!(
+            vault::Vault::read(revocations.as_ref())
+                .map_err(std::io::Error::other)?
+                .is_none()
+        );
         server.finish().await
     })
 }

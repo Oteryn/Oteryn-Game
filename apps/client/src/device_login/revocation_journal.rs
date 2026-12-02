@@ -4,6 +4,18 @@ use std::{io::Read, path::Path, sync::Mutex};
 
 type ResolveVault = dyn Fn(&str) -> Arc<dyn vault::Vault> + Send + Sync;
 const PREFIX: &str = "revoke-credential-";
+#[cfg(target_os = "linux")]
+const COMMITTED_SUFFIX: &str = "\ncommitted";
+
+#[cfg(all(test, target_os = "linux"))]
+thread_local! {
+    static FAIL_MARKER_REMOVE: std::cell::Cell<Option<PathBuf>> = const { std::cell::Cell::new(None) };
+}
+
+#[cfg(all(test, target_os = "linux"))]
+pub(super) fn fail_next_marker_remove(path: PathBuf) {
+    FAIL_MARKER_REMOVE.set(Some(path));
+}
 
 #[derive(Default)]
 struct ProcessCredential {
@@ -181,13 +193,22 @@ impl Journal {
         reference: &str,
     ) -> Result<(), NativeLoginError> {
         let mut readback = String::new();
+        #[cfg(target_os = "linux")]
+        let read_limit = 65 + COMMITTED_SUFFIX.len() as u64;
+        #[cfg(not(target_os = "linux"))]
+        let read_limit = 65;
         std::fs::File::open(marker)
-            .and_then(|file| file.take(65).read_to_string(&mut readback))
+            .and_then(|file| file.take(read_limit).read_to_string(&mut readback))
             .map_err(|_| storage_error())?;
-        if reference.len() != 64
-            || !reference.bytes().all(|byte| byte.is_ascii_hexdigit())
-            || readback != reference
-        {
+        if reference.len() != 64 || !reference.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+            return Err(storage_error());
+        }
+        #[cfg(target_os = "linux")]
+        if readback.strip_suffix(COMMITTED_SUFFIX) == Some(reference) {
+            self.cleanup_rotated_reference(reference.to_owned());
+            return Ok(());
+        }
+        if readback != reference {
             return Err(storage_error());
         }
         let vault = (self.resolve)(reference);
@@ -207,9 +228,31 @@ impl Journal {
         self.discard(&credential)
     }
 
+    /// Record the completed vault write before attempting to remove the predecessor.
+    #[cfg(target_os = "linux")]
+    pub(super) fn record_rotation_commit(
+        &self,
+        predecessor: &DeviceCredential,
+    ) -> Result<(), NativeLoginError> {
+        let Some(folder) = &self.folder else {
+            return Ok(());
+        };
+        let reference = credential_reference(predecessor.expose());
+        let marker = folder.join(format!("{PREFIX}{reference}"));
+        let _publication =
+            crate::atomic_file::lock(&folder.join("revocations")).map_err(|_| storage_error())?;
+        let committed = format!("{reference}{COMMITTED_SUFFIX}");
+        crate::atomic_file::publish_durable(&marker, committed.as_bytes())
+            .map_err(|_| storage_error())
+    }
+
     #[cfg(target_os = "linux")]
     pub(super) fn discard_after_rotation(&self, credential: &DeviceCredential) {
-        let reference = credential_reference(credential.expose());
+        self.cleanup_rotated_reference(credential_reference(credential.expose()));
+    }
+
+    #[cfg(target_os = "linux")]
+    fn cleanup_rotated_reference(&self, reference: String) {
         if self.discard_reference(&reference, false).is_err() {
             // Platform has consumed the old credential. Retry only the local clear
             // because revoking its family would also invalidate the saved successor.
@@ -247,6 +290,13 @@ impl Journal {
             crate::atomic_file::lock(&folder.join("revocations")).map_err(|_| storage_error())?;
         let marked = marker.try_exists().map_err(|_| storage_error())?;
         if marked {
+            #[cfg(all(test, target_os = "linux"))]
+            if let Some(path) = FAIL_MARKER_REMOVE.take() {
+                if path == marker {
+                    return Err(storage_error());
+                }
+                FAIL_MARKER_REMOVE.set(Some(path));
+            }
             std::fs::remove_file(marker).map_err(|_| storage_error())?;
             sync_directory(folder)?;
         }
