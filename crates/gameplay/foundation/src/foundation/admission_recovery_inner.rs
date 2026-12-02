@@ -4335,10 +4335,20 @@ impl CompleteRecoveryCredentialV1 {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CompleteFastReconnectDigestsV1 {
+    pub channel: ChannelId,
+    pub predecessor_hash: [u8; 32],
+    pub predecessor_expires_at: i64,
+    pub successor_hash: [u8; 32],
+    pub successor_expires_at: i64,
+}
+
 /// Inert metadata from the registered proof owner after verifying the actual
 /// bearer on this authenticated transport. Generation DTOs are not proof.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CompleteFastReconnectBindingV1 {
+    pub durable_digests: Option<CompleteFastReconnectDigestsV1>,
     pub session: GameSessionId,
     pub predecessor: ConnectionGeneration,
     pub attempt: ReconnectAttemptRef,
@@ -4803,6 +4813,10 @@ pub trait CompleteReconnectSourceV1: super::fnd04_verifier::recovery_source_seal
         _now: i64,
     ) -> Result<CompleteFastReconnectBindingV1, ReconnectDurabilityErrorV1> {
         Err(ReconnectDurabilityErrorV1::StaleAuthority)
+    }
+    /// Recheck the local signer against the verified proof binding before the database fence.
+    fn fast_reconnect_signer_is_current(&self, _binding: &CompleteFastReconnectBindingV1) -> bool {
+        false
     }
     fn recovery_v1_authority(&self) -> Option<&dyn super::fnd04_verifier::Fnd04EvidenceAuthority> {
         None
@@ -5394,6 +5408,7 @@ pub enum CompleteReconnectOutcomeV1 {
     Prepared { decided_at: i64 },
     Committed { decided_at: i64 },
     Rejected,
+    SigningKeyInactive,
     Ambiguous,
 }
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -5623,7 +5638,7 @@ impl CompleteReconnectFlowV1 {
                     self.phase = CompleteReconnectPhaseV1::AwaitingAdoption;
                 }
             }
-            CompleteReconnectOutcomeV1::Rejected => {
+            CompleteReconnectOutcomeV1::Rejected | CompleteReconnectOutcomeV1::SigningKeyInactive => {
                 if self.receipt.is_some() {
                     return Err(ReconnectDurabilityErrorV1::IdempotencyConflict);
                 }

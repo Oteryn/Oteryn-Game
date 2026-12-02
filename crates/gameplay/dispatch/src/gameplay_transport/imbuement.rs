@@ -858,11 +858,11 @@ macro_rules! composed_methods {
 }
 pub(super) use composed_methods;
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "imbuement_tests.rs"]
 mod tests;
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod knowledge_gate_tests {
     use super::*;
     use crate::domain::{CharacterId, CharacterRevision};

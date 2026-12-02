@@ -532,7 +532,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             Ok(turn) => turn,
             Err(disposition) => return Ok(Some(outcome(disposition))),
         };
-        let weights = NativeItemWeights(native).with_wheel(self.premium_coordinator);
+        let weights = NativeItemWeights(native).for_admission(self);
         let use_ = QuestCarriedUse {
             recipe_target: None,
             source,
@@ -609,6 +609,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .await;
             UseDisposition::Committed
         } else {
+            if callback.mount.is_some() {
+                for line in &callback.failure_reply {
+                    self.states
+                        .chat
+                        .push_quest_feedback(command.game_session_id, line);
+                }
+            }
             UseDisposition::Rejected
         };
         Ok(Some(outcome(disposition)))

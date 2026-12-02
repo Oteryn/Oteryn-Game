@@ -89,7 +89,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             ..UseOutcome::rejected()
         };
         let permit = self.spell_lane_permit().await.ok_or(())?;
-        let content = NativeItemWeights(native);
+        let content = NativeItemWeights(native).with_suspended_imbuements(self, None);
         let replay = self
             .root
             .consume_transform_detailed(
@@ -745,7 +745,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             )
             && matches!(
                 item.definition.production_key.as_str(),
-                "oteryn:item.tibia.i19205" | "oteryn:item.tibia.i19206"
+                "oteryn:item.tibia.i19205"
+                    | "oteryn:item.tibia.i19206"
+                    | "oteryn:item.tibia.i22865"
             )
         {
             return Box::pin(self.use_carried_quest_item(
@@ -1154,7 +1156,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             Ok(turn) => turn,
             Err(disposition) => return Ok(Some(outcome(disposition))),
         };
-        let weights = NativeItemWeights(native).with_wheel(self.premium_coordinator);
+        let weights = NativeItemWeights(native).for_admission(self);
         let use_ = QuestCarriedUse {
             source,
             recipe_target,

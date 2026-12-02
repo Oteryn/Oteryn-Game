@@ -196,6 +196,8 @@ pub struct CreatureHit {
 pub struct AppliedBite {
     pub requested: u32,
     pub damage: CreatureDamage,
+    /// Armor absorbed a positive remainder after the defence stage.
+    pub armor_blocked: bool,
     pub vitals_revision: u64,
     pub death: Option<[u8; 16]>,
 }
@@ -511,6 +513,7 @@ fn resolve_and_apply(
         return Ok(AppliedBite {
             requested: magnitude,
             damage: hit.damage,
+            armor_blocked: false,
             vitals_revision: hit.vitals_revision,
             death: hit.death,
         });
@@ -558,6 +561,7 @@ fn resolve_and_apply(
     Ok(AppliedBite {
         requested: magnitude,
         damage: hit.damage,
+        armor_blocked: defended > 0 && armored == 0,
         vitals_revision: hit.vitals_revision,
         death: hit.death,
     })

@@ -11,6 +11,8 @@ struct State {
     generation: u64,
     last_poll: Option<Duration>,
     prompted: bool,
+    hint_pending: bool,
+    polled_backpack: Option<oteryn_session::ItemHandle>,
     preview: Option<u8>,
     panel: Option<Entity>,
     rendered: Option<VocationPanel>,
@@ -58,12 +60,13 @@ fn project(
         .tutorial
         .back()
         .is_some_and(|line| line == "Tutorial: choose your vocation to begin your adventure.");
-    if prompted && !state.prompted {
-        state.last_poll = None;
-    }
+    state.hint_pending |= prompted && !state.prompted;
     state.prompted = prompted;
-    let refresh =
-        panel.observation.is_none() || (prompted && !panel.observation.is_some_and(|o| o.offered));
+    let backpack = play.link.main_backpack_handle();
+    let restored =
+        panel.background_poll_refused && backpack.is_some() && backpack != state.polled_backpack;
+    let refresh = panel.needs_background_poll()
+        || ((state.hint_pending || restored) && !panel.observation.is_some_and(|o| o.offered));
     if panel.selected
         && refresh
         && !panel.pending
@@ -74,6 +77,8 @@ fn project(
     {
         play.link.tutorial_vocation_request(None);
         state.last_poll = Some(time.elapsed());
+        state.polled_backpack = backpack;
+        state.hint_pending = false;
     }
     if state.rendered.as_ref() == Some(&panel) {
         return;
@@ -118,14 +123,12 @@ fn project(
         .id();
     commands.entity(root).add_child(title);
     for (id, title) in offered {
-        let (icons, spells) = match id {
-            1 => ([21, 19], "Fierce Berserk · Front Sweep"),
-            2 => ([102, 41], "Great Fire Wave · Great Energy Beam"),
-            3 => ([46, 153], "Terra Wave · Ice Burst"),
-            4 => ([38, 155], "Divine Missile · Divine Grenade"),
-            5 => ([177, 169], "Greater Flurry of Blows · Focus Serenity"),
-            _ => continue,
+        let Some([(first, first_cell), (second, second_cell)]) =
+            super::super::spell_art::vocation_spells(id)
+        else {
+            continue;
         };
+        let spells = format!("{first} · {second}");
         let row = commands
             .spawn(Node {
                 align_items: AlignItems::Center,
@@ -134,15 +137,10 @@ fn project(
             })
             .id();
         commands.entity(root).add_child(row);
-        for icon in icons {
-            let x = (icon * 32) as f32;
+        for cell in [first_cell, second_cell] {
             let image = commands
                 .spawn((
-                    ImageNode {
-                        image: assets.load("images/game/spells/spell-icons-32x32.png"),
-                        rect: Some(Rect::new(x, 0., x + 32., 32.)),
-                        ..default()
-                    },
+                    super::super::spell_art::image(&assets, cell),
                     Node {
                         width: px(32.),
                         height: px(32.),
@@ -234,6 +232,79 @@ fn activate(
 mod tests {
     use super::*;
     #[test]
+    fn tutorial_vocation_polls_again_when_the_backpack_returns()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let mut owner = HostOwner::new(None)?;
+        let (link, mut rx, outbox) = crate::play::play_channel();
+        outbox.bevy_tutorial_vocation_initialize();
+        owner.play = Some(crate::bevy_shell::owner::ActivePlay {
+            link,
+            view: crate::play::PlayView::new(oteryn_renderer::TileCoord::new(100, 100), 7, &[])?,
+        });
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, bevy::asset::AssetPlugin::default()))
+            .init_asset::<Image>()
+            .init_asset::<Font>()
+            .insert_non_send(owner)
+            .add_systems(Startup, crate::bevy_shell::ui::setup);
+        install(&mut app);
+        app.update();
+        rx.try_recv()?;
+        let mut result = oteryn_session::GatedCommandResult {
+            command_id: 1,
+            server_sequence: 1,
+            status: oteryn_session::CommandStatus::Rejected,
+            payload: vec![],
+        };
+        outbox.bevy_tutorial_vocation_result(&result);
+        crate::play::PlayLink::bevy_items_fixture(
+            &outbox,
+            Some(oteryn_session::CharacterInventory {
+                main_backpack: Some(oteryn_session::ItemEntry {
+                    appearance_id: 0,
+                    handle: 1.try_into()?,
+                    item_definition_ref: 1.try_into()?,
+                    count: 1.try_into()?,
+                    sub_type: 0,
+                }),
+                ..Default::default()
+            }),
+            None,
+            false,
+            false,
+        );
+        app.update();
+        assert!(
+            rx.try_recv().is_err(),
+            "backpack changes respect the poll interval"
+        );
+        app.insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
+            Duration::from_secs(2),
+        ));
+        app.update();
+        assert!(
+            rx.try_recv().is_ok(),
+            "restored backpack must prompt a fresh poll"
+        );
+        result.command_id = 2;
+        result.server_sequence = 2;
+        result.status = oteryn_session::CommandStatus::Accepted;
+        result.payload = include_bytes!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../crates/client-ui/src/features/0504-tutorial-vocation/fixtures/offer.bin"
+        ))
+        .to_vec();
+        outbox.bevy_tutorial_vocation_result(&result);
+        app.update();
+        assert_eq!(
+            app.world_mut().query::<&Choice>().iter(app.world()).count(),
+            5
+        );
+        assert!(rx.try_recv().is_err());
+        Ok(())
+    }
+
+    #[test]
     fn offered_choice_survives_poll_interval() -> Result<(), Box<dyn std::error::Error>> {
         let mut owner = HostOwner::new(None)?;
         let (link, mut rx, outbox) = crate::play::play_channel();
@@ -324,3 +395,7 @@ mod tests {
         Ok(())
     }
 }
+
+#[cfg(test)]
+#[path = "../../../features/0504-tutorial-vocation/tests/native_poll.rs"]
+mod native_poll;

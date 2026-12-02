@@ -202,6 +202,7 @@ fn scenario_case(
         );
     }
     let tibia_tales_hallowed = name == "qengine-rewards-tibia-tales-hallowed";
+    let ghost_cliff = name == "waterfall-cliff" && variant == "ghost";
     let cursed_crystal_stairs = name.starts_with("crystal-stairs-");
     let eroth_mirror = matches!(
         name,
@@ -914,7 +915,10 @@ fn scenario_case(
     if name == "authored-wrath-crystals" {
         super::super::questpc8_wrath_crystals_fixtures::require_bindings()?;
     }
-    let world = if hunter_hymn {
+    let world = if ghost_cliff {
+        let landing = stateless_destination.ok_or("Waterfall Cliff landing")?;
+        world_with_objects(&callback, trigger, &[(landing, 629)], &[])?
+    } else if hunter_hymn {
         super::super::quest_hunter_hymn_fixtures::world()?
     } else if name == "authored-wrath-crystals" {
         super::super::questpc8_wrath_crystals_fixtures::world()?
@@ -3464,8 +3468,19 @@ fn scenario_case(
             )
             .await?;
         } else if name == "questpc7-ferumbras" {
-            super::super::questpc7_ferumbras_fixtures::exercise(&mut owner, &mut admitted, &h)
-                .await?;
+            super::super::questpc7_ferumbras_fixtures::exercise(
+                &mut owner,
+                &mut admitted,
+                &h,
+                match variant {
+                    "rift-runner" => Some(super::super::s06_rift_runner_fixtures::ScrollUse::Shortcut),
+                    "rift-runner-inventory" => {
+                        Some(super::super::s06_rift_runner_fixtures::ScrollUse::Inventory)
+                    }
+                    _ => None,
+                },
+            )
+            .await?;
         } else if name == "questpc7-hero" {
             super::super::questpc7_hero_fixtures::exercise(&mut owner, &mut admitted, &h).await?;
         } else if name == "questpc7-hydra" {
@@ -3987,6 +4002,29 @@ fn scenario_case(
                 trigger,
             )
             .await?;
+        } else if ghost_cliff {
+            use oteryn_protocol_oteryn::world_spatial::{StepDirection, StepDisposition};
+
+            owner.runtime.lock().await
+                .set_staff_visibility(deps.actor, admitted.game_session_id, true, false)
+                .map_err(debug)?;
+            let outcome = crate::gameplay_transport::connection::regression_routed_step(
+                &owner,
+                admitted,
+                deps.actor,
+                StepDirection::East,
+            )
+            .await?;
+            assert_eq!(outcome.disposition, StepDisposition::Moved);
+            let position = owner.runtime.lock().await
+                .read_actor_position(deps.actor).map_err(debug)?.position();
+            assert_eq!(
+                position,
+                local(trigger),
+                "the dry step commits but the Waterfall Cliff swimming landing is refused",
+            );
+            let map = owner.bundle_map().ok_or("Waterfall Cliff map")?;
+            assert!(map.facts.movement_effects_since(0).is_empty());
         } else if outfit_world
             || (callback.effects != Default::default() && !name.starts_with("crystal-stairs-"))
             || callback.quest == "oteryn:quest.waterfall_quest" && stateless_destination.is_none()

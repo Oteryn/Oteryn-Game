@@ -206,3 +206,43 @@ fn t124_table_selection_preserves_displayed_identity_after_reorder_and_removal()
     assert!(table_selection(&rows, &shown, 2).is_none());
     Ok(())
 }
+
+#[test]
+fn market_partial_history_keeps_settled_rows_and_requests_refresh() -> Result<(), &'static str> {
+    let mut panel = MarketPanel {
+        selected: true,
+        ..MarketPanel::default()
+    };
+    request(&mut panel, Intent::History).ok_or("history request")?;
+    let row = market::MarketRow {
+        offer: [1; 16],
+        definition: 42,
+        side: 2,
+        amount: 1,
+        price: 100,
+        state: 2,
+        anonymous: false,
+    };
+    assert!(apply_result(
+        &mut panel,
+        &MarketResponse {
+            status: CommandStatus::Accepted,
+            reply: Some(market::MarketReply {
+                action: 4,
+                code: 15,
+                offer: [0; 16],
+                rows: vec![row.clone()],
+            }),
+        }
+    ));
+    assert_eq!(panel.rows, vec![row]);
+    assert!(panel_text(&panel).contains("still settling"));
+    assert_eq!(
+        request(&mut panel, Intent::Refresh)
+            .ok_or("refresh")?
+            .0
+            .action,
+        4
+    );
+    Ok(())
+}

@@ -41,15 +41,14 @@ EXPECTED_MERGE_GATE_TRIGGER_BLOCK = """on:
       - synchronize
       - edited
 """
-EXPECTED_MERGE_GATE_SCOPE_JOB_SHA256 = "c68a68a46fbe0ff499480f118ef86622954ab87f2127b858b8d6f6b1040668c0"
-EXPECTED_MERGE_GATE_VALIDATE_JOB_SHA256 = "e88e302c86da693e0f0d3feb4a6cfa50d643aacf3d06344bad7b1511a4773c1e"
-EXPECTED_MERGE_GATE_FINAL_JOB_SHA256 = "1888c00d2b5a34672a3763f58260635823c663a6dba63a06a7aebc541b1e627f"
-EXPECTED_MERGE_GATE_LANES_JOB_SHA256 = "3f488a4e42d3c3c61186ec6a7d38ea5528b43b852da51b0d98a58d2ff090a7bd"
+EXPECTED_MERGE_GATE_SCOPE_JOB_SHA256 = "574350f8c2f55a5405f35593c3a5a61b9a983f5b087df7c00288cd6cd5d1566c"
+EXPECTED_MERGE_GATE_VALIDATE_JOB_SHA256 = "5aa12bca6801f9ea9f08d393c263ec185b784464fc06e8608941efc1b9995572"
+EXPECTED_MERGE_GATE_FINAL_JOB_SHA256 = "01c0cf568113899a59e7872e07b2ffac6e405757bb00ac35b3599900d3a98d08"
 EXPECTED_MERGE_GATE_ROUTING_CONTRACT_JOB_SHA256 = "1a1f98f8f2df7b981fa6a85f0f4bf3ac218247121ab330bf5348a703ce0b1e0d"
 EXPECTED_ROUTING_CONTRACT_VALIDATOR_BLOB = "ce2fc840f22fd75c0ccb067d9807698a87650f77"
-EXPECTED_MERGE_GATE_WORLD_BUNDLE_JOB_SHA256 = "b3423b858c7cad5c2814cef0708819f41c4b5bb328bae5450d202c2e18a92631"
+EXPECTED_MERGE_GATE_WORLD_BUNDLE_JOB_SHA256 = "632b979eddc48c95c4a097fcc5b45b450866db2869409d5be059a49e1fd858e8"
 EXPECTED_MERGE_GROUP_GATE_BLOB = "a64a1a0ad2fdbdd6f8d3bdf470c66e5659b29faf"
-EXPECTED_POST_MERGE_RUST_SHA256 = "e14581834f2ceec245d87380e97f446ca3b06524a90b733adf20eca38380902e"
+EXPECTED_POST_MERGE_RUST_SHA256 = "828b31452337044b0babb6e8e051b7e531d4b266e79f5668734b767cd652f4e6"
 EXPECTED_MERGE_GROUP_GATE_TOP_LEVEL_KEYS = [
     "name",
     "on",
@@ -393,12 +392,8 @@ def main() -> int:
         if scope_digest != EXPECTED_MERGE_GATE_SCOPE_JOB_SHA256:
             errors.append(
                 "merge gate scope job must exactly match the canonical exact-head, "
-                "changed-path classification and output implementation"
+                "changed-path enumeration, trusted-base classification and fail-closed outputs"
             )
-        lanes_block = indented_yaml_mapping_block(text, "lanes", 2)
-        lanes_digest = hashlib.sha256(lanes_block.encode("utf-8")).hexdigest() if lanes_block else None
-        if lanes_digest != EXPECTED_MERGE_GATE_LANES_JOB_SHA256:
-            errors.append("merge gate risk lanes must exactly match trusted-base classification and fail-closed outputs")
         routing_contract_block = indented_yaml_mapping_block(text, "routing_contract", 2)
         routing_contract_digest = (
             hashlib.sha256(routing_contract_block.encode("utf-8")).hexdigest()
@@ -411,7 +406,7 @@ def main() -> int:
         if world_digest != EXPECTED_MERGE_GATE_WORLD_BUNDLE_JOB_SHA256:
             errors.append("merge gate World bundle must retain its reviewed fail-closed qualification")
         jobs = yaml_mapping_keys_at_indent(top_level_yaml_mapping_block(text, "jobs") or "", 2)
-        if jobs != ["scope", "lanes", "governance", "dependency_review", "routing_contract", "world_bundle", "rust_policy", "runner_route", "rust_fast_build", "rust_fast", "rust_clippy", "rust_supply_chain", "rust_client_ui", "validate", "game_gate"]:
+        if jobs != ["scope", "governance", "dependency_review", "routing_contract", "world_bundle", "rust_policy", "runner_route", "rust_fast_build", "rust_fast", "rust_clippy", "rust_supply_chain", "rust_client_ui", "validate", "game_gate"]:
             errors.append("merge gate must contain only the canonical fast PR jobs")
         validate_block = indented_yaml_mapping_block(text, "validate", 2)
         validate_digest = hashlib.sha256(validate_block.encode("utf-8")).hexdigest() if validate_block else None
@@ -427,7 +422,7 @@ def main() -> int:
             for fragment in (
                 "    name: game-gate\n",
                 "    if: always() && (github.event.pull_request.base.ref == 'main' || github.event.pull_request.base.ref == 'staging' || !github.event.pull_request.base.ref)\n",
-                "    needs: [scope, lanes, rust_fast_build, validate]\n",
+                "    needs: [scope, rust_fast_build, validate]\n",
                 "          LEGACY_VALIDATE: ${{ needs.validate.result }}\n",
                 "          RUST_FAST_BUILD: ${{ needs.rust_fast_build.result }}\n",
                 '          test "$LEGACY_VALIDATE" = "success" &&\n',
@@ -443,7 +438,8 @@ def main() -> int:
             "changed_files = pull.get('changed_files')",
             "len(files) != changed_files",
             "{key: item[key] for key in ('filename', 'status', 'previous_filename') if key in item}",
-            "Merge gate / trusted-base risk lanes",
+            "Merge gate / scope",
+            "Check out protected-base classifier and inputs",
             "base-ref: ${{ needs.scope.outputs.base_sha }}",
             "head-ref: ${{ needs.scope.outputs.target_sha }}",
             "Merge gate / governance",

@@ -129,6 +129,11 @@ pub trait ItemWeightLookup: Send + Sync {
     fn wheel_premium_current(&self, _account: [u8; 16]) -> bool {
         false
     }
+    /// Whether the runtime currently excludes this exact Featherweight occurrence.
+    /// Evaluate the live gate when using the budget from the fenced SQL read.
+    fn imbuement_suspended(&self, _occurrence: &str) -> bool {
+        false
+    }
     fn weight_of(
         &self,
         definition: &TypedDefinitionRef,
@@ -1187,7 +1192,7 @@ async fn check_incoming_capacity_core(
             ItemTransferRefusal::WeightDefinitionMismatch
         }));
     }
-    let capacity = read_derived_transfer_capacity_centi_oz(tx, character, weights).await?;
+    let capacity = load_transfer_capacity(tx, character, weights, true).await?;
     // UNION ALL with an explicit path reports corrupt cycles instead of hiding them.
     // Every location is retained for duplicate/world validation; every actual instance
     // is locked, including non-container equipment and all backpack descendants.
@@ -1266,7 +1271,9 @@ async fn check_incoming_capacity_core(
     }
     match plan_capacity(CapacityMove::IntoCharacter {
         carried_weight: Some(total),
-        capacity: Some(capacity),
+        // The durable inputs are protected by the transaction. Featherweight
+        // can still reach its live cutoff while the weight reads are pending.
+        capacity: Some(capacity.current(weights)?),
         incoming: &incoming_weights,
     }) {
         Ok(_) => Ok(Ok(())),
@@ -1316,14 +1323,16 @@ fn weight_refusal(error: ItemWeightRefused) -> ItemTransferRefusal {
     }
 }
 
-/// Capacity from the actual locked progression/build and current Wheel/Atelier allocation.
+/// Capacity from the locked progression/build, current Wheel/Atelier and worn Featherweight.
 /// Called only after the native current item fence; Premium is read from the live owner.
 pub(super) async fn read_derived_transfer_capacity_centi_oz(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     character: CharacterId,
     weights: &dyn ItemWeightLookup,
 ) -> std::result::Result<u64, DurabilityError> {
-    derived_transfer_capacity(tx, character, weights, true).await
+    load_transfer_capacity(tx, character, weights, true)
+        .await?
+        .current(weights)
 }
 
 /// Identical derivation in a read-only snapshot, without locking durable writers' rows.
@@ -1332,15 +1341,39 @@ pub(super) async fn observe_transfer_capacity_centi_oz(
     character: CharacterId,
     weights: &dyn ItemWeightLookup,
 ) -> std::result::Result<u64, DurabilityError> {
-    derived_transfer_capacity(tx, character, weights, false).await
+    load_transfer_capacity(tx, character, weights, false)
+        .await?
+        .current(weights)
 }
 
-async fn derived_transfer_capacity(
+struct TransferCapacity {
+    base: u64,
+    wheel: u64,
+    featherweight: Option<(i16, i64, String)>,
+}
+
+impl TransferCapacity {
+    fn current(&self, weights: &dyn ItemWeightLookup) -> std::result::Result<u64, DurabilityError> {
+        let featherweight = self
+            .featherweight
+            .as_ref()
+            .filter(|(_, _, occurrence)| !weights.imbuement_suspended(occurrence))
+            .map(|&(tier, remaining_ms, _)| Ok((u8::try_from(tier)?, u32::try_from(remaining_ms)?)))
+            .transpose()
+            .map_err(|_: std::num::TryFromIntError| DurabilityError::InvalidStoredState)?;
+        oteryn_gameplay_items::item_capacity::capacity_with_featherweight(
+            self.base, self.wheel, featherweight,
+        )
+        .map_err(|_| DurabilityError::InvalidStoredState)
+    }
+}
+
+async fn load_transfer_capacity(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     character: CharacterId,
     weights: &dyn ItemWeightLookup,
     lock: bool,
-) -> std::result::Result<u64, DurabilityError> {
+) -> std::result::Result<TransferCapacity, DurabilityError> {
     // The native transfer fence already holds this live root. Reacquire that same row before
     // taking progression/build locks, retaining the native per-Character serialization order.
     let sql = "SELECT uuid_send(account_id) FROM game_character_roots \
@@ -1386,8 +1419,26 @@ async fn derived_transfer_capacity(
     } else {
         0
     };
-    base.checked_add(wheel)
-        .ok_or(DurabilityError::InvalidStoredState)
+    // The same character root serializes the main-backpack swap and imbuement checkpoint.
+    // The observation variant reads these facts in its repeatable-read snapshot.
+    let featherweight: Option<(i16, i64, String)> = sqlx::query_as(
+        "SELECT b.tier,b.remaining_ms,b.applying_occurrence_id::text FROM game_item_container_slots s \
+         JOIN game_item_instances i USING(item_instance_id,world_id) \
+         JOIN game_item_imbuements b USING(item_instance_id) \
+         WHERE s.character_id=encode($1,'hex')::uuid AND i.lifecycle=1 AND b.category=$2 \
+         AND b.remaining_ms>0",
+    )
+    .bind(character.as_bytes().as_slice())
+    .bind(i16::from(
+        oteryn_gameplay_items::imbuement::FEATHERWEIGHT_CATEGORY,
+    ))
+    .fetch_optional(&mut **tx)
+    .await?;
+    Ok(TransferCapacity {
+        base,
+        wheel,
+        featherweight,
+    })
 }
 
 /// Rejection-only eligibility for an actual stored source under a proven current

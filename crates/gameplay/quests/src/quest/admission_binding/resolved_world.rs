@@ -184,6 +184,21 @@ mod tests {
         for route in door_routes {
             assert!(base.iter().any(|callback| route["key"] == callback.key));
         }
+        // The published World callback registry returned by world_callbacks::load().
+        assert_eq!(base.len(), 1_677);
+        // The admitted map-use and step-in callbacks returned by the authored bindings.
+        assert_eq!(bindings.world_callbacks().count(), 135);
+        // The composed runtime registry returned by world_callbacks::load_for().
+        assert_eq!(callbacks.len(), 1_812);
+        let door_routes: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../../../../content/quests/world-callbacks/cwdoor-world-routes.json"
+        ))
+        .map_err(|error| error.to_string())?;
+        let door_routes = door_routes["callbacks"].as_array().ok_or("door routes")?;
+        assert!(!door_routes.is_empty());
+        for route in door_routes {
+            assert!(base.iter().any(|callback| route["key"] == callback.key));
+        }
         // The train 8 registry (including both Gnomebase portals and the Marapur ramp)
         // also publishes train 9's skull pickup and twelve Unnatural Selection viewpoints.
         assert_eq!(base.len(), 1_693);

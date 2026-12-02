@@ -4,7 +4,7 @@ use crate::durability::{
     DurabilityRoot,
     character_authority::{ReconciledCharacterAuthority, assert_recovery_fence},
     character_progression::assert_market_item_fence,
-    db::{begin_semantic_transaction, commit_semantic_read, lock_admission_relations},
+    db::{begin_semantic_transaction, commit_semantic_read, try_lock_admission_relations},
     item_transfer::CurrentCharacterItemFence,
     runtime_scope_assignment::NodeIncarnationProof,
 };
@@ -26,6 +26,21 @@ impl DurabilityRoot {
         town: Option<u16>,
         page: Option<u32>,
     ) -> Result<Projection> {
+        self.market_projection_by(
+            authority, node, fence, definition, (town, page),
+            tokio::time::Instant::now() + super::MARKET_REQUEST_BUDGET,
+        ).await
+    }
+
+    pub async fn market_projection_by(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        node: &NodeIncarnationProof,
+        fence: CurrentCharacterItemFence,
+        definition: Option<String>,
+        (town, page): (Option<u16>, Option<u32>),
+        end: tokio::time::Instant,
+    ) -> Result<Projection> {
         let recovery = authority
             .record_for(self)
             .map_err(|_| DurabilityError::Unavailable)?;
@@ -36,10 +51,10 @@ impl DurabilityRoot {
         {
             return Err(invalid());
         }
-        self.try_issue_semantic_pass()?.run(move |holder,deadline|Box::pin(async move {
+        self.issue_ready_semantic_pass_by(end).await?.run(move |holder,deadline|Box::pin(async move {
             let mut tx=begin_semantic_transaction(holder,deadline).await?;
             assert_recovery_fence(&mut tx,&recovery).await?;
-            lock_admission_relations(&mut tx).await?;
+            try_lock_admission_relations(&mut tx).await?;
             assert_market_item_fence(&mut tx,&fence,&node).await?.map_err(|_|invalid())?;
             let mut result=Projection{statistics:Statistics::default(),depot:BTreeMap::new(),book:Vec::new(),has_next:false};
             if let Some(key)=&definition {

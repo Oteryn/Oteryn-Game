@@ -328,7 +328,7 @@ impl PlayerSpellState {
             if deflect_equipped_paralysis(
                 &mut next.conditions,
                 &definition,
-                self.equipped_offence.paralysis_deflection_percent,
+                self.equipped_offence().paralysis_deflection_percent,
                 false,
                 &facts,
             )

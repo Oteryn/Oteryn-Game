@@ -8,7 +8,10 @@ use super::{
 };
 use crate::content::{ReferenceItemField::Known, native_gameplay::ItemProfileRecord};
 use crate::durability::{inspection::ItemMetadata, item_mint::TypedDefinitionRef};
-use crate::foundation::{ExactActorRef, GameSessionId};
+use crate::durability::spell_owner_commit::{
+    SpellLaneObservation, SpellLanePermit, SpellLaneReadFence,
+};
+use crate::foundation::{ChannelRuntimeV1, ExactActorRef, GameSessionId};
 use oteryn_protocol_oteryn::inspection::{InspectedItem, Reply, Request};
 use oteryn_protocol_oteryn::world_spatial_entities::EntityRef;
 use std::{collections::HashMap, sync::Mutex};
@@ -57,6 +60,34 @@ pub(super) async fn inspect(
     request: Request,
     views: Option<&SessionItemView>,
 ) -> Option<Reply> {
+    let mut retry = false;
+    if owner.spell_lane.runtime_scope().channel_id().is_some()
+        || !matches!(request, Request::Item(_) | Request::Player(_))
+    {
+        return inspect_once(owner, admitted, id, request, views, &mut retry).await;
+    }
+    super::AdmissionRetryBudget::for_command(owner.root)
+        .retry_unavailable(async || {
+            let mut retry = false;
+            let reply = inspect_once(owner, admitted, id, request, views, &mut retry).await;
+            if retry {
+                Err(super::connection::AdmissionRefusal::Unavailable)
+            } else {
+                Ok(reply)
+            }
+        })
+        .await
+        .ok()?
+}
+
+async fn inspect_once(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+    id: u64,
+    request: Request,
+    views: Option<&SessionItemView>,
+    retry: &mut bool,
+) -> Option<Reply> {
     let actor = admitted.runtime_actor?;
     {
         let runtime = owner.runtime.lock().await;
@@ -74,7 +105,7 @@ pub(super) async fn inspect(
     match request {
         Request::CatalogueQuery(query) => catalogue::inspect(owner, admitted, query).await,
         Request::Item(handle) => {
-            let _permit = owner.spell_lane_permit().await?;
+            let read = InspectionRead::begin(owner, retry).await?;
             let views = views?;
             let (definition, count, _) = super::item_look::observe_item(
                 owner,
@@ -120,6 +151,13 @@ pub(super) async fn inspect(
                 return None;
             }
             let item = project(owner, 0, &definition, count, metadata.as_ref()).await?;
+            read.prove_session(owner, admitted, retry).await?;
+            let (runtime, _observation) = read.lock_current(owner, retry).await?;
+            if views.resolve(handle) != Some(key)
+                || !current_inspector(owner, &runtime, admitted, actor)
+            {
+                return None;
+            }
             Some(Reply {
                 status: 1,
                 requests: Vec::new(),
@@ -147,6 +185,8 @@ pub(super) async fn inspect(
             })
         }
         Request::Trade { counter, index } => {
+            // The trade authority only admits Channel assignments.
+            owner.spell_lane.runtime_scope().channel_id()?;
             let permit = owner.spell_lane_permit().await?;
             let (instance, definition, count) = owner
                 .inspection_trade_item(&permit, admitted, id, counter, index)
@@ -185,8 +225,7 @@ pub(super) async fn inspect(
             {
                 return Some(Reply::refused(6));
             }
-            // Keep background refreshes off the single DB holder for this read chain.
-            let _permit = owner.spell_lane_permit().await?;
+            let read = InspectionRead::begin(owner, retry).await?;
             let equipment = super::equipment_move::read_current_equipment(owner, session).await?;
             let character = crate::domain::CharacterId::from_bytes(equipment.character).ok()?;
             let backpack = owner
@@ -237,8 +276,14 @@ pub(super) async fn inspect(
                 .await
                 .ok()?
                 != backpack
-                || player(owner, actor, target).await? != (target_actor, session)
                 || super::equipment_move::read_current_equipment(owner, session).await? != equipment
+            {
+                return None;
+            }
+            read.prove_session(owner, admitted, retry).await?;
+            let (mut runtime, _observation) = read.lock_current(owner, retry).await?;
+            if !current_inspector(owner, &runtime, admitted, actor)
+                || player_for(owner, &mut runtime, actor, target)? != (target_actor, session)
             {
                 return None;
             }
@@ -246,7 +291,7 @@ pub(super) async fn inspect(
                 && !owner.states.inspection_permissions.allowed(
                     session,
                     admitted.game_session_id,
-                    own_entity(owner, actor).await?,
+                    own_entity_for(&runtime, actor)?,
                     target,
                 )
             {
@@ -261,6 +306,121 @@ pub(super) async fn inspect(
         }
     }
 }
+
+enum InspectionRead {
+    Channel { _permit: SpellLanePermit },
+    Instance(SpellLaneReadFence),
+}
+
+#[cfg(test)]
+type InspectionPause = (
+    std::sync::Arc<tokio::sync::Notify>,
+    std::sync::Arc<tokio::sync::Notify>,
+);
+
+#[cfg(test)]
+tokio::task_local! {
+    pub(super) static PAUSE_PUBLICATION: std::cell::Cell<Option<InspectionPause>>;
+}
+
+impl InspectionRead {
+    async fn begin(owner: &ComposedFreshAdmission<'_, '_, '_>, retry: &mut bool) -> Option<Self> {
+        if owner.spell_lane.runtime_scope().channel_id().is_some() {
+            return Some(Self::Channel {
+                _permit: owner.spell_lane_permit().await?,
+            });
+        }
+        let fence = owner.spell_lane.try_observe_read_fence();
+        *retry = fence.is_none();
+        fence.map(Self::Instance)
+    }
+
+    async fn prove_session(
+        &self,
+        owner: &ComposedFreshAdmission<'_, '_, '_>,
+        admitted: AdmittedSession,
+        retry: &mut bool,
+    ) -> Option<()> {
+        use crate::durability::{DurabilityError, SqlxFailureClass};
+
+        if matches!(self, Self::Channel { .. }) {
+            return Some(());
+        }
+        let fence = admitted.item_fence?;
+        let store = super::FreshAdmissionStore::from_root(owner.root.clone());
+        let (current, _) = match store.current_session_at(admitted.game_session_id).await {
+            Ok(current) => current,
+            Err(error) => {
+                *retry = matches!(
+                    error,
+                    DurabilityError::RootUnavailable
+                        | DurabilityError::RootPassDeadlineExceeded
+                        | DurabilityError::Database(SqlxFailureClass::RetryableStatement)
+                );
+                return None;
+            }
+        };
+        (current.session_state() == super::GameSessionState::Active
+            && current.current_connection_generation().get()
+                == admitted.continuity.connection_generation
+            && super::item_fence_of(current) == Some(fence))
+        .then_some(())
+    }
+
+    async fn lock_current<'owner>(
+        &self,
+        owner: &'owner ComposedFreshAdmission<'_, '_, '_>,
+        retry: &mut bool,
+    ) -> Option<(
+        tokio::sync::MutexGuard<'owner, ChannelRuntimeV1>,
+        Option<SpellLaneObservation>,
+    )> {
+        match self {
+            Self::Channel { .. } => Some((owner.runtime.lock().await, None)),
+            Self::Instance(fence) => {
+                #[cfg(test)]
+                if let Ok(Some((entered, resume))) =
+                    PAUSE_PUBLICATION.try_with(std::cell::Cell::take)
+                {
+                    entered.notify_one();
+                    resume.notified().await;
+                }
+                let guards = owner
+                    .spell_lane
+                    .try_observe_unchanged(fence)
+                    .and_then(|observation| Some((owner.runtime.try_lock().ok()?, Some(observation))));
+                *retry = guards.is_none();
+                guards
+            }
+        }
+    }
+}
+
+fn current_inspector(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    runtime: &ChannelRuntimeV1,
+    admitted: AdmittedSession,
+    actor: ExactActorRef,
+) -> bool {
+    runtime.owner_fence().is_ok()
+        && pinned_index(runtime, owner.active_generation).is_some()
+        && runtime
+            .player_control_facts(actor, admitted.game_session_id)
+            .is_ok_and(|facts| facts.control_loss.is_none())
+        && admitted.item_fence.is_none_or(|fence| {
+            let binding = runtime.binding();
+            fence.game_session_id == admitted.game_session_id
+                && fence.runtime_scope == binding.runtime_scope()
+                && fence.scope_ownership_generation == binding.scope_generation()
+                && runtime
+                    .bound_attacker_lease(actor, admitted.game_session_id)
+                    .is_ok_and(|lease| {
+                        lease.character_id().as_bytes() == fence.character_id.as_bytes()
+                            && lease.generation() == fence.character_lease_generation
+                    })
+        })
+}
+
 async fn player(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     actor: crate::foundation::ExactActorRef,
@@ -270,8 +430,17 @@ async fn player(
     crate::foundation::GameSessionId,
 )> {
     let mut runtime = owner.runtime.lock().await;
+    player_for(owner, &mut runtime, actor, target)
+}
+
+fn player_for(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    runtime: &mut ChannelRuntimeV1,
+    actor: ExactActorRef,
+    target: EntityRef,
+) -> Option<(ExactActorRef, GameSessionId)> {
     match super::item_look::runtime_look_creature(
-        &mut runtime,
+        runtime,
         owner.states.chat.npc_talk(),
         actor,
         target,
@@ -917,7 +1086,10 @@ pub(super) fn tier_description(record: &ItemProfileRecord, tier: u8) -> String {
             _ => None,
         };
         match slot {
-            Some(Slot::Head) => Some((5 * t * t + 190 * t + 5, "Momentum")),
+            Some(Slot::Head) => Some((
+                oteryn_gameplay_combat_rules::resolution::equipped_offence::helmet_momentum_bps(tier),
+                "Momentum",
+            )),
             Some(Slot::Torso) => Some((
                 (307576 * t * t + 4406970 * t + 260000 + 50000) / 100000,
                 "Ruse",
@@ -948,7 +1120,7 @@ fn signed_ratio(n: i64, d: u64) -> String {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod tests {
     use super::*;
     use crate::content::native_gameplay::test_support::activated_with_loot_tables;
@@ -1534,6 +1706,12 @@ async fn own_entity(
     actor: ExactActorRef,
 ) -> Option<EntityRef> {
     let runtime = owner.runtime.lock().await;
+    own_entity_for(&runtime, actor)
+}
+fn own_entity_for(
+    runtime: &ChannelRuntimeV1,
+    actor: ExactActorRef,
+) -> Option<EntityRef> {
     let visible = runtime.visible_entities();
     let player = visible.players.iter().find(|p| p.actor == actor)?;
     Some(EntityRef {
@@ -1613,10 +1791,10 @@ async fn permission(
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "inspection/catalogue_tests.rs"]
 mod catalogue_tests;
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "inspection/sources_tests.rs"]
 mod sources_tests;

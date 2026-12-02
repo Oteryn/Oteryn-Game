@@ -1291,6 +1291,7 @@ fn enable_fast(owner: &mut BridgeOwner, identity: &ReconnectIdentityV1) {
     )
     .require("compatibility");
     owner.fast = Some(CompleteFastReconnectBindingV1 {
+        durable_digests: None,
         session: identity.game_session_id(),
         predecessor: owner
             .current

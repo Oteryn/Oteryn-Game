@@ -26,6 +26,8 @@ mod party_skull;
 mod player_trade;
 mod poll;
 mod pvp_expert;
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
+mod recovered_npc_reply_tests;
 mod refresh;
 mod setup;
 mod sidecar;
@@ -242,11 +244,50 @@ async fn close<S: AsyncWrite + Unpin>(
     ServeEnd::Closed(error)
 }
 
-pub(super) async fn serve_admitted_actor<S, A>(
+// Construct the coroutine in a synchronous frame that drops before the live loop is polled.
+pub(super) fn start_admitted_actor<S, A>(
+    stream: &mut S,
+    admitted: AdmittedSession,
+    authority: &A,
+    policy: LivenessPolicy,
+    join_deadline: Option<tokio::time::Instant>,
+) -> std::pin::Pin<Box<impl Future<Output = ConnectionEnd>>>
+where
+    S: AsyncRead + AsyncWrite + Unpin,
+    A: FreshAdmissionAuthority,
+{
+    Box::pin(serve_admitted_actor(
+        stream,
+        admitted,
+        authority,
+        policy,
+        join_deadline,
+    ))
+}
+
+async fn write_join_snapshot<S: AsyncWrite + Unpin>(
+    stream: &mut S,
+    fence: crate::gameplay_transport::spell_cooldowns::JoinSnapshotFence,
+    frames: &[Vec<u8>],
+    started: &mut bool,
+) -> Option<std::io::Result<()>> {
+    fence
+        .publish(async {
+            for frame in frames {
+                write_frame_with_progress(stream, frame, started).await?;
+            }
+            join_published();
+            Ok(())
+        })
+        .await
+}
+
+async fn serve_admitted_actor<S, A>(
     stream: &mut S,
     mut admitted: AdmittedSession,
     authority: &A,
     policy: LivenessPolicy,
+    mut join_deadline: Option<tokio::time::Instant>,
 ) -> ConnectionEnd
 where
     S: AsyncRead + AsyncWrite + Unpin,
@@ -266,23 +307,79 @@ where
     let mut handoff_effect_start = None;
     loop {
         let authority = scoped_authority.as_ref().unwrap_or(root_authority);
-        match authority.resolve_native_scope(admitted).await {
+        let generation = admitted.continuity.connection_generation;
+        // Keep the deadline-scoped join work from enlarging the live connection future.
+        let Some(scope) = join_stage(
+            join_deadline,
+            Box::pin(authority.resolve_native_scope(admitted)),
+        )
+        .await
+        else {
+            return join_unavailable(stream, admitted, generation).await;
+        };
+        match scope {
             Ok(Some(next)) => scoped_authority = Some(next),
             Ok(None) => {}
+            Err(())
+                if join_deadline
+                    .is_some_and(|deadline| tokio::time::Instant::now() >= deadline) =>
+            {
+                return join_unavailable(stream, admitted, generation).await;
+            }
             Err(()) => return ServeEnd::Disconnected.finish(admitted),
         }
         let authority = scoped_authority.as_ref().unwrap_or(root_authority);
         // Resolve the admitted scope before checking its actor, including a
         // reconnect whose actor already belongs to an activity Instance.
-        if !Box::pin(authority.staff_refresh(admitted)).await {
-            return ServeEnd::Disconnected.finish(admitted);
+        let Some(staff_ready) =
+            join_stage(join_deadline, Box::pin(authority.staff_refresh(admitted))).await
+        else {
+            return join_unavailable(stream, admitted, generation).await;
+        };
+        if !staff_ready {
+            return if join_deadline.is_some_and(|deadline| tokio::time::Instant::now() >= deadline)
+            {
+                join_unavailable(stream, admitted, generation).await
+            } else {
+                ServeEnd::Disconnected.finish(admitted)
+            };
         }
         if !authority.remember_activity_connection(admitted) {
             return ServeEnd::Disconnected.finish(admitted);
         }
-        if !authority.prepare_quest_callback_resume(&mut admitted).await {
-            return ServeEnd::Disconnected.finish(admitted);
+        let Some(callbacks_ready) = join_stage(
+            join_deadline,
+            Box::pin(authority.prepare_quest_callback_resume(&mut admitted)),
+        )
+        .await
+        else {
+            return join_unavailable(stream, admitted, generation).await;
+        };
+        if !callbacks_ready {
+            return if join_deadline.is_some() {
+                join_unavailable(stream, admitted, generation).await
+            } else {
+                ServeEnd::Disconnected.finish(admitted)
+            };
         }
+        let mut repaired_io = if admitted.first_entry == FirstEntryOutcome::AwaitingSpellRepair
+            && admitted.runtime_actor.is_some()
+        {
+            match Box::pin(spell_repair::wait(
+                stream,
+                &mut admitted,
+                authority,
+                policy,
+                join_deadline,
+            ))
+            .await
+            {
+                Ok(io) => Some(io),
+                Err(end) => return end.finish(admitted),
+            }
+        } else {
+            None
+        };
         if admitted.item_fence.is_some_and(|fence| {
             matches!(
                 fence.runtime_scope,
@@ -299,42 +396,51 @@ where
                 authority,
                 root_authority,
                 &mut server_messages,
-                policy,
-                &mut integrity,
-                require_session_binding,
+                house_transfer::Join {
+                    policy,
+                    integrity: &mut integrity,
+                    require_session_binding,
+                    deadline: join_deadline.take(),
+                    repaired_io: repaired_io.take(),
+                },
             ))
             .await
             {
                 Ok(next) => next,
                 Err(end) => return *end,
             };
+            // The House exit is a new destination bootstrap on the same socket.
+            join_deadline =
+                Some(tokio::time::Instant::now() + crate::durability::ROOT_RECOVERY_WINDOW);
         }
-        let repaired_io = if admitted.first_entry == FirstEntryOutcome::AwaitingSpellRepair
-            && admitted.runtime_actor.is_some()
-        {
-            match spell_repair::wait(stream, &mut admitted, authority, policy).await {
-                Ok(io) => Some(io),
-                Err(end) => return end.finish(admitted),
-            }
-        } else {
-            None
-        };
+        let generation = admitted.continuity.connection_generation;
         let playable = matches!(
             admitted.first_entry,
             FirstEntryOutcome::Positioned | FirstEntryOutcome::Reconciled
         );
         let Some(actor) = admitted.runtime_actor.filter(|_| playable) else {
             record_join_progress("held_unplayable", admitted.first_entry);
-            return hold_refused(stream, admitted, policy).await;
+            return if join_deadline.is_some() {
+                join_unavailable(stream, admitted, generation).await
+            } else {
+                Box::pin(hold_refused(stream, admitted, policy)).await
+            };
         };
         record_join_progress("baseline", admitted.first_entry);
-        let Some(baseline) = authority.observe(actor).await else {
+        let Some(baseline) = join_stage(join_deadline, authority.observe(actor)).await else {
+            return join_unavailable(stream, admitted, generation).await;
+        };
+        let Some(baseline) = baseline else {
             record_join_progress("held_no_baseline", admitted.first_entry);
-            return hold_refused(stream, admitted, policy).await;
+            return if join_deadline.is_some() {
+                join_unavailable(stream, admitted, generation).await
+            } else {
+                Box::pin(hold_refused(stream, admitted, policy)).await
+            };
         };
         // Keep the join snapshot and its temporary session state out of the
         // connection coroutine, which also carries the live command path.
-        let mut session = match Box::pin(setup::prepare(
+        let setup = Box::pin(setup::prepare(
             stream,
             &mut admitted,
             authority,
@@ -342,9 +448,12 @@ where
             actor,
             baseline,
             integrity,
-        ))
-        .await
-        {
+        ));
+        let prepared = match join_deadline.take() {
+            Some(deadline) => crate::durability::with_holder_deadline(deadline, setup).await,
+            None => setup.await,
+        };
+        let mut session = match prepared {
             Ok(session) => session,
             Err(end) => return end.finish(admitted),
         };
@@ -523,6 +632,9 @@ where
                         session.activity_ack.take(),
                     ));
                     admitted = *next;
+                    // The source snapshot consumed its deadline before this House handoff.
+                    join_deadline =
+                        Some(tokio::time::Instant::now() + crate::durability::ROOT_RECOVERY_WINDOW);
                     integrity = std::mem::take(&mut session.integrity);
                     break;
                 }
@@ -537,14 +649,16 @@ where
     }
 }
 
-/// Drive the actual STEP router with a production admission snapshot in dispatch regressions.
+/// Drive the actual STEP router and return its advertised pacing interval.
 #[cfg(test)]
-pub(in crate::gameplay_transport) async fn regression_routed_step<A: FreshAdmissionAuthority>(
+pub(in crate::gameplay_transport) async fn regression_routed_step_with_wait<
+    A: FreshAdmissionAuthority,
+>(
     authority: &A,
     mut admitted: AdmittedSession,
     actor: ExactActorRef,
     direction: StepDirection,
-) -> Result<StepOutcome, &'static str> {
+) -> Result<(StepOutcome, u32), &'static str> {
     let (mut stream, _client) = tokio::io::duplex(1 << 22);
     let baseline = authority.observe(actor).await.ok_or("step baseline")?;
     let mut session = setup::prepare(
@@ -566,7 +680,9 @@ pub(in crate::gameplay_transport) async fn regression_routed_step<A: FreshAdmiss
     };
     loop {
         match route::step(authority, &mut session, command, false).await {
-            route::StepAction::Dispatch(Dispatch::Step(outcome, _)) => return Ok(outcome),
+            route::StepAction::Dispatch(Dispatch::Step(outcome, wait_ms)) => {
+                return Ok((outcome, wait_ms));
+            }
             route::StepAction::Wait(due) => tokio::time::sleep_until(due).await,
             _ => return Err("step router did not dispatch"),
         }

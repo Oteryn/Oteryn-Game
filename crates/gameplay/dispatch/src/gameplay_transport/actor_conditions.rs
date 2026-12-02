@@ -8,7 +8,7 @@ use crate::foundation::{
 };
 use crate::monster_combat_lane::native_conditions::*;
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "actor_charm_cleanse_tests.rs"]
 mod actor_charm_cleanse_tests;
 
@@ -648,7 +648,7 @@ impl ChannelSpellStates {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod native_composite_tests {
     #![allow(clippy::unwrap_used)]
     use super::*;

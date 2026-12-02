@@ -29,6 +29,211 @@ SKILL_RING_KEYS = {f'oteryn:item.tibia.i{i}' for i in set(SKILL_RINGS) | set(SKI
 # definitions supply the banked timer and the worn modifiers.
 PLASMA_PAIRS = {23529: 23530, 23531: 23532, 23542: 23526, 23543: 23527}
 PLASMA_IDS = set(PLASMA_PAIRS) | set(PLASMA_PAIRS.values())
+# Global requirements and stats are cross-checked in the g2-itimed evidence.
+PLASMA = {
+    23529: 23530, 23531: 23532, 23533: 23534,
+    23542: 23526, 23543: 23527, 23544: 23528,
+    50150: 50151, 50152: 50153,
+}
+PRISMATIC = 16114
+ARBOREAL = 39186
+EQUIP_EXPIRY_PAIRS = {
+    PRISMATIC: 16264,
+    **{base: worn for base, worn in PLASMA.items() if base not in PLASMA_PAIRS},
+    ARBOREAL: 39187,
+}
+
+
+def known(value):
+    return {'state': 'KNOWN', 'value': value}
+
+
+def equip_expiry_updates(root, records, pairs=EQUIP_EXPIRY_PAIRS):
+    """Project both forms of each pair after the existing custody owners."""
+    sys.path.insert(0, str(root / 'tools/content-schema/item-authoring'))
+    from lower_equip_abilities_packet import (
+        canary_modifiers, canary_pin, canary_resistances, load_canary_top_level,
+    )
+    from crystal_equipment_slice import REGENERATION
+    from srx1_profile_updates import compact_item_record
+
+    canary_pin()
+    donor = load_canary_top_level()
+    needed = set(pairs) | set(pairs.values())
+    keys = {f'oteryn:item.tibia.i{i}': i for i in needed}
+    definitions = {}
+    for path in (root / 'content/items/definitions').glob('items-*.json'):
+        for row in json.loads(path.read_bytes())['records']:
+            definition = row['definition']
+            if definition['identity']['key'] in keys:
+                definitions[keys[definition['identity']['key']]] = definition
+    bindings = {
+        int(row['external_id']): row
+        for row in json.loads((root / 'imports/crystalserver/bindings/items.json').read_bytes())['bindings']
+        if row['target']['key'] in keys and row['disposition'] == 'EXACT'
+    }
+    existing = {
+        keys[row['production_definition']['production_key']]: row
+        for row in records if row['production_definition']['production_key'] in keys
+    }
+    if definitions.keys() != needed or bindings.keys() != needed:
+        raise ValueError('TIMED_EQUIP_EXPIRY_EXACT_IDENTITIES')
+
+    def profile(item_id):
+        definition = definitions[item_id]
+        identity = definition['identity']
+        binding = bindings[item_id]
+        if binding['target'] != identity:
+            raise ValueError(f'TIMED_EQUIP_EXPIRY_BINDING:{item_id}')
+        return {
+            'authoring': {'item': identity},
+            'semantics': copy.deepcopy(definition['semantics']),
+            'attributes': {'speed_bonus': 0},
+            'admission': {'materializable': True, 'stack_class': 'NonStackable',
+                          'legal_destinations': ['CharacterInventory', 'Ground']},
+            'production_definition': {'family': 'Item', 'production_key': identity['key'],
+                                      'revision_ref': identity['revision']},
+            'production_binding': binding,
+        }
+
+    def align_edge(semantics, item_id, kind, target_id):
+        definition = definitions[item_id]['semantics']['use_transform']
+        edge = next(row for row in definition['value']['targets'] if row['kind'] == kind)
+        target = definitions[target_id]['identity']
+        if edge['target'] != known({'key': target['key'], 'revision': target['revision']}):
+            raise ValueError(f'TIMED_EQUIP_EXPIRY_EDGE:{item_id}:{kind}')
+        if semantics.get('use_transform', {}).get('state') != 'KNOWN':
+            # Native admission requires the complete ordered set of transform slots.
+            semantics['use_transform'] = copy.deepcopy(definition)
+            return
+        targets = semantics['use_transform']['value']['targets']
+        for position, current in enumerate(targets):
+            if current['kind'] == kind:
+                if current['target']['state'] == 'KNOWN' and current != edge:
+                    raise ValueError(f'TIMED_EQUIP_EXPIRY_EDGE_CONFLICT:{item_id}:{kind}')
+                targets[position] = copy.deepcopy(edge)
+                return
+        raise ValueError(f'TIMED_EQUIP_EXPIRY_MISSING_EDGE:{item_id}:{kind}')
+
+    projected = {}
+    for base_id, worn_id in pairs.items():
+        attrs = donor[worn_id]
+        if (donor[base_id]['transformequipto'] != str(worn_id)
+                or donor[base_id]['stopduration'] != '1'
+                or attrs['transformdeequipto'] != str(base_id)):
+            raise ValueError(f'TIMED_EQUIP_EXPIRY_DONOR_EDGE:{base_id}')
+        base = profile(base_id) if base_id not in existing else copy.deepcopy(existing[base_id])
+        worn = profile(worn_id) if worn_id not in existing else copy.deepcopy(existing[worn_id])
+        base_semantics, worn_semantics = base['semantics'], worn['semantics']
+        timer = worn_semantics['temporal']['value']
+        expiry = attrs['decayto']
+        decay_target = timer['decay_target'].get('value')
+        if (timer['duration'] != known(int(attrs['duration']) * 1000)
+                or timer['consumption_mode'] != known('AUTHORITATIVE_ACTIVE_TIME_BUDGET')
+                or timer['stop_duration'] != known(True)
+                or (expiry == '0' and decay_target is not None)
+                or (expiry != '0' and decay_target != {
+                    'key': f'oteryn:item.tibia.i{expiry}', 'revision': 'definition-r1',
+                })):
+            raise ValueError(f'TIMED_EQUIP_EXPIRY_TIMER:{worn_id}')
+        align_edge(base_semantics, base_id, 'EQUIP', worn_id)
+        align_edge(worn_semantics, worn_id, 'DEEQUIP', base_id)
+        if base_id == PRISMATIC:
+            # Both wiki infoboxes give level 120 with unrestricted vocation.
+            for pattern in base_semantics['equipment']['value']['patterns']['value']:
+                pattern['vocations'] = known([])
+            base_semantics['container'] = {'state': 'NOT_APPLICABLE'}
+            base_semantics['stack'] = known({
+                'stackable': known(False), 'stack_max': {'state': 'NOT_APPLICABLE'},
+            })
+        if worn_id not in existing:
+            for group in ('equipment', 'stack', 'container', 'physical'):
+                worn_semantics[group] = copy.deepcopy(base_semantics[group])
+        if base_id in PLASMA:
+            _, modifiers = canary_modifiers({key: value for key, value in attrs.items()
+                                             if key not in REGENERATION})
+            _, resistances = canary_resistances(attrs)
+            if not isinstance(modifiers, list) or resistances is not None and not isinstance(resistances, list):
+                raise ValueError(f'TIMED_EQUIP_EXPIRY_DONOR_ABILITIES:{worn_id}')
+            for attribute, (kind, parameter) in REGENERATION.items():
+                if attribute in attrs:
+                    modifiers.append({
+                        'kind': kind,
+                        'parameter': known({'kind': parameter, 'value': int(attrs[attribute])}),
+                        'evaluation_phase': {'state': 'UNKNOWN'}, 'priority': {'state': 'UNKNOWN'},
+                        'target_domain': {'state': 'UNKNOWN'},
+                    })
+            worn_semantics['skill_modifiers'] = known({
+                'modifiers': known(sorted(modifiers, key=lambda row: row['kind'])),
+            })
+            base_semantics['skill_modifiers'] = known({'modifiers': known([])})
+            # The equipment-effects owner reads protection from the carried identity.
+            if resistances:
+                for semantics in (base_semantics, worn_semantics):
+                    semantics['protection'] = known({
+                        'armor': {'state': 'UNKNOWN'}, 'resistances': known(resistances),
+                    })
+        if base_id == ARBOREAL:
+            # The worn view contributes the normal magic boost. Preserve the
+            # carried profile's other effects, which the worn view does not add.
+            modifiers = base_semantics['skill_modifiers']['value']['modifiers']['value']
+            modifiers[:] = [row for row in modifiers if row['kind'] != 'MAGIC_LEVEL_POINTS']
+        for item_id, row in ((base_id, base), (worn_id, worn)):
+            if row != existing.get(item_id):
+                compact_item_record(row)
+            projected[row['production_definition']['production_key']] = row
+    return projected
+
+
+def main():
+    import argparse
+    from srx1_profile_updates import PATH, encode_updates
+
+    parser = argparse.ArgumentParser(description=__doc__)
+    action = parser.add_mutually_exclusive_group(required=True)
+    action.add_argument('--write-timed', action='store_true')
+    action.add_argument('--check-timed', action='store_true')
+    args = parser.parse_args()
+    root = Path(__file__).resolve().parents[2]
+    manifest_path = root / 'content/spells.manifest.json'
+    manifest_raw = manifest_path.read_bytes()
+    manifest = json.loads(manifest_raw)
+    provider = (root / 'content' / manifest['item_profiles']['path']).read_bytes()
+    updates_path = root / PATH
+    before = updates_path.read_bytes()
+    updates = json.loads(before)
+    if updates['base_sha256'] != hashlib.sha256(provider).hexdigest() or (
+        manifest['item_profiles']['sha256'] != updates['base_sha256']
+    ):
+        raise SystemExit('TIMED_EQUIP_EXPIRY_BASE_PIN')
+    pairs = EQUIP_EXPIRY_PAIRS
+    base = {row['production_definition']['production_key']: row
+            for row in json.loads(provider)['records']}
+    projected = equip_expiry_updates(root, base.values(), pairs)
+    merged = {row['production_definition']['production_key']: row for row in updates['records']}
+    if len(merged) != len(updates['records']):
+        raise SystemExit('TIMED_EQUIP_EXPIRY_DUPLICATE_UPDATE')
+    for key, row in projected.items():
+        if base.get(key) == row:
+            merged.pop(key, None)
+        else:
+            merged[key] = row
+    updates['records'] = [
+        merged[key] for key in sorted(merged, key=lambda key: (
+            key.endswith('.i40450'), int(key.rsplit('.i', 1)[1]),
+        ))
+    ]
+    after = encode_updates(updates)
+    if len(after) > 200_000 or len(merged) > 128:
+        raise SystemExit('TIMED_EQUIP_EXPIRY_UPDATE_BOUNDS')
+    manifest['item_profile_updates']['sha256'] = hashlib.sha256(after).hexdigest()
+    manifest_after = encode_updates(manifest)
+    if args.write_timed:
+        updates_path.write_bytes(after)
+        manifest_path.write_bytes(manifest_after)
+    elif before != after or manifest_raw != manifest_after:
+        raise SystemExit('TIMED_EQUIP_EXPIRY_UPDATE_DRIFT')
+    print(f'{len(pairs)} timed equip/expiry pairs verified')
 
 
 def item_key(item_id):
@@ -210,6 +415,9 @@ def admit(root, generated, profile_path, manifest_path, order, canonical):
 
 
 if __name__ == '__main__':
+    if '--check-plasma' not in sys.argv:
+        main()
+        raise SystemExit(0)
     from argparse import ArgumentParser
     from qengine_reward_item_profiles import PROFILE
     from register_spell_families import NATIVE_MANIFEST, provider_order, spell_import

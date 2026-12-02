@@ -211,6 +211,22 @@ jobs:
               # One canonical feature/profile build is shared with the real PG lane.
               # This helper owns all manifest-bound files in the role directory.
               if [[ -f tools/ci/shared_dispatch_archive.py ]]; then
+                # The gate schedules three roles; a head whose helper builds another
+                # shard count would leave dispatch tests unbuilt, so fail it closed.
+                if ! python3 - "$ARCHIVE" <<'PY'
+          import importlib.util
+          import sys
+
+          spec = importlib.util.spec_from_file_location("helper", "tools/ci/shared_dispatch_archive.py")
+          helper = importlib.util.module_from_spec(spec)
+          spec.loader.exec_module(helper)
+          role = sys.argv[1]
+          sys.exit(0 if helper.recipe(role)["shard"] == f"{role[-1]}/3" else 1)
+          PY
+                then
+                  echo "::error title=Dispatch shard layout mismatch::this head does not build $ARCHIVE as a k/3 shard; merge staging into the branch"
+                  exit 1
+                fi
                 # A healthy build takes 10-14 min. A rare dispatch-2 build stalls the runner
                 # until the 45 min job limit plus a lost-runner delay (55 min); fail it at 25.
                 status=0

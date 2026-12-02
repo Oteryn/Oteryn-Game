@@ -6,6 +6,7 @@ use crate::durability::character_build::{
     DurableBuildState, MAX_BUILD_PROGRESS,
 };
 
+use oteryn_gameplay_foundation::scheduled_events::{current_rates, scale_gain};
 use oteryn_gameplay_progression::hit_training::{HitTrainingCounters, SkillFamily};
 
 pub use crate::content::training_formula::{CompiledTrainingFormula, TrainingError};
@@ -48,7 +49,6 @@ pub enum TrainingStage {
     Durable(PreparedManaTraining),
 }
 fn mana_training_gain(paid: u32) -> u64 {
-    use oteryn_gameplay_foundation::scheduled_events::{current_rates, scale_gain};
     scale_gain(u64::from(paid), current_rates().skill)
 }
 
@@ -313,6 +313,46 @@ mod tests {
         };
         assert_eq!(checkpoint.request.after.magic(), (0, 60));
     }
+    #[test]
+    fn paid_cast_and_weapon_shot_bank_the_scheduled_magic_gain() {
+        use super::super::cast::{CharacterCastFacts, PlayerSpellState};
+        use oteryn_gameplay_foundation::scheduled_events::{content_schedule, test_clock};
+
+        const START: i64 = 1_788_494_400; // September 4, 04:00 UTC.
+        let formula = formula();
+        let mut before = PlayerSpellState::new(
+            CharacterCastFacts {
+                vocation: super::super::Vocation::Druid,
+                level: 10,
+                magic_level: 0,
+                max_health: 150,
+                max_mana: 55,
+                max_soul: 100,
+            },
+            0,
+            0,
+        )
+        .unwrap();
+        before.enable_owned_training(&seed(), &formula).unwrap();
+        let mut paid = before.clone();
+        paid.mana -= 20;
+        paid.revision += 1;
+        let anchor = paid.payment_anchor_from(&before).unwrap();
+        for (instant, expected) in [(START - 1, 20), (START, 40)] {
+            let _clock = test_clock::set(content_schedule().clone(), instant);
+            let cast = before
+                .prepare_paid_training(&paid, &anchor, &formula, occurrence(), 1)
+                .unwrap()
+                .qualified_preview(&paid)
+                .unwrap();
+            let shot = before.after_weapon_shot(20, 1).unwrap();
+            for after in [cast, shot] {
+                assert_eq!(after.vitals().mana, 35);
+                assert_eq!(after.training.unwrap().pending_mana(), expected);
+            }
+        }
+    }
+
     #[test]
     fn live_cost_does_not_write_until_advance_or_sixty_second_checkpoint() {
         let f = formula();
@@ -1286,6 +1326,8 @@ mod enchanting_tests {
     use super::super::cast::{CharacterCastFacts, PlayerSpellState};
     #[test]
     fn gem_enchanting_live_cost_scaled_and_refused_without_mutation() -> Result<(), &'static str> {
+        use oteryn_gameplay_foundation::scheduled_events::{content_schedule, test_clock};
+        let _clock = test_clock::set(content_schedule().clone(), 1_704_067_200);
         let mut state = PlayerSpellState::new(
             CharacterCastFacts {
                 vocation: super::super::Vocation::Druid,

@@ -111,8 +111,8 @@ impl DurabilityRoot {
                             replay.map_err(LoopError::Refused)?;
                         } else {
                             apply_loop_move_with_source_policy(
-                                &mut tx, permit, &record, &node, &fence, command, *content,
-                                &request, &intent, None, None, None, None, true,
+                                &mut tx, Some(permit), &record, &node, &fence, command, *content,
+                                &request, &intent, None, None, None, None, true, &[],
                             ).await?;
                         }
                     }

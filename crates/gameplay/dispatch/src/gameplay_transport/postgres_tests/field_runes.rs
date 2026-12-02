@@ -2833,7 +2833,7 @@ async fn drive_gift_field_entry(
             .subscribe_cooldowns(&runtime, actor, admitted, book)
             .ok_or("victim cooldown subscription")?
     };
-    let snapshot = feed.take_snapshot().ok_or("current cooldown snapshot")?;
+    let snapshot = feed.take_snapshot().await.ok_or("current cooldown snapshot")?;
     assert_eq!(snapshot.get(&cooldown), Some(&deadline));
 
     owner.root.await_ready().await?;

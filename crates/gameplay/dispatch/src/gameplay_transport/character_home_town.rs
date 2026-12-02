@@ -490,7 +490,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod tests {
     /// P20: Crystal 201189f8 `data-global/lib/tables/town.lua:1-30` supplies the ids and
     /// `login.lua:6` the free names; the hometown subset is pinned in area-report.json.

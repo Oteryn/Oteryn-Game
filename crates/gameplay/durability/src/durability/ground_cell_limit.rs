@@ -144,6 +144,18 @@ pub async fn check_ground_cell_root_insert_in_transaction(
     ground: &GroundPlacement,
     item_instance_id: &[u8; 16],
 ) -> Result<(), GroundCellAdmissionError> {
+    check_ground_cell_root_insert_or_keep(tx, authority, ground, Some(item_instance_id), false)
+        .await
+}
+
+/// A fenced relocation can retain its verified source root without increasing occupancy.
+pub(super) async fn check_ground_cell_root_insert_or_keep(
+    tx: &mut Transaction<'_, Postgres>,
+    authority: &SpellItemScopeAuthority,
+    ground: &GroundPlacement,
+    item_instance_id: Option<&[u8; 16]>,
+    keep_existing: bool,
+) -> Result<(), GroundCellAdmissionError> {
     let target = SpellGroundTarget {
         item_profile_source: None,
         spatial_position: ground.spatial_position.clone(),
@@ -157,16 +169,25 @@ pub async fn check_ground_cell_root_insert_in_transaction(
     let world = WorldId::decode(&authority.world_bytes())
         .map_err(|_| GroundCellAdmissionError::Limit(GroundCellLimitError::IncompatibleInput))?;
     let remaining = native_roots(rows, authority, world)?;
+    let mut seen = std::collections::BTreeSet::new();
+    if remaining
+        .iter()
+        .any(|item| !seen.insert(item.item_instance_id))
+    {
+        return Err(GroundCellAdmissionError::Limit(
+            GroundCellLimitError::IncompatibleInput,
+        ));
+    }
+    let present = item_instance_id.is_some_and(|id| seen.contains(id));
+    if keep_existing && present {
+        return Ok(());
+    }
     if remaining.len() >= GROUND_CELL_ROOT_LIMIT {
         return Err(GroundCellAdmissionError::Limit(
             GroundCellLimitError::NotEnoughRoom,
         ));
     }
-    let mut seen = std::collections::BTreeSet::from([*item_instance_id]);
-    if remaining
-        .iter()
-        .any(|item| !seen.insert(item.item_instance_id))
-    {
+    if present {
         return Err(GroundCellAdmissionError::Limit(
             GroundCellLimitError::IncompatibleInput,
         ));

@@ -539,6 +539,6 @@ impl ChatRelay {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[allow(clippy::expect_used, clippy::panic, reason = "test fixtures")]
 mod tests;

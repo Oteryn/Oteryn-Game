@@ -78,7 +78,7 @@ fn analyser_resolves_following_pages_and_new_items() -> TestResult {
                 coin_worth: 0,
             })
             .collect::<Vec<_>>();
-        outbox.bevy_analyser_catalogue_result(&oteryn_session::GatedCommandResult {
+        outbox.analyser_catalogue_result(&oteryn_session::GatedCommandResult {
             command_id: 1,
             server_sequence: 3,
             status: oteryn_session::CommandStatus::Accepted,
@@ -138,7 +138,7 @@ fn analyser_configuration_reaches_validated_goal_and_price_owners() -> TestResul
     use bevy::text::EditableText;
     let (mut app, outbox) = app()?;
     select(&mut app, Tool::Session)?;
-    outbox.bevy_analyser_catalogue_result(&oteryn_session::GatedCommandResult {
+    outbox.analyser_catalogue_result(&oteryn_session::GatedCommandResult {
         command_id: 1,
         server_sequence: 2,
         status: oteryn_session::CommandStatus::Accepted,
@@ -372,4 +372,261 @@ fn boss_tracker_refreshes_cooldowns_after_pending_gallery_reply() -> TestResult 
         assert!(std::iter::from_fn(|| commands.try_recv().ok()).any(|c| matches!(c, PlayCommand::Feature(c) if c.kind == 133 && !c.payload.starts_with(b"BCT1"))));
     }
     Ok(())
+}
+
+fn analyser_test_drop(outbox: &crate::play::Outbox, item: std::num::NonZeroU32) {
+    outbox.push(vec![SessionEvent::AnalyserFacts(AppliedDelta {
+        server_sequence: 1,
+        base_revision: 0,
+        new_revision: 1,
+        value: vec![AnalyserFact::KillLoot {
+            race: Some(std::num::NonZeroU32::MIN),
+            corpse_items: vec![oteryn_session::analyser_transport::AnalyserItemCount {
+                item_type: item,
+                count: std::num::NonZeroU16::MIN,
+            }],
+            gold: 0,
+        }],
+    })]);
+}
+
+fn catalogue_command(app: &mut App) -> Result<Vec<u32>, Box<dyn std::error::Error>> {
+    use crate::combat_input::PlayCommand;
+    use oteryn_session::analyser_catalogue::{COMMAND_TYPE_ANALYSER_ITEM_QUERY, decode_request};
+
+    let mut commands = app.world_mut().non_send_mut::<tokio::sync::mpsc::UnboundedReceiver<PlayCommand>>();
+    let command = std::iter::from_fn(|| commands.try_recv().ok())
+        .find_map(|command| match command {
+            PlayCommand::Feature(command) if command.kind == COMMAND_TYPE_ANALYSER_ITEM_QUERY => Some(command),
+            _ => None,
+        })
+        .ok_or("automatic catalogue request")?;
+    Ok(decode_request(&command.payload)?)
+}
+
+fn catalogue_identity_reply(outbox: &crate::play::Outbox, ids: &[u32], coin_worth: u64) -> TestResult {
+    use oteryn_session::analyser_catalogue::{ItemInfo, encode_reply};
+
+    let rows = ids.iter().map(|&item_type| ItemInfo {
+        item_type,
+        name: format!("Item {item_type}"),
+        coin_worth,
+    }).collect::<Vec<_>>();
+    outbox.analyser_catalogue_result(&oteryn_session::GatedCommandResult {
+        command_id: 1,
+        server_sequence: 2,
+        status: oteryn_session::CommandStatus::Accepted,
+        payload: encode_reply(&rows)?,
+    });
+    Ok(())
+}
+
+fn analyser_link(app: &App) -> Result<&crate::play::PlayLink, &'static str> {
+    app.world().non_send::<HostOwner>().play.as_ref().map(|play| &play.link).ok_or("play")
+}
+
+#[test]
+fn analyser_resolver_unblocks_cached_loot_with_panel_and_loot_messages_closed() -> TestResult {
+    use std::num::NonZeroU32;
+
+    let (mut app, outbox) = app()?;
+    app.world_mut().non_send_mut::<HostOwner>().settings.preferences.game_window.loot_messages = false;
+    outbox.bevy_drop_tracker_names();
+    let gold = NonZeroU32::new(204).ok_or("gold")?;
+    analyser_link(&app)?.analyser_auto_value("100");
+    analyser_test_drop(&outbox, gold);
+    analyser_test_drop(&outbox, NonZeroU32::MIN);
+    assert!(!analyser_link(&app)?.analyser_panel().open);
+    app.update();
+    let ids = catalogue_command(&mut app)?;
+    assert!(ids.contains(&gold.get()));
+    assert_eq!(analyser_link(&app)?.analyser_panel().tracked_loot_receipts, 0);
+    catalogue_identity_reply(&outbox, &ids, 1)?;
+    let panel = analyser_link(&app)?.analyser_panel();
+    assert_eq!(panel.tracked_loot_receipts, 1);
+    assert_eq!(panel.pending_drop_alerts.front().map(|alert| alert.item), Some(1));
+    Ok(())
+}
+
+#[test]
+fn analyser_closed_frame_uses_shared_recent_history() -> TestResult {
+    use std::num::NonZeroU32;
+
+    let (mut app, outbox) = app()?;
+    analyser_link(&app)?.analyser_auto_value("100");
+    let item = NonZeroU32::new(204).ok_or("item")?;
+    for _ in 0..=oteryn_client_ui::analyser::tracking::MAX_RECENT {
+        analyser_test_drop(&outbox, item);
+    }
+    let before = analyser_link(&app)?.analyser_panel();
+    app.update();
+    let after = analyser_link(&app)?.analyser_panel();
+    assert!(!after.open);
+    assert!(std::ptr::eq(
+        before.loot_drops.front().ok_or("history before frame")?,
+        after.loot_drops.front().ok_or("history after frame")?,
+    ));
+    assert!(catalogue_command(&mut app)?.contains(&item.get()));
+    Ok(())
+}
+
+fn save_session_loot_price(app: &mut App, price: &str) -> TestResult {
+    use bevy::text::EditableText;
+
+    let mut fields = app.world_mut().query::<(&ConfigField, &mut EditableText)>();
+    for (field, mut text) in fields.iter_mut(app.world_mut()) {
+        if field.1 == Tool::Session {
+            match field.0 {
+                1 => text.editor_mut().set_text("202"),
+                2 => text.editor_mut().set_text(price),
+                _ => continue,
+            };
+        }
+    }
+    click_caption(app, "Set loot value")
+}
+
+fn session_price_after_capture(cached: bool, received: &str, edited: &str, tracked: u64) -> TestResult {
+    use std::num::NonZeroU32;
+
+    let (mut app, outbox) = app()?;
+    select(&mut app, Tool::Session)?;
+    let initial = catalogue_command(&mut app)?;
+    assert_eq!(initial, [202, 203]);
+    if cached {
+        catalogue_identity_reply(&outbox, &initial, 0)?;
+        app.update();
+    }
+    save_session_loot_price(&mut app, received)?;
+    analyser_link(&app)?.analyser_auto_value("100");
+    if cached {
+        analyser_test_drop(&outbox, NonZeroU32::new(204).ok_or("obstruction")?);
+    }
+    analyser_test_drop(&outbox, NonZeroU32::new(202).ok_or("priced item")?);
+    assert_eq!(analyser_link(&app)?.analyser_panel().tracked_loot_receipts, 0);
+    save_session_loot_price(&mut app, edited)?;
+    if cached {
+        let ids = catalogue_command(&mut app)?;
+        assert_eq!(ids, [204]);
+        catalogue_identity_reply(&outbox, &ids, 1)?;
+    } else {
+        catalogue_identity_reply(&outbox, &initial, 0)?;
+    }
+    let panel = analyser_link(&app)?.analyser_panel();
+    assert_eq!(panel.loot_prices.get(&202).copied(), Some(edited.parse()?));
+    assert_eq!(panel.tracked_loot_receipts, tracked);
+    assert_eq!(panel.loot_tracked.contains(&202), tracked != 0);
+    Ok(())
+}
+
+#[test]
+fn analyser_session_price_control_keeps_cached_receipt_qualification() -> TestResult {
+    session_price_after_capture(true, "150", "50", 1)?;
+    session_price_after_capture(true, "50", "150", 0)
+}
+
+#[test]
+fn analyser_session_price_control_keeps_uncached_receipt_qualification() -> TestResult {
+    session_price_after_capture(false, "150", "50", 1)?;
+    session_price_after_capture(false, "50", "150", 0)
+}
+
+#[test]
+fn analyser_tracker_edits_preserve_already_earned_receipts() -> TestResult {
+    use std::num::NonZeroU32;
+
+    for action in ["Untrack item", "Remove all tracked items", "Start new session"] {
+        let (mut app, outbox) = app()?;
+        select(&mut app, Tool::LootTracker)?;
+        let ids = catalogue_command(&mut app)?;
+        catalogue_identity_reply(&outbox, &ids, 1)?;
+        tracker_item(&mut app, "202")?;
+        click_caption(&mut app, "Track item")?;
+        analyser_link(&app)?.analyser_auto_value("100");
+        analyser_test_drop(&outbox, NonZeroU32::new(204).ok_or("blocker")?);
+        analyser_test_drop(&outbox, NonZeroU32::new(202).ok_or("tracked item")?);
+        assert_eq!(analyser_link(&app)?.analyser_panel().tracked_loot_receipts, 0);
+
+        if action == "Start new session" {
+            select(&mut app, Tool::Hunting)?;
+        }
+        click_caption(&mut app, action)?;
+        let ids = catalogue_command(&mut app)?;
+        assert_eq!(ids, [204]);
+        catalogue_identity_reply(&outbox, &ids, 1)?;
+        let panel = analyser_link(&app)?.analyser_panel();
+        assert_eq!(panel.tracked_loot_receipts, 1, "{action}");
+        assert_eq!(panel.pending_drop_alerts.front().map(|alert| alert.item), Some(202), "{action}");
+        assert_eq!(panel.loot_tracked.contains(&202), action == "Start new session");
+    }
+    Ok(())
+}
+
+fn cyclopedia_tracker_edit_before_replay(untrack: bool) -> TestResult {
+    use std::num::NonZeroU32;
+    use oteryn_client_ui::inspection as wire;
+    use oteryn_client_runtime::server_mechanic::{CommandStatus, ServerMechanicResponse};
+
+    let (mut app, outbox) = app()?;
+    super::super::cyclopedia_items::install(&mut app);
+    analyser_link(&app)?.bevy_item_details_selected(true);
+    analyser_link(&app)?.item_catalogue_open();
+    analyser_link(&app)?.bevy_item_details_response(&ServerMechanicResponse {
+        command_id: 1,
+        server_sequence: 1,
+        status: CommandStatus::Accepted,
+        payload: wire::encode_reply(&wire::Reply {
+            status: 1,
+            requests: vec![],
+            catalogue: None,
+            items: vec![wire::InspectedItem {
+                slot: 0,
+                definition_ref: 42,
+                count: 1,
+                tier: 0,
+                name: "Confirmed sword".into(),
+                attributes: vec![("Catalogue next".into(), "42".into())],
+            }],
+        }).map_err(|error| format!("{error:?}"))?,
+    });
+    app.update();
+    click_caption(&mut app, "Confirmed sword")?;
+    let sword = NonZeroU32::new(42).ok_or("sword")?;
+    analyser_link(&app)?.analyser_auto_value("100");
+    analyser_test_drop(&outbox, NonZeroU32::new(204).ok_or("blocker")?);
+    analyser_test_drop(&outbox, sword);
+    click_caption(&mut app, "Track drops")?;
+    assert!(analyser_link(&app)?.analyser_panel().loot_tracked.contains(&42));
+    if untrack {
+        click_caption(&mut app, "Stop tracking drops")?;
+        assert!(!analyser_link(&app)?.analyser_panel().loot_tracked.contains(&42));
+    }
+    let ids = catalogue_command(&mut app)?;
+    use oteryn_session::analyser_catalogue::{ItemInfo, encode_reply};
+    let rows = ids.iter().map(|&item_type| ItemInfo {
+        item_type,
+        name: format!("Item {item_type}"),
+        coin_worth: if item_type == sword.get() && untrack { 100 } else { 1 },
+    }).collect::<Vec<_>>();
+    outbox.analyser_catalogue_result(&oteryn_session::GatedCommandResult {
+        command_id: 1,
+        server_sequence: 2,
+        status: oteryn_session::CommandStatus::Accepted,
+        payload: encode_reply(&rows)?,
+    });
+    let panel = analyser_link(&app)?.analyser_panel();
+    assert_eq!(panel.loot_tracked.contains(&42), !untrack);
+    assert_eq!(panel.tracked_loot_receipts, 0);
+    assert!(panel.pending_drop_alerts.is_empty());
+    Ok(())
+}
+
+#[test]
+fn analyser_cyclopedia_track_does_not_earn_an_older_receipt() -> TestResult {
+    cyclopedia_tracker_edit_before_replay(false)
+}
+
+#[test]
+fn analyser_cyclopedia_untrack_survives_catalogue_replay() -> TestResult {
+    cyclopedia_tracker_edit_before_replay(true)
 }

@@ -43,6 +43,6 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "analyser_party/tests.rs"]
 mod tests;

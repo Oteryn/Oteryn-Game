@@ -1,6 +1,7 @@
 //! Owner qualification, spatial facts, preview and live native combat phases.
 use super::*;
 use crate::gameplay_transport::spell_presentations::monk_bond_impact;
+use crate::spell::delayed_execution::DueSpellChildren;
 use crate::spell::native::CompiledNativeSpellPlanExt;
 use crate::spell::native_combat::Element;
 use oteryn_gameplay_spell_rules::native_actor_states::{EquipmentAttackPlan, EquipmentFacts};
@@ -45,11 +46,11 @@ fn native_aim(
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "aim_tests.rs"]
 mod aim_tests;
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "weapon_damage_tests.rs"]
 mod weapon_damage_tests;
 
@@ -343,6 +344,11 @@ pub async fn prepare_from_owners(
         draw,
     )?;
     Ok(PreparedNativeCombatCast {
+        shield_slam_debuff: equipment_plan.as_ref().and_then(|plan| {
+            plan.components
+                .iter()
+                .find_map(|component| component.next_auto_attack)
+        }),
         outgoing_charms: None,
         leech_inputs: Vec::new(),
         item_spell_leech: item_spell_augments::leech(owned, spell, before, now),
@@ -402,7 +408,7 @@ async fn prepare_spatial(
         .read_actor_position(actor)
         .map_err(|_| SpellCastDisposition::Rejected)?;
     let position = tile(current.position());
-    let needs_direction = equipment_plan.is_some()
+    let needs_direction = (equipment_plan.is_some() && spell.key != monk_equipment::SHIELD_SLAM)
         || spell
             .authored
             .as_ref()
@@ -1491,15 +1497,17 @@ pub(in crate::gameplay_transport) async fn prepare_strike_due(
     magnitude
         .select_item_spell(spell)
         .map_err(|_| SpellCastDisposition::Rejected)?;
-    crate::gameplay_transport::attack::charm_combat::select_spell_critical(
-        states,
-        runtime,
-        charms,
-        saved.binding.caster,
-        saved.binding.command,
-        &mut magnitude,
-    )
-    .map_err(|_| SpellCastDisposition::Rejected)?;
+    if !strike.suppress_charms {
+        crate::gameplay_transport::attack::charm_combat::select_spell_critical(
+            states,
+            runtime,
+            charms,
+            saved.binding.caster,
+            saved.binding.command,
+            &mut magnitude,
+        )
+        .map_err(|_| SpellCastDisposition::Rejected)?;
+    }
     if strike.modifier_timing
         == crate::spell::native_delayed::ModifierTiming::CastBuffsAndOccurrenceModifiers
     {
@@ -1553,15 +1561,25 @@ pub(in crate::gameplay_transport) async fn prepare_strike_due(
         decision,
     )
     .map_err(|_| SpellCastDisposition::Rejected)?;
-    let candidates = super::outgoing_charms::due_candidates(
-        tx,
-        authority,
-        runtime,
-        room,
-        objects,
-        &lowered.batch,
-    )
-    .await?;
+    let (candidates, children) = if strike.suppress_charms {
+        (
+            Vec::new(),
+            std::sync::OnceLock::from(DueSpellChildren::default()),
+        )
+    } else {
+        (
+            super::outgoing_charms::due_candidates(
+                tx,
+                authority,
+                runtime,
+                room,
+                objects,
+                &lowered.batch,
+            )
+            .await?,
+            std::sync::OnceLock::new(),
+        )
+    };
     let bounty_leech =
         crate::gameplay_transport::task_board::bounty_talisman::apply_spell_bonuses_with_leech(
             runtime,
@@ -1608,7 +1626,7 @@ pub(in crate::gameplay_transport) async fn prepare_strike_due(
             leech,
             candidates,
             talisman: talisman.clone(),
-            children: Default::default(),
+            children: children.into(),
         },
         batch: lowered.batch,
         bounty_leech,

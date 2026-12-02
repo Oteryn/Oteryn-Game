@@ -44,6 +44,7 @@ as one group. They never block the PR under review.
 10. **Indexes for paged twins.** A keyset or paged query and its count/next-page twin both use an index that matches their WHERE and ORDER BY.
 11. **NULL in aggregates.** SUM, MAX and COUNT over an empty or all-NULL set: the code handles the NULL result (COALESCE, or an explicit None branch).
 12. **Limits enforced atomically.** A cap (slots, stack, depot, offers) is counted and enforced in the same transaction or statement that writes the row, never in a read-then-write gap.
+13. **Value conversion and grant-once.** Commit the input debit and output credit across persisted structures in one atomic write. Key login, migration and backfill grants to a durable grant-once identity. Grade P0 when a crash, relog, race or rerun can duplicate value.
 
 ## Session / transport
 13. **Deadlines.** Every DB or presence write on the connection path runs inside the existing deadline (e.g. 10 s) or a bounded timeout, never unbounded. (#2164 connection.rs)
