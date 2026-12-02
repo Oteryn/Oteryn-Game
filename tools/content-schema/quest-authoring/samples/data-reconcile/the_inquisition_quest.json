@@ -1,0 +1,25 @@
+{
+  "schema": "OTERYN_QUEST_DATA_RECONCILE/v1",
+  "quest_key": "oteryn:quest.the_inquisition_quest",
+  "resolutions": [],
+  "unresolved": [
+    {
+      "hold": {
+        "code": "reported_source_gap",
+        "count": 8,
+        "field": "interactions_with_gaps"
+      },
+      "target": "canary:interaction/others/actions_holy_water | canary:interaction/the_inquisition_quest/actions_brother_lever | canary:interaction/the_inquisition_quest/actions_ungreez_door | canary:interaction/the_inquisition_quest/actions_vampire_hunt | canary:interaction/the_inquisition_quest/creaturescripts_inquisition_boss | canary:interaction/the_inquisition_quest/creaturescripts_inquisition_ungreez | canary:interaction/the_inquisition_quest/movements_entrance | canary:interaction/the_inquisition_quest/movements_teleport_main",
+      "reason": "The holy-water and boss callbacks combine per-grave computed storage, encounter-specific recipients and generated world objects. A complete mapping of these operands remains unverified."
+    },
+    {
+      "hold": {
+        "code": "reported_source_gap",
+        "count": 41,
+        "field": "unresolved_items"
+      },
+      "target": "canary:interaction/others/actions_holy_water#rule:0:condition | canary:interaction/others/actions_holy_water#rule:6:condition | canary:interaction/others/actions_holy_water#rule:18:condition | canary:interaction/others/actions_holy_water#rule:20:condition | canary:interaction/others/actions_holy_water#rule:21:condition | canary:interaction/others/actions_holy_water#rule:24:condition | canary:interaction/others/actions_holy_water#rule:34:effect | canary:interaction/others/actions_holy_water#rule:35:condition | canary:interaction/others/actions_holy_water#rule:37:effect | canary:interaction/others/actions_holy_water#unresolved:1 | canary:interaction/others/actions_holy_water#unresolved:2 | canary:interaction/others/actions_holy_water#unresolved:3 | canary:interaction/the_inquisition_quest/actions_brother_lever#rule:0:condition | canary:interaction/the_inquisition_quest/actions_brother_lever#unresolved:0 | canary:interaction/the_inquisition_quest/actions_brother_lever#unresolved:1 | canary:interaction/the_inquisition_quest/actions_brother_lever#unresolved:2 | canary:interaction/the_inquisition_quest/actions_brother_lever#unresolved:3 | canary:interaction/the_inquisition_quest/actions_ungreez_door#rule:3:effect | canary:interaction/the_inquisition_quest/actions_ungreez_door#rule:6:condition | canary:interaction/the_inquisition_quest/actions_vampire_hunt#unresolved:0 | canary:interaction/the_inquisition_quest/actions_vampire_hunt#unresolved:1 | canary:interaction/the_inquisition_quest/actions_vampire_hunt#unresolved:2 | canary:interaction/the_inquisition_quest/creaturescripts_inquisition_boss#rule:0:condition | canary:interaction/the_inquisition_quest/creaturescripts_inquisition_boss#rule:1:condition | canary:interaction/the_inquisition_quest/creaturescripts_inquisition_boss#rule:3:condition | canary:interaction/the_inquisition_quest/creaturescripts_inquisition_boss#unresolved:0 | canary:interaction/the_inquisition_quest/creaturescripts_inquisition_boss#unresolved:1 | canary:interaction/the_inquisition_quest/creaturescripts_inquisition_ungreez#rule:0:condition | canary:interaction/the_inquisition_quest/creaturescripts_inquisition_ungreez#unresolved:0 | canary:interaction/the_inquisition_quest/creaturescripts_inquisition_ungreez#unresolved:1 | canary:interaction/the_inquisition_quest/movements_entrance#rule:1:condition | canary:interaction/the_inquisition_quest/movements_entrance#rule:2:effect | canary:interaction/the_inquisition_quest/movements_entrance#unresolved:0 | canary:interaction/the_inquisition_quest/movements_teleport_main#rule:1:condition | canary:interaction/the_inquisition_quest/movements_teleport_main#rule:3:condition | canary:interaction/the_inquisition_quest/movements_teleport_main#rule:5:condition | canary:interaction/the_inquisition_quest/movements_teleport_main#rule:10:condition | canary:interaction/the_inquisition_quest/movements_teleport_main#rule:14:effect | canary:interaction/the_inquisition_quest/movements_teleport_main#unresolved:0 | canary:interaction/the_inquisition_quest/actions_rewards | min_level",
+      "reason": "The holy-water and boss callbacks combine per-grave computed storage, encounter-specific recipients and generated world objects. A complete mapping of these operands remains unverified. The reward callback has donor variants, and the recorded level applies to the last mission only. Neither resolves the aggregate as a single quest-wide value."
+    }
+  ]
+}

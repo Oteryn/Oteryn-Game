@@ -1,0 +1,25 @@
+{
+  "schema": "OTERYN_QUEST_DATA_RECONCILE/v1",
+  "quest_key": "oteryn:quest.spirithunters_quest",
+  "resolutions": [],
+  "unresolved": [
+    {
+      "hold": {
+        "code": "reported_source_gap",
+        "count": 1,
+        "field": "interactions_with_gaps"
+      },
+      "target": "canary:interaction/spirit_hunters/actions_magical_device",
+      "reason": "Both donors pass the result of Mission01 == 1 as the storage key in the magical-device guard. No verified source supplies the intended Mission01 predicate, and the subsequent TombUse branches depend on that guard."
+    },
+    {
+      "hold": {
+        "code": "reported_source_gap",
+        "count": 5,
+        "field": "unresolved_items"
+      },
+      "target": "canary:interaction/spirit_hunters/actions_magical_device#rule:2:condition | canary:interaction/spirit_hunters/actions_magical_device#rule:3:condition | canary:interaction/spirit_hunters/actions_magical_device#rule:7:condition | canary:interaction/spirit_hunters/actions_magical_device#unresolved:0 | canary:interaction/spirit_hunters/actions_magical_device#unresolved:1",
+      "reason": "Both donors pass the result of Mission01 == 1 as the storage key in the magical-device guard. No verified source supplies the intended Mission01 predicate, and the subsequent TombUse branches depend on that guard."
+    }
+  ]
+}

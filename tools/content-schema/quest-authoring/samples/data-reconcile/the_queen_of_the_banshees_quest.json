@@ -1,0 +1,56 @@
+{
+  "schema": "OTERYN_QUEST_DATA_RECONCILE/v1",
+  "quest_key": "oteryn:quest.the_queen_of_the_banshees_quest",
+  "resolutions": [
+    {
+      "hold": {
+        "code": "claim_item_semantics_missing",
+        "source_key": "canary:reward-claim/quest/u7_2/the_queen_of_the_banshees/reward/stone_skin_amulet"
+      },
+      "target": "canary:reward-claim/quest/u7_2/the_queen_of_the_banshees/reward/stone_skin_amulet#uid:6056/reward.items[0]/oteryn:item.tibia.i3081",
+      "value": {
+        "item_id": 3081,
+        "count": 1,
+        "charges": 1,
+        "item_type_source": {
+          "repository": "zimbadev/crystalserver",
+          "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+          "path": "data/items/items.xml",
+          "line": 7264
+        },
+        "argument_source": {
+          "repository": "zimbadev/crystalserver",
+          "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+          "path": "src/lua/functions/creatures/player/player_functions.cpp",
+          "line": 2815
+        }
+      },
+      "source": {
+        "repository": "zimbadev/crystalserver",
+        "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+        "path": "data-global/startup/tables/chest.lua",
+        "line": 1003
+      }
+    }
+  ],
+  "unresolved": [
+    {
+      "hold": {
+        "code": "reported_source_gap",
+        "count": 11,
+        "field": "interactions_with_gaps"
+      },
+      "target": "canary:interaction/the_queen_of_the_banshees/action_1_first_seal_lever | canary:interaction/the_queen_of_the_banshees/action_3_third_seal_lever | canary:interaction/the_queen_of_the_banshees/action_6_sixth_seal_lever | canary:interaction/the_queen_of_the_banshees/movement_1_first_seal_close_mw_first_seal_close_mw | canary:interaction/the_queen_of_the_banshees/movement_1_first_seal_close_mw_first_seal_close_mw_2 | canary:interaction/the_queen_of_the_banshees/movement_1_first_seal_close_mw_first_seal_close_mw_3 | canary:interaction/the_queen_of_the_banshees/movement_2_second_seal_pearl | canary:interaction/the_queen_of_the_banshees/movement_3_third_seal_flame | canary:interaction/the_queen_of_the_banshees/movement_4_fourth_seal_flame | canary:interaction/the_queen_of_the_banshees/movement_5_fifth_seal_path | canary:interaction/the_queen_of_the_banshees/movement_6_sixth_seal_flame",
+      "reason": "The seal callbacks collect and move pearl items and toggle walls through indexed tile tables. The known chest charge argument does not establish the full pearl, wall and relocation operand mapping."
+    },
+    {
+      "hold": {
+        "code": "reported_source_gap",
+        "count": 33,
+        "field": "unresolved_items"
+      },
+      "target": "canary:interaction/the_queen_of_the_banshees/action_1_first_seal_lever#rule:5:effect | canary:interaction/the_queen_of_the_banshees/action_1_first_seal_lever#rule:6:effect | canary:interaction/the_queen_of_the_banshees/action_1_first_seal_lever#rule:9:effect | canary:interaction/the_queen_of_the_banshees/action_1_first_seal_lever#rule:10:effect | canary:interaction/the_queen_of_the_banshees/action_1_first_seal_lever#rule:13:effect | canary:interaction/the_queen_of_the_banshees/action_1_first_seal_lever#rule:14:condition | canary:interaction/the_queen_of_the_banshees/action_1_first_seal_lever#rule:15:effect | canary:interaction/the_queen_of_the_banshees/action_1_first_seal_lever#rule:18:condition | canary:interaction/the_queen_of_the_banshees/action_1_first_seal_lever#rule:19:effect | canary:interaction/the_queen_of_the_banshees/action_3_third_seal_lever#rule:10:condition | canary:interaction/the_queen_of_the_banshees/action_3_third_seal_lever#rule:16:effect | canary:interaction/the_queen_of_the_banshees/action_3_third_seal_lever#rule:17:effect | canary:interaction/the_queen_of_the_banshees/action_6_sixth_seal_lever#rule:6:condition | canary:interaction/the_queen_of_the_banshees/action_6_sixth_seal_lever#rule:8:condition | canary:interaction/the_queen_of_the_banshees/action_6_sixth_seal_lever#rule:12:condition | canary:interaction/the_queen_of_the_banshees/movement_1_first_seal_close_mw_first_seal_close_mw#rule:1:condition | canary:interaction/the_queen_of_the_banshees/movement_1_first_seal_close_mw_first_seal_close_mw#rule:2:effect | canary:interaction/the_queen_of_the_banshees/movement_1_first_seal_close_mw_first_seal_close_mw_2#rule:1:condition | canary:interaction/the_queen_of_the_banshees/movement_1_first_seal_close_mw_first_seal_close_mw_2#rule:2:effect | canary:interaction/the_queen_of_the_banshees/movement_1_first_seal_close_mw_first_seal_close_mw_3#rule:1:effect | canary:interaction/the_queen_of_the_banshees/movement_1_first_seal_close_mw_first_seal_close_mw_3#rule:2:effect | canary:interaction/the_queen_of_the_banshees/movement_2_second_seal_pearl#rule:6:effect | canary:interaction/the_queen_of_the_banshees/movement_2_second_seal_pearl#unresolved:0 | canary:interaction/the_queen_of_the_banshees/movement_2_second_seal_pearl#unresolved:1 | canary:interaction/the_queen_of_the_banshees/movement_2_second_seal_pearl#unresolved:2 | canary:interaction/the_queen_of_the_banshees/movement_3_third_seal_flame#rule:5:effect | canary:interaction/the_queen_of_the_banshees/movement_3_third_seal_flame#rule:6:effect | canary:interaction/the_queen_of_the_banshees/movement_4_fourth_seal_flame#rule:3:condition | canary:interaction/the_queen_of_the_banshees/movement_4_fourth_seal_flame#rule:4:condition | canary:interaction/the_queen_of_the_banshees/movement_5_fifth_seal_path#rule:2:condition | canary:interaction/the_queen_of_the_banshees/movement_5_fifth_seal_path#unresolved:0 | canary:interaction/the_queen_of_the_banshees/movement_5_fifth_seal_path#unresolved:1 | canary:interaction/the_queen_of_the_banshees/movement_6_sixth_seal_flame#unresolved:0",
+      "reason": "The seal callbacks collect and move pearl items and toggle walls through indexed tile tables. The known chest charge argument does not establish the full pearl, wall and relocation operand mapping."
+    }
+  ]
+}

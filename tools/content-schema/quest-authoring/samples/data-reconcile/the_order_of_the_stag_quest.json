@@ -1,0 +1,16 @@
+{
+  "schema": "OTERYN_QUEST_DATA_RECONCILE/v1",
+  "quest_key": "oteryn:quest.the_order_of_the_stag_quest",
+  "resolutions": [],
+  "unresolved": [
+    {
+      "hold": {
+        "code": "reported_source_gap",
+        "count": 1,
+        "field": "unresolved_items"
+      },
+      "target": "npc/captain_marie-denise_banner.lua",
+      "reason": "Captain Marie-Denise supplies dialogue. The full Court Warlock encounter, wall-button teleport and mission progression are unverified."
+    }
+  ]
+}

@@ -1,0 +1,25 @@
+{
+  "schema": "OTERYN_QUEST_DATA_RECONCILE/v1",
+  "quest_key": "oteryn:quest.the_explorer_society_quest",
+  "resolutions": [],
+  "unresolved": [
+    {
+      "hold": {
+        "code": "reported_source_gap",
+        "count": 5,
+        "field": "interactions_with_gaps"
+      },
+      "target": "canary:interaction/the_explorer_society/actions_findings | canary:interaction/the_explorer_society/actions_stone | canary:interaction/the_explorer_society/movements_calassa | canary:interaction/the_explorer_society/movements_carving_teleport_liberty_bay | canary:interaction/the_explorer_society/movements_carvingteleport_port_hope",
+      "reason": "The stone callback reads the unresolved spectral_stone track for multiple branches. The chest reward records do not establish the stone’s progression binding or all findings-table writes."
+    },
+    {
+      "hold": {
+        "code": "reported_source_gap",
+        "count": 17,
+        "field": "unresolved_items"
+      },
+      "target": "canary:interaction/the_explorer_society/actions_findings#rule:0:condition | canary:interaction/the_explorer_society/actions_findings#rule:1:condition | canary:interaction/the_explorer_society/actions_findings#rule:3:condition | canary:interaction/the_explorer_society/actions_findings#rule:6:condition | canary:interaction/the_explorer_society/actions_findings#unresolved:0 | canary:interaction/the_explorer_society/actions_findings#unresolved:1 | canary:interaction/the_explorer_society/actions_stone#rule:3:quest_stage | canary:interaction/the_explorer_society/actions_stone#rule:10:quest_stage | canary:interaction/the_explorer_society/actions_stone#rule:18:quest_stage | canary:interaction/the_explorer_society/actions_stone#rule:25:quest_stage | canary:interaction/the_explorer_society/movements_calassa#rule:1:condition | canary:interaction/the_explorer_society/movements_carving_teleport_liberty_bay#rule:1:condition | canary:interaction/the_explorer_society/movements_carving_teleport_liberty_bay#rule:2:condition | canary:interaction/the_explorer_society/movements_carving_teleport_liberty_bay#rule:4:effect | canary:interaction/the_explorer_society/movements_carvingteleport_port_hope#rule:1:condition | canary:interaction/the_explorer_society/movements_carvingteleport_port_hope#rule:2:condition | canary:interaction/the_explorer_society/movements_carvingteleport_port_hope#rule:4:effect",
+      "reason": "The stone callback reads the unresolved spectral_stone track for multiple branches. The chest reward records do not establish the stone’s progression binding or all findings-table writes."
+    }
+  ]
+}

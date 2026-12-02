@@ -1,0 +1,16 @@
+{
+  "schema": "OTERYN_QUEST_DATA_RECONCILE/v1",
+  "quest_key": "oteryn:quest.the_scatterbrained_sorcerer_quest",
+  "resolutions": [],
+  "unresolved": [
+    {
+      "hold": {
+        "code": "reported_source_gap",
+        "count": 1,
+        "field": "unresolved_items"
+      },
+      "target": "npc/eclesius.lua",
+      "reason": "Eclesius’s assistant response does not supply the daily task selection, eligibility, progress or rewards."
+    }
+  ]
+}

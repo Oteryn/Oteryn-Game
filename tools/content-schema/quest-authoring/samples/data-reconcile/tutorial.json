@@ -1,0 +1,16 @@
+{
+  "schema": "OTERYN_QUEST_DATA_RECONCILE/v1",
+  "quest_key": "oteryn:quest.tutorial",
+  "resolutions": [],
+  "unresolved": [
+    {
+      "hold": {
+        "code": "reported_source_gap",
+        "count": 1,
+        "field": "unresolved_items"
+      },
+      "target": "npc/menesto.lua",
+      "reason": "Menesto reads Storage.Tutorial and writes Storage.Dawnport.Tutorial. The donor callback does not establish their equivalence or the full tutorial acquisition sequence."
+    }
+  ]
+}
