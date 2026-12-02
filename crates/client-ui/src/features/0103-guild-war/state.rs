@@ -8,6 +8,7 @@ pub enum Intent {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Panel {
     pub selected: bool,
+    pub escrow_selected: bool,
     pub open: bool,
     pub pending: bool,
     pub pending_kind: u32,

@@ -46,6 +46,9 @@ pub(in crate::play) fn command(panel: &Panel, intent: Intent) -> Result<FeatureC
         Intent::Refuse => wire::GuildWarIntent::Refuse { war: id },
         Intent::Cancel => wire::GuildWarIntent::Cancel { war: id },
     };
+    if request.requires_escrow() && !panel.escrow_selected {
+        return Err(tr!("Unavailable in this session").into());
+    }
     let payload =
         wire::encode_guild_war_intent(&request).map_err(|_| tr!("Enter a valid UUIDv7"))?;
     Ok(FeatureCommand {
