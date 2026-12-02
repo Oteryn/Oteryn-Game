@@ -1,7 +1,7 @@
 //! Qualify the source-bound opening dialogue without completing the held encounter.
 use super::classic_quests_fixtures::install;
 use super::fixture::{Harness, debug, id, run};
-use super::qengine_rewards_fixtures::talk;
+use super::qengine_rewards_fixtures::{talk, talk_outcome};
 use super::{Dependencies, TestResult};
 use crate::foundation::WorldId;
 use oteryn_gameplay_quests::quest::loader::load_embedded_quest_state;
@@ -78,11 +78,18 @@ async fn exercise(h: &Harness) -> TestResult {
             assert_eq!(snapshot(h).await?, (0, 0, false));
             talk(&mut owner, &mut admitted, carlos, 9003, "bye").await?;
             talk(&mut owner, &mut admitted, wyda, 9004, "hi").await?;
+            let outcome = talk_outcome(&mut owner, &mut admitted, wyda, 9005, "mission").await?;
+            assert_eq!(outcome.disposition, NpcIntentDisposition::Ok);
             assert_eq!(
-                talk(&mut owner, &mut admitted, wyda, 9005, "mission").await?,
-                NpcIntentDisposition::Ok
+                snapshot(h).await?,
+                (1, 1, false),
+                "Wyda's live mission talk must advance the opening and write exactly one receipt"
             );
-            assert_eq!(snapshot(h).await?, (1, 1, false));
+            assert!(outcome.conversation.is_some_and(|reply| {
+                reply.lines.iter().any(|line| {
+                    line == "If you’re looking for something to do, bring me a Blood Herb."
+                })
+            }));
             talk(&mut owner, &mut admitted, wyda, 9005, "mission").await?;
         }
         assert_eq!(snapshot(h).await?, (1, 1, false));

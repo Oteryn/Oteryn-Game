@@ -1,10 +1,10 @@
 //! Reload the selected Spirit journey through a fresh gameplay owner.
 use super::fixture::{Harness, debug, id, run};
+use super::quest_world_callbacks_fixtures::scenario::install_rooms;
 use super::{Dependencies, TestResult, prepare_current_session};
 use crate::durability::item_mint::TypedDefinitionRef;
 use crate::durability::starter_grant::StarterTemplate;
 use crate::foundation::{ChannelContentPin, ChannelRuntimeV1, NodeId};
-use crate::gameplay_transport::SeamRooms;
 use crate::gameplay_transport::connection::FirstEntryOutcome;
 use crate::gameplay_transport::item_ref_admission::NativeItemWeights;
 use crate::gameplay_transport::spell_premium_coordinator::{
@@ -117,7 +117,7 @@ fn journey() -> TestResult {
             owner.premium_coordinator = Some(&premium);
             owner.quest_catalogue = Some(catalogue.clone());
             owner.movement_cells = (&cells).into();
-            owner.rooms = SeamRooms::new(Some(&room), Some(&room));
+            install_rooms(&mut owner, &room, true);
             owner.admit_progression_session(&mut admitted).await;
             deps.initialize(&owner).await;
             owner.admit_quest_session(&admitted).await;
@@ -131,7 +131,7 @@ fn journey() -> TestResult {
             reloaded.premium_coordinator = Some(&premium);
             reloaded.quest_catalogue = Some(catalogue);
             reloaded.movement_cells = (&cells).into();
-            reloaded.rooms = SeamRooms::new(Some(&room), Some(&room));
+            install_rooms(&mut reloaded, &room, true);
             reloaded.admit_progression_session(&mut admitted).await;
             deps.initialize(&reloaded).await;
             reloaded.admit_quest_session(&admitted).await;

@@ -11,7 +11,7 @@ use crate::content::channel_content_pin::ChannelContentPin;
 use crate::durability::{item_mint::TypedDefinitionRef, starter_grant::StarterTemplate};
 use crate::foundation::{ChannelRuntimeV1, CharacterId, CharacterLease};
 use crate::gameplay_transport::item_ref_admission::NativeItemWeights;
-use crate::gameplay_transport::{SeamRooms, connection::FirstEntryOutcome};
+use crate::gameplay_transport::connection::FirstEntryOutcome;
 use crate::map::overlay::TilePos;
 
 const QUEST: &str = "oteryn:quest.giant_smithhammer_quest";
@@ -95,9 +95,9 @@ async fn journey(admin: String) -> TestResult {
             frame,
             world.map_revision_digest(),
             crate::content::NativeEntryStart {
-                x: i32::from(start.x),
-                y: i32::from(start.y),
-                floor: i16::from(start.floor),
+                x: start.x,
+                y: start.y,
+                floor: start.floor,
             },
         )
         .ok_or("smith cache room")?;
@@ -108,11 +108,7 @@ async fn journey(admin: String) -> TestResult {
         client_digest,
         frame,
         world.map_revision_digest(),
-        (
-            i32::from(start.x),
-            i32::from(start.y),
-            i16::from(start.floor),
-        ),
+        (start.x, start.y, start.floor),
     );
     let mut runtime = ChannelRuntimeV1::from_committed_assignment(
         admitted.world_id,
@@ -135,6 +131,7 @@ async fn journey(admin: String) -> TestResult {
         .initialize_pinned_test_position(deps.actor, start)
         .map_err(debug)?;
     deps.runtime = tokio::sync::Mutex::new(runtime);
+    deps.combat_room = Some(room);
     admitted.first_entry = FirstEntryOutcome::Positioned;
     admitted.runtime_actor = Some(deps.actor);
 
@@ -142,7 +139,6 @@ async fn journey(admin: String) -> TestResult {
     let catalogue = Arc::new(loaded.catalogue().clone());
     let mut owner = deps.owner(&h, &authority);
     owner.active_generation = Some(generation);
-    owner.rooms = SeamRooms::new(None, Some(&room));
     owner.movement_cells = (&cells).into();
     owner.quest_catalogue = Some(Arc::clone(&catalogue));
     let fence = owner
@@ -211,7 +207,6 @@ async fn journey(admin: String) -> TestResult {
 
     let mut restarted = deps.owner(&h, &authority);
     restarted.active_generation = Some(generation);
-    restarted.rooms = SeamRooms::new(None, Some(&room));
     restarted.movement_cells = (&cells).into();
     restarted.quest_catalogue = Some(catalogue);
     Arc::get_mut(&mut restarted.states)

@@ -11,7 +11,7 @@ mod imported_recipe;
 mod occurrence;
 pub use occurrence::{
     Occurrence, PersonalEventProfile, counter_canonical_quest, counter_helper_quest,
-    personal_event_offered, personal_event_profile,
+    personal_event_offered, personal_event_profile, wyda_blood_herb_opening,
 };
 mod npc_keys;
 pub use npc_keys::native_dialogue_npcs;

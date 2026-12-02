@@ -3,6 +3,7 @@ use super::{BoundQuest, QuestTransition, RewardCallback};
 use crate::quest::QuestComparison;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
+use std::sync::OnceLock;
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
@@ -159,9 +160,36 @@ pub fn counter_helper_quest(quest: &str) -> Option<&'static str> {
     }
 }
 
+/// Match Wyda's authored Blood Herb opening while keeping the event mission unavailable.
+pub fn wyda_blood_herb_opening(callback: &RewardCallback) -> bool {
+    const KEY: &str = "oteryn:quest-reward/r4-d06-bored-wyda-mission";
+    if callback.quest != "oteryn:quest.bored_mini_world_change"
+        || callback.npc != "oteryn:npc.wyda"
+        || callback.key != KEY
+    {
+        return false;
+    }
+    static OPENING: OnceLock<Option<RewardCallback>> = OnceLock::new();
+    OPENING
+        .get_or_init(|| {
+            let (_, document) = crate::r4_entries::R4_AUTHORED_BINDINGS
+                .iter()
+                .find(|(name, _)| *name == "r4_d06_bored_mini_world_change.json")?;
+            let bindings = super::Bindings::parse(document.as_bytes()).ok()?;
+            bindings
+                .reward_callbacks()
+                .find(|row| row.key == KEY)
+                .cloned()
+        })
+        .as_ref()
+        == Some(callback)
+}
+
 /// Do not advertise absent donor missions through the native NPC adapter.
 pub fn personal_event_offered(callback: &RewardCallback) -> bool {
-    if crate::quest::world_change_journals::lumberjack_dialogue(callback) {
+    if crate::quest::world_change_journals::lumberjack_dialogue(callback)
+        || wyda_blood_herb_opening(callback)
+    {
         return true;
     }
     if callback.quest == "oteryn:quest.authored.demon_wars_world_change"

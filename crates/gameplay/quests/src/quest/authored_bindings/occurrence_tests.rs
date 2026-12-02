@@ -1,6 +1,45 @@
 use super::*;
 use crate::quest::{QuestComparison, QuestEffectKind};
 
+#[test]
+fn wyda_blood_herb_opening_is_offered_without_enabling_the_personal_event() -> Result<(), String> {
+    use crate::quest::{loader, reward_callbacks};
+
+    const QUEST: &str = "oteryn:quest.bored_mini_world_change";
+    const CALLBACK: &str = "oteryn:quest-reward/r4-d06-bored-wyda-mission";
+
+    let loaded =
+        loader::load_embedded_quest_state("content-1").map_err(|error| format!("{error:?}"))?;
+    let catalogue = loaded.catalogue();
+    let offered = reward_callbacks::offered_for(catalogue)?;
+    let wyda = offered
+        .iter()
+        .find(|callback| callback.key == CALLBACK)
+        .ok_or("missing Wyda opening offer")?;
+    assert_eq!(wyda.quest, QUEST);
+    assert_eq!(wyda.npc, "oteryn:npc.wyda");
+    assert_eq!(wyda.topic, 0);
+    assert_eq!(wyda.keywords, ["mission", "quest"]);
+    assert!(matches!(
+        personal_event_profile(QUEST),
+        Some(PersonalEventProfile::Unavailable { line: 1882, .. })
+    ));
+
+    let mut unrelated = wyda.clone();
+    unrelated.key.push_str("-other");
+    assert!(!personal_event_offered(&unrelated));
+    let mut wrong_npc = wyda.clone();
+    wrong_npc.npc = "oteryn:npc.carlos".into();
+    assert!(!personal_event_offered(&wrong_npc));
+    let mut altered_opening = wyda.clone();
+    altered_opening.completes = true;
+    assert!(!personal_event_offered(&altered_opening));
+    let mut other_unavailable_event = wyda.clone();
+    other_unavailable_event.quest = "oteryn:quest.authored.bank_robbery_mini_world_change".into();
+    assert!(!personal_event_offered(&other_unavailable_event));
+    Ok(())
+}
+
 fn document() -> Result<serde_json::Value, String> {
     let mut value: serde_json::Value =
         serde_json::from_str(include_str!("fixtures/kill.json")).map_err(|e| e.to_string())?;

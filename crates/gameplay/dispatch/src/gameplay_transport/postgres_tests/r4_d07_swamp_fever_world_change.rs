@@ -132,11 +132,11 @@ fn r4_d07_swamp_fever_collection_is_scoped_to_ottokars_current_save() -> TestRes
                 "collection requires the current-save opening"
             );
 
-            super::classic_quests_fixtures::talk(&mut owner, &mut admitted, ottokar, 8002, "hi")
+            super::classic_quests_fixtures::talk(&mut owner, &admitted, ottokar, 8002, "hi")
                 .await?;
             let reply = super::classic_quests_fixtures::talk(
                 &mut owner,
-                &mut admitted,
+                &admitted,
                 ottokar,
                 8003,
                 "swamp fever",
@@ -182,7 +182,7 @@ fn r4_d07_swamp_fever_collection_is_scoped_to_ottokars_current_save() -> TestRes
             );
             super::classic_quests_fixtures::talk(
                 &mut owner,
-                &mut admitted,
+                &admitted,
                 ottokar,
                 8008,
                 "swamp fever",

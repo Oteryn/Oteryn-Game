@@ -12,12 +12,7 @@ macro_rules! entries {
     };
 }
 
-entries!(
-    // consumed by train-4 Phase A loaders (A2-A5)
-    #[allow(dead_code)]
-    R4_AUTHORED_BINDINGS,
-    "authored_bindings"
-);
+entries!(R4_AUTHORED_BINDINGS, "authored_bindings");
 entries!(R4_CLAIM_SETS, "claim_sets");
 entries!(R4_NATIVE_COUNTERPARTS, "native_counterparts");
 entries!(R4_NATIVE_DEATH_BINDINGS, "native_death_bindings");
