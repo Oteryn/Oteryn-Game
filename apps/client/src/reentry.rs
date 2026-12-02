@@ -61,6 +61,14 @@ impl Reentry {
         self.state == EntryState::Entering
     }
 
+    #[cfg(target_os = "linux")]
+    pub(crate) fn take_storage_notice(&self) -> bool {
+        self.client
+            .native_login
+            .as_ref()
+            .is_some_and(|config| config.device_sessions.take_storage_notice())
+    }
+
     pub fn take_bulletin(&mut self) -> Option<String> {
         self.bulletin.take()
     }

@@ -1,8 +1,11 @@
 #[macro_use]
 extern crate oteryn_client_ui;
 
+#[cfg(target_os = "linux")]
+mod linux_instance;
+
 /// Build the process runtime once for the pre-native entry.
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "linux")))]
 fn native_client() -> Option<oteryn_client::ClientBootstrap> {
     match oteryn_client::ClientBootstrap::new() {
         Ok(client) => Some(client),
@@ -35,17 +38,19 @@ fn installation_check() -> Option<std::process::ExitCode> {
     }
 }
 
-/// Holds `Global\OterynClient-<SID>` for the process lifetime and refuses to start while an
-/// install or uninstall holds the transaction mutex (CLIENT-INSTALLER-0 §2.1), then runs the
-/// Bevy desktop host over the shared client owners.
-#[cfg(windows)]
+/// Acquires the platform instance guard, then runs the Bevy desktop host.
+#[cfg(any(windows, target_os = "linux"))]
 fn main() -> std::process::ExitCode {
     #[cfg(windows)]
     if let Some(result) = oteryn_client::updater::login_update_requested() {
         return result;
     }
     oteryn_client::crash_report::install_hook();
-    let _instance = match oteryn_client::win_mutex::acquire_client_instance() {
+    #[cfg(windows)]
+    let instance = oteryn_client::win_mutex::acquire_client_instance();
+    #[cfg(target_os = "linux")]
+    let instance = linux_instance::acquire_client_instance();
+    let _instance = match instance {
         Ok(instance) => instance,
         Err(error) => {
             leprintln!("Oteryn: {error}", error = error);
@@ -78,7 +83,7 @@ fn main() -> std::process::ExitCode {
     }
 }
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "linux")))]
 fn main() -> std::process::ExitCode {
     oteryn_client::crash_report::install_hook();
     if let Some(result) = installation_check() {

@@ -13,6 +13,8 @@ struct LastCharacter {
 pub struct DeviceAttempt {
     pub(super) state: tokio::sync::OwnedMutexGuard<State>,
     pub(super) vault: Arc<dyn vault::Vault>,
+    #[cfg(target_os = "linux")]
+    pub(super) storage_notice: Arc<AtomicBool>,
     pub(super) _lock: Option<std::fs::File>,
     pub(super) remembered: bool,
     pub(super) options: MiscellaneousPreferences,
@@ -62,6 +64,11 @@ impl DeviceAttempt {
         if self.remembered && self.vault.write(&session.vault_bytes()?).is_err() {
             self.remember_revocation(session.device_credential);
             self.sign_out(client).await;
+            #[cfg(target_os = "linux")]
+            {
+                self.storage_notice.store(true, Ordering::Release);
+                self.remembered = false;
+            }
             return Err(storage_error());
         }
         self.journal
@@ -185,7 +192,10 @@ impl DeviceAttempt {
     }
 
     fn clear_vault(&mut self) -> Result<(), NativeLoginError> {
-        let failed = self.vault.available() && self.vault.clear().is_err();
+        let available = self.vault.available();
+        #[cfg(target_os = "linux")]
+        let available = available || self.remembered;
+        let failed = available && self.vault.clear().is_err();
         self.state.vault_clear_failed = failed;
         if failed { Err(storage_error()) } else { Ok(()) }
     }

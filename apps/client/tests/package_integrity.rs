@@ -36,6 +36,8 @@ impl Fixture {
             .env_clear()
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
+        #[cfg(target_os = "linux")]
+        command.env("XDG_RUNTIME_DIR", self.0.path());
         if let Some(path) = std::env::var_os("LD_LIBRARY_PATH") {
             command.env("LD_LIBRARY_PATH", path);
         }

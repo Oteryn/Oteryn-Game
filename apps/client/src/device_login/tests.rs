@@ -29,6 +29,8 @@ fn manager(vault: Arc<MemoryVault>, folder: PathBuf) -> DeviceLogin {
     DeviceLogin {
         enabled: true,
         forget_requested: Default::default(),
+        #[cfg(target_os = "linux")]
+        storage_notice: Arc::default(),
         journal: super::test_server::journal(Some(folder.clone())),
         vault,
         commerce: Default::default(),

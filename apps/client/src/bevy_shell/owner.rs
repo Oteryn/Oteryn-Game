@@ -347,6 +347,22 @@ impl HostOwner {
                 return;
             }
         }
+        #[cfg(target_os = "linux")]
+        if self
+            .entry
+            .as_ref()
+            .is_some_and(Reentry::take_storage_notice)
+        {
+            let message = tr!(
+                "Secure credential storage is unavailable. You will stay signed in only while Oteryn is running."
+            );
+            self.settings.feedback = message.into();
+            if let Some(play) = &self.play {
+                play.link.local_persistence_notice(message.into());
+            } else if self.login.form.pending() {
+                self.login.form.feedback(message.into());
+            }
+        }
         let mut end = None;
         let mut switch = None;
         if let Some(play) = &mut self.play {

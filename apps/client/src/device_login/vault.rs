@@ -24,14 +24,18 @@ pub fn system(target: String) -> Arc<dyn Vault> {
     {
         Arc::new(windows::WindowsVault(target))
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "linux")]
+    {
+        Arc::new(secret_service::SecretService::login(target))
+    }
+    #[cfg(not(any(windows, target_os = "linux")))]
     {
         let _ = target;
         Arc::new(Unavailable)
     }
 }
 #[cfg(not(windows))]
-struct Unavailable;
+pub(super) struct Unavailable;
 #[cfg(not(windows))]
 impl Vault for Unavailable {
     fn available(&self) -> bool {
@@ -51,7 +55,7 @@ impl Vault for Unavailable {
 pub(super) fn revocations(target: String) -> Arc<dyn Vault> {
     #[cfg(target_os = "linux")]
     {
-        Arc::new(secret_service::SecretService(target))
+        Arc::new(secret_service::SecretService::revocation(target))
     }
     #[cfg(not(target_os = "linux"))]
     {
@@ -62,3 +66,8 @@ pub(super) fn revocations(target: String) -> Arc<dyn Vault> {
 #[cfg(target_os = "linux")]
 #[path = "vault_secret_service.rs"]
 mod secret_service;
+
+#[cfg(all(test, target_os = "linux"))]
+pub(super) fn linux_without_secret_tool(path: std::path::PathBuf) -> Arc<dyn Vault> {
+    Arc::new(secret_service::SecretService::without_tool(path))
+}

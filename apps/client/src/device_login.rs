@@ -33,6 +33,8 @@ pub struct DeviceLogin {
     commerce: commerce::Commerce,
     enabled: bool,
     forget_requested: AtomicBool,
+    #[cfg(target_os = "linux")]
+    storage_notice: Arc<AtomicBool>,
     journal: Arc<revocation_journal::Journal>,
     vault: Arc<dyn vault::Vault>,
     state: Arc<tokio::sync::Mutex<State>>,
@@ -43,8 +45,13 @@ impl Default for DeviceLogin {
         Self {
             enabled: false,
             forget_requested: AtomicBool::new(false),
+            #[cfg(target_os = "linux")]
+            storage_notice: Arc::default(),
             journal: Arc::new(revocation_journal::Journal::new(None)),
+            #[cfg(not(target_os = "linux"))]
             vault: vault::system("Oteryn/native-disabled".into()),
+            #[cfg(target_os = "linux")]
+            vault: Arc::new(vault::Unavailable),
             commerce: Default::default(),
             state: Default::default(),
             folder: None,
@@ -66,6 +73,8 @@ impl DeviceLogin {
         Self {
             enabled,
             forget_requested: AtomicBool::new(false),
+            #[cfg(target_os = "linux")]
+            storage_notice: Arc::default(),
             journal: Arc::new(revocation_journal::Journal::new(Some(folder.clone()))),
             vault: vault::system(format!("Oteryn/NativeDevice/{key}")),
             commerce: Default::default(),
@@ -96,6 +105,12 @@ impl DeviceLogin {
         let Ok(lock) = self.lock_credential().await else {
             return Ok(None);
         };
+        #[cfg(target_os = "linux")]
+        let vault_available = self.vault.available();
+        #[cfg(target_os = "linux")]
+        if !vault_available && options.remember_device {
+            self.storage_notice.store(true, Ordering::Release);
+        }
         let pending = self.revocation_pending()?;
         let requested = self.forget_requested.load(Ordering::Acquire);
         let deferred = if requested {
@@ -120,13 +135,26 @@ impl DeviceLogin {
         }
         let forget =
             pending || (requested && !self.journal.has_folder()) || state.vault_clear_failed;
-        if !forget && self.load_remembered(&mut state).is_err() {
+        #[cfg(target_os = "linux")]
+        if !vault_available && state.remembered {
+            state.session = None;
+            state.remembered = false;
+        }
+        #[cfg(target_os = "linux")]
+        let load_remembered = vault_available;
+        #[cfg(not(target_os = "linux"))]
+        let load_remembered = true;
+        if !forget && load_remembered && self.load_remembered(&mut state).is_err() {
             return Ok(None);
         }
-        let remembered = !forget && options.remember_device && self.vault.available();
+        #[cfg(not(target_os = "linux"))]
+        let vault_available = !forget && options.remember_device && self.vault.available();
+        let remembered = !forget && options.remember_device && vault_available;
         let mut attempt = DeviceAttempt {
             state,
             vault: self.vault.clone(),
+            #[cfg(target_os = "linux")]
+            storage_notice: self.storage_notice.clone(),
             _lock: lock,
             remembered,
             options,
@@ -275,6 +303,8 @@ impl DeviceLogin {
         let mut attempt = DeviceAttempt {
             state,
             vault: self.vault.clone(),
+            #[cfg(target_os = "linux")]
+            storage_notice: self.storage_notice.clone(),
             _lock: lock,
             remembered: false,
             options: MiscellaneousPreferences::default(),
@@ -301,6 +331,11 @@ impl DeviceLogin {
         self.journal.finish()?;
         self.forget_requested.store(false, Ordering::Release);
         Ok(())
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(crate) fn take_storage_notice(&self) -> bool {
+        self.storage_notice.swap(false, Ordering::AcqRel)
     }
 
     pub fn vault_available(&self) -> bool {
