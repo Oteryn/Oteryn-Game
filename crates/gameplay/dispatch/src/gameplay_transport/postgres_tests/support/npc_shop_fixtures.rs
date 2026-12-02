@@ -224,6 +224,103 @@ async fn carried(h: &Harness) -> TestResult<Vec<(String, i64)>> {
     .await?)
 }
 
+/// Exercise the durable quest gate independently of the closed shop window.
+async fn assert_rashid_writer_refuses(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &AdmittedSession,
+    intent: &NpcShopIntent,
+) -> TestResult {
+    use crate::content::npc_catalogue::quest_access;
+    use crate::durability::item_mint::TypedDefinitionRef;
+    use crate::durability::npc_trade::{
+        self, NpcTradeCause, NpcTradeCoins, NpcTradeError, NpcTradeRequest,
+    };
+    use crate::foundation::{CommandId, CommandRef};
+    use crate::gameplay_transport::{
+        item_ref_admission::generation_item_facts,
+        npc_command::bank_coin_definitions,
+        npc_trade_command::{derived, occurrence, unix_ms_now},
+    };
+
+    let book = owner.states.chat.npc_talk().ok_or("talk book")?;
+    let offer_index = usize::try_from(intent.offer_index)?;
+    let offer = book
+        .get(RASHID)
+        .and_then(|entry| entry.offers().get(offer_index))
+        .ok_or("Rashid bandana offer")?;
+    let count = offer.count.unwrap_or(1);
+    quest_access::required(RASHID, &offer.item, offer.direction, offer.unit_price, count)?
+        .ok_or("quest-gated bandana offer")?;
+    let session = admitted.game_session_id;
+    let fence = admitted.item_fence.ok_or("item fence")?;
+    let native = owner
+        .active_generation
+        .and_then(|active| active.native_gameplay())
+        .ok_or("native gameplay")?;
+    let item = generation_item_facts(
+        native,
+        &TypedDefinitionRef {
+            family: "Item".into(),
+            production_key: offer.item.key.clone(),
+            revision_ref: offer.item.revision.clone(),
+        },
+    )
+    .map_err(debug)?;
+    let backpack = owner
+        .root
+        .read_character_backpack(owner.character, fence.character_id)
+        .await?
+        .ok_or("main backpack")?;
+    let backpack = generation_item_facts(native, &backpack.backpack.definition).map_err(debug)?;
+    let (gold, platinum, crystal) = {
+        let runtime = owner.runtime.lock().await;
+        bank_coin_definitions(owner, &runtime).ok_or("coin definitions")?
+    };
+    let command_id = 898;
+    let id = |tag: &[u8]| derived(tag, session, command_id);
+    let request = NpcTradeRequest {
+        shopping_bag: None,
+        include_equipped: false,
+        fluid_subtype: None,
+        full_charges: None,
+        cause: NpcTradeCause {
+            npc_key: RASHID.into(),
+            catalogue_revision: intent.catalogue_revision,
+            offer_index: intent.offer_index,
+            side: npc_trade::NpcTradeSide::Sell,
+            occurrence: occurrence(session, command_id, intent.npc_actor),
+        },
+        command: CommandRef::new(session, CommandId::new(command_id).map_err(debug)?),
+        quantity: 1,
+        unit_price: offer.unit_price,
+        offer_count: count,
+        item,
+        transaction_id: id(b"oteryn:npc-trade-transaction:v1"),
+        event_id: id(b"oteryn:npc-trade-event:v1"),
+        occurred_at_unix_ms: unix_ms_now(),
+        output_item_instance_ids: [
+            id(b"oteryn:npc-trade-output-1:v1"),
+            id(b"oteryn:npc-trade-output-2:v1"),
+            id(b"oteryn:npc-trade-output-3:v1"),
+        ],
+        coins: NpcTradeCoins {
+            gold,
+            platinum,
+            crystal,
+        },
+        backpack,
+    };
+    let outcome = owner
+        .root
+        .commit_npc_sell_all(owner.character, owner.holder, fence, request)
+        .await;
+    assert!(
+        matches!(outcome, Err(NpcTradeError::RequirementNotMet)),
+        "{outcome:?}"
+    );
+    Ok(())
+}
+
 pub(super) fn run_shop_scenario(wandering_rashid: bool) -> TestResult {
     scenario_for(if wandering_rashid {
         ShopScenario::Rashid
@@ -921,6 +1018,11 @@ pub(super) fn scenario_with_cut(case: ShopScenario, interrupt_commit: Option<boo
                                 intent(NpcShopAction::SellAll),
                             ).await;
                             assert_eq!(refused.result().disposition, NpcIntentDisposition::Rejected);
+                            assert_eq!(footprint(&h).await?, empty);
+                            assert_eq!(carried(&h).await?, seeded);
+                            assert_rashid_writer_refuses(
+                                &owner, &admitted, &intent(NpcShopAction::SellAll),
+                            ).await?;
                             assert_eq!(footprint(&h).await?, empty);
                             assert_eq!(carried(&h).await?, seeded);
                         }
