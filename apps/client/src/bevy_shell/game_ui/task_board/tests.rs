@@ -127,9 +127,29 @@ fn taskboard_daily_claim_cap() -> Result<(), &'static str> {
     assert!(rows.iter().any(|r| r.text.contains("10 / 10")));
     assert!(
         rows.iter()
-            .any(|r| r.text.contains("Daily Reward Wall") && r.action.is_none())
+            .any(|r| r.text.contains("Daily token claim unavailable") && r.action.is_none())
     );
     Ok(())
+}
+#[test]
+fn taskboard_daily_claim_before_refresh() {
+    let mut p = panel();
+    p.weekly = None;
+    for supported in [false, true] {
+        p.daily_bounty_selected = supported;
+        let rows = entries(&p, Tab::Bounty, false);
+        assert_eq!(
+            rows.iter()
+                .any(|r| matches!(r.action, Some(Kind::ClaimDailyBountyToken))),
+            supported
+        );
+        assert_eq!(
+            rows.iter().any(|r| {
+                r.text == "Daily token claim unavailable in this session" && r.action.is_none()
+            }),
+            !supported
+        );
+    }
 }
 #[test]
 fn taskboard_weekly_tab() {

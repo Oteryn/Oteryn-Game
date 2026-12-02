@@ -253,7 +253,7 @@ async fn daily_bounty_session(
             app.world_mut()
                 .query::<&Text>()
                 .iter(app.world())
-                .any(|text| text.0 == "Daily tokens: claim at the Daily Reward Wall")
+                .any(|text| text.0 == "Daily token claim unavailable in this session")
         );
     }
     app.world_mut().non_send_mut::<HostOwner>().play = None;

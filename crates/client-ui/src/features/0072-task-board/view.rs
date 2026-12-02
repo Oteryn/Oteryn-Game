@@ -63,7 +63,7 @@ fn bounty_header_text(bounty: &task_board::full::Bounty) -> String {
         }
     );
     text.push_str(
-        "Tasks can be re-rolled using Reroll Tokens. One token can be claimed for free each day from the Daily Reward Wall. You can store up to 10 Reroll Tokens at a time.\n",
+        "Tasks can be re-rolled using Reroll Tokens. One token can be claimed for free each day from the Bounty Task Board. You can store up to 10 Reroll Tokens at a time.\n",
     );
     text.push_str(
         "Tasks can be re-rolled using Reroll Tokens. One token can be claimed for free each day from the Daily Reward Wall. You can store up to 10 Reroll Tokens at a time.\n",

@@ -12,13 +12,17 @@ fn can_toggle_elite(panel: &TaskBoardPanel) -> bool {
 fn entries(panel: &TaskBoardPanel, tab: Tab, confirm: bool) -> Vec<Entry> {
     if matches!(tab, Tab::Preferences | Tab::Soulseals) { return extras::entries(panel, tab); }
     let mut rows = Vec::new();
-    let claim_daily = |rows: &mut Vec<Entry>| {
-        entry(rows, "Claim daily reroll token", Some(Kind::ClaimDailyBountyToken));
+    let daily_claim_entry = |rows: &mut Vec<Entry>| {
+        if panel.daily_bounty_selected {
+            entry(rows, "Claim daily reroll token", Some(Kind::ClaimDailyBountyToken));
+        } else {
+            entry(rows, "Daily token claim unavailable in this session", None);
+        }
     };
     let Some(r) = &panel.weekly else {
         entry(&mut rows, "Refresh to load the Task Board", None);
-        if tab == Tab::Bounty && panel.daily_bounty_selected {
-            claim_daily(&mut rows);
+        if tab == Tab::Bounty {
+            daily_claim_entry(&mut rows);
         }
         return rows;
     };
@@ -38,11 +42,7 @@ fn entries(panel: &TaskBoardPanel, tab: Tab, confirm: bool) -> Vec<Entry> {
                 format!("Reroll Tokens: {} / {}", b.rerolls, model::REROLL_TOKEN_CAP),
                 None,
             );
-            if panel.daily_bounty_selected {
-                claim_daily(&mut rows);
-            } else {
-                entry(&mut rows, "Daily tokens: claim at the Daily Reward Wall", None);
-            }
+            daily_claim_entry(&mut rows);
             if unopened(b) {
                 entry(&mut rows, "Open bounty", Some(Kind::OpenBounty));
             }
