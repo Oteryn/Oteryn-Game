@@ -10,7 +10,7 @@
         "field": "unresolved_items"
       },
       "target": "questlog/manifest.json#/source_checks/script_coverage_holds/15 (data/scripts/actions/items/usable_outfit_items.lua, scripts/quests/25_years_of _tibia_quest/lord_retro_death.lua)",
-      "reason": "The Lord Retro callback establishes the base award, but the separate consumable callback does not establish a complete acquisition route and eligibility for the remaining addon components."
+      "reason": "Crystal grants the base via LordRetroMonsterDeath and drops the decorative plume and brass button from Lord Retro. Both outfit item rows omit an achievement, while the shared completion branch reads that field. The pinned wiki names Sharp Dressed but supplies no matching donor grant operand."
     }
   ]
 }

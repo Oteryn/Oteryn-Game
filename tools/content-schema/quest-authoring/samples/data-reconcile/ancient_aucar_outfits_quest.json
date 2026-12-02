@@ -10,7 +10,7 @@
         "field": "unresolved_items"
       },
       "target": "questlog/manifest.json#/source_checks/script_coverage_holds/28 (scripts/quests/adventures_of_galthen/actions_idol_of_tukh.lua)",
-      "reason": "Crystal shows item 40578 consumed for the base reward. The cited shared Galthen callback supplies no addon or achievement acquisition semantics for the coverage check, and the complete acquisition route remains unverified."
+      "reason": "Crystal’s Ahau loot includes item 40578 and the named use callback consumes it to grant the base looks. The pinned wiki describes a timed equipment-qualified Ahau award and a separate Mitmah Vanguard award, but neither donor’s cited outfit callback supplies those addon or achievement operations."
     }
   ]
 }

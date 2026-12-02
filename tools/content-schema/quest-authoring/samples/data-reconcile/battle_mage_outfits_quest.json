@@ -130,7 +130,7 @@
         "code": "requirement_unknown",
         "field": "min_level"
       },
-      "target": "requirements.min_level",
+      "target": "min_level",
       "reason": "Dedoras gates the base and addons on Secret Library progress and item checks. Neither donor declares an outfit-specific numeric minimum. In the pinned wiki capture the level field is blank and 300+ is recommended."
     }
   ]

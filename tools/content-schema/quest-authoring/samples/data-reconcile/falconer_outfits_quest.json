@@ -10,14 +10,14 @@
         "field": "unresolved_items"
       },
       "target": "questlog/manifest.json#/source_checks/script_coverage_holds/12 (data/scripts/lib/task_board_shop.lua, npc/walter_jaeger.lua)",
-      "reason": "Crystal has offers for looktype 1282. The current shop route and older Walter Jaeger dialogue do not establish a complete matching entitlement and achievement graph. The wiki does not identify the donor purchase bindings."
+      "reason": "Crystal’s Walter Jaeger dialogue grants looktypes 1282 and 1283. Its separate Hunting Task Shop purchase code grants only the configured looktype 1282. The pinned wiki describes the outfit and achievement but does not identify an executable achievement grant for either donor route."
     },
     {
       "hold": {
         "code": "requirement_unknown",
         "field": "min_level"
       },
-      "target": "requirements.min_level",
+      "target": "min_level",
       "reason": "Crystal gives prices and looktype 1282 in the hunting-task shop offers with no minimum level field. The pinned wiki level field is blank."
     }
   ]

@@ -8,7 +8,7 @@
         "code": "requirement_unknown",
         "field": "premium"
       },
-      "target": "requirements.premium",
+      "target": "premium",
       "reason": "Neither donor gives a premium predicate for the whole Factions quest-log group. The wiki category page supplies no group-wide premium boolean."
     },
     {
@@ -16,7 +16,7 @@
         "code": "requirement_unknown",
         "field": "min_level"
       },
-      "target": "requirements.min_level",
+      "target": "min_level",
       "reason": "Factions is a donor quest-log group with Marid and Efreet branches. Neither the group registration nor the wiki category page gives a quest-wide minimum for the group."
     }
   ]

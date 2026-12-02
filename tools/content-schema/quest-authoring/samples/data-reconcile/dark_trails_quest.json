@@ -1098,7 +1098,7 @@
         "code": "requirement_unknown",
         "field": "min_level"
       },
-      "target": "requirements.min_level",
+      "target": "min_level",
       "reason": "Ezebeth begins the first mission with a dialogue topic and storage check. The donors provide no explicit quest-wide level floor, and the pinned wiki level field is ?."
     }
   ]

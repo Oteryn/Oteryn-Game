@@ -4,16 +4,16 @@ Base `2b59f53a31bf25a7de863a20ce16bcc29947fcc9`. Counts cover the 82 assigned qu
 
 | Hold kind | Resolved | Unresolved |
 | --- | ---: | ---: |
-| `reported_source_gap.interactions_with_gaps` | 25 | 12 |
-| `reported_source_gap.unresolved_items` | 38 | 24 |
+| `reported_source_gap.interactions_with_gaps` | 27 | 10 |
+| `reported_source_gap.unresolved_items` | 42 | 20 |
 | `requirement_unknown.min_level` | 0 | 8 |
 | `requirement_unknown.premium` | 0 | 4 |
 | `claim_item_semantics_missing` | 8 | 0 |
 | `claim_source_data_missing` | 0 | 0 |
 | `source_kind_log_flag_conflict` | 2 | 0 |
-| Total | 73 | 48 |
+| Total | 79 | 42 |
 
-An aggregate target lists its members in readiness order, separated by ` | `. For a resolved aggregate, the root source locates its first entry. Later entries carry their own source. JSON Pointer fragments identify source operands and coverage checks.
+An aggregate target lists its interaction and operand members, separated by ` | `. For a resolved aggregate, the root source locates its first entry. Later entries carry their own source. JSON Pointer fragments identify source operands and coverage checks.
 
 CrystalServer `201189f871d23597b82caf88fd611454a2ddefb8` and Canary main `666a60f6fef803b043cbaf1c7b5fab219da9bfa9` were reviewed as donor revisions. TibiaWiki’s live API returned HTTP 402. Requirement review used the repository’s pinned MediaWiki captures where available.
 
@@ -28,17 +28,13 @@ CrystalServer `201189f871d23597b82caf88fd611454a2ddefb8` and Canary main `666a60
 - `requirement_unknown.premium`. The donors register a quest-log group with mission-specific access. The wiki guild page describes the location and supplies no premium requirement for the grouped missions.
 - `requirement_unknown.min_level`. Crystal registers Adventurers Guild as a quest-log group keyed by QuestLine with individual missions such as The Great Dragon Hunt. Neither donor provides a group-wide minimum. The wiki guild page describes the location and has no group-wide quest level.
 
-### `afflicted_outfits_quest`
-
-- `reported_source_gap.unresolved_items`. Crystal specifies the outfit use and addon exchanges, including six base components and items 12786 and 12787. Those actions do not establish the acquisition routes counted by this coverage check. A complete route with donor or wiki item-to-source bindings remains unverified.
-
 ### `an_uneasy_alliance_quest`
 
 - `requirement_unknown.min_level`. The donor crystal-ball and renegade-orc gates check quest storage. Neither pins a quest-wide minimum. TibiaWiki lists 0? and recommends 70+, leaving the actual minimum indeterminate.
 
 ### `ancient_aucar_outfits_quest`
 
-- `reported_source_gap.unresolved_items`. Crystal shows item 40578 consumed for the base reward. The cited shared Galthen callback supplies no addon or achievement acquisition semantics for the coverage check, and the complete acquisition route remains unverified.
+- `reported_source_gap.unresolved_items`. Crystal’s Ahau loot includes item 40578 and the named use callback consumes it to grant the base looks. The pinned wiki describes a timed equipment-qualified Ahau award and a separate Mitmah Vanguard award, but neither donor’s cited outfit callback supplies those addon or achievement operations.
 
 ### `awash_world_change`
 
@@ -93,10 +89,6 @@ CrystalServer `201189f871d23597b82caf88fd611454a2ddefb8` and Canary main `666a60
 
 - `reported_source_gap.interactions_with_gaps`, `reported_source_gap.unresolved_items`. The puzzle callbacks depend on ordered well, wall, clock and tile configurations. The coverage check also needs NPC and map bindings beyond the named callbacks. A complete mapping of these operands remains unverified in the donors or wiki.
 
-### `elemental_spheres_quest`
-
-- `reported_source_gap.interactions_with_gaps`, `reported_source_gap.unresolved_items`. The lever and boss callbacks combine indexed sacrifices, participant lists and vocation-specific encounter state. A complete mapping across those operand sets remains unverified. The wiki does not identify the Lua bindings.
-
 ### `factions`
 
 - `requirement_unknown.premium`. Neither donor gives a premium predicate for the whole Factions quest-log group. The wiki category page supplies no group-wide premium boolean.
@@ -104,25 +96,17 @@ CrystalServer `201189f871d23597b82caf88fd611454a2ddefb8` and Canary main `666a60
 
 ### `falconer_outfits_quest`
 
-- `reported_source_gap.unresolved_items`. Crystal has offers for looktype 1282. The current shop route and older Walter Jaeger dialogue do not establish a complete matching entitlement and achievement graph. The wiki does not identify the donor purchase bindings.
+- `reported_source_gap.unresolved_items`. Crystal’s Walter Jaeger dialogue grants looktypes 1282 and 1283. Its separate Hunting Task Shop purchase code grants only the configured looktype 1282. The pinned wiki describes the outfit and achievement but does not identify an executable achievement grant for either donor route.
 - `requirement_unknown.min_level`. Crystal gives prices and looktype 1282 in the hunting-task shop offers with no minimum level field. The pinned wiki level field is blank.
-
-### `feaster_of_souls_quest`
-
-- `reported_source_gap.interactions_with_gaps`, `reported_source_gap.unresolved_items`. The source includes damage-map grants, encounter cleanup and timed relocation. The complete callback-to-recipient and route mapping remains unverified. The wiki describes outcomes without the donor event operands.
 
 ### `feral_trappers_quest`
 
-- `reported_source_gap.unresolved_items`. Crystal configures base and addons for looktype 1907. The configured offer alone does not establish the full female entitlement and achievement delivery, and the wiki reward descriptions do not identify those donor effects.
+- `reported_source_gap.unresolved_items`. Crystal’s Hunting Task Shop passes only looktype 1907 to addOutfit. The outfit registry defines female looktype 1906, but the purchase code does not grant it or the Feral Trapper achievement. The pinned wiki describes the rewards without donor delivery semantics.
 - `requirement_unknown.min_level`. Crystal gives prices and looktype 1907 in the hunting-task shop offers with no minimum level field. The pinned wiki level field is blank.
 
 ### `ferumbras_ascension_quest`
 
 - `reported_source_gap.interactions_with_gaps`, `reported_source_gap.unresolved_items`. Multiple independent boss seals share operands across encounter and puzzle scripts. The donors have code for individual callbacks, but a complete mapping of the flower, room, recipient and boss-stage operands is unverified. The wiki gives routes without the donor bindings.
-
-### `fire_fighter_outfits_quest`
-
-- `reported_source_gap.unresolved_items`. The consumable action and the Magma Bubble death callback have distinct entitlement and drop responsibilities. A complete first and second addon acquisition mapping remains unverified.
 
 ### `forgotten_knowledge_quest`
 
@@ -130,7 +114,7 @@ CrystalServer `201189f871d23597b82caf88fd611454a2ddefb8` and Canary main `666a60
 
 ### `formal_dress_outfits_quest`
 
-- `reported_source_gap.unresolved_items`. The Lord Retro callback establishes the base award, but the separate consumable callback does not establish a complete acquisition route and eligibility for the remaining addon components.
+- `reported_source_gap.unresolved_items`. Crystal grants the base via LordRetroMonsterDeath and drops the decorative plume and brass button from Lord Retro. Both outfit item rows omit an achievement, while the shared completion branch reads that field. The pinned wiki names Sharp Dressed but supplies no matching donor grant operand.
 
 ### `friends_and_traders`
 
@@ -143,4 +127,4 @@ CrystalServer `201189f871d23597b82caf88fd611454a2ddefb8` and Canary main `666a60
 
 ### `grave_danger_quest`
 
-- `reported_source_gap.interactions_with_gaps`, `reported_source_gap.unresolved_items`. Crystal removed the original creaturescripts_zelosDeath.lua callback at this revision. Canary main has separate King Zelos phases and does not establish equivalent recipient and outfit-grant semantics for the removed callback. The wiki does not give those event operands.
+- `reported_source_gap.interactions_with_gaps`, `reported_source_gap.unresolved_items`. The pinned Crystal release has no creaturescripts_zelosDeath.lua or equivalent InquisitionOutfitReceived grant in its Grave Danger scripts. Canary main has King Zelos phase callbacks, but these do not supply the removed callback’s recipient and outfit-grant operands. The wiki does not identify an equivalent donor event binding.

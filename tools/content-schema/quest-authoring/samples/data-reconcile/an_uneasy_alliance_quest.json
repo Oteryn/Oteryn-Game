@@ -223,7 +223,7 @@
         "code": "requirement_unknown",
         "field": "min_level"
       },
-      "target": "requirements.min_level",
+      "target": "min_level",
       "reason": "The donor crystal-ball and renegade-orc gates check quest storage. Neither pins a quest-wide minimum. TibiaWiki lists 0? and recommends 70+, leaving the actual minimum indeterminate."
     }
   ]

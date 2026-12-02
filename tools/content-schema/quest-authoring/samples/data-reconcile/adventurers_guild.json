@@ -441,7 +441,7 @@
         "code": "requirement_unknown",
         "field": "premium"
       },
-      "target": "requirements.premium",
+      "target": "premium",
       "reason": "The donors register a quest-log group with mission-specific access. The wiki guild page describes the location and supplies no premium requirement for the grouped missions."
     },
     {
@@ -449,7 +449,7 @@
         "code": "requirement_unknown",
         "field": "min_level"
       },
-      "target": "requirements.min_level",
+      "target": "min_level",
       "reason": "Crystal registers Adventurers Guild as a quest-log group keyed by QuestLine with individual missions such as The Great Dragon Hunt. Neither donor provides a group-wide minimum. The wiki guild page describes the location and has no group-wide quest level."
     }
   ]

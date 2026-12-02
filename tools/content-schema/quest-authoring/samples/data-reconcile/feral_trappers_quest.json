@@ -10,14 +10,14 @@
         "field": "unresolved_items"
       },
       "target": "questlog/manifest.json#/source_checks/script_coverage_holds/29 (data/scripts/lib/task_board_shop.lua)",
-      "reason": "Crystal configures base and addons for looktype 1907. The configured offer alone does not establish the full female entitlement and achievement delivery, and the wiki reward descriptions do not identify those donor effects."
+      "reason": "Crystal’s Hunting Task Shop passes only looktype 1907 to addOutfit. The outfit registry defines female looktype 1906, but the purchase code does not grant it or the Feral Trapper achievement. The pinned wiki describes the rewards without donor delivery semantics."
     },
     {
       "hold": {
         "code": "requirement_unknown",
         "field": "min_level"
       },
-      "target": "requirements.min_level",
+      "target": "min_level",
       "reason": "Crystal gives prices and looktype 1907 in the hunting-task shop offers with no minimum level field. The pinned wiki level field is blank."
     }
   ]
