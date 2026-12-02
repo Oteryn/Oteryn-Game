@@ -178,7 +178,7 @@ pub struct PendingNativeCast {
     request: crate::durability::spell_items_abi::SpellItemTransactionRequest,
     bounty_leech: Vec<crate::gameplay_transport::task_board::bounty_talisman::SpellLeech>,
     pvp_protection: crate::gameplay_transport::pvp_live::SpellProtection,
-    expired_spell_equipment: Option<GameSessionId>,
+    expired_spell_equipment: Vec<GameSessionId>,
 }
 
 #[derive(Debug)]
@@ -2752,7 +2752,7 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
             let authority=item_tx::assert_spell_item_authority_in_transaction(&mut tx,permit,owner.root,owner.character,
                 owner.holder,&item_fence,command,content.source_digest()).await.map_err(|_|DurabilityError::Unavailable)?;
             // S (§1.1): the guarded span, through the staged installation and the verdict.
-            let (verdict, charge_write)={
+            let (verdict, charge_writes)={
                 let (runtime,states,objects)=match guards.as_mut(){
                     Some((runtime,states,objects))=>(&mut **runtime,&mut **states,&**objects),
                     None=>return Err(DurabilityError::Unavailable),
@@ -2883,7 +2883,7 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                         .map_err(|_|DurabilityError::Unavailable)?;
                     prepared.prepare_outgoing_charms(runtime,states,content,owner.imported_charms,&talisman)
                         .map_err(|_|DurabilityError::Unavailable)?;
-                    *pending=Some(PendingNativeCast{actor,session,intent,rune,legacy:legacy.clone(),parameter:parameter.clone(),fence,prepared,owned:owned.clone(),request,bounty_leech,pvp_protection,expired_spell_equipment:None});
+                    *pending=Some(PendingNativeCast{actor,session,intent,rune,legacy:legacy.clone(),parameter:parameter.clone(),fence,prepared,owned:owned.clone(),request,bounty_leech,pvp_protection,expired_spell_equipment:Vec::new()});
                 }
                 let attempt=pending.as_mut().ok_or(DurabilityError::Unavailable)?;
                 // Current actor facts never come from historical cost/training rows.
@@ -2941,7 +2941,7 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                         Err(_)=>false,
                     }
                 }else{true};
-                let charge_write=super::super::pvp_live::record_spell_harm(
+                let charge_writes=super::super::pvp_live::record_spell_harm(
                     &mut tx,owner,&authority,runtime,states,room,objects,
                     &attempt.prepared.batch,&mut attempt.prepared.installation.as_mut().ok_or(DurabilityError::Unavailable)?.player,
                     pvp_modes,attempt.request.operations.iter().any(|operation|matches!(operation,
@@ -2949,11 +2949,11 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                         if definition.field_class!=crate::durability::spell_items_abi::SpellFieldClass::NotField)), &attempt.pvp_protection).await;
                 let drome_items_current=attempt.request.operations.is_empty()
                     || owner.drome_item_changes_allowed(runtime,actor,attempt.prepared.tile_facts.keys().copied());
-                let verdict=(if drome_items_current && charge_write.is_ok() && original_tiles_current && original_party_current && carried_target_current && field_policy_current && companion_current && direct_current && rune_current {
+                let verdict=(if drome_items_current && charge_writes.is_ok() && original_tiles_current && original_party_current && carried_target_current && field_policy_current && companion_current && direct_current && rune_current {
                     attempt.prepared.validate_new_write(runtime,states,&owned,&attempt.owned,spell,
                         owner.owner_now().get(),reconnect.as_ref())
                 } else { Err(Error::SnapshotChanged) }).map_err(|_|item_tx::SpellItemError::Rejected(NATIVE_NEW_WRITE_REFUSED));
-                (verdict, charge_write)
+                (verdict, charge_writes)
             };
             // Release after S: the COMMIT and the post-commit transaction hold only the lane.
             *guards=None;
@@ -3020,9 +3020,13 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
             let committed=match items{
                 SpellItemTransactionOutcome::Applied(items)=>{
                     let staged=async{
-                        if let Some(write)=charge_write.map_err(|_|DurabilityError::InvalidStoredState)? {
-                            window.attempt_mut().expired_spell_equipment=write.apply(&mut tx,content.source_digest()).await?;
+                        let mut expired_spell_equipment=Vec::new();
+                        for write in charge_writes.map_err(|_|DurabilityError::InvalidStoredState)? {
+                            if let Some(session)=write.apply(&mut tx,content.source_digest()).await? {
+                                expired_spell_equipment.push(session);
+                            }
                         }
+                        window.attempt_mut().expired_spell_equipment=expired_spell_equipment;
                         let attempt=window.attempt();
                         let companion=if let Some(companion)=attempt.prepared.corpse_companion.as_ref(){
                             Some(item_tx::record_companion_acquisition_in_transaction(&mut tx,&authority,&attempt.request,&companion.spawn)
@@ -3151,7 +3155,7 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
             };
             if batch.applied {
                 states.analyser.supplies(actor,session,&attempt.request.operations);
-                if let Some(session)=attempt.expired_spell_equipment {
+                for session in attempt.expired_spell_equipment {
                     owner.states.tutorial_sessions.inventory_changed(session);
                 }
             }

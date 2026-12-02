@@ -858,10 +858,10 @@ pub(super) async fn record_spell_harm(
     modes: oteryn_protocol_oteryn::pvp_expert::ExpertFightModes,
     field_cast: bool,
     protection: &SpellProtection,
-) -> Result<Option<SpellChargeWrite>, SpellCastDisposition> {
+) -> Result<Vec<SpellChargeWrite>, SpellCastDisposition> {
     use crate::foundation::runtime_actor_spell_types::PlayerBatchProof;
     let mut pvp_locks = Vec::new();
-    let mut charge_write: Option<SpellChargeWrite> = None;
+    let mut charge_writes: Vec<SpellChargeWrite> = Vec::new();
     let digest = runtime.content_pin().server_artifact_digest();
     if field_cast {
         // The Item writer persists this block with the creating receipt. Cache
@@ -952,15 +952,13 @@ pub(super) async fn record_spell_harm(
                         u64::from(effect.sub_ordinal),
                     )
                 {
-                    if let Some(write) = charge_write.as_mut() {
-                        // The current timed consistency guard joins charges through
-                        // a single harm receipt for one victim in this transaction.
-                        if write.session != *target_session {
-                            return Err(SpellCastDisposition::Rejected);
-                        }
+                    if let Some(write) = charge_writes
+                        .iter_mut()
+                        .find(|write| write.session == *target_session)
+                    {
                         write.items.extend(items);
                     } else {
-                        charge_write = Some(SpellChargeWrite {
+                        charge_writes.push(SpellChargeWrite {
                             authority: equipment_authority,
                             charges,
                             items: items.clone(),
@@ -993,7 +991,7 @@ pub(super) async fn record_spell_harm(
         ));
     }
     player.pvp_locks = pvp_locks;
-    Ok(charge_write)
+    Ok(charge_writes)
 }
 
 #[path = "pvp_live_locks.rs"]

@@ -19,11 +19,17 @@ use crate::gameplay_transport::connection::FreshAdmissionAuthority;
 use crate::gameplay_transport::world_required_capabilities::BoundRequiredCapabilities;
 use oteryn_protocol_oteryn::{actor_spell, attack, pvp_expert};
 
+const FIRST_RING: u8 = 183;
+const SECOND_CHARACTER: u8 = 102;
+const SECOND_SESSION: u8 = 112;
+const SECOND_RING: u8 = 186;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Case {
     Ring,
     Armor,
     Dodge,
+    Area,
 }
 
 #[test]
@@ -41,6 +47,11 @@ fn geared_pvp_spell_ruse_dodge_preserves_might_ring_charge() -> TestResult {
     large_stack(|| scenario(Case::Dodge))
 }
 
+#[test]
+fn geared_pvp_area_spell_spends_charges_on_two_defenders() -> TestResult {
+    large_stack(|| scenario(Case::Area))
+}
+
 fn scenario(case: Case) -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
@@ -52,6 +63,7 @@ fn scenario(case: Case) -> TestResult {
                 Case::Armor => "spell_armor",
                 Case::Ring => "spell_ring",
                 Case::Dodge => "spell_ruse",
+                Case::Area => "spell_two_defenders",
             },
             false,
             false,
@@ -61,6 +73,9 @@ fn scenario(case: Case) -> TestResult {
         prepare_current_session(&h).await?;
         h.seed_pvp_target().await?;
         observer::admit(&h).await?;
+        if case == Case::Area {
+            admit_second_defender(&h).await?;
+        }
         let seal = h.recovery.seal_current().map_err(debug)?;
         let authority = h
             .root
@@ -87,7 +102,13 @@ fn scenario(case: Case) -> TestResult {
             room.map_revision_digest(),
             (2, 11, floor),
         );
-        let mut deps = Dependencies::with_content(cp, room.clone(), native.spell_book().clone())?;
+        let capacity = if case == Case::Area { 3 } else { 2 };
+        let mut deps = Dependencies::with_content_and_capacity(
+            cp,
+            room.clone(),
+            native.spell_book().clone(),
+            capacity,
+        )?;
         deps.combat_room = Some(room);
         let mut owner = deps.owner(&h, &authority);
         owner.active_generation = Some(active);
@@ -196,7 +217,31 @@ fn scenario(case: Case) -> TestResult {
 
         wait_for_login_protection_to_expire(&h.pool, session).await?;
         wait_for_login_protection_to_expire(&h.pool, target_session).await?;
-        let armor = seed_equipment(&h, native, case).await?;
+        let second = if case == Case::Area {
+            let second =
+                observer::initialize_peer(&deps, &owner, SECOND_CHARACTER, SECOND_SESSION).await?;
+            let second_session = GameSessionId::decode(&id(SECOND_SESSION)).map_err(debug)?;
+            wait_for_login_protection_to_expire(&h.pool, second_session).await?;
+            {
+                let mut runtime = deps.runtime.lock().await;
+                let before = runtime.read_actor_position(second).map_err(debug)?;
+                let mut movement = runtime.borrow_movement_position();
+                let next = movement
+                    .commit_adjacent(before, MovementLocalPosition { x: 3, y: 12, floor })
+                    .map_err(debug)?;
+                movement
+                    .commit_cardinal(next, MovementLocalPosition { x: 3, y: 13, floor })
+                    .map_err(debug)?;
+            }
+            seed_equipment(&h, native, case, SECOND_CHARACTER, SECOND_RING).await?;
+            Some((
+                (second, second_session),
+                health(&owner, (second, second_session)).await?,
+            ))
+        } else {
+            None
+        };
+        let armor = seed_equipment(&h, native, case, 101, FIRST_RING).await?;
         if case == Case::Armor {
             let effects = owner
                 .read_admission_effects(target_session)
@@ -242,12 +287,24 @@ fn scenario(case: Case) -> TestResult {
             };
             (state.vitals().health, command)
         };
-        let key = if case == Case::Armor {
-            "candidate:spell/physical_strike"
-        } else {
-            "candidate:spell/flame_strike"
+        let key = match case {
+            Case::Armor => "candidate:spell/physical_strike",
+            Case::Area => "candidate:spell/ice_wave",
+            Case::Ring | Case::Dodge => "candidate:spell/flame_strike",
         };
         cast(&deps, &owner, (actor, session), command, key).await?;
+        if let Some((second, second_before)) = second {
+            assert_area_commit(
+                &h,
+                &owner,
+                [((target, target_session), before), (second, second_before)],
+            )
+            .await?;
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            return h.cleanup().await;
+        }
         let damage: i32 = sqlx::query_scalar("SELECT damage FROM game_character_pvp_harm")
             .fetch_one(&h.pool)
             .await?;
@@ -262,6 +319,7 @@ fn scenario(case: Case) -> TestResult {
         };
         assert_eq!(before - after, u32::try_from(damage)?);
         match case {
+            Case::Area => return Err("area fixture requires its second defender".into()),
             Case::Armor => {
                 assert!(
                     (1..=6).contains(&damage),
@@ -274,10 +332,13 @@ fn scenario(case: Case) -> TestResult {
                         .fetch_one(&h.pool)
                         .await?;
                 if case == Case::Dodge {
-                    assert_eq!((damage, charges(&h).await?, receipts), (0, 2, 0));
+                    assert_eq!(
+                        (damage, charges(&h, FIRST_RING).await?, receipts),
+                        (0, 2, 0)
+                    );
                 } else {
                     assert!(damage > 0, "the protected spell must still hit");
-                    assert_eq!((charges(&h).await?, receipts), (1, 1));
+                    assert_eq!((charges(&h, FIRST_RING).await?, receipts), (1, 1));
                 }
             }
         }
@@ -338,6 +399,8 @@ async fn seed_equipment(
     h: &Harness,
     native: &crate::content::native_gameplay::NativeGameplayState,
     case: Case,
+    character: u8,
+    item: u8,
 ) -> TestResult<u32> {
     use crate::content::ReferenceItemField::Known;
     let (item_id, slot) = if case == Case::Armor {
@@ -362,22 +425,102 @@ async fn seed_equipment(
         .execute(&mut *tx)
         .await?;
     sqlx::query("INSERT INTO game_item_instances(item_instance_id,world_id,definition_family,definition_production_key,definition_revision_ref,quantity,lifecycle,minted_transaction_id) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,'Item',$3,$4,1,1,encode($5,'hex')::uuid)")
-        .bind(id(183).as_slice()).bind(id(42).as_slice()).bind(&definition.production_key).bind(&definition.revision_ref).bind(id(184).as_slice()).execute(&mut *tx).await?;
+        .bind(id(item).as_slice()).bind(id(42).as_slice()).bind(&definition.production_key).bind(&definition.revision_ref).bind(id(item + 1).as_slice()).execute(&mut *tx).await?;
     sqlx::query("INSERT INTO game_character_equipment_slots(character_id,slot,item_instance_id,world_id,placed_transaction_id) VALUES(encode($1,'hex')::uuid,$5,encode($2,'hex')::uuid,encode($3,'hex')::uuid,encode($4,'hex')::uuid)")
-        .bind(id(101).as_slice()).bind(id(183).as_slice()).bind(id(42).as_slice()).bind(id(185).as_slice()).bind(slot).execute(&mut *tx).await?;
+        .bind(id(character).as_slice()).bind(id(item).as_slice()).bind(id(42).as_slice()).bind(id(item + 2).as_slice()).bind(slot).execute(&mut *tx).await?;
     if case != Case::Armor {
         sqlx::query("INSERT INTO game_item_timed_states(item_instance_id,charges,state_revision) VALUES(encode($1,'hex')::uuid,2,1)")
-        .bind(id(183).as_slice()).execute(&mut *tx).await?;
+        .bind(id(item).as_slice()).execute(&mut *tx).await?;
     }
     tx.commit().await?;
     Ok(armor)
 }
 
-async fn charges(h: &Harness) -> TestResult<i32> {
+async fn charges(h: &Harness, item: u8) -> TestResult<i32> {
     Ok(sqlx::query_scalar(
         "SELECT charges FROM game_item_timed_states WHERE item_instance_id=encode($1,'hex')::uuid",
     )
-    .bind(id(183).as_slice())
+    .bind(id(item).as_slice())
     .fetch_one(&h.pool)
     .await?)
+}
+
+async fn admit_second_defender(h: &Harness) -> TestResult {
+    let account = id(122);
+    sqlx::query("INSERT INTO game_character_account_guards VALUES (encode($1,'hex')::uuid)")
+        .bind(account.as_slice())
+        .execute(&h.pool)
+        .await?;
+    sqlx::query(
+        "INSERT INTO game_character_roots
+           (character_id, account_id, world_id, lifecycle, character_revision, profile_revision,
+            ruleset_revision, content_revision, starter_template_revision, name, sex, creation_vocation)
+         SELECT encode($1,'hex')::uuid, encode($2,'hex')::uuid, world_id, lifecycle, 1,
+                profile_revision, ruleset_revision, content_revision, starter_template_revision,
+                'Fixture Wave Defender', 2, 'knight'
+         FROM game_character_roots WHERE character_id=encode($3,'hex')::uuid",
+    )
+    .bind(id(SECOND_CHARACTER).as_slice())
+    .bind(account.as_slice())
+    .bind(id(101).as_slice())
+    .execute(&h.pool)
+    .await?;
+    super::boss_rewards_fixtures::privacy::seed_peer_creation(h, SECOND_CHARACTER - 100).await?;
+    observer::admit_peer(
+        h,
+        SECOND_CHARACTER,
+        SECOND_SESSION,
+        SECOND_SESSION,
+        Some([SECOND_SESSION; 32]),
+    )
+    .await?;
+    Ok(())
+}
+
+async fn health(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    (actor, session): Player,
+) -> TestResult<u32> {
+    let runtime = owner.runtime.lock().await;
+    let states = owner.states.spell_states.lock().await;
+    Ok(states
+        .get(&runtime, actor, session)
+        .ok_or("defender")?
+        .vitals()
+        .health)
+}
+
+async fn assert_area_commit(
+    h: &Harness,
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    players: [(Player, u32); 2],
+) -> TestResult {
+    type ChargeReceipt = (Vec<u8>, Vec<u8>, Vec<u8>, i32);
+    let receipts: Vec<ChargeReceipt> = sqlx::query_as(
+        "SELECT uuid_send(w.victim), uuid_send(w.victim_session), uuid_send(w.item_instance_id), h.damage
+           FROM game_pvp_swing_charge_writes w
+           JOIN game_character_pvp_harm h USING (game_session_id, command_id, ordinal, victim, created_xact_id)
+           JOIN game_spell_item_receipts r USING (game_session_id, command_id, created_xact_id)
+          WHERE h.field_occurrence = ''::bytea AND r.swing_ordinal IS NULL AND r.cause_kind = 0
+          ORDER BY w.victim",
+    )
+    .fetch_all(&h.pool)
+    .await?;
+    assert_eq!(receipts.len(), 2);
+    for (((player, before), (character, item)), (victim, session, ring, damage)) in players
+        .into_iter()
+        .zip([(101, FIRST_RING), (SECOND_CHARACTER, SECOND_RING)])
+        .zip(receipts)
+    {
+        assert_eq!(victim.as_slice(), id(character));
+        assert_eq!(session.as_slice(), player.1.as_bytes());
+        assert_eq!(ring.as_slice(), id(item));
+        assert_eq!(charges(h, item).await?, 1);
+        assert!(damage > 0);
+        assert_eq!(
+            before.checked_sub(health(owner, player).await?),
+            Some(u32::try_from(damage)?)
+        );
+    }
+    Ok(())
 }
