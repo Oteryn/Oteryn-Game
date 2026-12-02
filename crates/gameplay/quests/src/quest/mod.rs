@@ -692,6 +692,32 @@ impl QuestStateCatalogue {
         Ok(extended)
     }
 
+    /// Admit a fixture-only NPC reward to both the dialogue planner and the locked writer.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn with_fixture_reward_callback(
+        &self,
+        track: QuestTrack,
+        callback: reward_callbacks::RewardCallback,
+    ) -> Result<Self, String> {
+        reward_callbacks::validate_callbacks(std::slice::from_ref(&callback))?;
+        let transition = reward_callbacks::primary_transition(&callback)?;
+        let mut catalogue = self
+            .with_quest(vec![track], vec![transition])
+            .map_err(|error| format!("{error:?}"))?;
+        let bindings = catalogue
+            .authored_bindings
+            .as_mut()
+            .ok_or("admitted runtime bindings required for a reward fixture")?;
+        let rewards = &mut std::sync::Arc::make_mut(bindings).rewards;
+        if rewards.len() >= authored_bindings::MAX_BOUND_STAGES
+            || rewards.iter().any(|existing| existing.key == callback.key)
+        {
+            return Err("reward fixture collision or bound".into());
+        }
+        rewards.push(callback);
+        Ok(catalogue)
+    }
+
     /// Test-support fixtures may author an extra transition through the same full
     /// catalogue validation and definition hashing as production content. As with
     /// entities/test-support, this adds no production mutation or fence bypass.
