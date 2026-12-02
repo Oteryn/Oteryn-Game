@@ -1,0 +1,25 @@
+{
+  "schema": "OTERYN_QUEST_DATA_RECONCILE/v1",
+  "quest_key": "oteryn:quest.the_shattered_isles_quest",
+  "resolutions": [],
+  "unresolved": [
+    {
+      "hold": {
+        "code": "reported_source_gap",
+        "count": 5,
+        "field": "interactions_with_gaps"
+      },
+      "target": "canary:interaction/others/actions_fire_bug | canary:interaction/the_shattered_isles_quest/action_nargor_maps | canary:interaction/the_shattered_isles_quest/action_tortoise_egg_nargor | canary:interaction/the_shattered_isles_quest/movement_energy_barrier | canary:interaction/the_shattered_isles_quest/movement_teleport",
+      "reason": "Several retained fire-bug gap lines fall beyond the compatible pinned donor callback or land on different operations. No verified one-to-one mapping of those gaps to fire-bug operands is available."
+    },
+    {
+      "hold": {
+        "code": "reported_source_gap",
+        "count": 24,
+        "field": "unresolved_items"
+      },
+      "target": "canary:interaction/others/actions_fire_bug#rule:1:condition | canary:interaction/others/actions_fire_bug#rule:5:condition | canary:interaction/others/actions_fire_bug#rule:9:condition | canary:interaction/others/actions_fire_bug#rule:12:condition | canary:interaction/others/actions_fire_bug#rule:51:condition | canary:interaction/others/actions_fire_bug#rule:64:condition | canary:interaction/others/actions_fire_bug#rule:68:condition | canary:interaction/others/actions_fire_bug#rule:71:condition | canary:interaction/others/actions_fire_bug#unresolved:0 | canary:interaction/others/actions_fire_bug#unresolved:3 | canary:interaction/others/actions_fire_bug#unresolved:5 | canary:interaction/the_shattered_isles_quest/action_nargor_maps#rule:0:condition | canary:interaction/the_shattered_isles_quest/action_nargor_maps#rule:2:condition | canary:interaction/the_shattered_isles_quest/action_nargor_maps#unresolved:0 | canary:interaction/the_shattered_isles_quest/action_tortoise_egg_nargor#rule:0:condition | canary:interaction/the_shattered_isles_quest/action_tortoise_egg_nargor#rule:1:condition | canary:interaction/the_shattered_isles_quest/action_tortoise_egg_nargor#unresolved:0 | canary:interaction/the_shattered_isles_quest/movement_energy_barrier#rule:3:effect | canary:interaction/the_shattered_isles_quest/movement_energy_barrier#unresolved:0 | canary:interaction/the_shattered_isles_quest/movement_teleport#rule:1:condition | canary:interaction/the_shattered_isles_quest/movement_teleport#rule:5:effect | canary:interaction/the_shattered_isles_quest/movement_teleport#rule:6:effect | canary:interaction/the_shattered_isles_quest/movement_teleport#unresolved:0 | canary:interaction/the_shattered_isles_quest/movement_teleport#unresolved:1",
+      "reason": "Several retained fire-bug gap lines fall beyond the compatible pinned donor callback or land on different operations. No verified one-to-one mapping of those gaps to fire-bug operands is available."
+    }
+  ]
+}

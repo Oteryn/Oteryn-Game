@@ -1,0 +1,78 @@
+{
+  "schema": "OTERYN_QUEST_DATA_RECONCILE/v1",
+  "quest_key": "oteryn:quest.to_blind_the_enemy_quest",
+  "resolutions": [
+    {
+      "hold": {
+        "code": "reported_source_gap",
+        "count": 1,
+        "field": "interactions_with_gaps"
+      },
+      "target": "canary:interaction/to_blind_the_enemy_quest/mirror",
+      "value": {
+        "interactions": [
+          {
+            "interaction": "canary:interaction/to_blind_the_enemy_quest/mirror",
+            "operands": [
+              {
+                "target": "canary:interaction/to_blind_the_enemy_quest/mirror#rule:3:condition",
+                "value": {
+                  "kind": "condition",
+                  "predicate": "tile_has_item",
+                  "position": "callback.toPosition",
+                  "item_id": 132
+                },
+                "source": {
+                  "repository": "zimbadev/crystalserver",
+                  "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                  "path": "data-global/scripts/quests/to_blind_the_enemy_quest/mirror.lua",
+                  "line": 14
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "source": {
+        "repository": "zimbadev/crystalserver",
+        "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+        "path": "data-global/scripts/quests/to_blind_the_enemy_quest/mirror.lua",
+        "line": 14
+      }
+    },
+    {
+      "hold": {
+        "code": "reported_source_gap",
+        "count": 1,
+        "field": "unresolved_items"
+      },
+      "target": "canary:interaction/to_blind_the_enemy_quest/mirror#rule:3:condition",
+      "value": {
+        "operands": [
+          {
+            "target": "canary:interaction/to_blind_the_enemy_quest/mirror#rule:3:condition",
+            "value": {
+              "kind": "condition",
+              "predicate": "tile_has_item",
+              "position": "callback.toPosition",
+              "item_id": 132
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/to_blind_the_enemy_quest/mirror.lua",
+              "line": 14
+            }
+          }
+        ]
+      },
+      "source": {
+        "repository": "zimbadev/crystalserver",
+        "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+        "path": "data-global/scripts/quests/to_blind_the_enemy_quest/mirror.lua",
+        "line": 14
+      }
+    }
+  ],
+  "unresolved": []
+}

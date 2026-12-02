@@ -1,0 +1,33 @@
+{
+  "schema": "OTERYN_QUEST_DATA_RECONCILE/v1",
+  "quest_key": "oteryn:quest.the_new_frontier_quest",
+  "resolutions": [],
+  "unresolved": [
+    {
+      "hold": {
+        "code": "reported_source_gap",
+        "count": 11,
+        "field": "interactions_with_gaps"
+      },
+      "target": "canary:interaction/children_of_the_revolution/actions_zalamon_door | canary:interaction/the_new_frontier/action_arena | canary:interaction/the_new_frontier/action_beaver | canary:interaction/the_new_frontier/action_elevator | canary:interaction/the_new_frontier/action_hidden_note | canary:interaction/the_new_frontier/action_vine | canary:interaction/the_new_frontier/creaturescripts_shard_of_corruption_kill | canary:interaction/the_new_frontier/creaturescripts_tirecz_kill | canary:interaction/the_new_frontier/movement_corruption_hole | canary:interaction/the_new_frontier/movement_minotaur_boss | canary:interaction/the_new_frontier/movements_snake_head_teleport",
+      "reason": "The corruption hole and snake-head teleporter read uncertain progress tracks. Donor storage checks alone do not establish their intended quest bindings or the spectator-specific arena writes."
+    },
+    {
+      "hold": {
+        "code": "reported_source_gap",
+        "count": 35,
+        "field": "unresolved_items"
+      },
+      "target": "canary:interaction/children_of_the_revolution/actions_zalamon_door#rule:3:effect | canary:interaction/the_new_frontier/action_arena#rule:0:condition | canary:interaction/the_new_frontier/action_arena#rule:3:effect | canary:interaction/the_new_frontier/action_arena#unresolved:0 | canary:interaction/the_new_frontier/action_arena#unresolved:3 | canary:interaction/the_new_frontier/action_beaver#rule:0:condition | canary:interaction/the_new_frontier/action_beaver#rule:1:condition | canary:interaction/the_new_frontier/action_beaver#rule:6:condition | canary:interaction/the_new_frontier/action_beaver#rule:13:condition | canary:interaction/the_new_frontier/action_elevator#rule:3:condition | canary:interaction/the_new_frontier/action_elevator#rule:4:condition | canary:interaction/the_new_frontier/action_elevator#rule:5:condition | canary:interaction/the_new_frontier/action_elevator#rule:6:condition | canary:interaction/the_new_frontier/action_elevator#rule:7:condition | canary:interaction/the_new_frontier/action_elevator#rule:8:condition | canary:interaction/the_new_frontier/action_elevator#rule:9:condition | canary:interaction/the_new_frontier/action_elevator#rule:10:condition | canary:interaction/the_new_frontier/action_elevator#rule:11:condition | canary:interaction/the_new_frontier/action_elevator#rule:12:condition | canary:interaction/the_new_frontier/action_elevator#rule:15:effect | canary:interaction/the_new_frontier/action_hidden_note#unresolved:0 | canary:interaction/the_new_frontier/action_vine#rule:0:condition | canary:interaction/the_new_frontier/action_vine#rule:1:effect | canary:interaction/the_new_frontier/creaturescripts_shard_of_corruption_kill#unresolved:0 | canary:interaction/the_new_frontier/creaturescripts_tirecz_kill#unresolved:0 | canary:interaction/the_new_frontier/creaturescripts_tirecz_kill#unresolved:1 | canary:interaction/the_new_frontier/creaturescripts_tirecz_kill#unresolved:2 | canary:interaction/the_new_frontier/creaturescripts_tirecz_kill#unresolved:3 | canary:interaction/the_new_frontier/creaturescripts_tirecz_kill#unresolved:4 | canary:interaction/the_new_frontier/movement_corruption_hole#rule:0:condition | canary:interaction/the_new_frontier/movement_corruption_hole#rule:1:quest_stage | canary:interaction/the_new_frontier/movement_minotaur_boss#rule:1:condition | canary:interaction/the_new_frontier/movement_minotaur_boss#rule:4:effect | canary:interaction/the_new_frontier/movements_snake_head_teleport#rule:0:condition | canary:interaction/the_new_frontier/movements_snake_head_teleport#rule:1:quest_stage",
+      "reason": "The corruption hole and snake-head teleporter read uncertain progress tracks. Donor storage checks alone do not establish their intended quest bindings or the spectator-specific arena writes."
+    },
+    {
+      "hold": {
+        "code": "requirement_unknown",
+        "field": "min_level"
+      },
+      "target": "min_level",
+      "reason": "The recorded level 77 applies only to the last mission, while Ongulf opens the questline without that level predicate. A quest-wide minimum is unverified."
+    }
+  ]
+}

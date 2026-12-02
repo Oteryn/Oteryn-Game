@@ -1,0 +1,25 @@
+{
+  "schema": "OTERYN_QUEST_DATA_RECONCILE/v1",
+  "quest_key": "oteryn:quest.the_way_of_the_monk_quest",
+  "resolutions": [],
+  "unresolved": [
+    {
+      "hold": {
+        "code": "reported_source_gap",
+        "count": 6,
+        "field": "interactions_with_gaps"
+      },
+      "target": "crystalserver:interaction/the_way_of_the_monk/actions_blue_valley_teleports | crystalserver:interaction/the_way_of_the_monk/actions_dawnport_shrines | crystalserver:interaction/the_way_of_the_monk/actions_mainland_shrines | canary:interaction/the_way_of_the_monk/blue_valley_teleport | canary:interaction/the_way_of_the_monk/shrines | canary:interaction/the_way_of_the_monk/shrines_dawnport",
+      "reason": "Dawnport and mainland shrines have different scoped state keys, order guards, level gates and reward operands. The current source does not provide one verified mapping for every held shrine operation."
+    },
+    {
+      "hold": {
+        "code": "reported_source_gap",
+        "count": 29,
+        "field": "unresolved_items"
+      },
+      "target": "crystalserver:interaction/the_way_of_the_monk/actions_blue_valley_teleports#rule:1:effect | crystalserver:interaction/the_way_of_the_monk/actions_blue_valley_teleports#unresolved:0 | crystalserver:interaction/the_way_of_the_monk/actions_dawnport_shrines#rule:0:condition | crystalserver:interaction/the_way_of_the_monk/actions_dawnport_shrines#rule:2:condition | crystalserver:interaction/the_way_of_the_monk/actions_dawnport_shrines#rule:4:condition | crystalserver:interaction/the_way_of_the_monk/actions_dawnport_shrines#unresolved:1 | crystalserver:interaction/the_way_of_the_monk/actions_dawnport_shrines#unresolved:2 | crystalserver:interaction/the_way_of_the_monk/actions_mainland_shrines#rule:0:condition | crystalserver:interaction/the_way_of_the_monk/actions_mainland_shrines#rule:1:condition | crystalserver:interaction/the_way_of_the_monk/actions_mainland_shrines#rule:3:condition | crystalserver:interaction/the_way_of_the_monk/actions_mainland_shrines#rule:5:condition | crystalserver:interaction/the_way_of_the_monk/actions_mainland_shrines#rule:7:condition | crystalserver:interaction/the_way_of_the_monk/actions_mainland_shrines#rule:9:condition | crystalserver:interaction/the_way_of_the_monk/actions_mainland_shrines#rule:11:condition | crystalserver:interaction/the_way_of_the_monk/actions_mainland_shrines#rule:13:condition | crystalserver:interaction/the_way_of_the_monk/actions_mainland_shrines#unresolved:0 | crystalserver:interaction/the_way_of_the_monk/actions_mainland_shrines#unresolved:1 | crystalserver:interaction/the_way_of_the_monk/actions_mainland_shrines#unresolved:2 | canary:interaction/the_way_of_the_monk/blue_valley_teleport#unresolved:1 | canary:interaction/the_way_of_the_monk/blue_valley_teleport#unresolved:3 | canary:interaction/the_way_of_the_monk/blue_valley_teleport#unresolved:4 | canary:interaction/the_way_of_the_monk/shrines#rule:2:effect | canary:interaction/the_way_of_the_monk/shrines#unresolved:0 | canary:interaction/the_way_of_the_monk/shrines#unresolved:1 | canary:interaction/the_way_of_the_monk/shrines#unresolved:2 | canary:interaction/the_way_of_the_monk/shrines_dawnport#rule:2:effect | canary:interaction/the_way_of_the_monk/shrines_dawnport#unresolved:0 | canary:interaction/the_way_of_the_monk/shrines_dawnport#unresolved:1 | min_level",
+      "reason": "Dawnport and mainland shrines have different scoped state keys, order guards, level gates and reward operands. The current source does not provide one verified mapping for every held shrine operation. The recorded level note describes later missions and explicitly distinguishes starting. It cannot fill this aggregate with one quest-wide threshold."
+    }
+  ]
+}

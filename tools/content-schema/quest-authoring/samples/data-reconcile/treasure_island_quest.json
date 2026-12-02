@@ -1,0 +1,16 @@
+{
+  "schema": "OTERYN_QUEST_DATA_RECONCILE/v1",
+  "quest_key": "oteryn:quest.treasure_island_quest",
+  "resolutions": [],
+  "unresolved": [
+    {
+      "hold": {
+        "code": "reported_source_gap",
+        "count": 1,
+        "field": "unresolved_items"
+      },
+      "target": "npc/captain_waverider.lua",
+      "reason": "Captain Waverider supplies transport. The island chest acquisition and its reward binding are unverified."
+    }
+  ]
+}

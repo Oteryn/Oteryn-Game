@@ -1,0 +1,48 @@
+{
+  "schema": "OTERYN_QUEST_DATA_RECONCILE/v1",
+  "quest_key": "oteryn:quest.spike_task",
+  "resolutions": [
+    {
+      "hold": {
+        "code": "requirement_unknown",
+        "field": "min_level"
+      },
+      "target": "min_level",
+      "value": 25,
+      "source": {
+        "repository": "zimbadev/crystalserver",
+        "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+        "path": "data-global/npc/gnomilly.lua",
+        "line": 30
+      }
+    }
+  ],
+  "unresolved": [
+    {
+      "hold": {
+        "code": "reported_source_gap",
+        "count": 12,
+        "field": "interactions_with_gaps"
+      },
+      "target": "canary:interaction/spike_tasks/actions_fertilizer | canary:interaction/spike_tasks/actions_ghost_detector | canary:interaction/spike_tasks/actions_lode_stone | canary:interaction/spike_tasks/actions_nests | canary:interaction/spike_tasks/actions_spirit_shovel | canary:interaction/spike_tasks/actions_thermometer | canary:interaction/spike_tasks/actions_tuning_fork | canary:interaction/spike_tasks/creaturescripts_lower_spike_kill | canary:interaction/spike_tasks/creaturescripts_middle_spike_kill | canary:interaction/spike_tasks/creaturescripts_upper_spike_kill | canary:interaction/the_spike_tasks/movements_geomantic_charges | canary:interaction/the_spike_tasks/movements_spike_teleport",
+      "reason": "The ghost detector stores random positions per player and the lodestone selects a free tile at use time. The pinned callbacks supply the calculations, while a complete mapping across random placement, temporary state and party credit remains unverified."
+    },
+    {
+      "hold": {
+        "code": "reported_source_gap",
+        "count": 44,
+        "field": "unresolved_items"
+      },
+      "target": "canary:interaction/spike_tasks/actions_fertilizer#rule:2:condition | canary:interaction/spike_tasks/actions_fertilizer#rule:3:condition | canary:interaction/spike_tasks/actions_fertilizer#rule:4:condition | canary:interaction/spike_tasks/actions_fertilizer#rule:6:condition | canary:interaction/spike_tasks/actions_fertilizer#unresolved:0 | canary:interaction/spike_tasks/actions_fertilizer#unresolved:1 | canary:interaction/spike_tasks/actions_ghost_detector#rule:2:condition | canary:interaction/spike_tasks/actions_ghost_detector#rule:3:condition | canary:interaction/spike_tasks/actions_ghost_detector#unresolved:0 | canary:interaction/spike_tasks/actions_ghost_detector#unresolved:1 | canary:interaction/spike_tasks/actions_ghost_detector#unresolved:2 | canary:interaction/spike_tasks/actions_lode_stone#rule:1:condition | canary:interaction/spike_tasks/actions_lode_stone#rule:4:condition | canary:interaction/spike_tasks/actions_lode_stone#rule:7:condition | canary:interaction/spike_tasks/actions_lode_stone#rule:8:condition | canary:interaction/spike_tasks/actions_lode_stone#rule:10:condition | canary:interaction/spike_tasks/actions_lode_stone#rule:13:condition | canary:interaction/spike_tasks/actions_lode_stone#rule:14:effect | canary:interaction/spike_tasks/actions_nests#rule:2:condition | canary:interaction/spike_tasks/actions_nests#rule:5:condition | canary:interaction/spike_tasks/actions_nests#rule:7:condition | canary:interaction/spike_tasks/actions_nests#unresolved:0 | canary:interaction/spike_tasks/actions_spirit_shovel#rule:2:condition | canary:interaction/spike_tasks/actions_spirit_shovel#unresolved:0 | canary:interaction/spike_tasks/actions_spirit_shovel#unresolved:1 | canary:interaction/spike_tasks/actions_thermometer#rule:2:condition | canary:interaction/spike_tasks/actions_tuning_fork#rule:2:condition | canary:interaction/spike_tasks/actions_tuning_fork#rule:4:condition | canary:interaction/spike_tasks/creaturescripts_lower_spike_kill#rule:0:condition | canary:interaction/spike_tasks/creaturescripts_lower_spike_kill#unresolved:0 | canary:interaction/spike_tasks/creaturescripts_middle_spike_kill#rule:0:condition | canary:interaction/spike_tasks/creaturescripts_middle_spike_kill#unresolved:0 | canary:interaction/spike_tasks/creaturescripts_upper_spike_kill#rule:0:condition | canary:interaction/spike_tasks/creaturescripts_upper_spike_kill#unresolved:0 | canary:interaction/the_spike_tasks/movements_geomantic_charges#rule:4:condition | canary:interaction/the_spike_tasks/movements_geomantic_charges#rule:6:condition | canary:interaction/the_spike_tasks/movements_geomantic_charges#rule:7:condition | canary:interaction/the_spike_tasks/movements_geomantic_charges#rule:10:condition | canary:interaction/the_spike_tasks/movements_geomantic_charges#unresolved:0 | canary:interaction/the_spike_tasks/movements_geomantic_charges#unresolved:1 | canary:interaction/the_spike_tasks/movements_spike_teleport#rule:1:condition | canary:interaction/the_spike_tasks/movements_spike_teleport#rule:2:condition | canary:interaction/the_spike_tasks/movements_spike_teleport#rule:3:condition | canary:interaction/the_spike_tasks/movements_spike_teleport#rule:8:effect",
+      "reason": "The ghost detector stores random positions per player and the lodestone selects a free tile at use time. The pinned callbacks supply the calculations, while a complete mapping across random placement, temporary state and party credit remains unverified."
+    },
+    {
+      "hold": {
+        "code": "requirement_unknown",
+        "field": "premium"
+      },
+      "target": "premium",
+      "reason": "Crystal’s AID 4226 checks premium for that teleporter. Other Spike routes do not carry that same check, so the gate does not prove quest-wide premium eligibility."
+    }
+  ]
+}

@@ -1,0 +1,80 @@
+{
+  "schema": "OTERYN_QUEST_DATA_RECONCILE/v1",
+  "quest_key": "oteryn:quest.the_djinn_war_efreet_faction",
+  "resolutions": [
+    {
+      "hold": {
+        "code": "reported_source_gap",
+        "count": 1,
+        "field": "interactions_with_gaps"
+      },
+      "target": "canary:interaction/the_djinn_war_quest/action_water_fountain",
+      "value": {
+        "interactions": [
+          {
+            "interaction": "canary:interaction/the_djinn_war_quest/action_water_fountain",
+            "operands": [
+              {
+                "target": "canary:interaction/the_djinn_war_quest/action_water_fountain#rule:1:effect",
+                "value": {
+                  "kind": "effect",
+                  "operation": "create_ground_item",
+                  "item_id": 3233,
+                  "count": 1,
+                  "position": "callback.fromPosition"
+                },
+                "source": {
+                  "repository": "zimbadev/crystalserver",
+                  "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                  "path": "data-global/scripts/quests/the_djinn_war_quest/action_water_fountain.lua",
+                  "line": 8
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "source": {
+        "repository": "zimbadev/crystalserver",
+        "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+        "path": "data-global/scripts/quests/the_djinn_war_quest/action_water_fountain.lua",
+        "line": 8
+      }
+    },
+    {
+      "hold": {
+        "code": "reported_source_gap",
+        "count": 1,
+        "field": "unresolved_items"
+      },
+      "target": "canary:interaction/the_djinn_war_quest/action_water_fountain#rule:1:effect",
+      "value": {
+        "operands": [
+          {
+            "target": "canary:interaction/the_djinn_war_quest/action_water_fountain#rule:1:effect",
+            "value": {
+              "kind": "effect",
+              "operation": "create_ground_item",
+              "item_id": 3233,
+              "count": 1,
+              "position": "callback.fromPosition"
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/the_djinn_war_quest/action_water_fountain.lua",
+              "line": 8
+            }
+          }
+        ]
+      },
+      "source": {
+        "repository": "zimbadev/crystalserver",
+        "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+        "path": "data-global/scripts/quests/the_djinn_war_quest/action_water_fountain.lua",
+        "line": 8
+      }
+    }
+  ],
+  "unresolved": []
+}

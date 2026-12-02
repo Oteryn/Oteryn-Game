@@ -1,0 +1,24 @@
+{
+  "schema": "OTERYN_QUEST_DATA_RECONCILE/v1",
+  "quest_key": "oteryn:quest.winterlight_solstice",
+  "resolutions": [],
+  "unresolved": [
+    {
+      "hold": {
+        "code": "reported_source_gap",
+        "count": 1,
+        "field": "unresolved_items"
+      },
+      "target": "npc/frosty.lua",
+      "reason": "Frosty supplies a regular-mount exchange. The annual activation, eligibility, upgraded mounts and queen progression are unverified."
+    },
+    {
+      "hold": {
+        "code": "requirement_unknown",
+        "field": "min_level"
+      },
+      "target": "min_level",
+      "reason": "Frosty’s exchange does not declare an event-wide minimum. The wiki lists a recommended level rather than an enforced level."
+    }
+  ]
+}
