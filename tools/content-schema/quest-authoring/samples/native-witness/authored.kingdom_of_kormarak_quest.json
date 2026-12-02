@@ -1,0 +1,49 @@
+{
+  "schema": "OTERYN_QUEST_NATIVE_WITNESS/v1",
+  "quest_key": "oteryn:quest.authored.kingdom_of_kormarak_quest",
+  "quest_revision": "authored-r1",
+  "witnesses": [
+    {
+      "subject": {
+        "kind": "quest",
+        "key": "oteryn:quest.authored.kingdom_of_kormarak_quest",
+        "revision": "authored-r1"
+      },
+      "hold": {
+        "code": "quest_native_lowering_missing"
+      },
+      "recipe_digest": "sha256:8b2e076ef9680176639b472eb9ff4f9ee4260647494251c05257b7a0b07af065",
+      "native": {
+        "path": "content/quests/authored-world-callbacks.json",
+        "entry": "oteryn:quest-callback/authored-kormarak-reward"
+      },
+      "admitted": {
+        "kind": "delivery",
+        "id": "oteryn:quest-callback/authored-kormarak-reward"
+      },
+      "pg_case": "questpc8_kormarak_native_guardian_body_and_four_outputs",
+      "commit": "PENDING_PG"
+    },
+    {
+      "subject": {
+        "kind": "quest",
+        "key": "oteryn:quest.authored.kingdom_of_kormarak_quest",
+        "revision": "authored-r1"
+      },
+      "hold": {
+        "code": "authored_trigger_and_delivery_bindings_missing"
+      },
+      "recipe_digest": "sha256:8b2e076ef9680176639b472eb9ff4f9ee4260647494251c05257b7a0b07af065",
+      "native": {
+        "path": "content/quests/authored-world-callbacks.json",
+        "entry": "oteryn:quest-callback/authored-kormarak-reward"
+      },
+      "admitted": {
+        "kind": "delivery",
+        "id": "oteryn:quest-callback/authored-kormarak-reward"
+      },
+      "pg_case": "questpc8_kormarak_native_guardian_body_and_four_outputs",
+      "commit": "PENDING_PG"
+    }
+  ]
+}
