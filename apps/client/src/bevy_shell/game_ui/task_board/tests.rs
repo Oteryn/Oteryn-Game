@@ -779,8 +779,8 @@ fn taskboard_secondary_click_opens_a_confirmed_delivery_market_book()
     use crate::combat_input::PlayCommand;
     use bevy::picking::{
         backend::HitData,
-        events::Pointer,
-        pointer::{Location, PointerId},
+        events::{Pointer, PointerClick},
+        pointer::{Location, PointerButton, PointerId},
     };
     use oteryn_client_runtime::market::market_details as market;
     use oteryn_session::{CommandStatus, GatedCommandResult};
@@ -839,30 +839,30 @@ fn taskboard_secondary_click_opens_a_confirmed_delivery_market_book()
     click(&mut app, "Kill XP:", PointerButton::Secondary)?;
     assert!(commands.try_recv().is_err());
 
-    for (definition, reply) in [
-        (7, market::Reply::Refused { code: 14 }),
-        (
-            42,
-            market::Reply::Book {
-                definition: 42,
-                page: 0,
-                rows: vec![oteryn_client_runtime::market::market::MarketRow {
-                    offer: [1, 1, 1, 1, 1, 1, 0x70, 1, 0x80, 1, 1, 1, 1, 1, 1, 1],
-                    definition: 42,
-                    side: 2,
-                    amount: 3,
-                    price: 99,
-                    state: 1,
-                    anonymous: false,
-                }],
-                statistics: market::Statistics {
-                    definition: 42,
-                    as_of_us: 2_592_000_000_000,
-                    ..default()
-                },
-                has_next: false,
-            },
-        ),
+    let book = market::Reply::Book {
+        definition: 42,
+        page: 0,
+        rows: vec![oteryn_client_runtime::market::market::MarketRow {
+            offer: [1, 1, 1, 1, 1, 1, 0x70, 1, 0x80, 1, 1, 1, 1, 1, 1, 1],
+            definition: 42,
+            side: 2,
+            amount: 3,
+            price: 99,
+            state: 1,
+            anonymous: false,
+        }],
+        statistics: market::Statistics {
+            definition: 42,
+            as_of_us: 2_592_000_000_000,
+            ..default()
+        },
+        has_next: false,
+    };
+    outbox.bevy_stash_initialize(true);
+    for (definition, reply, open_stash, expected_open) in [
+        (7, market::Reply::Refused { code: 14 }, false, false),
+        (42, book.clone(), true, false),
+        (42, book, false, true),
     ] {
         click(
             &mut app,
@@ -884,7 +884,19 @@ fn taskboard_secondary_click_opens_a_confirmed_delivery_market_book()
                 page: 0
             },
         );
-        assert!(!market_panel(&app)?.open);
+        let before = market_panel(&app)?;
+        assert!(!before.open);
+        let link = &app
+            .world()
+            .non_send::<HostOwner>()
+            .play
+            .as_ref()
+            .ok_or("play")?
+            .link;
+        if open_stash {
+            link.open_stash();
+            assert!(matches!(commands.try_recv()?, PlayCommand::Stash(_)));
+        }
         outbox.bevy_market_reply(
             &command,
             &GatedCommandResult {
@@ -894,7 +906,15 @@ fn taskboard_secondary_click_opens_a_confirmed_delivery_market_book()
                 payload: market::encode_reply(&reply).map_err(|error| format!("{error:?}"))?,
             },
         );
-        assert_eq!(market_panel(&app)?.open, definition == 42);
+        let after = market_panel(&app)?;
+        assert_eq!(after.open, expected_open);
+        if open_stash {
+            assert!(link.stash_panel().open);
+            assert_eq!(after.definition, before.definition);
+            assert_eq!(after.rows, before.rows);
+            assert!(after.details.pending.is_none());
+            link.stash_close();
+        }
     }
     let market = market_panel(&app)?;
     assert_eq!(market.definition, 42);

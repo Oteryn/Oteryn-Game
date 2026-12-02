@@ -1,4 +1,5 @@
 //! Task Board presentation over the retained session owner.
+mod delivery_market;
 mod extras;
 #[cfg(test)]
 mod tests;
@@ -7,11 +8,7 @@ use super::{
     GameModal,
     modal::ModalGuard,
 };
-use bevy::{
-    picking::{events::PointerClick, pointer::PointerButton},
-    prelude::*,
-    ui_widgets::Activate,
-};
+use bevy::{prelude::*, ui_widgets::Activate};
 use oteryn_client_ui::task_board::{self as model, FullIntent, TaskBoardPanel};
 use oteryn_client_ui_bevy as source;
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
@@ -151,12 +148,6 @@ struct Action {
     generation: u64,
     revision: u64,
     kind: Kind,
-}
-#[derive(Component)]
-struct DeliveryMarket {
-    generation: u64,
-    revision: u64,
-    definition: u32,
 }
 #[derive(Resource, Default)]
 struct State {
@@ -375,22 +366,7 @@ fn project(
             &row.text,
             row.action.filter(|_| panel.selected && !panel.pending),
         );
-        if let Some(definition) = row.delivery_market
-            && panel.selected
-            && !panel.pending
-        {
-            commands
-                .entity(entity)
-                .insert((
-                    DeliveryMarket {
-                        generation: state.generation,
-                        revision: state.revision,
-                        definition,
-                    },
-                    Pickable::default(),
-                ))
-                .observe(delivery_market);
-        }
+        delivery_market::attach(&mut commands, entity, &state, row.delivery_market, panel);
     }
     if let Some(feedback) = panel.feedback {
         widget(&mut commands, &skins, frame, &state, feedback, None);
@@ -462,35 +438,6 @@ fn widget(
     };
     commands.entity(parent).add_child(entity);
     entity
-}
-
-fn delivery_market(
-    event: On<PointerClick>,
-    rows: Query<&DeliveryMarket>,
-    owner: NonSend<HostOwner>,
-    state: Res<State>,
-    guard: ModalGuard,
-) {
-    if event.button != PointerButton::Secondary
-        || !guard.allows(event.entity)
-        || owner.modal_active()
-        || state.tab != Tab::Weekly
-    {
-        return;
-    }
-    let Ok(row) = rows.get(event.entity) else {
-        return;
-    };
-    if row.generation != owner.generation() || row.revision != state.revision {
-        return;
-    }
-    let Some(play) = &owner.play else {
-        return;
-    };
-    let panel = play.link.task_board_panel();
-    if panel.open && state.seen.as_ref() == Some(&panel) {
-        play.link.market_open_book(row.definition);
-    }
 }
 
 fn activate(

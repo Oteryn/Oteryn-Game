@@ -12,12 +12,7 @@ use super::{
     GameModal,
     modal::ModalGuard,
 };
-use bevy::{
-    input_focus::{FocusCause, InputFocus},
-    prelude::*,
-    text::EditableText,
-    ui_widgets::Activate,
-};
+use bevy::{input_focus::InputFocus, prelude::*, text::EditableText, ui_widgets::Activate};
 use oteryn_client_ui::market::{
     Intent, MarketPanel, MarketView,
     details::{Query as MarketQuery, Ware, shortcut_book},
@@ -206,24 +201,7 @@ fn project(
             });
         }
     }
-    if let Some(definition) = shortcut_book(&panel)
-        && panel.details.pending.is_none()
-    {
-        if state
-            .seen
-            .as_ref()
-            .and_then(|seen| seen.details.shortcut_book)
-            != panel.details.shortcut_book
-        {
-            focus.set(overlay, FocusCause::Navigated);
-        }
-        state.selected = panel
-            .details
-            .items
-            .iter()
-            .find(|ware| ware.definition == definition)
-            .cloned();
-    }
+    actions::focus_shortcut(&panel, &mut state, &mut focus, overlay);
     let key = Key {
         generation,
         revision,

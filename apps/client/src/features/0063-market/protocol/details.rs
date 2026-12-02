@@ -41,7 +41,7 @@ impl PlayLink {
 
     #[cfg(bevy_shell)]
     pub(crate) fn market_cancel_open_book(&self) {
-        lock(&self.mailbox).market.details.open_book_on_reply = false;
+        details::cancel_open_book(&mut lock(&self.mailbox).market);
     }
 }
 pub(in crate::play) fn enqueue(
@@ -94,6 +94,9 @@ impl Outbox {
     ) {
         let mut mailbox = lock(&self.0);
         let mailbox = &mut *mailbox;
+        if mailbox.stash.open || !mailbox.task_board.open {
+            details::cancel_open_book(&mut mailbox.market);
+        }
         let carries_statistics = matches!(
             mailbox.market.details.pending,
             Some(Query::Book { .. } | Query::Statistics { .. })

@@ -48,6 +48,12 @@ pub fn request_open_book(
     )
 }
 
+pub fn cancel_open_book(panel: &mut super::MarketPanel) {
+    if std::mem::take(&mut panel.details.open_book_on_reply) {
+        panel.details.pending = None;
+    }
+}
+
 fn prepare(
     panel: &mut super::MarketPanel,
     query: Query,
