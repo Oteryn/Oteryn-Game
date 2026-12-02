@@ -1285,6 +1285,7 @@ mod tests {
             crate::quest::world_callbacks::EMBEDDED,
             // QMECH source cohorts retain their separate registration owners.
             include_str!("../../../../../content/quests/world-callbacks/children-grease.json"),
+            include_str!("../../../../../content/quests/world-callbacks/cradle-of-monsters.json"),
             include_str!("../../../../../content/quests/world-callbacks/cwdoor-world-routes.json"),
             include_str!("../../../../../content/quests/world-callbacks/crystal-wand.json"),
             include_str!("../../../../../content/quests/world-callbacks/cursed-crystal.json"),

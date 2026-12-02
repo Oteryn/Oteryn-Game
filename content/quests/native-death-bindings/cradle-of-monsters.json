@@ -1,0 +1,44 @@
+{
+  "schema": 1,
+  "runtime_enabled": true,
+  "quest": "oteryn:quest.cradle_of_monsters",
+  "rules": [
+    {
+      "creature": "oteryn:creature.the_monster",
+      "transition": "oteryn:quest-transition/cradle-of-monsters/defeat-the-monster",
+      "define_transition": true,
+      "completes": true,
+      "effects": [
+        {
+          "track": "oteryn:quest-progress/cradle-of-monsters/the-monster-defeated",
+          "default": 0,
+          "from": {
+            "kind": "eq",
+            "value": 0
+          },
+          "set": 1
+        }
+      ],
+      "room": [
+        33828,
+        32584,
+        33846,
+        32598,
+        -12
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/bosses_levers/the_monster.lua:13-15",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cradle_of_monsters/the_monster_fight.lua:211-216",
+        "https://tibia.fandom.com/wiki/The_Cradle_of_Monsters_Quest/Spoiler#Reward"
+      ]
+    }
+  ],
+  "tracks": [
+    {
+      "key": "oteryn:quest-progress/cradle-of-monsters/the-monster-defeated",
+      "initial": 0,
+      "min": 0,
+      "max": 1
+    }
+  ]
+}

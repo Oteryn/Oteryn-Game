@@ -63,6 +63,8 @@ pub struct Rule {
     #[serde(default)]
     pub top_damage_party: bool,
     define_transition: bool,
+    #[serde(default)]
+    completes: bool,
     /// Only mission-start guards are revision predecessors for cumulative counters.
     /// Counter increments from earlier queued deaths must not invalidate later ones.
     pub epoch_tracks: Option<Vec<String>>,
@@ -122,7 +124,7 @@ impl Rule {
                     })
                 })
                 .collect::<Result<_, String>>()?,
-            completes: false,
+            completes: self.completes,
             experience: None,
             world_change: None,
         })
@@ -144,6 +146,7 @@ struct Track {
     max: i64,
 }
 const DOCUMENTS: &[&[u8]] = &[
+    include_bytes!("../../../../../content/quests/native-death-bindings/cradle-of-monsters.json"),
     include_bytes!(
         "../../../../../content/quests/native-death-bindings/qmech-m24-a_piece_of_cake.json"
     ),
@@ -215,6 +218,7 @@ fn documents() -> Result<Vec<Document>, String> {
                 top_damage_only: false,
                 top_damage_party: false,
                 define_transition: true,
+                completes: false,
                 epoch_tracks: None,
                 quest: String::new(),
             })
@@ -273,6 +277,7 @@ fn arbaziloth_first_clear_rules() -> [Rule; 3] {
         top_damage_only: false,
         top_damage_party: false,
         define_transition: true,
+        completes: false,
         epoch_tracks: None,
         quest: ARBAZILOTH_QUEST.into(),
     };
@@ -322,6 +327,7 @@ fn arbaziloth_hard_rules() -> Vec<Rule> {
         top_damage_only: false,
         top_damage_party: false,
         define_transition: true,
+        completes: false,
         epoch_tracks: Some(vec![DOOR.into()]),
         quest: ARBAZILOTH_QUEST.into(),
     };

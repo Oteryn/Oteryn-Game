@@ -1,12 +1,13 @@
 use super::fixture::{Harness, debug, id, run};
 use super::quest_world_callbacks_fixtures as world;
 use super::{Dependencies, TestResult, prepare_current_session};
-use crate::durability::quest_state::{QuestCause, QuestTransitionOutcome, QuestTransitionRequest};
-use crate::foundation::{ChannelContentPin, CharacterId, CharacterLease, CommandId, CommandRef};
+use crate::foundation::{ChannelContentPin, CharacterId, CharacterLease};
 use crate::gameplay_transport::connection::{FirstEntryOutcome, UseCommand};
+use crate::gameplay_transport::kill_reward::DrainOutcome;
 use crate::gameplay_transport::quest_callbacks::QuestToolUse;
+use oteryn_gameplay_entities::content_adapters::NativeGameplayRuntimeExt;
 use oteryn_gameplay_quests::quest::{
-    QuestStateCatalogue, QuestTransition, loader, world_callbacks::Position,
+    loader, world_callbacks::Position,
 };
 use oteryn_gameplay_world::map::view::MapFacts;
 use oteryn_protocol_oteryn::world_object::{UseDisposition, WorldObjectTarget};
@@ -17,6 +18,11 @@ const MOUNT: &str = "oteryn:content.mount.mutated_abomination_mount";
 const LEVER: Position = Position {
     x: 33782,
     y: 32584,
+    floor: -12,
+};
+const BOSS: Position = Position {
+    x: 33845,
+    y: 32591,
     floor: -12,
 };
 const LEVER_LOOK: u16 = 8911;
@@ -33,9 +39,9 @@ fn train5_completed_quest_mount_use_refuses_wrong_source() -> TestResult {
 }
 
 fn scenario(check_refusals: bool) -> TestResult {
-    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+    let Ok(_admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
         return Ok(());
-    }
+    };
     super::kill_reward_e2e_fixtures::scenario_thread::run("train5-cradle-mount", move || {
         run(async |admin| {
             let h = Harness::create_quest_reward(admin, "train5_cradle_mount", false).await?;
@@ -75,7 +81,7 @@ async fn exercise(h: &Harness, check_refusals: bool) -> TestResult {
         y: LEVER.y + 1,
         ..LEVER
     };
-    let bundle = world::world_with_extra(
+    let bundle = world::world_cells(
         &crop,
         LEVER,
         LEVER_LOOK,
@@ -83,6 +89,7 @@ async fn exercise(h: &Harness, check_refusals: bool) -> TestResult {
         &[(decoy, LEVER_LOOK)],
         &[],
         None,
+        &[BOSS],
     )?;
     let cells = bundle
         .movement_cells(activated.qualified_room().movement_cells())
@@ -186,45 +193,43 @@ async fn exercise(h: &Harness, check_refusals: bool) -> TestResult {
         assert_eq!(grant_count(h).await?, (0, 0));
         *owner.states.world_gate.lock().map_err(debug)? = Default::default();
     }
-    // Commit a receipt-backed predecessor completion without authoring the Cradle journey.
-    let completion = "oteryn:quest-transition/fixture/cradle-completed";
-    let prior = std::sync::Arc::new(
-        QuestStateCatalogue::new(
-            "content-1",
-            vec![],
-            vec![QuestTransition {
-                key: completion.into(),
-                quest: QUEST.into(),
-                effects: vec![],
-                completes: true,
-                experience: None,
-                world_change: None,
-            }],
-        )
-        .map_err(debug)?,
+    // Use the real source death queue and its fenced completion, with only
+    // the arena geometry and the lethal damage supplied by the test.
+    let arena_position = Position { x: BOSS.x - 1, ..BOSS };
+    {
+        let mut runtime = owner.runtime.lock().await;
+        runtime.use_classic_creature_deaths().map_err(debug)?;
+        native.install_companion_policies(&mut runtime).map_err(debug)?;
+    }
+    super::classic_quests_fixtures::travel(&owner, &admitted, arena_position).await?;
+    super::questpc6_native_goals_fixtures::capture_origin(
+        &owner,
+        &admitted,
+        "oteryn:creature.the_monster",
+        world::local(BOSS),
+        139,
+        false,
+    )
+    .await?;
+    assert_eq!(
+        owner.drain_kill_rewards(admitted.game_session_id).await,
+        DrainOutcome::Drained
     );
-    let receipt = owner
-        .revision_sequencer
-        .acquire(fence.character_id)
-        .await
-        .commit_quest_transition(
-            owner.root,
-            owner.character,
-            owner.holder,
-            fence,
-            QuestTransitionRequest {
-                transition_key: completion.into(),
-                cause: QuestCause::Command(CommandRef::new(
-                    admitted.game_session_id,
-                    CommandId::new(1390).map_err(debug)?,
-                )),
-            },
-            prior,
-        )
-        .await
-        .map_err(debug)?;
-    assert!(matches!(receipt, QuestTransitionOutcome::Committed(_)));
+    let completed: bool = sqlx::query_scalar(
+        "SELECT completed_character_revision IS NOT NULL FROM game_character_quest_states
+         WHERE quest_key=$1",
+    )
+    .bind(QUEST)
+    .fetch_one(&h.pool)
+    .await?;
+    assert!(completed, "defeating The Monster completes the quest");
     owner.reload_quest_copy(admitted.game_session_id).await;
+    super::classic_quests_fixtures::travel(
+        &owner,
+        &admitted,
+        Position { x: LEVER.x - 1, ..LEVER },
+    )
+    .await?;
     if check_refusals {
         assert!(use_lever(&wrong, 2, false).await.is_none());
         assert!(use_lever(&lever, 3, true).await.is_none());

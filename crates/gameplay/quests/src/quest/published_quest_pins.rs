@@ -506,6 +506,21 @@ const NEW_FRONTIER_NATIVE_PREDECESSORS: GameplayPredecessors = (
 // These definitions changed gameplay. Preserve their exact saved pins and keep the
 // new rules bound to the new hash. Existing absent-track defaults did not change.
 const GAMEPLAY_PREDECESSORS: &[GameplayPredecessors] = &[
+    // Origin/staging 8da51e1ce, measured with quest_definition_hashes.
+    (
+        "oteryn:quest.authored.make_believe_quest",
+        hash(b"3efa6a339c59b388b64f62f51d5c1ba850a8fb952cd3408478ed4cdb27e34b2b"),
+        &[hash(
+            b"2499cbae32c26b754dc40eaec5ba104f016ee2a51288bd47bf04b1fa91d9de1c",
+        )],
+    ),
+    (
+        "oteryn:quest.cradle_of_monsters",
+        hash(b"d98235dfd100caf0c3e2b6ed5f32ba0181d5e1e4240e1a05f83d245c420c2935"),
+        &[hash(
+            b"7dea2265d3cec0c66895d8990255fe38c1ff760c157ef844045dbaa96077c0de",
+        )],
+    ),
     // Current main at e2750951e and the exact restored World route successors.
     (
         "oteryn:quest.authored.magic_sword_quest",

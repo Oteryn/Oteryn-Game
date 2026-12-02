@@ -24,6 +24,8 @@ const MAYOR_POCARO: Position = Position {
 pub(super) enum PassageCase {
     Opens,
     Refuses,
+    StagingAccepted,
+    StagingConfirmed,
 }
 
 std::thread_local! {
@@ -463,6 +465,10 @@ async fn exercise_passage(
     use oteryn_protocol_oteryn::npc_service::NpcTalkIntent;
     use oteryn_protocol_oteryn::world_spatial::StepDirection;
 
+    const QUEST: &str = "oteryn:quest.authored.make_believe_quest";
+    const STAGING_HASH: &str =
+        "2499cbae32c26b754dc40eaec5ba104f016ee2a51288bd47bf04b1fa91d9de1c";
+
     const DOCK: Position = Position {
         x: 34010,
         y: 32476,
@@ -575,6 +581,10 @@ async fn exercise_passage(
     }
     talk(wayland, "further").await?;
     talk(wayland, "yes").await?;
+    if case == PassageCase::StagingAccepted {
+        restore_staging_pin(h, QUEST, STAGING_HASH).await?;
+        owner.reload_quest_copy(session).await;
+    }
     talk(wayland, "infiltration").await?;
     if case == PassageCase::Refuses {
         assert!(
@@ -640,12 +650,45 @@ async fn exercise_passage(
             .remove_test_actor(blocker)
             .map_err(debug)?;
     }
+    if case == PassageCase::StagingConfirmed {
+        restore_staging_pin(h, QUEST, STAGING_HASH).await?;
+        owner.reload_quest_copy(session).await;
+    }
     owner.paced_step(actor, session, StepDirection::North).await;
-    let expected = if case == PassageCase::Opens {
+    let expected = if case != PassageCase::Refuses {
         super::quest_world_callbacks_fixtures::local(DOCK)
     } else {
         entry
     };
     assert_eq!(position().await?, expected, "live storehouse step");
+    Ok(())
+}
+
+// Keep the actual gameplay writes and restore the exact definition pin they
+// would have carried on origin/staging (8da51e1ce).
+pub(super) async fn restore_staging_pin(h: &Harness, quest: &str, hash: &str) -> TestResult {
+    let mut tx = h.pool.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role=replica")
+        .execute(&mut *tx)
+        .await?;
+    let state = sqlx::query(
+        "UPDATE game_character_quest_states SET definition_hash=decode($2,'hex')
+         WHERE quest_key=$1 AND completed_character_revision IS NULL",
+    )
+    .bind(quest)
+    .bind(hash)
+    .execute(&mut *tx)
+    .await?;
+    assert_eq!(state.rows_affected(), 1);
+    let receipts = sqlx::query(
+        "UPDATE game_character_quest_receipts SET definition_hash=decode($2,'hex')
+         WHERE quest_key=$1",
+    )
+    .bind(quest)
+    .bind(hash)
+    .execute(&mut *tx)
+    .await?;
+    assert!(receipts.rows_affected() > 0);
+    tx.commit().await?;
     Ok(())
 }

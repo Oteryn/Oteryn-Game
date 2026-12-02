@@ -1520,60 +1520,6 @@
       ]
     },
     {
-      "key": "oteryn:quest-callback/cradle-of-monsters-mount-lever",
-      "quest": "oteryn:quest.cradle_of_monsters",
-      "trigger": "use",
-      "selector": {
-        "position": null,
-        "unique": null,
-        "action": null,
-        "appearance": null,
-        "native": {
-          "position": {
-            "x": 33782,
-            "y": 32584,
-            "floor": -12
-          },
-          "ordinal": 2,
-          "appearance": 8911
-        }
-      },
-      "lever": null,
-      "reversible": false,
-      "passages": [],
-      "teleport": null,
-      "storage": [
-        {
-          "track": "oteryn:quest-progress/cradle-of-monsters/mount-claimed",
-          "minimum": -1,
-          "maximum": 0,
-          "set": 1
-        }
-      ],
-      "requires_world_admission": true,
-      "offerings": [],
-      "return_on_failure": false,
-      "failure_message": null,
-      "requirements": {
-        "min_level": 0,
-        "premium": false,
-        "completed_quests": [
-          "oteryn:quest.cradle_of_monsters"
-        ]
-      },
-      "effects": {
-        "mount_reward": {
-          "mount": "oteryn:content.mount.mutated_abomination_mount"
-        }
-      },
-      "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm:(33782,32584,12)",
-        "https://www.tibiawiki.com.br/index.php?curid=58075&oldid=419807",
-        "https://tibia.fandom.com/?curid=101339",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/XML/mounts.xml:235"
-      ]
-    },
-    {
       "key": "oteryn:quest-callback/cults_of_tibia/barkless_symbol_0",
       "quest": "oteryn:quest.cults_of_tibia_quest",
       "trigger": "use",
