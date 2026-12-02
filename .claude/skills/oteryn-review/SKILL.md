@@ -117,11 +117,13 @@ on the candidate's `-rv` branch (owner 2026-12-02, "review first, CI last").
   at effort high. Every content train PR and every PR with code in a risk
   class (`oteryn-coding`, *Risk classes*) gets this review even with the
   `heavy-tests` label (owner decision 2026-11-25); only a data-only
-  `heavy-tests` PR keeps the automatic skip. A second review only when a substantial logic change (server code,
-  persistence, session fencing, protocol, durable value) lands after the first
-  one, and then only over the new diff. At most 2 reviews per PR. If the second
-  review still finds a P0/P1, the design of the change is wrong: stop and
-  report to the owner instead of a third round.
+  `heavy-tests` PR keeps the automatic skip. Then delta reviews until clean (owner 2026-12-02): every
+  P0/P1 repair goes to the `-rv` branch and gets a review of only that repair,
+  round after round, until a review finds no P0/P1. No round cap; P2/P3 never
+  start a round; a cosmetic or metadata-only repair gets none. Only the
+  approved SHA goes to the PR, so CI runs once. When the same defect class
+  comes back in a later round, the repair fixes its root cause, not the
+  instance.
 - Who (`docs/agents/OWNER_FUNDED_AI_POLICY.md`, *Single review-dispatch
   owner*): under an active coordinator, the coordinator, unless the packet
   names the lane (a Claude session, child session or PC lane) as the review
@@ -235,12 +237,11 @@ Then stop and report to the owner with a proposed rule the code can check (a
 transition table with one test per state and event, a single transaction for
 a durable value, one shared source for a policy plus a parity test). It is
 implemented after the owner agrees, as its own PR with its own review, never
-as a further push to a PR whose reviews are used up. This is the §5 rule ("a
-P0/P1 after the second review means the design is wrong") applied earlier.
+as a further push to a PR already under review.
 
 ## 9. Two kinds of review: per-PR review and the owner's review loop
 
-§0-§8 describe the **per-PR review**: at most two per PR (§5). An
+§0-§8 describe the **per-PR review**: delta rounds until clean (§5). An
 **owner-requested review loop** reviews a whole area or product of merged code
 in rounds until it is clean, under its own authorization
 (`docs/agents/OWNER_FUNDED_AI_POLICY.md`, *Owner review loop*). Its rounds run

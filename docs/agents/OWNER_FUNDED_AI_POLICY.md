@@ -72,14 +72,14 @@ are owner-authorized, not optional extras:
 - the first review runs once, over the whole diff against the PR's base, on the
   candidate head before CI: the head is pushed to its review branch
   `<branch>-rv`, which has no PR, and only the reviewed SHA then goes to the PR
-  (owner 2026-12-02, "review first, CI last"). A repair that the second-review
-  rule below exempts (cosmetic or metadata-only) goes to the PR without another
-  review. The `@codex review` comment fallback needs a PR, so a session without
+  (owner 2026-12-02, "review first, CI last"). A cosmetic or metadata-only
+  repair goes to the PR without another review. The `@codex review` comment fallback needs a PR, so a session without
   Codex Cloud opens the PR and its CI runs in parallel, as before;
-- a second review is authorized only when a substantial logic change (server
-  code, persistence, session fencing, protocol, durable value) lands after the
-  first one, and covers only the new diff. At most 2 reviews per PR; a third is
-  never started: the coordinator reports to the owner instead;
+- delta reviews are authorized until the change is clean (owner 2026-12-02,
+  "review until it finds no real defects"): every P0/P1 repair is pushed to
+  the `-rv` branch and gets a review of only that repair, round after round,
+  until a review finds no P0/P1. There is no round cap. Only the approved SHA
+  goes to the PR, so CI runs once on fully reviewed code;
 - P0/P1 findings are fixed at once; P2/P3 findings are collected and fixed
   together in one grouped PR at the end.
 
