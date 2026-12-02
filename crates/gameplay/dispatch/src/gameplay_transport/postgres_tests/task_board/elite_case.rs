@@ -145,7 +145,7 @@ pub(super) async fn run_case(
     );
     owner.refresh_quest_session(session, false).await;
 
-    // A real incoming creature hit commits twenty HP for an ordinary ten-HP magnitude.
+    // A real incoming creature hit commits seventeen HP for an ordinary ten-HP magnitude.
     {
         use crate::ability::creature_bite::CreatureBiteVitals;
         use crate::gameplay_transport::attack::player_block::{IncomingCharm, PlayerBiteVitals};
@@ -184,7 +184,7 @@ pub(super) async fn run_case(
                 ),
             )
             .ok_or("Elite incoming hit")?;
-        assert_eq!(hit.damage.applied, 20);
+        assert_eq!(hit.damage.applied, 17);
     }
     println!("<T201> POSTGRES_CASE_COMPLETED: elite_incoming_real_vitals_owner");
 

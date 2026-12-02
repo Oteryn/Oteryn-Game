@@ -183,9 +183,10 @@ Owner decision 2026-11-09, news 9004: command **6174** belongs to capability
 474 and accepts full action 4 (query) or 19 (selection 0/1 disables/enables Elite).
 The checkbox affects newly generated offers; it never changes a selected task or
 already displayed offers. Each generated task freezes its Elite flag and reward.
-Elite task creatures deal twice the damage to their task owner and receive half
-that owner's damage. The generated bounty XP reward doubles. Silver, Gold and
-Platinum multiply the usual task rewards by 2, 4 and 8, respectively.
+The [Winter Update 2026 test-server changelog](https://www.tibia.com/news/?subtopic=newsarchive&id=9085)
+specifies that Elite task creatures deal 75% more damage to their task owner and
+receive 25% less of that owner's damage. The generated bounty XP reward doubles.
+Silver, Gold and Platinum multiply the usual task rewards by 2, 4 and 8, respectively.
 
 The single bounded content table `content/combat/bounty_elite_v1.json` is
 `PARITY_PENDING`. The Winter Update 2026 test server (thread 560) publishes the
