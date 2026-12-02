@@ -28,18 +28,25 @@
         "mitigation_percent": {
           "numerator": 209,
           "denominator": 100
-        }
+        },
+        "defense": 0,
+        "critical_chance_percent": 0,
+        "initial_health": 5000
       },
       "summoning": {
         "summonable": false,
-        "convinceable": false
+        "convinceable": false,
+        "is_familiar": false
       },
       "flags": {
-        "illusionable": false
+        "illusionable": false,
+        "attackable": true,
+        "health_hidden": false
       },
       "immunities": {
         "conditions": [
-          "paralyze"
+          "paralyze",
+          "invisible"
         ],
         "damage_types": [
           "fire"
@@ -55,7 +62,30 @@
         {"damage_type": "ice", "reduction_percent": {"numerator": -10, "denominator": 1}},
         {"damage_type": "holy", "reduction_percent": {"numerator": 0, "denominator": 1}},
         {"damage_type": "death", "reduction_percent": {"numerator": 0, "denominator": 1}}
-      ]
+      ],
+      "inspection": {
+        "description": "an albino dragon"
+      },
+      "damage_reflection": [],
+      "healing_from_damage": [],
+      "bestiary": {
+        "class": "albino dragon",
+        "taxonomy": "dragon",
+        "difficulty": "medium",
+        "occurrence": "very_rare",
+        "stars": 3,
+        "kill_thresholds": [
+          2,
+          3,
+          5
+        ],
+        "charm_points": 50
+      },
+      "loot": {
+        "family": "Loot",
+        "key": "oteryn:loot.creature.albino_dragon",
+        "revision": "definition-r1"
+      }
     },
     "behavior": {
       "identity": {
@@ -69,23 +99,94 @@
           "fire": true,
           "energy": true,
           "poison": true
-        }
+        },
+        "can_walk": true,
+        "pass_through": false,
+        "push_creatures": false
       },
       "targeting": {
-        "sense_invisible": true
-      }
+        "sense_invisible": true,
+        "can_target": true,
+        "target_distance_tiles": 1,
+        "static_attack_chance_percent": 95,
+        "hostile": true,
+        "flee_health": 0
+      },
+      "event_bindings": [],
+      "attacks": [
+        {"ability": {"family": "Ability", "key": "oteryn:ability.creature.albino_dragon.ability-1", "revision": "definition-r1"}, "interval_ms": 2000, "chance_percent": 100},
+        {"ability": {"family": "Ability", "key": "oteryn:ability.creature.albino_dragon.ability-2", "revision": "definition-r1"}, "interval_ms": 2000, "chance_percent": 100},
+        {"ability": {"family": "Ability", "key": "oteryn:ability.creature.albino_dragon.ability-4", "revision": "definition-r1"}, "interval_ms": 2000, "chance_percent": 100}
+      ],
+      "defenses": [
+        {"ability": {"family": "Ability", "key": "oteryn:ability.creature.albino_dragon.ability-6", "revision": "definition-r1"}, "interval_ms": 2000, "chance_percent": 100}
+      ]
     },
     "presentation": {
       "identity": {
         "key": "oteryn:presentation.creature.albino_dragon",
         "revision": "definition-r1"
+      },
+      "light": {
+        "level": 0
+      },
+      "audio": {
+        "event_bindings": []
+      },
+      "appearance": {
+        "palette_bindings": [],
+        "attachment_bindings": [],
+        "visual_effect_bindings": [],
+        "asset_binding": "canary.appearance:outfit/1683"
       }
+    },
+    "loot": {
+      "identity": {
+        "key": "oteryn:loot.creature.albino_dragon",
+        "revision": "definition-r1"
+      },
+      "algorithm": "IndependentBernoulli",
+      "entries": [
+        {"item": {"family": "Item", "key": "oteryn:item.tibia.i3031", "revision": "definition-r1"}, "min_count": 1, "max_count": 180, "probability_percent": 50.5, "skip_later_same_item_after_success": false},
+        {"item": {"family": "Item", "key": "oteryn:item.tibia.i3035", "revision": "definition-r1"}, "min_count": 1, "max_count": 2, "probability_percent": 50.5, "skip_later_same_item_after_success": false},
+        {"item": {"family": "Item", "key": "oteryn:item.tibia.i3583", "revision": "definition-r1"}, "min_count": 1, "max_count": 3, "probability_percent": 50.5, "skip_later_same_item_after_success": false},
+        {"item": {"family": "Item", "key": "oteryn:item.tibia.i2842", "revision": "definition-r1"}, "min_count": 1, "max_count": 1, "probability_percent": 10.0633, "skip_later_same_item_after_success": false},
+        {"item": {"family": "Item", "key": "oteryn:item.tibia.i2903", "revision": "definition-r1"}, "min_count": 1, "max_count": 1, "probability_percent": 10.0633, "skip_later_same_item_after_success": false},
+        {"item": {"family": "Item", "key": "oteryn:item.tibia.i3029", "revision": "definition-r1"}, "min_count": 1, "max_count": 1, "probability_percent": 10.0633, "skip_later_same_item_after_success": false},
+        {"item": {"family": "Item", "key": "oteryn:item.tibia.i3051", "revision": "definition-r1"}, "min_count": 1, "max_count": 1, "probability_percent": 10.0633, "skip_later_same_item_after_success": false},
+        {"item": {"family": "Item", "key": "oteryn:item.tibia.i3450", "revision": "definition-r1"}, "min_count": 1, "max_count": 6, "probability_percent": 10.0633, "skip_later_same_item_after_success": false},
+        {"item": {"family": "Item", "key": "oteryn:item.tibia.i3732", "revision": "definition-r1"}, "min_count": 1, "max_count": 1, "probability_percent": 10.0633, "skip_later_same_item_after_success": false},
+        {"item": {"family": "Item", "key": "oteryn:item.tibia.i7378", "revision": "definition-r1"}, "min_count": 1, "max_count": 3, "probability_percent": 10.0633, "skip_later_same_item_after_success": false},
+        {"item": {"family": "Item", "key": "oteryn:item.tibia.i236", "revision": "definition-r1"}, "min_count": 1, "max_count": 1, "probability_percent": 3.0538, "skip_later_same_item_after_success": false},
+        {"item": {"family": "Item", "key": "oteryn:item.tibia.i3061", "revision": "definition-r1"}, "min_count": 1, "max_count": 1, "probability_percent": 3.0538, "skip_later_same_item_after_success": false},
+        {"item": {"family": "Item", "key": "oteryn:item.tibia.i3280", "revision": "definition-r1"}, "min_count": 1, "max_count": 1, "probability_percent": 0.8402, "skip_later_same_item_after_success": false},
+        {"item": {"family": "Item", "key": "oteryn:item.tibia.i3373", "revision": "definition-r1"}, "min_count": 1, "max_count": 1, "probability_percent": 0.8402, "skip_later_same_item_after_success": false},
+        {"item": {"family": "Item", "key": "oteryn:item.tibia.i3392", "revision": "definition-r1"}, "min_count": 1, "max_count": 1, "probability_percent": 0.8402, "skip_later_same_item_after_success": false},
+        {"item": {"family": "Item", "key": "oteryn:item.tibia.i3428", "revision": "definition-r1"}, "min_count": 1, "max_count": 1, "probability_percent": 0.8402, "skip_later_same_item_after_success": false},
+        {"item": {"family": "Item", "key": "oteryn:item.tibia.i44157", "revision": "definition-r1"}, "min_count": 1, "max_count": 1, "probability_percent": 0.8402, "skip_later_same_item_after_success": false},
+        {"item": {"family": "Item", "key": "oteryn:item.tibia.i7402", "revision": "definition-r1"}, "min_count": 1, "max_count": 1, "probability_percent": 0.2232, "skip_later_same_item_after_success": false}
+      ]
     }
   },
   "dependencies": {
-    "abilities": [],
-    "effects": [],
-    "formulas": [],
+    "abilities": [
+      {"identity": {"key": "oteryn:ability.creature.albino_dragon.ability-1", "revision": "definition-r1"}, "kind": "melee", "range_tiles": 1, "needs_target": true, "needs_direction": false, "effects": [{"family": "Effect", "key": "oteryn:effect.creature.albino_dragon.ability-1", "revision": "definition-r1"}]},
+      {"identity": {"key": "oteryn:ability.creature.albino_dragon.ability-2", "revision": "definition-r1"}, "kind": "spell", "range_tiles": 2, "needs_target": true, "needs_direction": false, "area": {"matrix": {"north": [".xxx.", "xxxxx", "xxCxx", "xxxxx", ".xxx."]}}, "effects": [{"family": "Effect", "key": "oteryn:effect.creature.albino_dragon.ability-2", "revision": "definition-r1"}]},
+      {"identity": {"key": "oteryn:ability.creature.albino_dragon.ability-4", "revision": "definition-r1"}, "kind": "spell", "range_tiles": 0, "needs_target": false, "needs_direction": true, "area": {"matrix": {"north": ["xxxxx", "xxxxx", "xxxxx", ".xxx.", ".xxx.", ".xxx.", "..x..", "..C.."]}}, "effects": [{"family": "Effect", "key": "oteryn:effect.creature.albino_dragon.ability-4", "revision": "definition-r1"}]},
+      {"identity": {"key": "oteryn:ability.creature.albino_dragon.ability-6", "revision": "definition-r1"}, "kind": "spell", "range_tiles": 0, "needs_target": false, "needs_direction": false, "effects": [{"family": "Effect", "key": "oteryn:effect.creature.albino_dragon.ability-6", "revision": "definition-r1"}]}
+    ],
+    "effects": [
+      {"identity": {"key": "oteryn:effect.creature.albino_dragon.ability-1", "revision": "definition-r1"}, "operation": "damage", "damage_type": "physical", "formula": {"family": "Formula", "key": "oteryn:formula.creature.albino_dragon.ability-1", "revision": "definition-r1"}, "mitigated_by": ["armor", "shield"]},
+      {"identity": {"key": "oteryn:effect.creature.albino_dragon.ability-2", "revision": "definition-r1"}, "operation": "damage", "damage_type": "fire", "formula": {"family": "Formula", "key": "oteryn:formula.creature.albino_dragon.ability-2", "revision": "definition-r1"}},
+      {"identity": {"key": "oteryn:effect.creature.albino_dragon.ability-4", "revision": "definition-r1"}, "operation": "damage", "damage_type": "fire", "formula": {"family": "Formula", "key": "oteryn:formula.creature.albino_dragon.ability-4", "revision": "definition-r1"}},
+      {"identity": {"key": "oteryn:effect.creature.albino_dragon.ability-6", "revision": "definition-r1"}, "operation": "heal", "damage_type": "healing", "formula": {"family": "Formula", "key": "oteryn:formula.creature.albino_dragon.ability-6", "revision": "definition-r1"}}
+    ],
+    "formulas": [
+      {"identity": {"key": "oteryn:formula.creature.albino_dragon.ability-1", "revision": "definition-r1"}, "kind": "range", "magnitude": {"minimum": 0, "maximum": 250}},
+      {"identity": {"key": "oteryn:formula.creature.albino_dragon.ability-2", "revision": "definition-r1"}, "kind": "range", "magnitude": {"minimum": 150, "maximum": 200}},
+      {"identity": {"key": "oteryn:formula.creature.albino_dragon.ability-4", "revision": "definition-r1"}, "kind": "range", "magnitude": {"minimum": 200, "maximum": 300}},
+      {"identity": {"key": "oteryn:formula.creature.albino_dragon.ability-6", "revision": "definition-r1"}, "kind": "range", "magnitude": {"minimum": 75, "maximum": 125}}
+    ],
     "documents": [],
     "items": [],
     "loot_tables": []
@@ -234,7 +335,9 @@
       {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Royal Helmet", "page_id": 2332, "revision_id": 1147328, "content_sha256": "b5ff967fbcb1003efc88211b71a4be3e464d94cd3f43c9dd788cfa3fabbd9796"},
       {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Tower Shield", "page_id": 2543, "revision_id": 1190729, "content_sha256": "7988e309f7adfaeba3374f12b32fba979ba19e787ba8ba45e60bb9611cb27803"},
       {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Albino Dragon Leather", "page_id": 103949, "revision_id": 1080892, "content_sha256": "7f04c172656542e9c24042a23ded35e397b4509f3b45467e01ff5c66bc46f79a"},
-      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Dragon Slayer", "page_id": 16496, "revision_id": 1202781, "content_sha256": "5f8b6d6b2c6ae87bbac0be7b88f062fc95f3b0ad8a8b5c7ae9ed7744087a2dd3"}
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Dragon Slayer", "page_id": 16496, "revision_id": 1202781, "content_sha256": "5f8b6d6b2c6ae87bbac0be7b88f062fc95f3b0ad8a8b5c7ae9ed7744087a2dd3"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Module:SceneBuilder/data", "page_id": 94734, "revision_id": 1195246, "content_sha256": "b3f42ea0eb1a4f710c331de8c3cf3b0f0589d76678bb5c0803bfe19477dd1a3f"},
+      {"kind": "oteryn_balance_estimate", "ledger_sha256": "3ac6eef2ecf660f6a79e491bec879c70d4cafc553fdeb0a114a8d1d137f496d6", "qualification": "OWNER_ACCEPTED_NON_GLOBAL_ESTIMATE", "evidence_classification": "DERIVED", "global_parity": false, "owner_acceptance": "2026-12-02 CTGAP-CREA-A owner correction to reuse established authoring rules. Existing October 2 loot rarity median policy."}
     ],
     "entries": [
       {"source_index": 0, "source_file": "Albino Dragon", "source_line": 2, "source_field": "name", "kind": "field", "status": "metadata_only", "destination": "/observations/wiki_name", "resolution": "Archived field observation."},
@@ -292,13 +395,13 @@
       {"source_index": 0, "source_file": "Albino Dragon", "source_line": 37, "source_field": "walksthrough", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/field_permissions/fire", "resolution": "Archived field observation."},
       {"source_index": 0, "source_file": "Albino Dragon", "source_line": 37, "source_field": "walksthrough", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/field_permissions/energy", "resolution": "Archived field observation."},
       {"source_index": 0, "source_file": "Albino Dragon", "source_line": 37, "source_field": "walksthrough", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/field_permissions/poison", "resolution": "Archived field observation."},
-      {"source_index": 0, "source_file": "Albino Dragon", "source_line": 60, "source_field": "runsat", "kind": "field", "status": "unresolved_semantics", "destination": "/observations/reported_flee_threshold", "resolution": "The wiki describes a health bar colour without a numeric threshold."},
-      {"source_index": 0, "source_file": "Albino Dragon", "source_line": 22, "source_field": "abilities", "kind": "field", "status": "unresolved_semantics", "destination": "/observations/abilities/0", "resolution": "Ability observation retained. Executable schedule and/or complete effect parameters are missing."},
-      {"source_index": 0, "source_file": "Albino Dragon", "source_line": 23, "source_field": "abilities", "kind": "field", "status": "unresolved_semantics", "destination": "/observations/abilities/1", "resolution": "Ability observation retained. Executable schedule and/or complete effect parameters are missing."},
-      {"source_index": 0, "source_file": "Albino Dragon", "source_line": 25, "source_field": "abilities", "kind": "field", "status": "unresolved_semantics", "destination": "/observations/abilities/2", "resolution": "Ability observation retained. Executable schedule and/or complete effect parameters are missing."},
-      {"source_index": 0, "source_file": "Albino Dragon", "source_line": 27, "source_field": "abilities", "kind": "field", "status": "unresolved_semantics", "destination": "/observations/abilities/3", "resolution": "Ability observation retained. Executable schedule and/or complete effect parameters are missing."},
-      {"source_index": 0, "source_file": "Albino Dragon", "source_line": 29, "source_field": "abilities", "kind": "field", "status": "unresolved_semantics", "destination": "/observations/abilities/4", "resolution": "Ability observation retained. Executable schedule and/or complete effect parameters are missing."},
-      {"source_index": 0, "source_file": "Albino Dragon", "source_line": 30, "source_field": "abilities", "kind": "field", "status": "unresolved_semantics", "destination": "/observations/abilities/5", "resolution": "Ability observation retained. Executable schedule and/or complete effect parameters are missing."},
+      {"source_index": 0, "source_file": "Albino Dragon", "source_line": 60, "source_field": "runsat", "kind": "field", "status": "metadata_only", "destination": "/observations/reported_flee_threshold", "resolution": "The wiki describes a health bar colour without a numeric threshold. Kept as a conflicting or approximate observation outside the executable definition."},
+      {"source_index": 0, "source_file": "Albino Dragon", "source_line": 22, "source_field": "abilities", "kind": "field", "status": "metadata_only", "destination": "/observations/abilities/0", "resolution": "Archived ability observation used to construct the typed ability and effect below."},
+      {"source_index": 0, "source_file": "Albino Dragon", "source_line": 23, "source_field": "abilities", "kind": "field", "status": "metadata_only", "destination": "/observations/abilities/1", "resolution": "Archived ability observation used to construct the typed ability and effect below."},
+      {"source_index": 0, "source_file": "Albino Dragon", "source_line": 25, "source_field": "abilities", "kind": "field", "status": "approved_omission", "destination": "/observations/abilities/2", "resolution": "D44 ability omission: no source-backed damage or complete effect/geometry parameters. The archived observation remains available."},
+      {"source_index": 0, "source_file": "Albino Dragon", "source_line": 27, "source_field": "abilities", "kind": "field", "status": "metadata_only", "destination": "/observations/abilities/3", "resolution": "Archived ability observation used to construct the typed ability and effect below."},
+      {"source_index": 0, "source_file": "Albino Dragon", "source_line": 29, "source_field": "abilities", "kind": "field", "status": "approved_omission", "destination": "/observations/abilities/4", "resolution": "D44 ability omission: no source-backed damage or complete effect/geometry parameters. The archived observation remains available."},
+      {"source_index": 0, "source_file": "Albino Dragon", "source_line": 30, "source_field": "abilities", "kind": "field", "status": "metadata_only", "destination": "/observations/abilities/5", "resolution": "Archived ability observation used to construct the typed ability and effect below."},
       {"source_index": 2, "source_file": "Loot Statistics:Albino Dragon", "source_line": 5, "source_field": "kills", "kind": "field", "status": "metadata_only", "destination": "/observations/loot_sample", "resolution": "Archived field observation."},
       {"source_index": 2, "source_file": "Loot Statistics:Albino Dragon", "source_line": 4, "source_field": "version", "kind": "field", "status": "metadata_only", "destination": "/observations/loot_sample/game_version", "resolution": "Archived field observation."},
       {"source_index": 0, "source_file": "Albino Dragon", "source_line": 77, "source_field": "loot", "kind": "dependency", "status": "metadata_only", "destination": "/observations/loot/0", "resolution": "Archived field observation."},
@@ -379,7 +482,212 @@
       {"source_index": 7, "source_file": "Template:Loot Item", "source_line": 7, "source_field": "implicit single item", "kind": "dependency", "status": "metadata_only", "destination": "/observations/loot/17/count", "resolution": "A loot item without a quantity is listed as one when dropped."},
       {"source_index": 22, "source_file": "Dragon Slayer", "source_line": 6, "source_field": "itemid", "kind": "dependency", "status": "metadata_only", "destination": "/observations/loot/17/item_id", "resolution": "Archived field observation."},
       {"source_index": 4, "source_file": "content/items/definitions/items-31000-31499.json", "source_line": 1, "source_field": "Item.identity for 7402", "kind": "dependency", "status": "metadata_only", "destination": "/observations/loot/17/item", "resolution": "Canonical Item identity at the lane base."},
-      {"source_index": 2, "source_file": "Loot Statistics:Albino Dragon", "source_line": 15, "source_field": "Book", "kind": "field", "status": "metadata_only", "destination": "/observations/loot_statistics_only/Book", "resolution": "Archived field observation."}
+      {"source_index": 2, "source_file": "Loot Statistics:Albino Dragon", "source_line": 15, "source_field": "Book", "kind": "field", "status": "metadata_only", "destination": "/observations/loot_statistics_only/Book", "resolution": "Archived field observation."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 922, "source_field": "defenses.get('defense', 0)", "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/defense", "resolution": "Oteryn authoring fallback. Missing defense uses zero."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 923, "source_field": "flags.get('critChance', 0)", "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/critical_chance_percent", "resolution": "Oteryn authoring fallback. Missing critical chance uses zero."},
+      {"source_index": 0, "source_file": "Albino Dragon", "source_line": 6, "source_field": "hp", "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/initial_health", "resolution": "The published maximum is the initial health in the absence of a separate start-health value."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/wiki_authored.py", "source_line": 50, "source_field": "monster.health = {hp}", "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/initial_health", "resolution": "D44 derives both health values from the same accepted HP field."},
+      {"source_index": 0, "source_file": "Albino Dragon", "source_line": 4, "source_field": "actualname", "kind": "field", "status": "mapped", "destination": "/monster/creature/inspection/description", "resolution": "Uses the archived actual name and article when present."},
+      {"source_index": 0, "source_file": "Albino Dragon", "source_line": 3, "source_field": "article", "kind": "field", "status": "mapped", "destination": "/monster/creature/inspection/description", "resolution": "Archived article prepended to the name."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/wiki_authored.py", "source_line": 38, "source_field": "monster.description =", "kind": "field", "status": "mapped", "destination": "/monster/creature/inspection/description", "resolution": "D44 builds inspection from the article and actual name."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 931, "source_field": "'damage_reflection': []", "kind": "field", "status": "mapped", "destination": "/monster/creature/damage_reflection", "resolution": "Oteryn authoring fallback. No qualified source entries. The converter initializes an empty array."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 931, "source_field": "'damage_reflection': []", "kind": "field", "status": "mapped", "destination": "/monster/creature/healing_from_damage", "resolution": "Oteryn authoring fallback. No qualified source entries. The converter initializes an empty array."},
+      {"source_index": 0, "source_file": "Albino Dragon", "source_line": 39, "source_field": "senseinvis", "kind": "field", "status": "mapped", "destination": "/monster/creature/immunities/conditions/1", "resolution": "Source visibility flag implies invisibility immunity under the D44 mapping."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/wiki_authored.py", "source_line": 293, "source_field": "'invis_immune': lua(boolean", "kind": "field", "status": "mapped", "destination": "/monster/creature/immunities/conditions/1", "resolution": "D44 converts senseinvis to the invisible immunity."},
+      {"source_index": 0, "source_file": "Albino Dragon", "source_line": 38, "source_field": "paraimmune", "kind": "field", "status": "mapped", "destination": "/monster/creature/immunities/conditions/0", "resolution": "Archived paralysis immunity."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 925, "source_field": "flags.get('attackable', True)", "kind": "field", "status": "mapped", "destination": "/monster/creature/flags/attackable", "resolution": "Oteryn authoring fallback. Uses the converter default for an unstated field."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 926, "source_field": "flags.get('healthHidden', False)", "kind": "field", "status": "mapped", "destination": "/monster/creature/flags/health_hidden", "resolution": "Oteryn authoring fallback. Uses the converter default for an unstated field."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 928, "source_field": "flags.get('familiar', False)", "kind": "field", "status": "mapped", "destination": "/monster/creature/summoning/is_familiar", "resolution": "Oteryn authoring fallback. Uses the converter default for an unstated field."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1048, "source_field": "'can_walk': True", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/can_walk", "resolution": "Oteryn authoring fallback. Uses the converter default for an unstated field."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1048, "source_field": "'pass_through': False", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/pass_through", "resolution": "Oteryn authoring fallback. Uses the converter default for an unstated field."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1049, "source_field": "flags.get('canPushCreatures', False)", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/push_creatures", "resolution": "Oteryn authoring fallback. Uses the converter default for an unstated field."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1052, "source_field": "'can_target': True", "kind": "field", "status": "mapped", "destination": "/monster/behavior/targeting/can_target", "resolution": "Oteryn authoring fallback. Uses the converter default for an unstated field."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1053, "source_field": "flags.get('targetDistance', 1)", "kind": "field", "status": "mapped", "destination": "/monster/behavior/targeting/target_distance_tiles", "resolution": "Oteryn authoring fallback. Uses the converter default for an unstated field."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1054, "source_field": "flags.get('staticAttackChance', 95)", "kind": "field", "status": "mapped", "destination": "/monster/behavior/targeting/static_attack_chance_percent", "resolution": "Oteryn authoring fallback. Uses the converter default for an unstated field."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1056, "source_field": "'event_bindings': []", "kind": "field", "status": "mapped", "destination": "/monster/behavior/event_bindings", "resolution": "Oteryn authoring fallback. Uses the converter default for an unstated field."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1146, "source_field": "light.get('level', 0)", "kind": "field", "status": "mapped", "destination": "/monster/presentation/light/level", "resolution": "Oteryn authoring fallback. Uses the converter default for an unstated field."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1146, "source_field": "'audio': {'event_bindings': []}", "kind": "field", "status": "mapped", "destination": "/monster/presentation/audio/event_bindings", "resolution": "Oteryn authoring fallback. Uses the converter default for an unstated field."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1052, "source_field": "flags.get('hostile', True)", "kind": "field", "status": "mapped", "destination": "/monster/behavior/targeting/hostile", "resolution": "Oteryn authoring fallback. Hostile is the unnamed monster default."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1055, "source_field": "flags.get('runHealth', 0)", "kind": "field", "status": "mapped", "destination": "/monster/behavior/targeting/flee_health", "resolution": "Oteryn authoring fallback. No exact numerical flee threshold; defaults to zero."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1144, "source_field": "palette if appearance_key else []", "kind": "field", "status": "mapped", "destination": "/monster/presentation/appearance/palette_bindings", "resolution": "Oteryn authoring fallback. No qualified palette, addon or visual-effect binding was supplied."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1145, "source_field": "'attachment_bindings': []", "kind": "field", "status": "mapped", "destination": "/monster/presentation/appearance/attachment_bindings", "resolution": "Oteryn authoring fallback. No qualified palette, addon or visual-effect binding was supplied."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1145, "source_field": "'visual_effect_bindings': []", "kind": "field", "status": "mapped", "destination": "/monster/presentation/appearance/visual_effect_bindings", "resolution": "Oteryn authoring fallback. No qualified palette, addon or visual-effect binding was supplied."},
+      {"source_index": 4, "source_file": "imports/cipsoft-appearances/outfits/outfits-01200-01349.json", "source_line": 1, "source_field": "outfit[source_id=1683]", "kind": "field", "status": "mapped", "destination": "/monster/presentation/appearance/asset_binding", "resolution": "Confirmed client outfit 1683 at appearance source index 1245."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1128, "source_field": "appearance_key = asset(f'canary.appearance:outfit/", "kind": "field", "status": "mapped", "destination": "/monster/presentation/appearance/asset_binding", "resolution": "Established source-look binding namespace."},
+      {"source_index": 1, "source_file": "content/assets/files/staticdata-174bb6cf49114cde17fdc1a2e2a3dbdca5521dea086f670f8cbb04954ba1d3d8.dat", "source_line": 1, "source_field": "creatures[source_id=2416].name", "kind": "field", "status": "mapped", "destination": "/monster/creature/bestiary/class", "resolution": "Bestiary classification follows the resolved name and Wiki labels."},
+      {"source_index": 0, "source_file": "Albino Dragon", "source_line": 15, "source_field": "bestiaryclass", "kind": "field", "status": "mapped", "destination": "/monster/creature/bestiary/taxonomy", "resolution": "Bestiary classification follows the resolved name and Wiki labels."},
+      {"source_index": 0, "source_file": "Albino Dragon", "source_line": 17, "source_field": "occurrence", "kind": "field", "status": "mapped", "destination": "/monster/creature/bestiary/occurrence", "resolution": "Bestiary classification follows the resolved name and Wiki labels."},
+      {"source_index": 0, "source_file": "Albino Dragon", "source_line": 16, "source_field": "bestiarylevel", "kind": "field", "status": "mapped", "destination": "/monster/creature/bestiary/difficulty", "resolution": "Bestiary classification follows the resolved name and Wiki labels."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/samples/source-bestiary-matrix-2026-09-27.json", "source_line": 57, "source_field": "profiles.medium.very_rare.stars", "kind": "field", "status": "mapped", "destination": "/monster/creature/bestiary/stars", "resolution": "Pinned public Bestiary matrix profiles.medium.very_rare.stars."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/samples/source-bestiary-matrix-2026-09-27.json", "source_line": 57, "source_field": "profiles.medium.very_rare.kill_thresholds", "kind": "field", "status": "mapped", "destination": "/monster/creature/bestiary/kill_thresholds", "resolution": "Pinned public Bestiary matrix profiles.medium.very_rare.kill_thresholds."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/samples/source-bestiary-matrix-2026-09-27.json", "source_line": 57, "source_field": "profiles.medium.very_rare.charm_points", "kind": "field", "status": "mapped", "destination": "/monster/creature/bestiary/charm_points", "resolution": "Pinned public Bestiary matrix profiles.medium.very_rare.charm_points."},
+      {"source_index": 0, "source_file": "Albino Dragon", "source_line": 22, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/dependencies/formulas/0", "resolution": "Typed source-derived ability dependency with an exact Wiki magnitude where applicable."},
+      {"source_index": 0, "source_file": "Albino Dragon", "source_line": 22, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/dependencies/effects/0", "resolution": "Typed source-derived ability dependency with an exact Wiki magnitude where applicable."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 2658, "source_field": "'armor', 'shield'", "kind": "field", "status": "mapped", "destination": "/dependencies/effects/0/mitigated_by", "resolution": "Converter mitigation for melee or non-melee physical damage."},
+      {"source_index": 0, "source_file": "Albino Dragon", "source_line": 22, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/0", "resolution": "Typed source-derived ability dependency with an exact Wiki magnitude where applicable."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 2662, "source_field": "kind, range_tiles = 'melee', 1", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/0", "resolution": "Established melee or self-target spell geometry."},
+      {"source_index": 0, "source_file": "Albino Dragon", "source_line": 22, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/monster/behavior/attacks/0/ability", "resolution": "Schedules the translated Wiki ability."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 842, "source_field": "spell.get('interval', 2000)", "kind": "field", "status": "mapped", "destination": "/monster/behavior/attacks/0/interval_ms", "resolution": "Oteryn authoring fallback. No stated interval. Uses the converter default of 2000 ms."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 838, "source_field": "spell.get('chance', 100)", "kind": "field", "status": "mapped", "destination": "/monster/behavior/attacks/0/chance_percent", "resolution": "Oteryn authoring fallback. No stated chance. Uses the converter default of 100%."},
+      {"source_index": 0, "source_file": "Albino Dragon", "source_line": 23, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/dependencies/formulas/1", "resolution": "Typed source-derived ability dependency with an exact Wiki magnitude where applicable."},
+      {"source_index": 0, "source_file": "Albino Dragon", "source_line": 23, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/dependencies/effects/1", "resolution": "Typed source-derived ability dependency with an exact Wiki magnitude where applicable."},
+      {"source_index": 0, "source_file": "Albino Dragon", "source_line": 23, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/1", "resolution": "Typed source-derived ability dependency with an exact Wiki magnitude where applicable."},
+      {"source_index": 23, "source_file": "Module:SceneBuilder/data", "source_line": 280, "source_field": "2sqmballtarget", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/1", "resolution": "Scene layout supplies shape and anchoring. The depicted target distance is used as an authoring range, without claiming a maximum on Global."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/wiki_scenes.py", "source_line": 122, "source_field": "def wiki_geometry(grid):", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/1", "resolution": "Scene actor and hit tiles are projected to the Monster area matrix."},
+      {"source_index": 0, "source_file": "Albino Dragon", "source_line": 23, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/monster/behavior/attacks/1/ability", "resolution": "Schedules the translated Wiki ability."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 842, "source_field": "spell.get('interval', 2000)", "kind": "field", "status": "mapped", "destination": "/monster/behavior/attacks/1/interval_ms", "resolution": "Oteryn authoring fallback. No stated interval. Uses the converter default of 2000 ms."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 838, "source_field": "spell.get('chance', 100)", "kind": "field", "status": "mapped", "destination": "/monster/behavior/attacks/1/chance_percent", "resolution": "Oteryn authoring fallback. No stated chance. Uses the converter default of 100%."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/wiki_authored.py", "source_line": 175, "source_field": "left out until a", "kind": "field", "status": "metadata_only", "destination": "/observations/abilities/2", "resolution": "D44 omits abilities whose critical mechanics lack a defensible source."},
+      {"source_index": 0, "source_file": "Albino Dragon", "source_line": 27, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/dependencies/formulas/2", "resolution": "Typed source-derived ability dependency with an exact Wiki magnitude where applicable."},
+      {"source_index": 0, "source_file": "Albino Dragon", "source_line": 27, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/dependencies/effects/2", "resolution": "Typed source-derived ability dependency with an exact Wiki magnitude where applicable."},
+      {"source_index": 0, "source_file": "Albino Dragon", "source_line": 27, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/2", "resolution": "Typed source-derived ability dependency with an exact Wiki magnitude where applicable."},
+      {"source_index": 23, "source_file": "Module:SceneBuilder/data", "source_line": 361, "source_field": "8sqmwave", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/2", "resolution": "Scene layout supplies shape and anchoring. The depicted target distance is used as an authoring range, without claiming a maximum on Global."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/wiki_scenes.py", "source_line": 122, "source_field": "def wiki_geometry(grid):", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/2", "resolution": "Scene actor and hit tiles are projected to the Monster area matrix."},
+      {"source_index": 0, "source_file": "Albino Dragon", "source_line": 27, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/monster/behavior/attacks/2/ability", "resolution": "Schedules the translated Wiki ability."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 842, "source_field": "spell.get('interval', 2000)", "kind": "field", "status": "mapped", "destination": "/monster/behavior/attacks/2/interval_ms", "resolution": "Oteryn authoring fallback. No stated interval. Uses the converter default of 2000 ms."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 838, "source_field": "spell.get('chance', 100)", "kind": "field", "status": "mapped", "destination": "/monster/behavior/attacks/2/chance_percent", "resolution": "Oteryn authoring fallback. No stated chance. Uses the converter default of 100%."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/wiki_authored.py", "source_line": 175, "source_field": "left out until a", "kind": "field", "status": "metadata_only", "destination": "/observations/abilities/4", "resolution": "D44 omits abilities whose critical mechanics lack a defensible source."},
+      {"source_index": 0, "source_file": "Albino Dragon", "source_line": 30, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/dependencies/formulas/3", "resolution": "Typed source-derived ability dependency with an exact Wiki magnitude where applicable."},
+      {"source_index": 0, "source_file": "Albino Dragon", "source_line": 30, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/dependencies/effects/3", "resolution": "Typed source-derived ability dependency with an exact Wiki magnitude where applicable."},
+      {"source_index": 0, "source_file": "Albino Dragon", "source_line": 30, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/3", "resolution": "Typed source-derived ability dependency with an exact Wiki magnitude where applicable."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 2274, "source_field": "target=bool(spell.get('target', False))", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/3", "resolution": "Established melee or self-target spell geometry."},
+      {"source_index": 0, "source_file": "Albino Dragon", "source_line": 30, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/monster/behavior/defenses/0/ability", "resolution": "Schedules the translated Wiki ability."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 842, "source_field": "spell.get('interval', 2000)", "kind": "field", "status": "mapped", "destination": "/monster/behavior/defenses/0/interval_ms", "resolution": "Oteryn authoring fallback. No stated interval. Uses the converter default of 2000 ms."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 838, "source_field": "spell.get('chance', 100)", "kind": "field", "status": "mapped", "destination": "/monster/behavior/defenses/0/chance_percent", "resolution": "Oteryn authoring fallback. No stated chance. Uses the converter default of 100%."},
+      {"source_index": 4, "source_file": "content/items/definitions/items-17500-17999.json", "source_line": 1, "source_field": "Item.identity for 3031", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/0/item", "resolution": "Exact existing Item ID."},
+      {"source_index": 0, "source_file": "Albino Dragon", "source_line": 77, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/0/min_count", "resolution": "Reported item count conditional on a drop."},
+      {"source_index": 0, "source_file": "Albino Dragon", "source_line": 77, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/0/max_count", "resolution": "Reported item count conditional on a drop."},
+      {"source_index": 24, "source_file": "receipts/loot/loot-rarity-calibration.json", "source_line": 6, "source_field": "lootcomum", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/0/probability_percent", "resolution": "Established median 505000 ppm from 2500 entries. Uses the reported rarity or the very-rare fallback for an unstated rarity."},
+      {"source_index": 4, "source_file": "tools/content-migration/complete_remaining_loot_fields.py", "source_line": 535, "source_field": "bucket = field if field in BUCKETS", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/0/probability_percent", "resolution": "Established rarity-calibration fallback for unqualified rates."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 891, "source_field": "'skip_later_same_item_after_success'", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/0/skip_later_same_item_after_success", "resolution": "Independent loot with no source unique flag. No later same-item entries are suppressed."},
+      {"source_index": 4, "source_file": "content/items/definitions/items-17500-17999.json", "source_line": 1, "source_field": "Item.identity for 3035", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/1/item", "resolution": "Exact existing Item ID."},
+      {"source_index": 0, "source_file": "Albino Dragon", "source_line": 78, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/1/min_count", "resolution": "Reported item count conditional on a drop."},
+      {"source_index": 0, "source_file": "Albino Dragon", "source_line": 78, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/1/max_count", "resolution": "Reported item count conditional on a drop."},
+      {"source_index": 24, "source_file": "receipts/loot/loot-rarity-calibration.json", "source_line": 6, "source_field": "lootcomum", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/1/probability_percent", "resolution": "Established median 505000 ppm from 2500 entries. Uses the reported rarity or the very-rare fallback for an unstated rarity."},
+      {"source_index": 4, "source_file": "tools/content-migration/complete_remaining_loot_fields.py", "source_line": 535, "source_field": "bucket = field if field in BUCKETS", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/1/probability_percent", "resolution": "Established rarity-calibration fallback for unqualified rates."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 891, "source_field": "'skip_later_same_item_after_success'", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/1/skip_later_same_item_after_success", "resolution": "Independent loot with no source unique flag. No later same-item entries are suppressed."},
+      {"source_index": 4, "source_file": "content/items/definitions/items-21000-21499.json", "source_line": 1, "source_field": "Item.identity for 3583", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/2/item", "resolution": "Exact existing Item ID."},
+      {"source_index": 0, "source_file": "Albino Dragon", "source_line": 79, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/2/min_count", "resolution": "Reported item count conditional on a drop."},
+      {"source_index": 0, "source_file": "Albino Dragon", "source_line": 79, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/2/max_count", "resolution": "Reported item count conditional on a drop."},
+      {"source_index": 24, "source_file": "receipts/loot/loot-rarity-calibration.json", "source_line": 6, "source_field": "lootcomum", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/2/probability_percent", "resolution": "Established median 505000 ppm from 2500 entries. Uses the reported rarity or the very-rare fallback for an unstated rarity."},
+      {"source_index": 4, "source_file": "tools/content-migration/complete_remaining_loot_fields.py", "source_line": 535, "source_field": "bucket = field if field in BUCKETS", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/2/probability_percent", "resolution": "Established rarity-calibration fallback for unqualified rates."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 891, "source_field": "'skip_later_same_item_after_success'", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/2/skip_later_same_item_after_success", "resolution": "Independent loot with no source unique flag. No later same-item entries are suppressed."},
+      {"source_index": 4, "source_file": "content/items/definitions/items-16000-16499.json", "source_line": 1, "source_field": "Item.identity for 2842", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/3/item", "resolution": "Exact existing Item ID."},
+      {"source_index": 0, "source_file": "Albino Dragon", "source_line": 80, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/3/min_count", "resolution": "Reported item count conditional on a drop."},
+      {"source_index": 0, "source_file": "Albino Dragon", "source_line": 80, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/3/max_count", "resolution": "Reported item count conditional on a drop."},
+      {"source_index": 24, "source_file": "receipts/loot/loot-rarity-calibration.json", "source_line": 10, "source_field": "lootincomum", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/3/probability_percent", "resolution": "Established median 100633 ppm from 2897 entries. Uses the reported rarity or the very-rare fallback for an unstated rarity."},
+      {"source_index": 4, "source_file": "tools/content-migration/complete_remaining_loot_fields.py", "source_line": 535, "source_field": "bucket = field if field in BUCKETS", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/3/probability_percent", "resolution": "Established rarity-calibration fallback for unqualified rates."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 891, "source_field": "'skip_later_same_item_after_success'", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/3/skip_later_same_item_after_success", "resolution": "Independent loot with no source unique flag. No later same-item entries are suppressed."},
+      {"source_index": 4, "source_file": "content/items/definitions/items-16500-16999.json", "source_line": 1, "source_field": "Item.identity for 2903", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/4/item", "resolution": "Exact existing Item ID."},
+      {"source_index": 0, "source_file": "Albino Dragon", "source_line": 81, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/4/min_count", "resolution": "Reported item count conditional on a drop."},
+      {"source_index": 0, "source_file": "Albino Dragon", "source_line": 81, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/4/max_count", "resolution": "Reported item count conditional on a drop."},
+      {"source_index": 24, "source_file": "receipts/loot/loot-rarity-calibration.json", "source_line": 10, "source_field": "lootincomum", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/4/probability_percent", "resolution": "Established median 100633 ppm from 2897 entries. Uses the reported rarity or the very-rare fallback for an unstated rarity."},
+      {"source_index": 4, "source_file": "tools/content-migration/complete_remaining_loot_fields.py", "source_line": 535, "source_field": "bucket = field if field in BUCKETS", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/4/probability_percent", "resolution": "Established rarity-calibration fallback for unqualified rates."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 891, "source_field": "'skip_later_same_item_after_success'", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/4/skip_later_same_item_after_success", "resolution": "Independent loot with no source unique flag. No later same-item entries are suppressed."},
+      {"source_index": 4, "source_file": "content/items/definitions/items-17500-17999.json", "source_line": 1, "source_field": "Item.identity for 3029", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/5/item", "resolution": "Exact existing Item ID."},
+      {"source_index": 0, "source_file": "Albino Dragon", "source_line": 82, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/5/min_count", "resolution": "Reported item count conditional on a drop."},
+      {"source_index": 0, "source_file": "Albino Dragon", "source_line": 82, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/5/max_count", "resolution": "Reported item count conditional on a drop."},
+      {"source_index": 24, "source_file": "receipts/loot/loot-rarity-calibration.json", "source_line": 10, "source_field": "lootincomum", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/5/probability_percent", "resolution": "Established median 100633 ppm from 2897 entries. Uses the reported rarity or the very-rare fallback for an unstated rarity."},
+      {"source_index": 4, "source_file": "tools/content-migration/complete_remaining_loot_fields.py", "source_line": 535, "source_field": "bucket = field if field in BUCKETS", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/5/probability_percent", "resolution": "Established rarity-calibration fallback for unqualified rates."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 891, "source_field": "'skip_later_same_item_after_success'", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/5/skip_later_same_item_after_success", "resolution": "Independent loot with no source unique flag. No later same-item entries are suppressed."},
+      {"source_index": 4, "source_file": "content/items/definitions/items-17500-17999.json", "source_line": 1, "source_field": "Item.identity for 3051", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/6/item", "resolution": "Exact existing Item ID."},
+      {"source_index": 0, "source_file": "Albino Dragon", "source_line": 83, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/6/min_count", "resolution": "Reported item count conditional on a drop."},
+      {"source_index": 0, "source_file": "Albino Dragon", "source_line": 83, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/6/max_count", "resolution": "Reported item count conditional on a drop."},
+      {"source_index": 24, "source_file": "receipts/loot/loot-rarity-calibration.json", "source_line": 10, "source_field": "lootincomum", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/6/probability_percent", "resolution": "Established median 100633 ppm from 2897 entries. Uses the reported rarity or the very-rare fallback for an unstated rarity."},
+      {"source_index": 4, "source_file": "tools/content-migration/complete_remaining_loot_fields.py", "source_line": 535, "source_field": "bucket = field if field in BUCKETS", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/6/probability_percent", "resolution": "Established rarity-calibration fallback for unqualified rates."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 891, "source_field": "'skip_later_same_item_after_success'", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/6/skip_later_same_item_after_success", "resolution": "Independent loot with no source unique flag. No later same-item entries are suppressed."},
+      {"source_index": 4, "source_file": "content/items/definitions/items-21000-21499.json", "source_line": 1, "source_field": "Item.identity for 3450", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/7/item", "resolution": "Exact existing Item ID."},
+      {"source_index": 0, "source_file": "Albino Dragon", "source_line": 84, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/7/min_count", "resolution": "Reported item count conditional on a drop."},
+      {"source_index": 0, "source_file": "Albino Dragon", "source_line": 84, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/7/max_count", "resolution": "Reported item count conditional on a drop."},
+      {"source_index": 24, "source_file": "receipts/loot/loot-rarity-calibration.json", "source_line": 10, "source_field": "lootincomum", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/7/probability_percent", "resolution": "Established median 100633 ppm from 2897 entries. Uses the reported rarity or the very-rare fallback for an unstated rarity."},
+      {"source_index": 4, "source_file": "tools/content-migration/complete_remaining_loot_fields.py", "source_line": 535, "source_field": "bucket = field if field in BUCKETS", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/7/probability_percent", "resolution": "Established rarity-calibration fallback for unqualified rates."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 891, "source_field": "'skip_later_same_item_after_success'", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/7/skip_later_same_item_after_success", "resolution": "Independent loot with no source unique flag. No later same-item entries are suppressed."},
+      {"source_index": 4, "source_file": "content/items/definitions/items-22000-22499.json", "source_line": 1, "source_field": "Item.identity for 3732", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/8/item", "resolution": "Exact existing Item ID."},
+      {"source_index": 0, "source_file": "Albino Dragon", "source_line": 85, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/8/min_count", "resolution": "Reported item count conditional on a drop."},
+      {"source_index": 0, "source_file": "Albino Dragon", "source_line": 85, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/8/max_count", "resolution": "Reported item count conditional on a drop."},
+      {"source_index": 24, "source_file": "receipts/loot/loot-rarity-calibration.json", "source_line": 10, "source_field": "lootincomum", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/8/probability_percent", "resolution": "Established median 100633 ppm from 2897 entries. Uses the reported rarity or the very-rare fallback for an unstated rarity."},
+      {"source_index": 4, "source_file": "tools/content-migration/complete_remaining_loot_fields.py", "source_line": 535, "source_field": "bucket = field if field in BUCKETS", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/8/probability_percent", "resolution": "Established rarity-calibration fallback for unqualified rates."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 891, "source_field": "'skip_later_same_item_after_success'", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/8/skip_later_same_item_after_success", "resolution": "Independent loot with no source unique flag. No later same-item entries are suppressed."},
+      {"source_index": 4, "source_file": "content/items/definitions/items-31000-31499.json", "source_line": 1, "source_field": "Item.identity for 7378", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/9/item", "resolution": "Exact existing Item ID."},
+      {"source_index": 0, "source_file": "Albino Dragon", "source_line": 86, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/9/min_count", "resolution": "Reported item count conditional on a drop."},
+      {"source_index": 0, "source_file": "Albino Dragon", "source_line": 86, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/9/max_count", "resolution": "Reported item count conditional on a drop."},
+      {"source_index": 24, "source_file": "receipts/loot/loot-rarity-calibration.json", "source_line": 10, "source_field": "lootincomum", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/9/probability_percent", "resolution": "Established median 100633 ppm from 2897 entries. Uses the reported rarity or the very-rare fallback for an unstated rarity."},
+      {"source_index": 4, "source_file": "tools/content-migration/complete_remaining_loot_fields.py", "source_line": 535, "source_field": "bucket = field if field in BUCKETS", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/9/probability_percent", "resolution": "Established rarity-calibration fallback for unqualified rates."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 891, "source_field": "'skip_later_same_item_after_success'", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/9/skip_later_same_item_after_success", "resolution": "Independent loot with no source unique flag. No later same-item entries are suppressed."},
+      {"source_index": 4, "source_file": "content/items/definitions/items-12500-12999.json", "source_line": 1, "source_field": "Item.identity for 236", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/10/item", "resolution": "Exact existing Item ID."},
+      {"source_index": 0, "source_file": "Albino Dragon", "source_line": 87, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/10/min_count", "resolution": "Reported item count conditional on a drop."},
+      {"source_index": 0, "source_file": "Albino Dragon", "source_line": 87, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/10/max_count", "resolution": "Reported item count conditional on a drop."},
+      {"source_index": 24, "source_file": "receipts/loot/loot-rarity-calibration.json", "source_line": 14, "source_field": "lootsemiraro", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/10/probability_percent", "resolution": "Established median 30538 ppm from 3409 entries. Uses the reported rarity or the very-rare fallback for an unstated rarity."},
+      {"source_index": 4, "source_file": "tools/content-migration/complete_remaining_loot_fields.py", "source_line": 535, "source_field": "bucket = field if field in BUCKETS", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/10/probability_percent", "resolution": "Established rarity-calibration fallback for unqualified rates."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 891, "source_field": "'skip_later_same_item_after_success'", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/10/skip_later_same_item_after_success", "resolution": "Independent loot with no source unique flag. No later same-item entries are suppressed."},
+      {"source_index": 4, "source_file": "content/items/definitions/items-17500-17999.json", "source_line": 1, "source_field": "Item.identity for 3061", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/11/item", "resolution": "Exact existing Item ID."},
+      {"source_index": 0, "source_file": "Albino Dragon", "source_line": 88, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/11/min_count", "resolution": "Reported item count conditional on a drop."},
+      {"source_index": 0, "source_file": "Albino Dragon", "source_line": 88, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/11/max_count", "resolution": "Reported item count conditional on a drop."},
+      {"source_index": 24, "source_file": "receipts/loot/loot-rarity-calibration.json", "source_line": 14, "source_field": "lootsemiraro", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/11/probability_percent", "resolution": "Established median 30538 ppm from 3409 entries. Uses the reported rarity or the very-rare fallback for an unstated rarity."},
+      {"source_index": 4, "source_file": "tools/content-migration/complete_remaining_loot_fields.py", "source_line": 535, "source_field": "bucket = field if field in BUCKETS", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/11/probability_percent", "resolution": "Established rarity-calibration fallback for unqualified rates."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 891, "source_field": "'skip_later_same_item_after_success'", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/11/skip_later_same_item_after_success", "resolution": "Independent loot with no source unique flag. No later same-item entries are suppressed."},
+      {"source_index": 4, "source_file": "content/items/definitions/items-19500-19999.json", "source_line": 1, "source_field": "Item.identity for 3280", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/12/item", "resolution": "Exact existing Item ID."},
+      {"source_index": 0, "source_file": "Albino Dragon", "source_line": 89, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/12/min_count", "resolution": "Reported item count conditional on a drop."},
+      {"source_index": 0, "source_file": "Albino Dragon", "source_line": 89, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/12/max_count", "resolution": "Reported item count conditional on a drop."},
+      {"source_index": 24, "source_file": "receipts/loot/loot-rarity-calibration.json", "source_line": 18, "source_field": "lootraro", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/12/probability_percent", "resolution": "Established median 8402 ppm from 1830 entries. Uses the reported rarity or the very-rare fallback for an unstated rarity."},
+      {"source_index": 4, "source_file": "tools/content-migration/complete_remaining_loot_fields.py", "source_line": 535, "source_field": "bucket = field if field in BUCKETS", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/12/probability_percent", "resolution": "Established rarity-calibration fallback for unqualified rates."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 891, "source_field": "'skip_later_same_item_after_success'", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/12/skip_later_same_item_after_success", "resolution": "Independent loot with no source unique flag. No later same-item entries are suppressed."},
+      {"source_index": 4, "source_file": "content/items/definitions/items-20500-20999.json", "source_line": 1, "source_field": "Item.identity for 3373", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/13/item", "resolution": "Exact existing Item ID."},
+      {"source_index": 0, "source_file": "Albino Dragon", "source_line": 90, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/13/min_count", "resolution": "Reported item count conditional on a drop."},
+      {"source_index": 0, "source_file": "Albino Dragon", "source_line": 90, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/13/max_count", "resolution": "Reported item count conditional on a drop."},
+      {"source_index": 24, "source_file": "receipts/loot/loot-rarity-calibration.json", "source_line": 18, "source_field": "lootraro", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/13/probability_percent", "resolution": "Established median 8402 ppm from 1830 entries. Uses the reported rarity or the very-rare fallback for an unstated rarity."},
+      {"source_index": 4, "source_file": "tools/content-migration/complete_remaining_loot_fields.py", "source_line": 535, "source_field": "bucket = field if field in BUCKETS", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/13/probability_percent", "resolution": "Established rarity-calibration fallback for unqualified rates."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 891, "source_field": "'skip_later_same_item_after_success'", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/13/skip_later_same_item_after_success", "resolution": "Independent loot with no source unique flag. No later same-item entries are suppressed."},
+      {"source_index": 4, "source_file": "content/items/definitions/items-20500-20999.json", "source_line": 1, "source_field": "Item.identity for 3392", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/14/item", "resolution": "Exact existing Item ID."},
+      {"source_index": 0, "source_file": "Albino Dragon", "source_line": 91, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/14/min_count", "resolution": "Reported item count conditional on a drop."},
+      {"source_index": 0, "source_file": "Albino Dragon", "source_line": 91, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/14/max_count", "resolution": "Reported item count conditional on a drop."},
+      {"source_index": 24, "source_file": "receipts/loot/loot-rarity-calibration.json", "source_line": 18, "source_field": "lootraro", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/14/probability_percent", "resolution": "Established median 8402 ppm from 1830 entries. Uses the reported rarity or the very-rare fallback for an unstated rarity."},
+      {"source_index": 4, "source_file": "tools/content-migration/complete_remaining_loot_fields.py", "source_line": 535, "source_field": "bucket = field if field in BUCKETS", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/14/probability_percent", "resolution": "Established rarity-calibration fallback for unqualified rates."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 891, "source_field": "'skip_later_same_item_after_success'", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/14/skip_later_same_item_after_success", "resolution": "Independent loot with no source unique flag. No later same-item entries are suppressed."},
+      {"source_index": 4, "source_file": "content/items/definitions/items-21000-21499.json", "source_line": 1, "source_field": "Item.identity for 3428", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/15/item", "resolution": "Exact existing Item ID."},
+      {"source_index": 0, "source_file": "Albino Dragon", "source_line": 92, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/15/min_count", "resolution": "Reported item count conditional on a drop."},
+      {"source_index": 0, "source_file": "Albino Dragon", "source_line": 92, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/15/max_count", "resolution": "Reported item count conditional on a drop."},
+      {"source_index": 24, "source_file": "receipts/loot/loot-rarity-calibration.json", "source_line": 18, "source_field": "lootraro", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/15/probability_percent", "resolution": "Established median 8402 ppm from 1830 entries. Uses the reported rarity or the very-rare fallback for an unstated rarity."},
+      {"source_index": 4, "source_file": "tools/content-migration/complete_remaining_loot_fields.py", "source_line": 535, "source_field": "bucket = field if field in BUCKETS", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/15/probability_percent", "resolution": "Established rarity-calibration fallback for unqualified rates."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 891, "source_field": "'skip_later_same_item_after_success'", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/15/skip_later_same_item_after_success", "resolution": "Independent loot with no source unique flag. No later same-item entries are suppressed."},
+      {"source_index": 4, "source_file": "content/items/definitions/items-25500-25999.json", "source_line": 1, "source_field": "Item.identity for 44157", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/16/item", "resolution": "Exact existing Item ID."},
+      {"source_index": 0, "source_file": "Albino Dragon", "source_line": 93, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/16/min_count", "resolution": "Reported item count conditional on a drop."},
+      {"source_index": 0, "source_file": "Albino Dragon", "source_line": 93, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/16/max_count", "resolution": "Reported item count conditional on a drop."},
+      {"source_index": 24, "source_file": "receipts/loot/loot-rarity-calibration.json", "source_line": 18, "source_field": "lootraro", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/16/probability_percent", "resolution": "Established median 8402 ppm from 1830 entries. Uses the reported rarity or the very-rare fallback for an unstated rarity."},
+      {"source_index": 4, "source_file": "tools/content-migration/complete_remaining_loot_fields.py", "source_line": 535, "source_field": "bucket = field if field in BUCKETS", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/16/probability_percent", "resolution": "Established rarity-calibration fallback for unqualified rates."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 891, "source_field": "'skip_later_same_item_after_success'", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/16/skip_later_same_item_after_success", "resolution": "Independent loot with no source unique flag. No later same-item entries are suppressed."},
+      {"source_index": 4, "source_file": "content/items/definitions/items-31000-31499.json", "source_line": 1, "source_field": "Item.identity for 7402", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/17/item", "resolution": "Exact existing Item ID."},
+      {"source_index": 0, "source_file": "Albino Dragon", "source_line": 94, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/17/min_count", "resolution": "Reported item count conditional on a drop."},
+      {"source_index": 0, "source_file": "Albino Dragon", "source_line": 94, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/17/max_count", "resolution": "Reported item count conditional on a drop."},
+      {"source_index": 24, "source_file": "receipts/loot/loot-rarity-calibration.json", "source_line": 22, "source_field": "lootmuitoraro", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/17/probability_percent", "resolution": "Established median 2232 ppm from 1330 entries. Uses the reported rarity or the very-rare fallback for an unstated rarity."},
+      {"source_index": 4, "source_file": "tools/content-migration/complete_remaining_loot_fields.py", "source_line": 535, "source_field": "bucket = field if field in BUCKETS", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/17/probability_percent", "resolution": "Established rarity-calibration fallback for unqualified rates."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 891, "source_field": "'skip_later_same_item_after_success'", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/17/skip_later_same_item_after_success", "resolution": "Independent loot with no source unique flag. No later same-item entries are suppressed."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1174, "source_field": "'algorithm': 'IndependentBernoulli'", "kind": "field", "status": "mapped", "destination": "/monster/loot/algorithm", "resolution": "Established loot algorithm for scheduled source entries."}
+    ]
+  },
+  "catalog": {
+    "assets": [
+      "canary.appearance:outfit/1683"
+    ],
+    "definitions": [
+      {"family": "Item", "key": "oteryn:item.tibia.i3031", "revision": "definition-r1"},
+      {"family": "Item", "key": "oteryn:item.tibia.i3035", "revision": "definition-r1"},
+      {"family": "Item", "key": "oteryn:item.tibia.i3583", "revision": "definition-r1"},
+      {"family": "Item", "key": "oteryn:item.tibia.i2842", "revision": "definition-r1"},
+      {"family": "Item", "key": "oteryn:item.tibia.i2903", "revision": "definition-r1"},
+      {"family": "Item", "key": "oteryn:item.tibia.i3029", "revision": "definition-r1"},
+      {"family": "Item", "key": "oteryn:item.tibia.i3051", "revision": "definition-r1"},
+      {"family": "Item", "key": "oteryn:item.tibia.i3450", "revision": "definition-r1"},
+      {"family": "Item", "key": "oteryn:item.tibia.i3732", "revision": "definition-r1"},
+      {"family": "Item", "key": "oteryn:item.tibia.i7378", "revision": "definition-r1"},
+      {"family": "Item", "key": "oteryn:item.tibia.i236", "revision": "definition-r1"},
+      {"family": "Item", "key": "oteryn:item.tibia.i3061", "revision": "definition-r1"},
+      {"family": "Item", "key": "oteryn:item.tibia.i3280", "revision": "definition-r1"},
+      {"family": "Item", "key": "oteryn:item.tibia.i3373", "revision": "definition-r1"},
+      {"family": "Item", "key": "oteryn:item.tibia.i3392", "revision": "definition-r1"},
+      {"family": "Item", "key": "oteryn:item.tibia.i3428", "revision": "definition-r1"},
+      {"family": "Item", "key": "oteryn:item.tibia.i44157", "revision": "definition-r1"},
+      {"family": "Item", "key": "oteryn:item.tibia.i7402", "revision": "definition-r1"}
     ]
   }
 }
