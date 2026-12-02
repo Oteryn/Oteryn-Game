@@ -113,10 +113,7 @@ impl Slot {
         }
     }
     fn offers_quick_loot(&self, play: &super::super::owner::ActivePlay) -> bool {
-        matches!(
-            self.location,
-            Location::Corpse(_) | Location::Container { .. }
-        ) && play.view.quick_loot_available(&play.link)
+        matches!(self.location, Location::Corpse(_)) && play.view.quick_loot_available(&play.link)
     }
     fn parent_container(
         &self,
