@@ -155,7 +155,7 @@ async fn exercise(h: &Harness, case: &str, expected: &str) -> TestResult {
         decide.refused(n, (&from, to, &revision), code).await?;
     }
     let before = decide.snapshot().await?;
-    let character_id = CharacterId::decode(&id(41)).map_err(debug)?;
+    let character_id = crate::domain::CharacterId::from_bytes(id(41)).map_err(debug)?;
     let original = h
         .root
         .read_current_character(&authority, character_id)
@@ -219,10 +219,7 @@ async fn exercise(h: &Harness, case: &str, expected: &str) -> TestResult {
         .read_current_character(&reopened, character_id)
         .await
         .map_err(debug)?;
-    assert_eq!(
-        current.world_id,
-        WorldId::decode(&operation_bytes(80)).map_err(debug)?
-    );
+    assert_eq!(current.world_id.as_bytes(), &operation_bytes(80));
     assert_eq!(current.payload, original.payload);
     let mut decide = Transfer {
         authority: &reopened,
