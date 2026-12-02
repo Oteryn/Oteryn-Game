@@ -568,13 +568,20 @@ data is 3.25 GB as JSON sectors and about 22 MB in the format below.
   portals lead to (33990,32623,1), and another leads to (33990,32617,1).
   In the final rooms, lever 8911 is at (33679,32749,15), and five 2×2 vocation
   pedestals stand between (33732,32748,15) and (33753,32760,15).
-  The castle west portal at (33973,32635,1) already leads to (33681,32685,15).
-  The [placement regression](test_make_believe_map.py) reads these objects from B3.
+  The castle west portal tiles at (33973,32635/32636,1) lead to the Maior Domus
+  lobby at (33681,32685,15). The lobby matches the [lever still](https://media.itemlevel.net/wp-content/uploads/2026/07/14183918/firefox_L7RMq2M7s7.jpg),
+  with lever 8911 at (33679,32686,15), a return portal two tiles north, and five
+  contiguous floor tiles (18013) immediately south through y32691.
+  The separate combat island has three decorative plate footprints centered at
+  (33735,32690,15), (33751,32690,15), and (33743,32696,15). Each spans five by
+  five tiles, with items 32984–32987 along the four edges. The [combat still](https://media.itemlevel.net/wp-content/uploads/2026/07/14183955/firefox_WpAspZuv4Z.jpg)
+  links this layout to Maior Domus. The [placement regression](test_make_believe_map.py)
+  reads the lobby and footprint landmarks from B3.
 
   For encounter authoring, the castle portal pair at (33990/33991,32621,1)
   has no destination in B3. The global access and final-room levers have no
-  action or unique ID. Actor spawns, party destinations and quest gates still
-  require native bindings ([Maior Domus](https://github.com/Oteryn/Oteryn-Game/issues/3621),
+  action or unique ID. Active plate tiles, actor spawns, party destinations and
+  quest gates still require native bindings ([Maior Domus](https://github.com/Oteryn/Oteryn-Game/issues/3621),
   [Phosphorus](https://github.com/Oteryn/Oteryn-Game/issues/3622)).
 - The other six files of
   `15.30/` (Thalassara,

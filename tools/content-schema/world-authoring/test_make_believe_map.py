@@ -31,9 +31,10 @@ class MakeBelieveMapTests(unittest.TestCase):
             }
         return self.regions[region][x, y]
 
-    def test_return_routes_and_levers(self):
+    def test_portal_routes_and_levers(self):
         for source, item, destination in (
             ((33973, 32635, 1), 36973, (33681, 32685, 15)),
+            ((33973, 32636, 1), 36973, (33681, 32685, 15)),
             ((33679, 32684, 15), 37000, (33975, 32636, 1)),
             ((33998, 32620, 8), 37000, (33990, 32617, 1)),
             ((33998, 32633, 8), 34111, (33990, 32623, 1)),
@@ -44,6 +45,22 @@ class MakeBelieveMapTests(unittest.TestCase):
         for lever in ((34000, 32649, 8), (33679, 32686, 15), (33679, 32749, 15)):
             with self.subTest(lever=lever):
                 self.assertIn(8911, self.items_at(*lever))
+
+    def test_maior_domus_staging_strip_and_plate_footprints(self):
+        for y in range(32687, 32692):
+            with self.subTest(staging_tile=(33679, y, 15)):
+                self.assertIn(18013, self.items_at(33679, y, 15))
+
+        for x, y in ((33735, 32690), (33751, 32690), (33743, 32696)):
+            for offset in (-1, 0, 1):
+                for tile_x, tile_y, item in (
+                    (x + offset, y - 2, 32984),
+                    (x + offset, y + 2, 32985),
+                    (x - 2, y + offset, 32986),
+                    (x + 2, y + offset, 32987),
+                ):
+                    with self.subTest(plate_border=(tile_x, tile_y, 15), item=item):
+                        self.assertIn(item, self.items_at(tile_x, tile_y, 15))
 
     def test_ornamented_floors_and_vocation_pedestals(self):
         for x in (33995, 34001):
