@@ -1,0 +1,29 @@
+{
+  "schema": "OTERYN_QUEST_NATIVE_WITNESS/v1",
+  "quest_key": "oteryn:quest.the_hidden_city_of_beregar_quest",
+  "quest_revision": "quest-r1",
+  "witnesses": [
+    {
+      "subject": {
+        "kind": "claim",
+        "key": "oteryn:reward-claim.quest.u8_4.the_hidden_city_of_beregar.bpthe_undeath_stare",
+        "revision": "reward-claim-r1"
+      },
+      "hold": {
+        "code": "claim_native_lowering_missing",
+        "source_key": "canary:reward-claim/quest/u8_4/the_hidden_city_of_beregar/bpthe_undeath_stare"
+      },
+      "recipe_digest": "sha256:b5b71e718e0e69ceb1c03c9be819ec1c5b0a27e9caba6ec9d7f3cc6985715b5f",
+      "native": {
+        "path": "content/interactions/reward_claims/reward-claim-variants-00100-00104.json",
+        "entry": "oteryn:reward-claim.quest.u8_4.the_hidden_city_of_beregar.bpthe_undeath_stare"
+      },
+      "admitted": {
+        "kind": "delivery",
+        "id": "oteryn:reward-claim.quest.u8_4.the_hidden_city_of_beregar.bpthe_undeath_stare"
+      },
+      "pg_case": "quest_catalogue_chests_qchk4_beregar_use_replay_and_refusal",
+      "commit": "PENDING_PG"
+    }
+  ]
+}

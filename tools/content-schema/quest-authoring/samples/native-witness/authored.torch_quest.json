@@ -1,0 +1,49 @@
+{
+  "schema": "OTERYN_QUEST_NATIVE_WITNESS/v1",
+  "quest_key": "oteryn:quest.authored.torch_quest",
+  "quest_revision": "authored-r1",
+  "witnesses": [
+    {
+      "subject": {
+        "kind": "quest",
+        "key": "oteryn:quest.authored.torch_quest",
+        "revision": "authored-r1"
+      },
+      "hold": {
+        "code": "quest_native_lowering_missing"
+      },
+      "recipe_digest": "sha256:44f4bd873c39ef230956b4bad0bcec5449259c23b9447a7bfa9f5095e5dcb7c4",
+      "native": {
+        "path": "content/quests/authored-world-callbacks.json",
+        "entry": "oteryn:quest-callback/authored-torch-cache"
+      },
+      "admitted": {
+        "kind": "event",
+        "id": "oteryn:quest-callback/authored-torch-cache"
+      },
+      "pg_case": "questpc8_torch_native_academy_lever_rat_and_reward_once",
+      "commit": "PENDING_PG"
+    },
+    {
+      "subject": {
+        "kind": "quest",
+        "key": "oteryn:quest.authored.torch_quest",
+        "revision": "authored-r1"
+      },
+      "hold": {
+        "code": "authored_trigger_and_delivery_bindings_missing"
+      },
+      "recipe_digest": "sha256:44f4bd873c39ef230956b4bad0bcec5449259c23b9447a7bfa9f5095e5dcb7c4",
+      "native": {
+        "path": "content/quests/authored-world-callbacks.json",
+        "entry": "oteryn:quest-callback/authored-torch-cache"
+      },
+      "admitted": {
+        "kind": "delivery",
+        "id": "oteryn:item.tibia.i2920"
+      },
+      "pg_case": "questpc8_torch_native_academy_lever_rat_and_reward_once",
+      "commit": "PENDING_PG"
+    }
+  ]
+}
