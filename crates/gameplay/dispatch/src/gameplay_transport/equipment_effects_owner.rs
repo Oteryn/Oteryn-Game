@@ -636,6 +636,8 @@ fn equipped_offence_inner(
     }
     let mut weapon_tier = 0;
     let mut helmet_tier = 0;
+    let mut armor_tier = 0;
+    let mut legs_tier = 0;
     let mut boots_tier = 0;
     let mut conversion = None;
     let mut vibrancy = 0;
@@ -667,6 +669,8 @@ fn equipped_offence_inner(
 
         match slot {
             EquipmentSlot::Head if in_own_slot(semantics, semantic_slot) => helmet_tier = item.tier,
+            EquipmentSlot::Armor if in_own_slot(semantics, semantic_slot) => armor_tier = item.tier,
+            EquipmentSlot::Legs if in_own_slot(semantics, semantic_slot) => legs_tier = item.tier,
             EquipmentSlot::Feet if in_own_slot(semantics, semantic_slot) => boots_tier = item.tier,
             _ => {}
         }
@@ -752,6 +756,8 @@ fn equipped_offence_inner(
     offence.perfect_shot = shots;
     offence.weapon_tier = weapon_tier;
     offence.helmet_tier = helmet_tier;
+    offence.armor_tier = armor_tier;
+    offence.legs_tier = legs_tier;
     offence.boots_tier = boots_tier;
     Some(offence)
 }

@@ -1426,6 +1426,7 @@ impl ChannelSpellStates {
             now,
             analyser_source,
             false,
+            None,
             public_cause,
         )
     }
@@ -1477,6 +1478,7 @@ impl ChannelSpellStates {
             now,
             oteryn_protocol_oteryn::analyser::AnalyserDamageSource::Creature(None),
             true,
+            None,
             None,
         )
     }
@@ -1531,6 +1533,7 @@ impl ChannelSpellStates {
             oteryn_protocol_oteryn::analyser::AnalyserDamageSource::Creature(None),
             true,
             None,
+            None,
         )
     }
 
@@ -1560,6 +1563,7 @@ impl ChannelSpellStates {
             oteryn_protocol_oteryn::analyser::AnalyserDamageSource::Creature(None),
             true,
             None,
+            None,
         )
     }
 
@@ -1574,6 +1578,7 @@ impl ChannelSpellStates {
         now: crate::foundation::owner_timer::SemanticTimeMicros,
         analyser_source: impl Into<super::analyser::HitSource>,
         direct_lua_health: bool,
+        occurrence: Option<&str>,
         public_cause: Option<crate::durability::character_death::PublicDeathCause>,
     ) -> Option<CreatureHit> {
         let magnitude = if direct_lua_health {
@@ -1597,6 +1602,25 @@ impl ChannelSpellStates {
                         magnitude,
                         now.get(),
                     )
+                } else if let Some(occurrence) = occurrence {
+                    let dodged = magnitude > 0
+                        && crate::spell::actor_conditions::ruse_dodges(
+                            runtime,
+                            target,
+                            state,
+                            occurrence.as_bytes(),
+                            0,
+                        );
+                    crate::spell::actor_conditions::stage_typed_hit_after_ruse(
+                        runtime,
+                        target,
+                        state,
+                        magnitude,
+                        kind,
+                        now.get(),
+                        dodged,
+                    )
+                    .map(|(next, damage, _)| (next, damage))
                 } else {
                     crate::spell::actor_conditions::stage_typed_hit_in_world(
                         runtime,
@@ -3543,7 +3567,7 @@ impl ChannelSpellStates {
         if old.is_none() {
             self.source_damage.try_reserve(1).ok()?;
         }
-        let hit = self.apply_creature_damage_kind(
+        let hit = self.apply_creature_damage_kind_inner(
             runtime,
             target,
             session,
@@ -3551,6 +3575,9 @@ impl ChannelSpellStates {
             kind,
             now,
             analyser_source,
+            false,
+            Some(occurrence),
+            None,
         )?;
         // PREY-DIFF: the composite source boundary records the race-qualified activity;
         // this lower-level method also serves source-less condition damage.

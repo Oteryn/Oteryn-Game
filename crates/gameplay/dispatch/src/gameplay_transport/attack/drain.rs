@@ -1888,6 +1888,27 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         ) else {
             return true;
         };
+        let Some(occurrence) =
+            swing_ability_occurrence(hit.actor, hit.lineage, hit.ordinal, digest, hit.revision)
+        else {
+            return true;
+        };
+        if (components.0 > 0 || components.1 > 0)
+            && states
+                .get(runtime, hit.target, target_session)
+                .is_some_and(|target| {
+                    crate::spell::actor_conditions::ruse_dodges(
+                        runtime,
+                        hit.target,
+                        target,
+                        occurrence.id().as_str().as_bytes(),
+                        0,
+                    )
+                })
+        {
+            finish_pvp_swing(states, runtime, content, hit, 0, now, trained);
+            return true;
+        }
         let ranged_damage = hit.weapon.ranged.as_ref().and_then(|ranged| {
             ranged_player_damage(
                 ranged,
@@ -2078,11 +2099,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return true;
         }
         let atom = actor_atom(hit.target);
-        let Some(occurrence) =
-            swing_ability_occurrence(hit.actor, hit.lineage, hit.ordinal, digest, hit.revision)
-        else {
-            return true;
-        };
         let poison = hit
             .weapon
             .ranged

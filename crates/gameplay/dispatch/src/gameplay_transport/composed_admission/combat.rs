@@ -137,11 +137,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         &self,
         actor: ExactActorRef,
         game_session_id: GameSessionId,
-        advance_momentum: bool,
+        advance_tier_procs: bool,
     ) -> Option<oteryn_protocol_oteryn::attack::ActorCombatState> {
         let mut permit = None;
         let mut staged_generation = None;
-        let mut advance_momentum = advance_momentum;
+        let mut advance_tier_procs = advance_tier_procs;
         loop {
             {
                 let (mut runtime, mut states, mut attack) = self.runtime_with_combat_states().await;
@@ -150,21 +150,29 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 attack.settle_invisible_target(&runtime, &states, actor, game_session_id, now);
                 let mut state = attack.combat_state(actor, game_session_id, now);
                 state.in_fight |= pvp_live::logout_blocked(&states, actor, game_session_id, now);
-                if !advance_momentum
+                if !advance_tier_procs
                     || staged_generation.is_some_and(|generation| {
                         !states.current_cooldown_transport(actor, game_session_id, generation)
                     })
                 {
                     return Some(state);
                 }
-                let outside_protection_zone = state.in_fight
-                    && actor_spell::qualified_protection_zone(
-                        &mut runtime,
-                        self.movement_cells(),
-                        actor,
-                    ) == Some(false);
+                let outside_protection_zone = actor_spell::qualified_protection_zone(
+                    &mut runtime,
+                    self.movement_cells(),
+                    actor,
+                ) == Some(false);
                 let who = (actor, game_session_id);
-                let Some(trial) = attack.prepare_momentum(
+                let transcendence = if outside_protection_zone {
+                    self.active_generation
+                        .and_then(|active| active.native_gameplay())
+                        .and_then(|content| {
+                            attack.prepare_transcendence(&runtime, &states, content, who, now)
+                        })
+                } else {
+                    None
+                };
+                let momentum = attack.prepare_momentum(
                     &runtime,
                     &states,
                     who,
@@ -176,11 +184,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         );
                         super::super::attack::momentum::seeded_roll(&root, actor, tick)
                     },
-                ) else {
+                );
+                if transcendence.is_none() && momentum.is_none() {
                     return Some(state);
-                };
+                }
                 if permit.is_some() {
-                    attack.commit_momentum(&runtime, &mut states, who, now, trial);
+                    if let Some(trial) = transcendence {
+                        attack.commit_transcendence(&runtime, &mut states, who, trial);
+                    }
+                    if let Some(trial) = momentum {
+                        attack.commit_momentum(&runtime, &mut states, who, now, trial);
+                    }
                     return Some(state);
                 }
                 staged_generation =
@@ -189,7 +203,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             // A winning trial may have gone stale while the writer was busy.
             // Recheck session, gear, fight status and cooldowns under the owner.
             permit = self.spell_lane_permit().await;
-            advance_momentum = permit.is_some();
+            advance_tier_procs = permit.is_some();
         }
     }
 

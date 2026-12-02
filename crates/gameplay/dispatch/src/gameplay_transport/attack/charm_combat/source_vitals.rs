@@ -21,13 +21,14 @@ impl PlayerLethalVitals for CharmSourceVitals<'_> {
         now: SemanticTimeMicros,
     ) -> Option<bool> {
         let state = self.states.get(runtime, target, session)?;
-        let (_, _, gate) = crate::spell::actor_conditions::stage_typed_hit_with_gate(
+        let (_, _, gate) = crate::spell::actor_conditions::stage_typed_hit_after_ruse(
             runtime,
             target,
             state,
             magnitude,
             kind,
             now.get(),
+            false,
         )
         .ok()?;
         Some(gate > 0)
@@ -147,14 +148,34 @@ impl PlayerLethalVitals for CharmSourceVitals<'_> {
             return None;
         }
         let before = self.states.get(runtime, target, session)?;
-        let (_, _, gate) = crate::spell::actor_conditions::stage_typed_hit_with_gate(
-            runtime,
-            target,
-            before,
-            gate_magnitude,
-            kind,
-            now.get(),
-        )
+        let (_, _, gate) = if native_bite && conditions.is_none() {
+            crate::spell::actor_conditions::stage_typed_hit_with_gate(
+                runtime,
+                target,
+                before,
+                gate_magnitude,
+                kind,
+                now.get(),
+            )
+        } else {
+            let dodged = gate_magnitude > 0
+                && crate::spell::actor_conditions::ruse_dodges(
+                    runtime,
+                    target,
+                    before,
+                    occurrence.as_bytes(),
+                    0,
+                );
+            crate::spell::actor_conditions::stage_typed_hit_after_ruse(
+                runtime,
+                target,
+                before,
+                gate_magnitude,
+                kind,
+                now.get(),
+                dodged,
+            )
+        }
         .ok()?;
         let revision = before.revision().checked_add(1)?;
         let was_dead = self.states.is_dead(target);

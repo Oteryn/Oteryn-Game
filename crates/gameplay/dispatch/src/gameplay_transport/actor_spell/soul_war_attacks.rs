@@ -25,6 +25,7 @@ impl ChannelSpellStates {
             oteryn_protocol_oteryn::analyser::AnalyserDamageSource::Creature(None),
             true,
             None,
+            None,
         )
     }
 }

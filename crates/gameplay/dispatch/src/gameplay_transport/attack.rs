@@ -36,6 +36,7 @@ pub(super) mod player_block;
 pub(in crate::gameplay_transport) mod ranged;
 mod shared_experience;
 pub(super) mod skill_training;
+mod transcendence;
 
 use crate::foundation::encode_state_delta;
 #[cfg(test)]
@@ -235,6 +236,8 @@ struct ActorAttack {
     /// SHIELD-DEFENCE-1: the player's block budget, created at the first creature hit.
     defence_blocks: Option<BlockBudget>,
     momentum_tick_us: Option<u64>,
+    last_aggressive_spell: Option<SemanticTimeMicros>,
+    transcendence_tick_us: Option<u64>,
     imbuement_fight: Option<Arc<super::imbuement_clock::LiveImbuements>>,
 }
 
@@ -636,6 +639,8 @@ impl ChannelAttackStates {
                     shared_experience_activity: None,
                     defence_blocks: None,
                     momentum_tick_us: None,
+                    last_aggressive_spell: None,
+                    transcendence_tick_us: None,
                     imbuement_fight: None,
                 });
                 self.entries.len() - 1
@@ -949,6 +954,19 @@ impl ChannelAttackStates {
         now: SemanticTimeMicros,
     ) {
         self.record_in_fight(runtime, actor, session, now);
+    }
+
+    pub(super) fn record_aggressive_spell(
+        &mut self,
+        runtime: &ChannelRuntimeV1,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        now: SemanticTimeMicros,
+    ) {
+        self.record_in_fight(runtime, actor, session, now);
+        if let Some(entry) = self.entry(runtime, actor, session) {
+            entry.last_aggressive_spell = entry.last_aggressive_spell.max(Some(now));
+        }
     }
 
     /// Start or extend the existing fight window at the committed action time.
