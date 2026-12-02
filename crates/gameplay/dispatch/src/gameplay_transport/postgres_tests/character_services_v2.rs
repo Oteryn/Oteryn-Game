@@ -110,8 +110,8 @@ fn scenario(race: bool, tag: &'static str, projection_only: bool) -> TestResult 
             let original_intent=raw.clone();
             stage.set("rename and immutable replay");
             let first = h.root.decide_character_service(&authority,&h.node,"oteryn:character-authority:primary",("RenameCharacter", &operation(1)),Input::Intent(&raw)).await;
-            let receipt = committed(first)?;
-            assert_eq!(h.root.decide_character_service(&authority,&h.node,"oteryn:character-authority:primary",("RenameCharacter",&operation(1)),Input::Intent(&raw)).await,Decision::Publish { receipt: receipt.clone(),result_code:"CHAR_CMD_OK".into() });
+            let rename_receipt = committed(first)?;
+            assert_eq!(h.root.decide_character_service(&authority,&h.node,"oteryn:character-authority:primary",("RenameCharacter",&operation(1)),Input::Intent(&raw)).await,Decision::Publish { receipt: rename_receipt.clone(),result_code:"CHAR_CMD_OK".into() });
             if tag.ends_with("clock_rollback") {
                 let written: i64 = sqlx::query_scalar("SELECT revised_at FROM game_character_service_revisions WHERE account_id=$1::uuid")
                     .bind(&account).fetch_one(&h.pool).await?;
@@ -126,7 +126,7 @@ fn scenario(race: bool, tag: &'static str, projection_only: bool) -> TestResult 
             if tag.ends_with("replay") {
                 source.stop_peer();tokio::task::yield_now().await;
                 assert!(source.evidence.refresh_account(&h.root,&h.node,&account).await.is_err());
-                assert_eq!(h.root.replay_character_service(&authority,&h.node,"RenameCharacter",&operation(1),Input::Intent(&raw)).await.map_err(debug)?,Some(Decision::Publish{receipt:receipt.clone(),result_code:"CHAR_CMD_OK".into()}));
+                assert_eq!(h.root.replay_character_service(&authority,&h.node,"RenameCharacter",&operation(1),Input::Intent(&raw)).await.map_err(debug)?,Some(Decision::Publish{receipt:rename_receipt.clone(),result_code:"CHAR_CMD_OK".into()}));
                 let changed=std::str::from_utf8(&raw)?.replace("Aldric Vale","Aldric View").into_bytes();
                 assert_eq!(h.root.replay_character_service(&authority,&h.node,"RenameCharacter",&operation(1),Input::Intent(&changed)).await.map_err(debug)?,Some(Decision::Conflict));
                 return Ok(());
@@ -137,7 +137,7 @@ fn scenario(race: bool, tag: &'static str, projection_only: bool) -> TestResult 
             use crate::native_admission_source::character_services_projection::Store as _;
             let services_revision:i64=sqlx::query_scalar("SELECT revision FROM game_character_service_revisions WHERE account_id=$1::uuid").bind(&account).fetch_one(&h.pool).await?;
             let lcfa_revision:String=sqlx::query_scalar("SELECT projection_revision::text FROM game_character_account_projections WHERE account_id=$1::uuid").bind(&account).fetch_one(&h.pool).await?;
-            let receipt_facts:Value=serde_json::from_slice(&receipt)?;
+            let receipt_facts:Value=serde_json::from_slice(&rename_receipt)?;
             assert_eq!(receipt_facts["projection_revision"],json!(services_revision.to_string()));
             assert_ne!(services_revision.to_string(),lcfa_revision);
             let mut delivery=crate::durability::character_services_projection::CharacterServicesStore {root:&h.root,authority:&authority,proof:&h.node};
@@ -461,7 +461,7 @@ fn scenario(race: bool, tag: &'static str, projection_only: bool) -> TestResult 
             let candidate=delivery.next().await.map_err(debug)?;
             assert!(!candidate.is_some_and(|row|row.account_id==current.account_id));
             stage.set("durable refusal survives restart");
-            h.root.stop_character_service_receipt(&authority,&h.node,&operation(1),&receipt).await.map_err(debug)?;
+            h.root.stop_character_service_receipt(&authority,&h.node,&operation(1),&rename_receipt).await.map_err(debug)?;
             let restarted=h.independent_root()?;
             assert!(restarted.maintain_ready_once().await?);
             let restarted_authority=restarted.open_character_authority(&seal).await.map_err(debug)?;

@@ -3,8 +3,9 @@ use super::fixture::{Harness, debug, id, run};
 use super::hireling_store_fixtures::{FakePlatform, Ledger, purchase, serve, uuid};
 use super::{Dependencies, TestResult, prepare_current_session};
 use crate::durability::store::CHARACTER_SEX_CHANGE_OFFER;
+use crate::foundation::fresh_admission_durability::FreshAdmissionCommitRequestV1;
 use crate::gameplay_transport::capabilities::{OfferedCapability, SelectedCapabilities};
-use crate::gameplay_transport::connection::FirstEntryOutcome;
+use crate::gameplay_transport::connection::{AdmittedSession, FirstEntryOutcome};
 use crate::native_admission_source::store::StoreClient;
 use oteryn_protocol_oteryn::{CommandStatus, store as wire};
 use std::sync::{Arc, Mutex};
@@ -15,7 +16,7 @@ fn store_character_sex_change_commits_once_and_refuses_without_a_receipt() -> Te
         return Ok(());
     }
     super::kill_reward_e2e_fixtures::scenario_thread::run("store-character-sex", || {
-        scenario(false, false)
+        scenario(false, Followup::OriginalRequest)
     })
 }
 
@@ -25,7 +26,7 @@ fn store_character_rename_commits_once_and_refuses_invalid_or_reserved_names() -
         return Ok(());
     }
     super::kill_reward_e2e_fixtures::scenario_thread::run("store-character-name", || {
-        scenario(true, false)
+        scenario(true, Followup::OriginalRequest)
     })
 }
 
@@ -35,7 +36,7 @@ fn f3s_paid_rename_recovers_after_reconnect_with_fresh_purchase_id() -> TestResu
         return Ok(());
     }
     super::kill_reward_e2e_fixtures::scenario_thread::run("store-rename-reconnect", || {
-        scenario(true, true)
+        scenario(true, Followup::FreshRequest)
     })
 }
 
@@ -45,11 +46,31 @@ fn f3s_paid_sex_change_recovers_after_reconnect_with_fresh_purchase_id() -> Test
         return Ok(());
     }
     super::kill_reward_e2e_fixtures::scenario_thread::run("store-sex-reconnect", || {
-        scenario(false, true)
+        scenario(false, Followup::FreshRequest)
     })
 }
 
-fn scenario(rename: bool, reconnect: bool) -> TestResult {
+#[test]
+fn f3s_paid_character_services_finish_at_login_without_a_store_retry() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    super::kill_reward_e2e_fixtures::scenario_thread::run("store-service-login", || {
+        for rename in [true, false] {
+            scenario(rename, Followup::Login)?;
+        }
+        Ok(())
+    })
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Followup {
+    OriginalRequest,
+    FreshRequest,
+    Login,
+}
+
+fn scenario(rename: bool, followup: Followup) -> TestResult {
     run(async move |admin| {
         let harness = Harness::create_appearance(admin, "store_char_service").await?;
         let result: TestResult = async {
@@ -67,7 +88,9 @@ fn scenario(rename: bool, reconnect: bool) -> TestResult {
                     None,
                 );
             let mut owner = deps.owner(&harness, &authority);
-            owner.active_generation = Some(controller.active().ok_or("active generation")?);
+            if followup != Followup::Login {
+                owner.active_generation = Some(controller.active().ok_or("active generation")?);
+            }
             deps.initialize(&owner).await;
             owner
                 .runtime
@@ -106,7 +129,11 @@ fn scenario(rename: bool, reconnect: bool) -> TestResult {
             .ok_or("Store capabilities")?;
             let price = if rename { 250 } else { 120 };
             let ledger = Arc::new(Mutex::new(Ledger {
-                balance: if reconnect { 2 * price } else { price },
+                balance: if followup == Followup::OriginalRequest {
+                    price
+                } else {
+                    2 * price
+                },
                 world: uuid(admitted.world_id.as_bytes()),
                 ..Ledger::default()
             }));
@@ -165,7 +192,7 @@ fn scenario(rename: bool, reconnect: bool) -> TestResult {
             }
             assert_eq!(root(&harness).await?, before);
 
-            // Lose the accepted answer once. A second request cannot claim the in-flight service.
+            // Lose the accepted answer once, leaving the confirmed service pending.
             ledger.lock().map_err(|_| "ledger")?.lose_next_answer = true;
             let name = rename.then_some("Aldric Vale");
             let buyer = request(62, name)?;
@@ -173,16 +200,40 @@ fn scenario(rename: bool, reconnect: bool) -> TestResult {
                 serve(&owner, &mut admitted, buyer.clone()).await?.0,
                 CommandStatus::Rejected
             );
-            assert_eq!(
-                purchase(&owner, &mut admitted, request(63, name)?)
-                    .await?
-                    .code,
-                wire::StorePurchaseCode::OfferUnavailable
-            );
+            if followup != Followup::Login {
+                // A second request in this session cannot claim the in-flight service.
+                assert_eq!(
+                    purchase(&owner, &mut admitted, request(63, name)?)
+                        .await?
+                        .code,
+                    wire::StorePurchaseCode::OfferUnavailable
+                );
+            }
             assert_eq!(root(&harness).await?, before);
             assert_eq!(receipt_count(&harness).await?, 0);
 
-            let buyer = if reconnect {
+            if followup == Followup::Login {
+                assert_eq!(ledger.lock().map_err(|_| "ledger")?.debits, 1);
+                let (admitted, request) = login_again(&harness, &owner, admitted).await?;
+                let after = root(&harness).await?;
+                assert_service_applied(rename, &before, &after)?;
+                let receipt = stored_receipt(&harness, id(62)).await?;
+                // An unpublished join can run this finalizer again for the same fresh session.
+                Box::pin(owner.finish_channel_entry(admitted, &request))
+                    .await
+                    .map_err(debug)?;
+                assert_eq!(root(&harness).await?, after);
+                assert_eq!(stored_receipt(&harness, id(62)).await?, receipt);
+                assert_eq!(receipt_count(&harness).await?, 1);
+                let ledger = ledger.lock().map_err(|_| "ledger")?;
+                assert_eq!(
+                    (ledger.debits, ledger.balance, ledger.answers.len()),
+                    (1, price, 1)
+                );
+                return Ok(());
+            }
+
+            let buyer = if followup == Followup::FreshRequest {
                 assert_eq!(ledger.lock().map_err(|_| "ledger")?.debits, 1);
                 let old = admitted;
                 let session = super::antidup::relogin(&harness, old).await?;
@@ -223,20 +274,13 @@ fn scenario(rename: bool, reconnect: bool) -> TestResult {
             let accepted = purchase(&owner, &mut admitted, buyer.clone()).await?;
             assert_eq!(accepted.code, wire::StorePurchaseCode::Accepted);
             let after = root(&harness).await?;
-            if rename {
-                assert_eq!(after.0, "Aldric Vale");
-                assert_eq!(after.1, before.1);
-            } else {
-                assert_eq!(after.0, before.0);
-                assert_eq!(after.1, 3 - before.1);
-            }
-            assert_eq!(after.2.parse::<u64>()?, before.2.parse::<u64>()? + 1);
+            assert_service_applied(rename, &before, &after)?;
             let receipt = stored_receipt(&harness, id(62)).await?;
             // A retained receipt must replay even when Platform no longer serves the intent.
             ledger.lock().map_err(|_| "ledger")?.intents.clear();
             assert_eq!(purchase(&owner, &mut admitted, buyer).await?, accepted);
             assert_eq!(stored_receipt(&harness, id(62)).await?, receipt);
-            if reconnect {
+            if followup == Followup::FreshRequest {
                 assert_eq!(receipt_count(&harness).await?, 1);
                 assert_eq!(root(&harness).await?, after);
                 let ledger = ledger.lock().map_err(|_| "ledger")?;
@@ -280,6 +324,91 @@ fn scenario(rename: bool, reconnect: bool) -> TestResult {
         result?;
         clean
     })
+}
+
+async fn login_again(
+    harness: &Harness,
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    mut admitted: AdmittedSession,
+) -> TestResult<(AdmittedSession, FreshAdmissionCommitRequestV1)> {
+    use crate::durability::fresh_admission::{ExpiredLossReleaseV1, FreshAdmissionStore};
+    use crate::gameplay_transport::connection::SessionContinuity;
+
+    let store = FreshAdmissionStore::from_root(harness.root.clone());
+    let controller = admitted.controller.as_mut().ok_or("controller")?;
+    let account = controller.account_id;
+    assert!(matches!(
+        store
+            .release_logout_session(
+                admitted.game_session_id,
+                &uuid(&account),
+                controller.transport,
+            )
+            .await?,
+        ExpiredLossReleaseV1::Released { .. }
+    ));
+    let successor = id(110);
+    let request = super::full_world_support::successor_request(
+        &harness.pool,
+        &harness.root,
+        id(41),
+        account,
+        successor,
+        None,
+    )
+    .await?;
+    assert!(matches!(
+        store.commit(&request).await?,
+        crate::foundation::fresh_admission_durability::FreshAdmissionDurableOutcomeV1::Committed(_)
+    ));
+    let session = crate::foundation::GameSessionId::decode(&successor).map_err(debug)?;
+    let current = store.current_session(session).await?;
+    let previous_actor = admitted.runtime_actor.ok_or("previous actor")?;
+    let actor = {
+        let mut runtime = owner.runtime.lock().await;
+        runtime
+            .remove_terminal_session(admitted.game_session_id, previous_actor)
+            .map_err(debug)?;
+        let reserved = runtime.reserve_fresh_session(session).map_err(debug)?;
+        let actor = runtime.commit_fresh_session(reserved).map_err(debug)?;
+        runtime
+            .bind_attacker_lease(actor, session, current.current_character_lease())
+            .map_err(debug)?;
+        actor
+    };
+    controller.transport = current.current_transport().ok_or("successor transport")?;
+    admitted.game_session_id = session;
+    admitted.runtime_actor = Some(actor);
+    admitted.item_fence = crate::gameplay_transport::item_fence_of(current);
+    admitted.continuity = SessionContinuity::FRESH;
+    let entered = Box::pin(owner.finish_channel_entry(admitted, &request))
+        .await
+        .map_err(debug)?;
+    assert!(
+        matches!(
+            entered.first_entry,
+            FirstEntryOutcome::Positioned | FirstEntryOutcome::Reconciled
+        ),
+        "{:?}",
+        entered.first_entry
+    );
+    Ok((entered, request))
+}
+
+fn assert_service_applied(
+    rename: bool,
+    before: &(String, i16, String),
+    after: &(String, i16, String),
+) -> TestResult {
+    if rename {
+        assert_eq!(after.0, "Aldric Vale");
+        assert_eq!(after.1, before.1);
+    } else {
+        assert_eq!(after.0, before.0);
+        assert_eq!(after.1, 3 - before.1);
+    }
+    assert_eq!(after.2.parse::<u64>()?, before.2.parse::<u64>()? + 1);
+    Ok(())
 }
 
 async fn root(harness: &Harness) -> TestResult<(String, i16, String)> {

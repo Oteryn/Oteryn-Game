@@ -6,6 +6,7 @@
 mod cosmetic_tokens;
 #[path = "store/character_services.rs"]
 mod character_services;
+pub(super) use character_services::recover_at_login;
 #[path = "store/claim.rs"]
 mod claim;
 #[path = "store/coin_history.rs"]
@@ -950,37 +951,13 @@ async fn purchase_retained_or_new(
                 ).await.ok()?
             } else { true };
             let answer = if reserved {
-                purchase_answer(platform.lock().await.purchase(&PurchaseStoreOffer {
-                    purchase_request_id: uuid_text(&journal.purchase_request_id),
-                    account_id: uuid_text(&account),
-                    character_id: uuid_text(&character_id),
-                    offer_key: binding.offer_key.clone(),
-                    catalog_revision: binding.catalog_revision.clone(),
-                    unit_price: binding.price.to_string(),
-                    world_id: uuid_text(&purchase_world),
-                    quantity: 1,
-                    currency: platform_currency.into(),
-                }, unit_kind).await)?
+                request_platform_purchase(
+                    &platform, &binding, &journal, purchase_world, platform_currency, unit_kind,
+                ).await?
             } else {
                 PurchaseResult::OfferUnavailable
             };
-            let history = match &answer {
-                PurchaseResult::Accepted { order_id, .. } => {
-                    uuid_bytes(order_id).map(|order_id| StorePurchaseHistoryEntry {
-                        order_id,
-                        offer_key: binding.offer_key.clone(),
-                        catalog_revision: binding.catalog_revision.clone(),
-                        price: binding.price,
-                        currency: currency_text(binding.currency).into(),
-                    })
-                }
-                _ => None,
-            };
-            let bytes = serde_json::to_vec(&RetainedAnswer::of(&answer)).ok()?;
-            owner.root
-                .record_store_answer_with_history(journal.clone(), bytes, history)
-                .await
-                .ok()?
+            retain_platform_answer(owner, &binding, &journal, &answer).await?
         }
     };
     let answer: RetainedAnswer = serde_json::from_slice(&saved).ok()?;
@@ -1000,9 +977,9 @@ async fn purchase_retained_or_new(
         // before committing its entitlement.
         prey_retry::delivery_ids(&answer)?;
     }
-    if character_service.is_some() {
+    if let Some(action) = character_service.as_ref() {
         if let Err(code) = character_services::fulfil(
-            owner, &platform, admitted, &binding, journal, purchase_world, &answer,
+            owner, admitted, &binding, journal, purchase_world, &answer, action,
         ).await? {
             return Some(refusal(code));
         }
@@ -1018,6 +995,62 @@ async fn purchase_retained_or_new(
         order_id: Some(uuid_bytes(answer.order_id.as_deref()?)?),
         operation_id: Some(uuid_bytes(answer.operation_ids.first()?)?),
     })
+}
+
+async fn request_platform_purchase(
+    platform: &StorePlatform,
+    binding: &rules::PurchaseStoreOffer,
+    journal: &PurchaseRequest,
+    world: [u8; 16],
+    currency: &str,
+    unit_kind: &str,
+) -> Option<PurchaseResult> {
+    purchase_answer(
+        platform
+            .lock()
+            .await
+            .purchase(
+                &PurchaseStoreOffer {
+                    purchase_request_id: uuid_text(&journal.purchase_request_id),
+                    account_id: uuid_text(&journal.account_id),
+                    character_id: uuid_text(&journal.character_id),
+                    offer_key: binding.offer_key.clone(),
+                    catalog_revision: binding.catalog_revision.clone(),
+                    unit_price: binding.price.to_string(),
+                    world_id: uuid_text(&world),
+                    quantity: 1,
+                    currency: currency.into(),
+                },
+                unit_kind,
+            )
+            .await,
+    )
+}
+
+async fn retain_platform_answer(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    binding: &rules::PurchaseStoreOffer,
+    journal: &PurchaseRequest,
+    answer: &PurchaseResult,
+) -> Option<Vec<u8>> {
+    let history = match answer {
+        PurchaseResult::Accepted { order_id, .. } => {
+            uuid_bytes(order_id).map(|order_id| StorePurchaseHistoryEntry {
+                order_id,
+                offer_key: binding.offer_key.clone(),
+                catalog_revision: binding.catalog_revision.clone(),
+                price: binding.price,
+                currency: currency_text(binding.currency).into(),
+            })
+        }
+        _ => None,
+    };
+    let bytes = serde_json::to_vec(&RetainedAnswer::of(answer)).ok()?;
+    owner
+        .root
+        .record_store_answer_with_history(journal.clone(), bytes, history)
+        .await
+        .ok()
 }
 
 /// Read the Platform intent and apply its effect under the current gameplay fence.

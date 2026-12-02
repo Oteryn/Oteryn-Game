@@ -1,11 +1,12 @@
 //! Character services retain the confirmed customization in the Game purchase binding.
 use super::{
-    AdmittedSession, ComposedFreshAdmission, RetainedAnswer, StorePlatform, delivery_intent,
-    gameplay_fence, publish, rules, uuid_bytes, wire,
+    AdmittedSession, CATALOGUE, ComposedFreshAdmission, PREDECESSOR_CATALOGUES, RetainedAnswer,
+    delivery_intent, gameplay_fence, platform_currency, platform_unit_kind, publish,
+    request_platform_purchase, retain_platform_answer, rules, uuid_bytes, wire,
 };
 use crate::durability::store::{
-    CHARACTER_SEX_CHANGE_OFFER, DeliveryIdentity, PurchaseRequest, StoreCharacterService,
-    StoreCharacterServiceDelivery, StoreDurabilityError,
+    CHARACTER_SEX_CHANGE_OFFER, DeliveryIdentity, PurchaseRequest, PurchaseRequestState,
+    StoreCharacterService, StoreCharacterServiceDelivery, StoreDurabilityError,
 };
 
 pub(super) fn visible(offer_key: &str, admitted: AdmittedSession) -> bool {
@@ -49,15 +50,124 @@ pub(super) fn request_binding(quote: [u8; 32], action: &StoreCharacterService) -
     Some(binding)
 }
 
+/// Resume a confirmation from the journal before this controller starts taking input.
+pub(in crate::gameplay_transport) async fn recover_at_login(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+) {
+    use super::super::{AdmissionRetryBudget, connection::AdmissionRefusal};
+
+    if owner.store.is_none()
+        || !admitted.item_fence.is_some_and(|fence| {
+            matches!(
+                fence.runtime_scope,
+                crate::foundation::RuntimeScopeRefV1::Channel { .. }
+            )
+        })
+    {
+        return;
+    }
+    let budget = AdmissionRetryBudget::for_root(&admitted.game_session_id, owner.root);
+    let _ = budget
+        .retry_unavailable(async || {
+            let (result, contended) =
+                crate::durability::with_holder_contention(recover_pending(owner, admitted)).await;
+            if result.is_none() && contended {
+                return Err(AdmissionRefusal::Unavailable);
+            }
+            Ok(())
+        })
+        .await;
+}
+
+async fn recover_pending(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+) -> Option<()> {
+    let platform = owner.store.as_ref()?;
+    let account = admitted.controller?.account_id;
+    let fence = gameplay_fence(owner, admitted).await?;
+    let Some((pending, action, state)) = owner
+        .root
+        .pending_store_character_service(owner.character, owner.holder, fence, account)
+        .await
+        .ok()?
+    else {
+        return Some(());
+    };
+    let key = match &action {
+        StoreCharacterService::Rename(_) => wire::CHARACTER_NAME_CHANGE_OFFER,
+        StoreCharacterService::SexChange => CHARACTER_SEX_CHANGE_OFFER,
+    };
+    let purchase_id = rules::PurchaseRequestId::from_bytes(pending.purchase_id).ok()?;
+    let account_id = crate::domain::AccountId::from_bytes(account).ok()?;
+    let (binding, journal) = CATALOGUE
+        .iter()
+        .chain(PREDECESSOR_CATALOGUES.iter().flatten())
+        .find_map(|catalogue| {
+            let quote =
+                rules::build_quote(&catalogue.rules, key, &rules::CharacterStoreView::default())
+                    .ok()?;
+            let binding = rules::PurchaseStoreOffer::from_quote(
+                purchase_id,
+                account_id,
+                fence.character_id,
+                quote,
+            );
+            let journal = PurchaseRequest {
+                purchase_request_id: pending.purchase_id,
+                account_id: account,
+                character_id: pending.character_id,
+                binding: request_binding(binding.binding_digest(), &action)?,
+            };
+            (journal.binding_digest().as_slice() == pending.binding_digest)
+                .then_some((binding, journal))
+        })?;
+    let bytes = match state {
+        PurchaseRequestState::Answered(bytes) => bytes,
+        PurchaseRequestState::Sent => {
+            // Resolve the uncertain answer using the original confirmed request ID.
+            let currency = platform_currency(binding.currency).ok()?;
+            let unit_kind = platform_unit_kind(&binding.catalog_revision, key)?;
+            let answer = request_platform_purchase(
+                platform,
+                &binding,
+                &journal,
+                pending.world_id,
+                currency,
+                unit_kind,
+            )
+            .await?;
+            retain_platform_answer(owner, &binding, &journal, &answer).await?
+        }
+    };
+    let answer: RetainedAnswer = serde_json::from_slice(&bytes).ok()?;
+    if answer.code()? == wire::StorePurchaseCode::Accepted {
+        fulfil(
+            owner,
+            admitted,
+            &binding,
+            journal,
+            pending.world_id,
+            &answer,
+            &action,
+        )
+        .await?
+        .ok()?;
+    }
+    Some(())
+}
+
 pub(super) async fn fulfil(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
-    platform: &StorePlatform,
     admitted: AdmittedSession,
     binding: &rules::PurchaseStoreOffer,
     request: PurchaseRequest,
     world_id: [u8; 16],
     answer: &RetainedAnswer,
+    action: &StoreCharacterService,
 ) -> Option<Result<(), wire::StorePurchaseCode>> {
+    let platform = owner.store.as_ref()?;
     let [operation] = answer.operation_ids.as_slice() else {
         return None;
     };
@@ -108,6 +218,12 @@ pub(super) async fn fulfil(
         }
         Err(_) => return None,
     };
+    if let StoreCharacterService::Rename(name) = action
+        && let Some(actor) = admitted.runtime_actor
+        && let Ok(name) = oteryn_protocol_oteryn::entity_names::EntityDisplayName::new(name)
+    {
+        super::super::connection::join_recovery::retain_join_name(actor, name);
+    }
     publish(owner, platform, operation_id, &intent, &receipt).await?;
     Some(Ok(()))
 }
