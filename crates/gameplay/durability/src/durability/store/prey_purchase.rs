@@ -103,6 +103,45 @@ impl DurabilityRoot {
         }).await?
     }
 
+    /// Find the reservation that can still deliver for this buyer in this world.
+    /// The delivery path checks the exact retained quote and current session fence.
+    pub async fn pending_prey_store_purchase(
+        &self,
+        account: [u8; 16],
+        character: [u8; 16],
+        world: [u8; 16],
+        product: PreyStoreProduct,
+    ) -> Result<Option<super::PendingStorePurchase>, StoreDurabilityError> {
+        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
+            let mut tx = begin_semantic_transaction(holder, deadline).await?;
+            let row: Option<(sqlx::types::Uuid, Vec<u8>)> = sqlx::query_as(
+                "SELECT r.purchase_id,p.binding_digest
+                 FROM game_prey_expansion_purchases r
+                 JOIN store_purchase_requests p ON p.purchase_request_id=r.purchase_id
+                 WHERE r.character_id=encode($1,'hex')::uuid AND p.character_id=r.character_id
+                   AND p.account_id=encode($2,'hex')::uuid AND r.world_id=encode($3,'hex')::uuid
+                   AND CASE WHEN $4 THEN
+                       r.slot_account_id=p.account_id AND NOT EXISTS(
+                           SELECT 1 FROM game_account_prey_unlocks u
+                           WHERE u.account_id=p.account_id AND u.world_id=r.world_id
+                             AND u.unlock_kind='PREY_SLOT_PERMANENT' AND u.target=3)
+                   ELSE
+                       r.slot_account_id IS NULL AND NOT EXISTS(
+                           SELECT 1 FROM game_character_prey_expansions e
+                           WHERE e.character_id=r.character_id)
+                   END",
+            ).bind(character.as_slice()).bind(account.as_slice()).bind(world.as_slice())
+                .bind(product == PreyStoreProduct::PermanentSlot).fetch_optional(&mut *tx).await?;
+            commit_semantic_read(tx, deadline).await?;
+            Ok(Ok(row.map(|(purchase_id, binding_digest)| super::PendingStorePurchase {
+                purchase_id: *purchase_id.as_bytes(),
+                character_id: character,
+                world_id: world,
+                binding_digest,
+            })))
+        })).await?
+    }
+
     /// The immutable Store request is retained first. The same pending id may retry;
     /// another request cannot debit while delivery or a Platform answer is unresolved.
     pub async fn reserve_prey_expansion_purchase(
