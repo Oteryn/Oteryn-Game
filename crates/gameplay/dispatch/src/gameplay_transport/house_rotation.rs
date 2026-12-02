@@ -272,6 +272,9 @@ async fn query(
                 let view::MapEntryKey::Base(key) = entry.source.key() else {
                     continue;
                 };
+                if entry.facts.bound {
+                    continue;
+                }
                 let MapDefinition::Item(reference) = entry.facts.definition else {
                     continue;
                 };

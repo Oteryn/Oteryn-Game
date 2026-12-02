@@ -7,7 +7,8 @@ Claude Code reads this file at the start of every session; the repository rules 
 
 Codex review (owner rule, 2026-11-09; full text in `docs/agents/OWNER_FUNDED_AI_POLICY.md`,
 *Owner review rule for every PR*, and `.claude/skills/oteryn-review` §5): every PR gets a
-Codex review once after its first push, over the whole diff, at effort high, also with the
+Codex review once on the candidate head before CI (its `-rv` review branch, owner
+2026-12-02), over the whole diff, at effort high, also with the
 `heavy-tests` label for every content train PR and every PR with code in a risk class (owner
 2026-11-25). All findings of the round are fixed in one push (fix work at effort high for a
 P0/P1 in a risk class, medium for any other fix; owner 2026-11-25). A second, delta-only review runs

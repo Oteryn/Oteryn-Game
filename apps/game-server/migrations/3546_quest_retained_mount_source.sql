@@ -16,10 +16,10 @@ BEGIN
     END IF;
     EXECUTE format('ALTER TABLE game_quest_reward_sources DROP CONSTRAINT %I', old_check);
     EXECUTE replace(replace(body, item_anchor, $item$
-        NEW.plan->>'carried_item' IS DISTINCT FROM CASE NEW.transition_key
+        NEW.plan->>'carried_item' IS DISTINCT FROM (CASE NEW.transition_key
             WHEN 'oteryn:quest-reward/ferumbras-rift-runner' THEN 'oteryn:item.tibia.i22865'
             ELSE 'oteryn:item.tibia.i19205'
-        END
+        END)
 $item$), present_anchor, $present$
         NEW.plan->'present' IS DISTINCT FROM
             jsonb_build_array(jsonb_build_object('item', NEW.plan->>'carried_item', 'count', 1))

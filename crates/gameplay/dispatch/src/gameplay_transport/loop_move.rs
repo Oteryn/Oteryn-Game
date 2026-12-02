@@ -2401,6 +2401,65 @@ async fn observe_container_with_house_capacity_inner(
 mod tests {
     use super::*;
 
+    #[tokio::test]
+    async fn forge_world_open_projection_handles_cold_held_and_parked_states()
+    -> Result<(), Box<dyn std::error::Error>> {
+        use crate::durability::spell_owner_commit::SpellLane;
+        use crate::gameplay_transport::{
+            actor_spell::tests::runtime_with_player, forge_world_open::stack_projection,
+        };
+        use oteryn_protocol_oteryn::forge_world_open::Status;
+
+        let (runtime, _, session) = runtime_with_player(0x57);
+        let scope = runtime.binding().runtime_scope();
+        let lane = SpellLane::for_scope(scope);
+        let (bytes, pins) = crate::map::boot::tests::bundle();
+        let base = Arc::new(crate::map::load(&bytes, &pins)?);
+        let cache = LoopGroundCache::default();
+        let lookup = || stack_projection(&lane, &runtime, &cache, &base);
+        assert_eq!(lookup().err(), Some(Status::Busy), "cold cache");
+        assert!(lane.try_acquire_unparked().is_some());
+
+        let pin = runtime.content_pin();
+        let projection = Arc::new(LoopGroundOverlay {
+            overlay: ChannelOverlay::for_scope(base.clone(), scope),
+            facts: HashMap::new(),
+            ordinals: HashMap::new(),
+            native_pickup_cells: HashMap::new(),
+            ground_corpses: HashSet::new(),
+            field_pin: (
+                pin.server_artifact_digest(),
+                pin.frame_binding_digest(),
+                runtime.binding().scope_generation().get(),
+            ),
+            taken_sources: Default::default(),
+            ground_push_definition: None,
+        });
+        cache.store(cache.epoch().ok_or("cache epoch")?, &projection);
+        let (observation, current) =
+            lookup().map_err(|status| format!("warm cache: {status:?}"))?;
+        assert!(Arc::ptr_eq(&current, &projection));
+        drop(observation);
+
+        let mut permit = lane.try_acquire_unparked().ok_or("free writer lane")?;
+        assert_eq!(lookup().err(), Some(Status::Busy), "held lane");
+        let attempt = CommandRef::new(session, CommandId::new(1)?);
+        permit
+            .open_commit_window(attempt, |attempt| Box::new(attempt))
+            .park();
+        drop(permit);
+
+        assert_eq!(lookup().err(), Some(Status::Busy), "parked lane");
+        let Err(unresolved) =
+            tokio::time::timeout(std::time::Duration::from_secs(1), lane.acquire()).await?
+        else {
+            return Err("Forge lookup consumed the parked attempt".into());
+        };
+        let (_, parked) = unresolved.into_resolution();
+        assert_eq!(parked.downcast_ref(), Some(&attempt));
+        Ok(())
+    }
+
     #[test]
     fn sewer_ground_projection_retains_callback_identity_and_pinned_removal()
     -> Result<(), Box<dyn std::error::Error>> {
