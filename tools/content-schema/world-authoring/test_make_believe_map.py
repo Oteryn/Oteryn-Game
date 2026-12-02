@@ -21,7 +21,11 @@ class MakeBelieveMapTests(unittest.TestCase):
         if region not in self.regions:
             _, _, _, sectors = codec.decode_region((PLACEMENTS / region).read_bytes())
             self.regions[region] = {
-                (tx, ty): {self.palette[k]: attrs or {} for k, depth, attrs in items if depth == 0}
+                (tx, ty): {
+                    self.palette[k]: attrs or {}
+                    for k, depth, attrs in items
+                    if depth == 0
+                }
                 for _, tiles in sectors
                 for tx, ty, _, _, _, items in tiles
             }
