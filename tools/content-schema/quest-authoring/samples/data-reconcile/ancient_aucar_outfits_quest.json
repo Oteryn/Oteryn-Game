@@ -1,0 +1,16 @@
+{
+  "schema": "OTERYN_QUEST_DATA_RECONCILE/v1",
+  "quest_key": "oteryn:quest.ancient_aucar_outfits_quest",
+  "resolutions": [],
+  "unresolved": [
+    {
+      "hold": {
+        "code": "reported_source_gap",
+        "count": 1,
+        "field": "unresolved_items"
+      },
+      "target": "questlog/manifest.json#/source_checks/script_coverage_holds/28 (scripts/quests/adventures_of_galthen/actions_idol_of_tukh.lua)",
+      "reason": "Crystal shows item 40578 consumed for the base reward. The cited shared Galthen callback supplies no addon or achievement acquisition semantics for the coverage check, and the complete acquisition route remains unverified."
+    }
+  ]
+}

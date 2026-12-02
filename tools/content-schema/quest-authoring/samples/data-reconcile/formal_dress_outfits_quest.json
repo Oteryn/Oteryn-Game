@@ -1,0 +1,16 @@
+{
+  "schema": "OTERYN_QUEST_DATA_RECONCILE/v1",
+  "quest_key": "oteryn:quest.formal_dress_outfits_quest",
+  "resolutions": [],
+  "unresolved": [
+    {
+      "hold": {
+        "code": "reported_source_gap",
+        "count": 1,
+        "field": "unresolved_items"
+      },
+      "target": "questlog/manifest.json#/source_checks/script_coverage_holds/15 (data/scripts/actions/items/usable_outfit_items.lua, scripts/quests/25_years_of _tibia_quest/lord_retro_death.lua)",
+      "reason": "The Lord Retro callback establishes the base award, but the separate consumable callback does not establish a complete acquisition route and eligibility for the remaining addon components."
+    }
+  ]
+}

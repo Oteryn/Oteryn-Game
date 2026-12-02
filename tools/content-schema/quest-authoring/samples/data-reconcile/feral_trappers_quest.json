@@ -1,0 +1,24 @@
+{
+  "schema": "OTERYN_QUEST_DATA_RECONCILE/v1",
+  "quest_key": "oteryn:quest.feral_trappers_quest",
+  "resolutions": [],
+  "unresolved": [
+    {
+      "hold": {
+        "code": "reported_source_gap",
+        "count": 1,
+        "field": "unresolved_items"
+      },
+      "target": "questlog/manifest.json#/source_checks/script_coverage_holds/29 (data/scripts/lib/task_board_shop.lua)",
+      "reason": "Crystal configures base and addons for looktype 1907. The configured offer alone does not establish the full female entitlement and achievement delivery, and the wiki reward descriptions do not identify those donor effects."
+    },
+    {
+      "hold": {
+        "code": "requirement_unknown",
+        "field": "min_level"
+      },
+      "target": "requirements.min_level",
+      "reason": "Crystal gives prices and looktype 1907 in the hunting-task shop offers with no minimum level field. The pinned wiki level field is blank."
+    }
+  ]
+}

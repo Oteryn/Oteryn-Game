@@ -1,0 +1,16 @@
+{
+  "schema": "OTERYN_QUEST_DATA_RECONCILE/v1",
+  "quest_key": "oteryn:quest.fire_fighter_outfits_quest",
+  "resolutions": [],
+  "unresolved": [
+    {
+      "hold": {
+        "code": "reported_source_gap",
+        "count": 1,
+        "field": "unresolved_items"
+      },
+      "target": "questlog/manifest.json#/source_checks/script_coverage_holds/14 (data/scripts/actions/items/usable_outfit_items.lua, scripts/quests/the_primal_ordeal/creaturescripts_magma_bubble_death.lua)",
+      "reason": "The consumable action and the Magma Bubble death callback have distinct entitlement and drop responsibilities. A complete first and second addon acquisition mapping remains unverified."
+    }
+  ]
+}

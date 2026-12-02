@@ -1,0 +1,16 @@
+{
+  "schema": "OTERYN_QUEST_DATA_RECONCILE/v1",
+  "quest_key": "oteryn:quest.dream_warrior_outfits_quest",
+  "resolutions": [],
+  "unresolved": [
+    {
+      "hold": {
+        "code": "reported_source_gap",
+        "count": 1,
+        "field": "unresolved_items"
+      },
+      "target": "questlog/manifest.json#/source_checks/script_coverage_holds/11 (npc/undal.lua, npc/vanys.lua, scripts/quests/the_dream_courts/creaturescripts_dream_courts_death.lua)",
+      "reason": "Undal, Vanys and Dream Courts death callbacks contain separate exchanges and encounter effects. A complete mapping of encounters to item acquisition and subsequent award remains unverified."
+    }
+  ]
+}

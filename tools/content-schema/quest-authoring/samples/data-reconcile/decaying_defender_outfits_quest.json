@@ -1,0 +1,16 @@
+{
+  "schema": "OTERYN_QUEST_DATA_RECONCILE/v1",
+  "quest_key": "oteryn:quest.decaying_defender_outfits_quest",
+  "resolutions": [],
+  "unresolved": [
+    {
+      "hold": {
+        "code": "reported_source_gap",
+        "count": 1,
+        "field": "unresolved_items"
+      },
+      "target": "questlog/manifest.json#/source_checks/script_coverage_holds/10 (data/scripts/actions/items/usable_outfit_items.lua, scripts/quests/rotten_blood_quest/creaturescripts_bosses_killed.lua)",
+      "reason": "The sources describe separate Rotten Blood encounter and consumable actions. The complete boss-to-item acquisition and award mapping for this outfit remains unverified."
+    }
+  ]
+}

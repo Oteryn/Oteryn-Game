@@ -1,0 +1,16 @@
+{
+  "schema": "OTERYN_QUEST_DATA_RECONCILE/v1",
+  "quest_key": "oteryn:quest.afflicted_outfits_quest",
+  "resolutions": [],
+  "unresolved": [
+    {
+      "hold": {
+        "code": "reported_source_gap",
+        "count": 1,
+        "field": "unresolved_items"
+      },
+      "target": "questlog/manifest.json#/source_checks/script_coverage_holds/27 (data/scripts/actions/items/usable_afflicted_outfit_items.lua)",
+      "reason": "Crystal specifies the outfit use and addon exchanges, including six base components and items 12786 and 12787. Those actions do not establish the acquisition routes counted by this coverage check. A complete route with donor or wiki item-to-source bindings remains unverified."
+    }
+  ]
+}

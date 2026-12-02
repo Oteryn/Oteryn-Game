@@ -1,0 +1,23 @@
+{
+  "schema": "OTERYN_QUEST_DATA_RECONCILE/v1",
+  "quest_key": "oteryn:quest.friends_and_traders",
+  "resolutions": [],
+  "unresolved": [
+    {
+      "hold": {
+        "code": "requirement_unknown",
+        "field": "premium"
+      },
+      "target": "requirements.premium",
+      "reason": "The donors register Friends and Traders as a quest-log group. Premium values on individual trade pages do not give a premium requirement for the group."
+    },
+    {
+      "hold": {
+        "code": "requirement_unknown",
+        "field": "min_level"
+      },
+      "target": "requirements.min_level",
+      "reason": "The donors register Friends and Traders as a quest-log group. The wiki group lists separately scoped trades, with no group-wide numeric level minimum."
+    }
+  ]
+}
