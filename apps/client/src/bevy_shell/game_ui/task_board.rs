@@ -1,4 +1,5 @@
 //! Task Board presentation over the retained session owner.
+mod delivery_market;
 mod extras;
 #[cfg(test)]
 mod tests;
@@ -53,11 +54,13 @@ const TALISMAN_PURCHASE_GOLD: u64 = 5_000;
 struct Entry {
     text: String,
     action: Option<Kind>,
+    delivery_market: Option<u32>,
 }
 fn entry(rows: &mut Vec<Entry>, text: impl Into<String>, action: Option<Kind>) {
     rows.push(Entry {
         text: text.into(),
         action,
+        delivery_market: None,
     });
 }
 fn completed(panel: &TaskBoardPanel) -> bool {
@@ -356,7 +359,7 @@ fn project(
         entries(panel, state.tab, state.confirm)
     };
     for row in rows {
-        widget(
+        let entity = widget(
             &mut commands,
             &skins,
             frame,
@@ -364,6 +367,7 @@ fn project(
             &row.text,
             row.action.filter(|_| panel.selected && !panel.pending),
         );
+        delivery_market::attach(&mut commands, entity, &state, row.delivery_market, panel);
     }
     if let Some(feedback) = panel.feedback {
         widget(&mut commands, &skins, frame, &state, feedback, None);
@@ -402,7 +406,7 @@ fn widget(
     state: &State,
     text: &str,
     kind: Option<Kind>,
-) {
+) -> Entity {
     let entity = if let Some(kind) = kind {
         let button = commands
             .spawn((
@@ -434,7 +438,9 @@ fn widget(
             .id()
     };
     commands.entity(parent).add_child(entity);
+    entity
 }
+
 fn activate(
     event: On<Activate>,
     actions: Query<&Action>,

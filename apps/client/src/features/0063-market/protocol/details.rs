@@ -26,6 +26,23 @@ impl PlayLink {
     pub fn market_query(&self, query: Query) -> bool {
         enqueue(&mut lock(&self.mailbox), &self.commands, query)
     }
+
+    #[cfg(bevy_shell)]
+    pub(crate) fn market_open_book(&self, definition: u32) -> bool {
+        let mut mailbox = lock(&self.mailbox);
+        if mailbox.market_shutdown || self.commands.is_closed() {
+            return false;
+        }
+        let Some(command) = details::request_open_book(&mut mailbox.market, definition) else {
+            return false;
+        };
+        send(&mut mailbox, &self.commands, command)
+    }
+
+    #[cfg(bevy_shell)]
+    pub(crate) fn market_cancel_open_book(&self) {
+        details::cancel_open_book(&mut lock(&self.mailbox).market);
+    }
 }
 pub(in crate::play) fn enqueue(
     mailbox: &mut Mailbox,
@@ -35,8 +52,17 @@ pub(in crate::play) fn enqueue(
     let Some(command) = details::request(&mut mailbox.market, query) else {
         return false;
     };
+    send(mailbox, commands, command)
+}
+
+fn send(
+    mailbox: &mut Mailbox,
+    commands: &UnboundedSender<PlayCommand>,
+    command: oteryn_client_runtime::raw_feature::FeatureCommand,
+) -> bool {
     if commands.send(PlayCommand::Feature(command)).is_err() {
         mailbox.market.details.pending = None;
+        mailbox.market.details.open_book_on_reply = false;
         mailbox.market.details.feedback = Some("The session has ended");
         return false;
     }
@@ -68,6 +94,9 @@ impl Outbox {
     ) {
         let mut mailbox = lock(&self.0);
         let mailbox = &mut *mailbox;
+        if mailbox.stash.open || !mailbox.task_board.open {
+            details::cancel_open_book(&mut mailbox.market);
+        }
         let carries_statistics = matches!(
             mailbox.market.details.pending,
             Some(Query::Book { .. } | Query::Statistics { .. })

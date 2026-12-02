@@ -157,18 +157,19 @@ fn entries(panel: &TaskBoardPanel, tab: Tab, confirm: bool) -> Vec<Entry> {
                 );
             }
             for (i, task) in w.deliveries.iter().enumerate() {
-                entry(
-                    &mut rows,
-                    format!(
+                rows.push(Entry {
+                    text: format!(
                         "Item {}: {}/{}{}",
                         task.item,
                         task.current,
                         task.required,
-                        if task.delivered { " (delivered)" } else { "" }
+                        if task.delivered { " (delivered)" } else { "" },
                     ),
-                    (!task.delivered && task.current >= task.required)
+                    action: (!task.delivered && task.current >= task.required)
                         .then_some(Kind::Deliver(i as u8)),
-                );
+                    delivery_market: (panel.daily_bounty_selected && task.item != 0)
+                        .then_some(task.item),
+                });
             }
             if !w.started {
                 for (i, (name, _)) in model::DIFFICULTIES.iter().enumerate() {

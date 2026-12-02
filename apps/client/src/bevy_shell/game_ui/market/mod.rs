@@ -15,7 +15,7 @@ use super::{
 use bevy::{input_focus::InputFocus, prelude::*, text::EditableText, ui_widgets::Activate};
 use oteryn_client_ui::market::{
     Intent, MarketPanel, MarketView,
-    details::{Query as MarketQuery, Ware},
+    details::{Query as MarketQuery, Ware, shortcut_book},
 };
 use oteryn_client_ui_bevy as source;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -201,6 +201,7 @@ fn project(
             });
         }
     }
+    actions::focus_shortcut(&panel, &mut state, &mut focus, overlay);
     let key = Key {
         generation,
         revision,

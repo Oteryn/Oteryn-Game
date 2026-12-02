@@ -20,7 +20,7 @@ fn offer() -> oteryn_client_runtime::market::market::MarketRow {
         anonymous: true,
     }
 }
-fn book(app: &mut App, commands: &mut CommandsReceiver, outbox: &Outbox) -> TestResult {
+fn install_book_ui(app: &mut App) {
     app.world_mut().non_send_mut::<HostOwner>().phase = crate::bevy_shell::owner::Phase::Playing;
     app.init_resource::<InputFocus>()
         .insert_resource(Skins {
@@ -37,6 +37,9 @@ fn book(app: &mut App, commands: &mut CommandsReceiver, outbox: &Outbox) -> Test
         .add_systems(Update, project);
     app.world_mut().resource_mut::<State>().seen = None;
     app.update();
+}
+fn book(app: &mut App, commands: &mut CommandsReceiver, outbox: &Outbox) -> TestResult {
+    install_book_ui(app);
     let select = app
         .world_mut()
         .query::<(Entity, &Action)>()
@@ -44,6 +47,9 @@ fn book(app: &mut App, commands: &mut CommandsReceiver, outbox: &Outbox) -> Test
         .find_map(|(entity, action)| matches!(action.kind, Kind::Item(0)).then_some(entity))
         .ok_or("named catalogue row")?;
     app.world_mut().trigger(Activate { entity: select });
+    publish_book(app, commands, outbox)
+}
+fn publish_book(app: &mut App, commands: &mut CommandsReceiver, outbox: &Outbox) -> TestResult {
     let command = feature(commands)?;
     outbox.bevy_market_reply(
         &command,
@@ -105,29 +111,59 @@ fn sell_offer_actions_fit_in_a_wrapping_row() -> TestResult {
 fn native_named_sell_row_quantity_confirmation_submits_original_offer_once() -> TestResult {
     let (mut app, mut commands, outbox, _) = app()?;
     book(&mut app, &mut commands, &outbox)?;
-    let row = find(&mut app, "market.purchase.row")?;
+    assert_purchase(&mut app, &mut commands, "Test blade")
+}
+
+#[test]
+fn native_shortcut_book_without_catalogue_item_submits_original_offer_once() -> TestResult {
+    let (mut app, mut commands, outbox, _) = app_with_catalogue(&wire::Reply::Catalogue {
+        items: vec![],
+        categories: vec![],
+        page: 0,
+        has_next: false,
+    })?;
+    install_book_ui(&mut app);
+    outbox.bevy_task_board_fixture(oteryn_client_ui::task_board::TaskBoardPanel {
+        open: true,
+        ..default()
+    });
+    assert!(
+        app.world()
+            .non_send::<HostOwner>()
+            .play
+            .as_ref()
+            .ok_or("play")?
+            .link
+            .market_open_book(42)
+    );
+    publish_book(&mut app, &mut commands, &outbox)?;
+    assert_purchase(&mut app, &mut commands, "Item 42")
+}
+
+fn assert_purchase(app: &mut App, commands: &mut CommandsReceiver, item: &str) -> TestResult {
+    let row = find(app, "market.purchase.row")?;
     app.world_mut().trigger(Activate { entity: row });
     app.update();
-    let amount = find(&mut app, "market.purchase.quantity")?;
+    let amount = find(app, "market.purchase.quantity")?;
     app.world_mut()
         .entity_mut(amount)
         .insert(EditableText::new("2"));
-    let review = find(&mut app, "market.purchase.review")?;
+    let review = find(app, "market.purchase.review")?;
     app.world_mut().trigger(Activate { entity: review });
     app.update();
-    let confirmation = find(&mut app, "market.purchase.confirmation")?;
+    let confirmation = find(app, "market.purchase.confirmation")?;
     assert_eq!(
         app.world()
             .get::<Text>(confirmation)
             .ok_or("confirmation text")?
             .0,
-        "Buy 2 × Test blade at 100 gold each (total 200 gold)?"
+        format!("Buy 2 × {item} at 100 gold each (total 200 gold)?")
     );
     assert!(
         commands.try_recv().is_err(),
         "reviewing must not settle a purchase"
     );
-    let confirm = find(&mut app, "market.purchase.confirm")?;
+    let confirm = find(app, "market.purchase.confirm")?;
     app.world_mut().trigger(Activate { entity: confirm });
     let PlayCommand::Market(command) = commands.try_recv()? else {
         return Err("purchase command missing".into());

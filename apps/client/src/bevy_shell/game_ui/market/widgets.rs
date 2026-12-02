@@ -178,32 +178,37 @@ pub(super) fn render(
     );
     let right = pane(commands, skin, content, Val::Auto);
     let right = scroll(commands, right, Val::Auto, 2);
-    label(
-        commands,
-        skin,
-        right,
-        selected.map_or("Select an item", |ware| ware.name.as_str()),
-    );
+    let book_definition = selected
+        .map(|ware| ware.definition)
+        .or(shortcut_book(panel));
+    let caption = match (selected, book_definition) {
+        (Some(ware), _) => ware.name.clone(),
+        (None, Some(definition)) => format!("Item {definition}"),
+        (None, None) => "Select an item".into(),
+    };
+    label(commands, skin, right, &caption);
     if panel.view != MarketView::Browse {
         offers::list(commands, skin, right, key, panel);
     }
-    if let Some(ware) = selected.filter(|_| panel.view == MarketView::Browse) {
-        // The server definition reference is not an appearance identifier.
-        label(commands, skin, right, "Item artwork unavailable");
-        label(
-            commands,
-            skin,
-            right,
-            &format!(
-                "Required level: {} · Forge class: {} · In depot: {}",
-                ware.level
-                    .map_or_else(|| "Unknown".into(), |level| level.to_string()),
-                ware.forge_class
-                    .map_or_else(|| "Unknown".into(), |class| class.to_string()),
-                ware.depot_units,
-            ),
-        );
-        if panel.definition == ware.definition {
+    if let Some(definition) = book_definition.filter(|_| panel.view == MarketView::Browse) {
+        if let Some(ware) = selected {
+            // The server definition reference is not an appearance identifier.
+            label(commands, skin, right, "Item artwork unavailable");
+            label(
+                commands,
+                skin,
+                right,
+                &format!(
+                    "Required level: {} · Forge class: {} · In depot: {}",
+                    ware.level
+                        .map_or_else(|| "Unknown".into(), |level| level.to_string()),
+                    ware.forge_class
+                        .map_or_else(|| "Unknown".into(), |class| class.to_string()),
+                    ware.depot_units,
+                ),
+            );
+        }
+        if panel.definition == definition {
             for (side, title) in [(2, "Sell Offers"), (1, "Buy Offers")] {
                 label(commands, skin, right, title);
                 let table = pane(commands, skin, right, percent(100.));
@@ -215,10 +220,11 @@ pub(super) fn render(
                 );
                 let offers = scroll(commands, table, px(190.), 2 + u32::from(side));
                 let mut count = 0;
-                for (index, offer) in
-                    panel.rows.iter().enumerate().filter(|(_, offer)| {
-                        offer.definition == ware.definition && offer.side == side
-                    })
+                for (index, offer) in panel
+                    .rows
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, offer)| offer.definition == definition && offer.side == side)
                 {
                     // MarketRow carries no trader name or expiry: those cells stay empty.
                     table_row(
