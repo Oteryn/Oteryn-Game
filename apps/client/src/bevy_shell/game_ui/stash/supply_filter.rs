@@ -25,14 +25,14 @@ impl SupplyFilter {
         let mut category = value.trim();
         loop {
             let (base, exclusion) = category.rsplit_once(';').unwrap_or(("", category));
-            match exclusion {
+            match exclusion.trim() {
                 value if value.eq_ignore_ascii_case("!delivery") => filter.exclude_delivery = true,
                 value if value.eq_ignore_ascii_case("!imbuement") => {
                     filter.exclude_imbuement = true;
                 }
                 _ => break,
             }
-            category = base;
+            category = base.trim();
         }
         filter.category = category.into();
         filter
@@ -58,7 +58,7 @@ impl SupplyFilter {
 
     pub(super) fn encode(self) -> String {
         // The browse query uses the existing 128-byte category field.
-        let mut category = self.category;
+        let mut category = self.category.trim().to_owned();
         let suffix = match (self.exclude_delivery, self.exclude_imbuement) {
             (true, true) => ";!delivery;!imbuement",
             (true, false) => ";!delivery",
@@ -72,5 +72,24 @@ impl SupplyFilter {
             suffix
         });
         category
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn supply_filter_trims_category_when_encoding_exclusions() {
+        let mut filter = SupplyFilter {
+            category: "rune ".into(),
+            ..Default::default()
+        };
+        filter.select(SupplySelection::ExcludeDelivery);
+        assert_eq!(filter.encode(), "rune;!delivery");
+        assert_eq!(
+            SupplyFilter::parse("rune ; !delivery ; !imbuement").encode(),
+            "rune;!delivery;!imbuement"
+        );
     }
 }

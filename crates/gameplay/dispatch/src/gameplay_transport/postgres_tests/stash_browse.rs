@@ -3,7 +3,7 @@ use super::death_ml_loss_composed_fixtures::production_generation_with_pin;
 use super::fixture::{Harness, debug, id, run};
 use super::{TestResult, prepare_current_session};
 use crate::domain::CharacterId;
-use crate::durability::character_stash::StashCatalogueEntry;
+use crate::durability::character_stash::{StashBrowseCatalogue, StashCatalogueEntry};
 use crate::foundation::WorldId;
 use oteryn_protocol_oteryn::stash::StashFilter;
 
@@ -78,28 +78,33 @@ fn scenario() -> TestResult {
         let resolved =
             crate::gameplay_transport::stash::browse::catalogue(native, Some(&book), &criteria);
         assert!(
-            resolved.iter().any(
+            resolved.entries.iter().any(
                 |entry| entry.key == rune.production_definition.production_key && entry.matched
             )
         );
-        assert_eq!(resolved.iter().filter(|entry| entry.matched).count(), 1);
+        assert_eq!(resolved.entries.iter().filter(|entry| entry.matched).count(), 1);
         let absent = StashFilter {
             trader: "Absent trader".into(),
             ..criteria
         };
         assert!(
             !crate::gameplay_transport::stash::browse::catalogue(native, Some(&book), &absent)
+                .entries
                 .iter()
                 .any(|entry| entry.matched)
         );
-        let metadata: Vec<_> = (0..40)
-            .map(|index| StashCatalogueEntry {
-                key: format!("item.{index:03}"),
-                revision: "r1".into(),
-                name: format!("Item {index:03}"),
-                matched: index >= 35,
-            })
-            .collect();
+        let metadata = StashBrowseCatalogue {
+            entries: (0..40)
+                .map(|index| StashCatalogueEntry {
+                    key: format!("item.{index:03}"),
+                    revision: "r1".into(),
+                    name: format!("Item {index:03}"),
+                    matched: index >= 35,
+                })
+                .collect(),
+            excluded_keys: Default::default(),
+            key_fallback: true,
+        };
         let filter = StashFilter {
             search: "last five".into(),
             stock_order: true,
@@ -151,18 +156,55 @@ fn scenario() -> TestResult {
         assert!(!more);
         assert_eq!(second.len(), 8);
         assert_eq!(second[7].handle, rows[0].handle);
-        let historical = StashFilter {
-            search: "ITEM.039".into(),
-            ..Default::default()
-        };
-        let (historical, more) = h
-            .root
-            .read_stash_filtered_page(&authority, character, 0, native, &historical, &[])
-            .await
-            .map_err(debug)?;
-        assert!(!more);
-        assert_eq!(historical.len(), 1);
-        assert_eq!(historical[0].handle, rows[0].handle);
+        for category in ["", "!delivery", "!imbuement", "!delivery;!imbuement"] {
+            let historical = StashFilter {
+                search: "ITEM.039".into(),
+                category: category.into(),
+                ..Default::default()
+            };
+            let catalogue =
+                crate::gameplay_transport::stash::browse::catalogue(native, None, &historical);
+            let (historical, more) = h
+                .root
+                .read_stash_filtered_page(&authority, character, 0, native, &historical, &catalogue)
+                .await
+                .map_err(debug)?;
+            assert!(!more);
+            assert_eq!(historical.len(), 1, "{category}");
+            assert_eq!(historical[0].handle, rows[0].handle);
+        }
+
+        // A balance on a retired revision of a known material is still excluded by key.
+        let material = oteryn_gameplay_items::imbuement::IMBUEMENT_RECIPES
+            .iter()
+            .flat_map(|recipe| recipe.materials.iter())
+            .map(|&(key, _)| key)
+            .next()
+            .ok_or("imbuement material")?;
+        let mut tx = h.pool.begin().await?;
+        sqlx::query("SET LOCAL session_replication_role=replica")
+            .execute(&mut *tx)
+            .await?;
+        sqlx::query("INSERT INTO game_character_stash_balances(character_id,world_id,definition_key,definition_revision,quantity,last_entry_id) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,$3,'retired-stash-revision',1,game_character_uuid_v7())")
+            .bind(id(41).as_slice()).bind(id(42).as_slice()).bind(material)
+            .execute(&mut *tx).await?;
+        tx.commit().await?;
+        for (category, expected) in [("", 1), ("!imbuement", 0)] {
+            let filter = StashFilter {
+                search: material.into(),
+                category: category.into(),
+                ..Default::default()
+            };
+            let catalogue =
+                crate::gameplay_transport::stash::browse::catalogue(native, None, &filter);
+            let (historical, more) = h
+                .root
+                .read_stash_filtered_page(&authority, character, 0, native, &filter, &catalogue)
+                .await
+                .map_err(debug)?;
+            assert!(!more);
+            assert_eq!(historical.len(), expected, "{category}");
+        }
         Ok(())
     })
 }

@@ -157,17 +157,17 @@ fn stash_supply_controls_submit_filters_with_search_and_trader() -> TestResult {
     {
         *text = EditableText::new(match field {
             Field::Search => "apple",
-            Field::Category => "other",
+            Field::Category => "rune ",
             Field::Trader => "Sam",
         });
     }
     for (selection, expected) in [
-        (SupplySelection::ExcludeDelivery, "other;!delivery"),
+        (SupplySelection::ExcludeDelivery, "rune;!delivery"),
         (
             SupplySelection::ExcludeImbuement,
-            "other;!delivery;!imbuement",
+            "rune;!delivery;!imbuement",
         ),
-        (SupplySelection::ExcludeDelivery, "other;!imbuement"),
+        (SupplySelection::ExcludeDelivery, "rune;!imbuement"),
         (SupplySelection::Delivery, "delivery;!imbuement"),
         (SupplySelection::ExcludeImbuement, "delivery"),
         (SupplySelection::Imbuement, "imbuement"),

@@ -1,17 +1,17 @@
 //! Resolve view metadata exclusively from the active item pin and admitted trader book.
 use crate::content::{ReferenceItemField::Known, native_gameplay::NativeGameplayState};
-use crate::durability::character_stash::StashCatalogueEntry;
+use crate::durability::character_stash::{StashBrowseCatalogue, StashCatalogueEntry};
 use crate::gameplay_transport::npc_talk::NpcTalkBook;
 use oteryn_gameplay_items::imbuement::IMBUEMENT_RECIPES;
 use oteryn_gameplay_quests::quest::task_board::full::DELIVERY_ITEMS;
 use oteryn_protocol_oteryn::stash::StashFilter;
 use std::{collections::BTreeSet, sync::OnceLock};
 
-pub(in crate::gameplay_transport) fn catalogue(
-    native: &NativeGameplayState,
+pub(in crate::gameplay_transport) fn catalogue<'a>(
+    native: &'a NativeGameplayState,
     traders: Option<&NpcTalkBook>,
     filter: &StashFilter,
-) -> Vec<StashCatalogueEntry> {
+) -> StashBrowseCatalogue<'a> {
     let trader = filter.trader.trim().to_lowercase();
     let traded: BTreeSet<_> = traders
         .into_iter()
@@ -30,12 +30,12 @@ pub(in crate::gameplay_transport) fn catalogue(
     let mut exclude_imbuement = false;
     loop {
         let (base, exclusion) = category.rsplit_once(';').unwrap_or(("", category));
-        match exclusion {
+        match exclusion.trim() {
             "!delivery" => exclude_delivery = true,
             "!imbuement" => exclude_imbuement = true,
             _ => break,
         }
-        category = base;
+        category = base.trim();
     }
     let delivery: BTreeSet<_> = if category == "delivery" || exclude_delivery {
         DELIVERY_ITEMS
@@ -61,7 +61,14 @@ pub(in crate::gameplay_transport) fn catalogue(
                 .collect()
         })
     });
-    native
+    let mut excluded_keys = BTreeSet::new();
+    if exclude_delivery {
+        excluded_keys.extend(delivery.iter().copied());
+    }
+    if exclude_imbuement && let Some(ingredients) = imbuement {
+        excluded_keys.extend(ingredients.iter().copied());
+    }
+    let entries = native
         .item_profiles()
         .map(|record| {
             let key = &record.production_definition.production_key;
@@ -117,8 +124,7 @@ pub(in crate::gameplay_transport) fn catalogue(
                 ordinary => categories.iter().any(|value| value.contains(ordinary)),
             };
             let matched = category_matches
-                && !(exclude_delivery && is_delivery)
-                && !(exclude_imbuement && is_imbuement)
+                && !excluded_keys.contains(key.as_str())
                 && (name.to_lowercase().contains(&search) || key.to_lowercase().contains(&search))
                 && (trader.is_empty()
                     || traded.contains(&(
@@ -133,7 +139,12 @@ pub(in crate::gameplay_transport) fn catalogue(
                 matched,
             }
         })
-        .collect()
+        .collect();
+    StashBrowseCatalogue {
+        entries,
+        excluded_keys,
+        key_fallback: category.is_empty() && trader.is_empty(),
+    }
 }
 
 #[cfg(test)]
@@ -236,7 +247,7 @@ mod tests {
                     trader: trader.into(),
                     ..Default::default()
                 };
-                let rows = catalogue(&native, Some(&book), &filter);
+                let rows = catalogue(&native, Some(&book), &filter).entries;
                 assert_eq!(
                     rows.iter().filter(|entry| entry.matched).count(),
                     usize::from(expected),
@@ -249,6 +260,41 @@ mod tests {
                 );
             }
         }
+        let rune = native
+            .item_profiles()
+            .find(|record| {
+                matches!(&record.semantics.classification, Known(classification)
+                    if classification.item_type == Known(crate::content::ReferenceItemType::Rune))
+                    && !delivered_keys
+                        .contains(record.production_definition.production_key.as_str())
+            })
+            .ok_or("rune outside the delivery list")?;
+        let rune_filter = StashFilter {
+            category: "rune ;!delivery".into(),
+            search: rune.production_definition.production_key.clone(),
+            ..Default::default()
+        };
+        let resolved = catalogue(&native, None, &rune_filter);
+        assert!(!resolved.key_fallback);
+        assert!(resolved.entries.iter().any(|entry| {
+            entry.key == rune.production_definition.production_key && entry.matched
+        }));
+
+        let historical = catalogue(
+            &native,
+            None,
+            &StashFilter {
+                category: " !delivery ; !imbuement ".into(),
+                search: "ITEM.039".into(),
+                ..Default::default()
+            },
+        );
+        assert!(historical.key_fallback);
+        assert_eq!(
+            historical.excluded_keys,
+            delivered_keys.union(&ingredients).copied().collect()
+        );
+        assert!(!historical.excluded_keys.contains("item.039"));
         Ok(())
     }
 }
