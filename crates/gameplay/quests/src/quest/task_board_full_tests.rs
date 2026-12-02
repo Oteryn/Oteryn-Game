@@ -1022,6 +1022,64 @@ fn bounty_rerolls_always_spend_one_token_and_refuse_without_mutating_state()
 }
 
 #[test]
+fn bounty_reroll_doubles_the_skipped_creature_bonus_and_preserves_saved_misses()
+-> Result<(), TaskBoardRefusal> {
+    let policy = elite::Policy::checked_in()?;
+    // Draw the first value that would have been ordinary after one pre-Winter miss.
+    let boundary = policy
+        .base_basis_points
+        .iter()
+        .chain(&policy.increment_basis_points)
+        .sum::<u32>();
+    let draw = &mut |width| if width == 10_000 { boundary } else { 0 };
+    let catalogue = creatures();
+    let mut ctx = context(&catalogue);
+    ctx.reroll_tokens = 1;
+    let mut data = TaskBoardData::default();
+    let mut balances = TaskBoardBalances::default();
+    apply_action(
+        &mut data,
+        &mut balances,
+        &TaskBoardAction::OpenBounty,
+        &ctx,
+        draw,
+    )?;
+    assert_eq!(data.bounty.offers.len(), 3);
+    assert!(data.bounty.offers.iter().all(|offer| offer.grade == 0));
+
+    let effects = apply_action(
+        &mut data,
+        &mut balances,
+        &TaskBoardAction::RerollBounty,
+        &ctx,
+        draw,
+    )?;
+    assert_eq!(effects.reroll_tokens_spent, 1);
+    assert!(
+        data.bounty
+            .offers
+            .iter()
+            .all(|offer| { offer.grade == 1 && data.bounty.rarity.get(&offer.race) == Some(&1) })
+    );
+
+    let race = data.bounty.offers[0].race.clone();
+    let saved_misses = 70;
+    data.bounty.rarity.insert(race.clone(), saved_misses);
+    let reopened = data.bounty.clone();
+    apply(&mut data, &mut balances, TaskBoardAction::OpenBounty, &ctx)?;
+    assert_eq!(data.bounty, reopened);
+    apply_action(
+        &mut data,
+        &mut balances,
+        &TaskBoardAction::RerollBounty,
+        &ctx,
+        draw,
+    )?;
+    assert_eq!(data.bounty.rarity.get(&race), Some(&saved_misses));
+    Ok(())
+}
+
+#[test]
 fn historical_bounty_timer_never_grants_a_free_reroll() -> Result<(), Box<dyn std::error::Error>> {
     let catalogue = creatures();
     let ctx = context(&catalogue);
@@ -1733,7 +1791,7 @@ fn elite_offers_toggle_in_place_and_freeze_on_selection() -> Result<(), Box<dyn 
 {
     let policy = elite::Policy::checked_in().map_err(|e| format!("{e:?}"))?;
     assert_eq!(policy.weights(0), [500, 100, 0]);
-    assert_eq!(policy.weights(20), [2500, 1100, 200]);
+    assert_eq!(policy.weights(20), [4500, 2000, 400]);
     assert_eq!(policy.grade(0, 1), 2);
     assert_eq!(policy.grade(1, 1), 3);
     let catalogue = creatures();
