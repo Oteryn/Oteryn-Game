@@ -50,13 +50,18 @@ The references point here instead of repeating these.
   write packets, review, integrate and push. They do not write product code,
   tests or content themselves unless it is truly needed: a Codex Cloud
   provisioning outage, a merge-conflict resolution, a generator run or a
-  one-line mechanical edit. Light checks only in Codex Cloud; heavy and
-  PostgreSQL suites run in CI.
-- Review first, CI last (owner 2026-12-02). Push a finished train or fix to a
-  side branch `claude/happy-davinci-ijz3wy-<tag>-rv`, which has no PR and so no
-  CI, and send READY with that SHA. The Codex review runs on it; lanes fix every
-  P0/P1 on the same branch, with a delta review after a substantial repair.
-  Only a reviewed SHA goes to the PR branch (or opens the PR), so CI runs once.
+  one-line mechanical edit. Codex Cloud runs light checks only. The required
+  pre-push checks stay with the lane's owning session: for a game-server change
+  into `staging`, its PostgreSQL partitions on the PC's staging checkout
+  (`references/ci-merge.md`, *The staging integration branch*).
+- Review first, CI last (owner 2026-12-02). The `-rv` branch is the same
+  candidate, not a second authoring branch: the lane's one authoring branch
+  freezes its head by pushing it to `<branch>-rv` (no PR, so no CI) and sends
+  READY with that SHA; the Codex review runs on it. A repair returns to
+  AUTHORING, is pushed to `-rv` as a new frozen head, and gets a delta review
+  only under the second-review rule (substantial logic; a cosmetic or
+  metadata-only repair gets none). The PR branch then receives that exact SHA,
+  or the PR opens on it, so CI runs once on a reviewed head.
 - A mechanic is DONE as the mechanics ledger defines it (the file
   `docs/agents/tasks/MECHANICS_STATUS.md` points to); anything less is
   "slice done" / PARTIAL. Report progress from the ledger's totals. Mechanic
