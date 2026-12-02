@@ -172,8 +172,8 @@ on the candidate's `-rv` branch (owner 2026-12-02, "review first, CI last").
   timeout or budget and nothing outside the listed findings. Nothing is
   committed: the review owner reviews that diff (§2-§3), then commits and
   pushes it.
-- Fixes made for a review do not get another review unless they meet the
-  second-review rule above.
+- A P0/P1 repair gets a delta review of that repair, repeated until clean
+  (above); a cosmetic or metadata-only repair gets none.
 - Merge: CI green and no open P0/P1 finding from the review.
 
 ## 6. Receiving findings (Codex, Claude review, people)
@@ -226,18 +226,19 @@ The fix run (§5) gets one packet for the whole round:
 
 ## 8. When review does not converge
 
-Patching stops when any of these holds (P2/P3 never trigger it):
+The lane changes approach when any of these holds (P2/P3 never trigger it):
 
 - a round finds more P0/P1 than the round before;
 - the same P0/P1 class in the same module or flow comes back in a second PR
   or round;
 - a P0/P1 is a regression or a second site of an earlier P0/P1 fix.
 
-Then stop and report to the owner with a proposed rule the code can check (a
-transition table with one test per state and event, a single transaction for
-a durable value, one shared source for a policy plus a parity test). It is
-implemented after the owner agrees, as its own PR with its own review, never
-as a further push to a PR already under review.
+Then the next repair on the same candidate fixes the root cause with a rule
+the code can check (a transition table with one test per state and event, a
+single transaction for a durable value, one shared source for a policy plus a
+parity test), not one more instance. It gets its delta review like any repair
+(§5, rounds until clean). The coordinator tells the owner in one line that
+the candidate switched to a root-cause fix.
 
 ## 9. Two kinds of review: per-PR review and the owner's review loop
 

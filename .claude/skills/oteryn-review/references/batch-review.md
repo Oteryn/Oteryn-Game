@@ -154,7 +154,7 @@ Use this text in the Codex Cloud review packet or a subagent prompt:
    per round.
 4. P2/P3 go to the grouped list (`SKILL.md` §4). They do not start a fix now.
 
-## 4. One batch fix, one delta review, one CI cycle
+## 4. One batch fix, delta review until clean, then one CI cycle
 
 1. Write all confirmed P0/P1 findings, sweep instances included, to one file
    and run one fix, at effort `high` for a P0/P1 in a risk class and `medium`
@@ -164,9 +164,12 @@ Use this text in the Codex Cloud review packet or a subagent prompt:
    items with a status each, sweep list, red test through the real caller,
    class guard, forbidden paths).
 2. Review the fix diff yourself (§2-§3) and run the local checks.
-3. Push once. One CI cycle covers the whole batch.
-4. Each delta review under `SKILL.md` §5 covers only the fix diff (the delta), as one holistic run (plus astra for a risk-class repair), under the same
-   rules.
+3. Push the fix to the `-rv` branch once. The delta review under `SKILL.md` §5
+   covers only the fix diff, as one holistic run (plus astra for a risk-class
+   repair), under the same rules. A delta review with a P0/P1 starts the next
+   batch fix (step 1) on `-rv`.
+4. Only the SHA a delta review approves goes to the PR. One CI cycle covers
+   the whole batch.
 
 ## 5. When to stop
 
