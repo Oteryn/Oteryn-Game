@@ -3,12 +3,8 @@
   "quest_key": "oteryn:quest.hydra_egg_quest",
   "resolutions": [
     {
-      "hold": {
-        "code": "reported_source_gap",
-        "count": 1,
-        "field": "unresolved_items"
-      },
-      "target": "scripts/actions/other/others/quest_system2.lua",
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
       "value": {
         "unique_id": 9255,
         "action_id": 2001,

@@ -3,12 +3,8 @@
   "quest_key": "oteryn:quest.what_a_foolish_quest",
   "resolutions": [
     {
-      "hold": {
-        "code": "reported_source_gap",
-        "count": 3,
-        "field": "interactions_with_gaps"
-      },
-      "target": "canary:interaction/what_a_foolish_quest/action_cat_basket | canary:interaction/what_a_foolish_quest/action_watch | canary:interaction/what_a_foolish_quest/movements_destroy_pies",
+      "hold": "reported_source_gap",
+      "target": "interactions_with_gaps",
       "value": {
         "interactions": [
           {
@@ -168,12 +164,8 @@
       }
     },
     {
-      "hold": {
-        "code": "reported_source_gap",
-        "count": 7,
-        "field": "unresolved_items"
-      },
-      "target": "canary:interaction/what_a_foolish_quest/action_cat_basket#rule:7:effect | canary:interaction/what_a_foolish_quest/action_watch#rule:1:condition | canary:interaction/what_a_foolish_quest/action_watch#rule:2:condition | canary:interaction/what_a_foolish_quest/action_watch#rule:4:effect | canary:interaction/what_a_foolish_quest/movements_destroy_pies#rule:1:condition | canary:interaction/what_a_foolish_quest/movements_destroy_pies#rule:2:condition | canary:interaction/what_a_foolish_quest/movements_destroy_pies#unresolved:0",
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
       "value": {
         "operands": [
           {
@@ -320,10 +312,7 @@
   ],
   "unresolved": [
     {
-      "hold": {
-        "code": "requirement_unknown",
-        "field": "min_level"
-      },
+      "hold": "requirement_unknown",
       "target": "min_level",
       "reason": "The recorded level 40 is scoped to the hat addon. No verified requirement imposes that threshold when starting the quest."
     }

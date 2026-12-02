@@ -3,12 +3,8 @@
   "quest_key": "oteryn:quest.the_outlaw_camp_quest",
   "resolutions": [
     {
-      "hold": {
-        "code": "reported_source_gap",
-        "count": 5,
-        "field": "interactions_with_gaps"
-      },
-      "target": "canary:interaction/the_outlaw_camp/actions_oven | canary:interaction/the_outlaw_camp/actions_power_burn | canary:interaction/the_outlaw_camp/actions_power_switch | canary:interaction/the_outlaw_camp/actions_the_outlaw_camp_quest | canary:interaction/the_outlaw_camp/movements_entrance",
+      "hold": "reported_source_gap",
+      "target": "interactions_with_gaps",
       "value": {
         "interactions": [
           {
@@ -456,12 +452,8 @@
       }
     },
     {
-      "hold": {
-        "code": "reported_source_gap",
-        "count": 16,
-        "field": "unresolved_items"
-      },
-      "target": "canary:interaction/the_outlaw_camp/actions_oven#rule:0:condition | canary:interaction/the_outlaw_camp/actions_oven#rule:1:condition | canary:interaction/the_outlaw_camp/actions_oven#unresolved:0 | canary:interaction/the_outlaw_camp/actions_power_burn#rule:0:condition | canary:interaction/the_outlaw_camp/actions_power_burn#rule:1:effect | canary:interaction/the_outlaw_camp/actions_power_burn#rule:2:effect | canary:interaction/the_outlaw_camp/actions_power_burn#rule:3:effect | canary:interaction/the_outlaw_camp/actions_power_switch#rule:0:condition | canary:interaction/the_outlaw_camp/actions_power_switch#rule:1:effect | canary:interaction/the_outlaw_camp/actions_power_switch#unresolved:0 | canary:interaction/the_outlaw_camp/actions_the_outlaw_camp_quest#rule:1:condition | canary:interaction/the_outlaw_camp/actions_the_outlaw_camp_quest#unresolved:0 | canary:interaction/the_outlaw_camp/actions_the_outlaw_camp_quest#unresolved:1 | canary:interaction/the_outlaw_camp/actions_the_outlaw_camp_quest#unresolved:2 | canary:interaction/the_outlaw_camp/movements_entrance#rule:1:effect | canary:interaction/the_outlaw_camp/movements_entrance#unresolved:0",
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
       "value": {
         "operands": [
           {

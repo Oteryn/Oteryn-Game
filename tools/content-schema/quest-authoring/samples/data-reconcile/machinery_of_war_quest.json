@@ -4,12 +4,8 @@
   "resolutions": [],
   "unresolved": [
     {
-      "hold": {
-        "code": "reported_source_gap",
-        "count": 1,
-        "field": "unresolved_items"
-      },
-      "target": "npc/baxter.lua",
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
       "reason": "Baxter’s dialogue exposes an Orc War component. It does not establish the construction and sabotage targets, the war-plans path, or the timer/rank/reward transitions needed by this coverage hold."
     }
   ]

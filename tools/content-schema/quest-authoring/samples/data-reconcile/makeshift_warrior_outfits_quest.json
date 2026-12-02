@@ -4,19 +4,12 @@
   "resolutions": [],
   "unresolved": [
     {
-      "hold": {
-        "code": "reported_source_gap",
-        "count": 1,
-        "field": "unresolved_items"
-      },
-      "target": "data/scripts/actions/items/usable_outfit_items.lua",
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
       "reason": "Crystal sources the Tinged Pot from the Count of the Core and defines all three redemptions. Neither donor loot table establishes the Baron and Duke drops named by the wiki, leaving two acquisition operands unverified."
     },
     {
-      "hold": {
-        "code": "requirement_unknown",
-        "field": "min_level"
-      },
+      "hold": "requirement_unknown",
       "target": "min_level",
       "reason": "The donor outfit-use callbacks check premium and outfit ownership without defining a quest-wide level. Pinned TibiaWiki page 83854 revision 849124 leaves lvl blank."
     }

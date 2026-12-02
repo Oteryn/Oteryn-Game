@@ -3,12 +3,8 @@
   "quest_key": "oteryn:quest.desert_dungeon_quest",
   "resolutions": [
     {
-      "hold": {
-        "code": "reported_source_gap",
-        "count": 1,
-        "field": "interactions_with_gaps"
-      },
-      "target": "canary:interaction/desert_dungeon_quest/actions_desert_dungeon_lever",
+      "hold": "reported_source_gap",
+      "target": "interactions_with_gaps",
       "value": {
         "entries": [
           {
@@ -186,12 +182,8 @@
       }
     },
     {
-      "hold": {
-        "code": "reported_source_gap",
-        "count": 4,
-        "field": "unresolved_items"
-      },
-      "target": "canary:interaction/desert_dungeon_quest/actions_desert_dungeon_lever#/rules/1/otherwise/8 | canary:interaction/desert_dungeon_quest/actions_desert_dungeon_lever#/unresolved/0 | canary:interaction/desert_dungeon_quest/actions_desert_dungeon_lever#/unresolved/1 | canary:interaction/desert_dungeon_quest/actions_desert_dungeon_lever#/unresolved/2",
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
       "value": {
         "entries": [
           {
@@ -369,11 +361,8 @@
       }
     },
     {
-      "hold": {
-        "code": "claim_item_semantics_missing",
-        "source_key": "canary:reward-claim/kv/desert2"
-      },
-      "target": "canary:reward-claim/kv/desert2#/placements/0/reward/items/0",
+      "hold": "claim_item_semantics_missing",
+      "target": "canary:reward-claim/kv/desert2",
       "value": {
         "item_id": 3084,
         "quantity": 1,

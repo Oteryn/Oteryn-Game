@@ -3,12 +3,8 @@
   "quest_key": "oteryn:quest.nightmare_isles_mini_world_change",
   "resolutions": [
     {
-      "hold": {
-        "code": "reported_source_gap",
-        "count": 1,
-        "field": "unresolved_items"
-      },
-      "target": "scripts/world_changes/nightmare_isles.lua",
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
       "value": {
         "startup": {
           "reset_all_location_storages": -1,

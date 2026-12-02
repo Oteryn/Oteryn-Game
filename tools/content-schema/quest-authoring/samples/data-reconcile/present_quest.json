@@ -3,11 +3,8 @@
   "quest_key": "oteryn:quest.present_quest",
   "resolutions": [
     {
-      "hold": {
-        "code": "claim_item_semantics_missing",
-        "source_key": "canary:reward-claim/kv/present_box"
-      },
-      "target": "canary:reward-claim/kv/present_box#placements[0].reward.items[0] | canary:reward-claim/kv/present_box#placements[0].reward.items[2]",
+      "hold": "claim_item_semantics_missing",
+      "target": "canary:reward-claim/kv/present_box",
       "value": [
         {
           "item_id": 2882,

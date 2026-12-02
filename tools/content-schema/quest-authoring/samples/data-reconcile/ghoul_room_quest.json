@@ -3,11 +3,8 @@
   "quest_key": "oteryn:quest.ghoul_room_quest",
   "resolutions": [
     {
-      "hold": {
-        "code": "claim_item_semantics_missing",
-        "source_key": "canary:reward-claim/kv/ghoulroom1"
-      },
-      "target": "canary:reward-claim/kv/ghoulroom1#/placements/0/reward/items/0",
+      "hold": "claim_item_semantics_missing",
+      "target": "canary:reward-claim/kv/ghoulroom1",
       "value": {
         "item_id": 3083,
         "quantity": 1,

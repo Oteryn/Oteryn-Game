@@ -3,11 +3,8 @@
   "quest_key": "oteryn:quest.ornamented_shield_quest",
   "resolutions": [
     {
-      "hold": {
-        "code": "claim_item_semantics_missing",
-        "source_key": "canary:reward-claim/kv/ornamentedshield"
-      },
-      "target": "canary:reward-claim/kv/ornamentedshield#placements[0].reward.items[2]",
+      "hold": "claim_item_semantics_missing",
+      "target": "canary:reward-claim/kv/ornamentedshield",
       "value": {
         "item_id": 3083,
         "count": 1,
@@ -21,11 +18,8 @@
       }
     },
     {
-      "hold": {
-        "code": "claim_source_data_missing",
-        "source_key": "canary:reward-claim/kv/ornamentedshield"
-      },
-      "target": "canary:reward-claim/kv/ornamentedshield#placements[0].reward.items[2]",
+      "hold": "claim_source_data_missing",
+      "target": "canary:reward-claim/kv/ornamentedshield",
       "value": {
         "item_id": 3083,
         "count": 1,
@@ -39,11 +33,8 @@
       }
     },
     {
-      "hold": {
-        "code": "claim_item_semantics_missing",
-        "source_key": "canary:reward-claim/quest/pre_u6_0/ornamented_shield/rewards/ornamented_shield"
-      },
-      "target": "canary:reward-claim/quest/pre_u6_0/ornamented_shield/rewards/ornamented_shield#placements[0].reward.items[6] | canary:reward-claim/quest/pre_u6_0/ornamented_shield/rewards/ornamented_shield#placements[0].reward.items[7]",
+      "hold": "claim_item_semantics_missing",
+      "target": "canary:reward-claim/quest/pre_u6_0/ornamented_shield/rewards/ornamented_shield",
       "value": [
         {
           "item_id": 3085,
@@ -64,11 +55,8 @@
       }
     },
     {
-      "hold": {
-        "code": "claim_source_data_missing",
-        "source_key": "canary:reward-claim/quest/pre_u6_0/ornamented_shield/rewards/ornamented_shield"
-      },
-      "target": "canary:reward-claim/quest/pre_u6_0/ornamented_shield/rewards/ornamented_shield#placements[0].reward.items[6] | canary:reward-claim/quest/pre_u6_0/ornamented_shield/rewards/ornamented_shield#placements[0].reward.items[7]",
+      "hold": "claim_source_data_missing",
+      "target": "canary:reward-claim/quest/pre_u6_0/ornamented_shield/rewards/ornamented_shield",
       "value": [
         {
           "item_id": 3085,

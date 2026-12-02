@@ -3,12 +3,8 @@
   "quest_key": "oteryn:quest.demon_helmet_quest",
   "resolutions": [
     {
-      "hold": {
-        "code": "reported_source_gap",
-        "count": 3,
-        "field": "interactions_with_gaps"
-      },
-      "target": "canary:interaction/demon_helmet/action_lever | canary:interaction/demon_helmet/movement_walls_walls | canary:interaction/demon_helmet/movement_walls_walls_2",
+      "hold": "reported_source_gap",
+      "target": "interactions_with_gaps",
       "value": {
         "entries": [
           {
@@ -276,12 +272,8 @@
       }
     },
     {
-      "hold": {
-        "code": "reported_source_gap",
-        "count": 12,
-        "field": "unresolved_items"
-      },
-      "target": "canary:interaction/demon_helmet/action_lever#/rules/0/branch/0/then/1/branch/0/when/unresolved | canary:interaction/demon_helmet/action_lever#/rules/0/branch/0/then/2 | canary:interaction/demon_helmet/action_lever#/rules/0/branch/1/then/0 | canary:interaction/demon_helmet/action_lever#/unresolved/0 | canary:interaction/demon_helmet/action_lever#/unresolved/1 | canary:interaction/demon_helmet/movement_walls_walls#/rules/0/otherwise/0/branch/0/when/unresolved | canary:interaction/demon_helmet/movement_walls_walls#/unresolved/0 | canary:interaction/demon_helmet/movement_walls_walls#/unresolved/1 | canary:interaction/demon_helmet/movement_walls_walls_2#/rules/0/otherwise/0 | canary:interaction/demon_helmet/movement_walls_walls_2#/unresolved/0 | canary:interaction/demon_helmet/movement_walls_walls_2#/unresolved/1 | canary:interaction/demon_helmet/movement_walls_walls_2#/unresolved/2",
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
       "value": {
         "entries": [
           {

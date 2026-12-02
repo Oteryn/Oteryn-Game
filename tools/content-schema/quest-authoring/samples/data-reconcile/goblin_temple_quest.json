@@ -3,11 +3,8 @@
   "quest_key": "oteryn:quest.goblin_temple_quest",
   "resolutions": [
     {
-      "hold": {
-        "code": "claim_item_semantics_missing",
-        "source_key": "canary:reward-claim/kv/goblintemple2"
-      },
-      "target": "canary:reward-claim/kv/goblintemple2#/placements/0/reward/items/2",
+      "hold": "claim_item_semantics_missing",
+      "target": "canary:reward-claim/kv/goblintemple2",
       "value": {
         "item_id": 2874,
         "quantity": 1,

@@ -3,12 +3,8 @@
   "quest_key": "oteryn:quest.targuna_quest",
   "resolutions": [
     {
-      "hold": {
-        "code": "reported_source_gap",
-        "count": 12,
-        "field": "interactions_with_gaps"
-      },
-      "target": "crystalserver:interaction/targuna/actions_reliable_ram | crystalserver:interaction/targuna/actions_three_fold_path_shrine_targuna | crystalserver:interaction/targuna/actions_tortoise_eggs | crystalserver:interaction/targuna/actions_treasure_chest | crystalserver:interaction/targuna/creaturescripts_herald_of_fire | crystalserver:interaction/targuna/creaturescripts_lizard_commander | crystalserver:interaction/targuna/creaturescripts_pirates | crystalserver:interaction/targuna/movements_aragonia_matilda_return | crystalserver:interaction/targuna/movements_crimson_court_mv | crystalserver:interaction/targuna/movements_herald_red_floors | crystalserver:interaction/targuna/movements_main_continent_hint | crystalserver:interaction/targuna/movements_sandcastles",
+      "hold": "reported_source_gap",
+      "target": "interactions_with_gaps",
       "value": {
         "interactions": [
           {
@@ -1118,12 +1114,8 @@
       }
     },
     {
-      "hold": {
-        "code": "reported_source_gap",
-        "count": 36,
-        "field": "unresolved_items"
-      },
-      "target": "crystalserver:interaction/targuna/actions_reliable_ram#rule:0:condition | crystalserver:interaction/targuna/actions_reliable_ram#rule:1:condition | crystalserver:interaction/targuna/actions_reliable_ram#rule:3:condition | crystalserver:interaction/targuna/actions_reliable_ram#unresolved:0 | crystalserver:interaction/targuna/actions_three_fold_path_shrine_targuna#rule:0:condition | crystalserver:interaction/targuna/actions_tortoise_eggs#rule:3:condition | crystalserver:interaction/targuna/actions_treasure_chest#rule:5:condition | crystalserver:interaction/targuna/actions_treasure_chest#unresolved:0 | crystalserver:interaction/targuna/creaturescripts_herald_of_fire#rule:0:condition | crystalserver:interaction/targuna/creaturescripts_herald_of_fire#rule:2:condition | crystalserver:interaction/targuna/creaturescripts_herald_of_fire#unresolved:0 | crystalserver:interaction/targuna/creaturescripts_herald_of_fire#unresolved:1 | crystalserver:interaction/targuna/creaturescripts_lizard_commander#unresolved:0 | crystalserver:interaction/targuna/creaturescripts_pirates#unresolved:0 | crystalserver:interaction/targuna/movements_aragonia_matilda_return#rule:1:effect | crystalserver:interaction/targuna/movements_crimson_court_mv#rule:1:effect | crystalserver:interaction/targuna/movements_herald_red_floors#rule:1:condition | crystalserver:interaction/targuna/movements_herald_red_floors#rule:4:condition | crystalserver:interaction/targuna/movements_herald_red_floors#unresolved:0 | crystalserver:interaction/targuna/movements_herald_red_floors#unresolved:1 | crystalserver:interaction/targuna/movements_main_continent_hint#rule:1:condition | crystalserver:interaction/targuna/movements_main_continent_hint#rule:2:condition | crystalserver:interaction/targuna/movements_main_continent_hint#rule:3:condition | crystalserver:interaction/targuna/movements_main_continent_hint#unresolved:0 | crystalserver:interaction/targuna/movements_main_continent_hint#unresolved:1 | crystalserver:interaction/targuna/movements_main_continent_hint#unresolved:2 | crystalserver:interaction/targuna/movements_main_continent_hint#unresolved:3 | crystalserver:interaction/targuna/movements_main_continent_hint#unresolved:4 | crystalserver:interaction/targuna/movements_main_continent_hint#unresolved:5 | crystalserver:interaction/targuna/movements_sandcastles#rule:1:condition | crystalserver:interaction/targuna/movements_sandcastles#rule:2:condition | crystalserver:interaction/targuna/movements_sandcastles#rule:3:condition | crystalserver:interaction/targuna/movements_sandcastles#rule:5:condition | crystalserver:interaction/targuna/movements_sandcastles#unresolved:0 | crystalserver:interaction/targuna/movements_sandcastles#unresolved:1 | crystalserver:interaction/targuna/movements_sandcastles#unresolved:2",
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
       "value": {
         "operands": [
           {
@@ -2173,11 +2165,8 @@
       }
     },
     {
-      "hold": {
-        "code": "claim_item_semantics_missing",
-        "source_key": "crystalserver:reward-claim/quest/u15_24/targuna/silver_amulet_chest"
-      },
-      "target": "crystalserver:reward-claim/quest/u15_24/targuna/silver_amulet_chest#uid:14093/reward.items[0]/oteryn:item.tibia.i3054",
+      "hold": "claim_item_semantics_missing",
+      "target": "crystalserver:reward-claim/quest/u15_24/targuna/silver_amulet_chest",
       "value": {
         "item_id": 3054,
         "count": 1,
@@ -2205,10 +2194,7 @@
   ],
   "unresolved": [
     {
-      "hold": {
-        "code": "requirement_unknown",
-        "field": "min_level"
-      },
+      "hold": "requirement_unknown",
       "target": "min_level",
       "reason": "Crystal gates travel at level 8, Sterling’s branch at 10 and Emiliana’s at 12. Lizzie can set the questline through a separate branch. The recorded 10 / 12 value does not establish one quest-wide gate."
     }

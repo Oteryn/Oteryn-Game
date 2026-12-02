@@ -3,12 +3,8 @@
   "quest_key": "oteryn:quest.devil_helmet_quest",
   "resolutions": [
     {
-      "hold": {
-        "code": "reported_source_gap",
-        "count": 2,
-        "field": "interactions_with_gaps"
-      },
-      "target": "canary:interaction/devil_helmet/movements_sewer_sewer | canary:interaction/devil_helmet/movements_sewer_sewer_2",
+      "hold": "reported_source_gap",
+      "target": "interactions_with_gaps",
       "value": {
         "entries": [
           {
@@ -103,12 +99,8 @@
       }
     },
     {
-      "hold": {
-        "code": "reported_source_gap",
-        "count": 4,
-        "field": "unresolved_items"
-      },
-      "target": "canary:interaction/devil_helmet/movements_sewer_sewer#/rules/0/otherwise/0/branch/0/when/unresolved | canary:interaction/devil_helmet/movements_sewer_sewer#/rules/0/otherwise/0/branch/0/then/0/branch/0/when/unresolved | canary:interaction/devil_helmet/movements_sewer_sewer_2#/rules/0/otherwise/0/branch/0/when/unresolved | canary:interaction/devil_helmet/movements_sewer_sewer_2#/rules/0/otherwise/0/branch/0/then/0/branch/0/when/unresolved",
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
       "value": {
         "entries": [
           {

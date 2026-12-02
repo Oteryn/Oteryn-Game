@@ -373,3 +373,345 @@ The quest generator can apply reviewed `OTERYN_QUEST_DATA_RECONCILE/v1` packets 
 ## Delivery scope
 
 Zero definitions were imported or promoted. All 241 waiting-data definitions remain outstanding. The 68 authored definitions are deferred to the Server session. The exact-match gaps produced zero additional standalone quest definitions.
+
+## Integration
+
+CTGAP-QINT merged QDATA-A (`bef0e78b`), QDATA-B (`1c6dfdfa`), and QDATA-C
+(`af062421`) as three conflict-free Git merges. The three inputs added 241
+packets and three batch summaries under `samples/data-reconcile/`.
+
+| Canonical readiness | Before | After |
+| --- | ---: | ---: |
+| `definition_ready` | 43 | 57 |
+| `waiting_data` | 241 | 227 |
+| `waiting_native_bindings` | 68 | 68 |
+
+14 quests moved from `waiting_data` to `definition_ready`.
+
+- `oteryn:quest.alawar_s_vault_quest`
+- `oteryn:quest.demon_helmet_quest`
+- `oteryn:quest.edron_goblin_quest`
+- `oteryn:quest.hidden_threats_quest`
+- `oteryn:quest.hunter_outfits_quest`
+- `oteryn:quest.koshei_the_deathless_quest`
+- `oteryn:quest.mad_mage_room_quest`
+- `oteryn:quest.power_ring_quest`
+- `oteryn:quest.silver_amulet_quest`
+- `oteryn:quest.stealth_ring_quest`
+- `oteryn:quest.time_ring_quest`
+- `oteryn:quest.to_blind_the_enemy_quest`
+- `oteryn:quest.troll_cave_quest`
+- `oteryn:quest.wedding_ring_quest`
+
+### Packet changes
+
+The overlay expects a string hold code and the canonical row’s field, source
+key, or JSON `null` as its target. Each original hold object was matched
+exactly against the baseline `missing_data` row before normalization. The
+merge parents preserve the original member lists used as packet targets.
+All retained resolution values and locators are identical to the merged
+packets. The batch summaries describe their original submissions.
+
+Git locators were opened at their pinned CrystalServer and Canary commits.
+The Dawnport wiki field was checked against the retained revision record for
+page 68640, revision 683819, which gives `2 - 20`.
+
+The following proposed resolutions moved to `unresolved`.
+
+- `dark_trails_quest.json` — `source_kind_log_flag_conflict`. zimbadev/crystalserver at 201189f871d23597b82caf88fd611454a2ddefb8, data-global/npc/ezebeth.lua:77, starts Mission01 by writing quest storage. That line does not establish the quest classification or quest-log registration needed to resolve the conflict.
+- `ferumbras_ascension_quest.json` — `source_kind_log_flag_conflict`. zimbadev/crystalserver at 201189f871d23597b82caf88fd611454a2ddefb8, data-global/npc/mazarius.lua:101, sets the access storage after the essence exchange. That line does not establish the quest classification or quest-log registration needed to resolve the conflict.
+
+The table records all 353 mechanical row changes across 200 packets.
+Each target is paired with its hold code in the final packet.
+
+| Packet (JSON) | Canonical targets for normalized holds |
+| --- | --- |
+| `25_years_of_tibia_quest` | `reported_source_gap/interactions_with_gaps`, `reported_source_gap/unresolved_items` |
+| `a_father_s_burden_quest` | `reported_source_gap/interactions_with_gaps`, `reported_source_gap/unresolved_items` |
+| `a_piece_of_cake` | `reported_source_gap/interactions_with_gaps`, `reported_source_gap/unresolved_items` |
+| `a_pirates_tail` | `reported_source_gap/interactions_with_gaps`, `reported_source_gap/unresolved_items` |
+| `adventurers_guild` | `reported_source_gap/interactions_with_gaps`, `reported_source_gap/unresolved_items`, `requirement_unknown/premium`, `requirement_unknown/min_level` |
+| `adventures_of_galthen_quest` | `reported_source_gap/interactions_with_gaps`, `reported_source_gap/unresolved_items` |
+| `afflicted_outfits_quest` | `reported_source_gap/unresolved_items` |
+| `alawar_s_vault_quest` | `reported_source_gap/interactions_with_gaps`, `reported_source_gap/unresolved_items` |
+| `an_uneasy_alliance_quest` | `reported_source_gap/interactions_with_gaps`, `reported_source_gap/unresolved_items`, `requirement_unknown/min_level` |
+| `ancient_aucar_outfits_quest` | `reported_source_gap/unresolved_items` |
+| `assassin_outfit` | `reported_source_gap/interactions_with_gaps`, `reported_source_gap/unresolved_items` |
+| `awash_world_change` | `reported_source_gap/unresolved_items` |
+| `barbarian_arena_quest` | `reported_source_gap/interactions_with_gaps`, `reported_source_gap/unresolved_items` |
+| `barbarian_test` | `reported_source_gap/interactions_with_gaps`, `reported_source_gap/unresolved_items` |
+| `battle_mage_outfits_quest` | `reported_source_gap/unresolved_items`, `requirement_unknown/min_level` |
+| `behemoth_quest` | `reported_source_gap/interactions_with_gaps`, `reported_source_gap/unresolved_items` |
+| `between_the_lines_quest` | `reported_source_gap/interactions_with_gaps`, `reported_source_gap/unresolved_items` |
+| `bigfoot_s_burden_quest` | `reported_source_gap/interactions_with_gaps`, `reported_source_gap/unresolved_items`, `requirement_unknown/premium` |
+| `blood_brothers_quest` | `reported_source_gap/interactions_with_gaps`, `reported_source_gap/unresolved_items` |
+| `bored_mini_world_change` | `reported_source_gap/unresolved_items` |
+| `brotherhood_outfits_quest` | `reported_source_gap/interactions_with_gaps`, `reported_source_gap/unresolved_items` |
+| `cave_explorer_outfits_quest` | `reported_source_gap/unresolved_items` |
+| `chayenne_realm` | `reported_source_gap/interactions_with_gaps`, `reported_source_gap/unresolved_items` |
+| `children_of_the_revolution_quest` | `reported_source_gap/interactions_with_gaps`, `reported_source_gap/unresolved_items` |
+| `chyllfroest_mini_world_change` | `reported_source_gap/unresolved_items` |
+| `citizen_outfits_quest_on_rook` | `reported_source_gap/unresolved_items` |
+| `cradle_of_monsters` | `reported_source_gap/interactions_with_gaps`, `reported_source_gap/unresolved_items` |
+| `crystal_warlord_outfits_quest` | `reported_source_gap/unresolved_items` |
+| `cults_of_tibia_quest` | `reported_source_gap/interactions_with_gaps`, `reported_source_gap/unresolved_items` |
+| `dangerous_depths_quest` | `reported_source_gap/interactions_with_gaps`, `reported_source_gap/unresolved_items` |
+| `dark_trails_quest` | `source_kind_log_flag_conflict/null`, `reported_source_gap/interactions_with_gaps`, `reported_source_gap/unresolved_items`, `requirement_unknown/min_level` |
+| `dawnport_quest` | `reported_source_gap/interactions_with_gaps`, `reported_source_gap/unresolved_items` |
+| `decaying_defender_outfits_quest` | `reported_source_gap/unresolved_items` |
+| `deeper_fibula_quest` | `claim_item_semantics_missing/canary:reward-claim/kv/deeperfibula4` |
+| `deeplings_worldchange` | `reported_source_gap/interactions_with_gaps`, `reported_source_gap/unresolved_items` |
+| `demon_helmet_quest` | `reported_source_gap/interactions_with_gaps`, `reported_source_gap/unresolved_items` |
+| `demon_oak` | `reported_source_gap/interactions_with_gaps`, `reported_source_gap/unresolved_items` |
+| `demon_outfits_quest` | `reported_source_gap/unresolved_items` |
+| `desert_dungeon_quest` | `reported_source_gap/interactions_with_gaps`, `reported_source_gap/unresolved_items`, `claim_item_semantics_missing/canary:reward-claim/kv/desert2` |
+| `devil_helmet_quest` | `reported_source_gap/interactions_with_gaps`, `reported_source_gap/unresolved_items` |
+| `draconia_quest` | `reported_source_gap/interactions_with_gaps`, `reported_source_gap/unresolved_items`, `claim_item_semantics_missing/canary:reward-claim/kv/draconia1` |
+| `dream_warden_outfits_quest` | `reported_source_gap/unresolved_items` |
+| `dream_warrior_outfits_quest` | `reported_source_gap/unresolved_items` |
+| `dreamer_s_challenge_quest` | `claim_item_semantics_missing/canary:reward-claim/quest/u7_9/dreamers_challenge/chests_wine`, `reported_source_gap/interactions_with_gaps`, `reported_source_gap/unresolved_items` |
+| `druid_outfits_quest_on_rook` | `reported_source_gap/unresolved_items` |
+| `edron_goblin_quest` | `claim_item_semantics_missing/canary:reward-claim/kv/edrongoblin1` |
+| `elemental_spheres_quest` | `reported_source_gap/interactions_with_gaps`, `reported_source_gap/unresolved_items` |
+| `elementalist_outfits_quest` | `reported_source_gap/unresolved_items` |
+| `factions` | `requirement_unknown/premium`, `requirement_unknown/min_level` |
+| `falconer_outfits_quest` | `reported_source_gap/unresolved_items`, `requirement_unknown/min_level` |
+| `feaster_of_souls_quest` | `reported_source_gap/interactions_with_gaps`, `reported_source_gap/unresolved_items` |
+| `feral_trappers_quest` | `reported_source_gap/unresolved_items`, `requirement_unknown/min_level` |
+| `ferumbras_ascension_quest` | `source_kind_log_flag_conflict/null`, `reported_source_gap/interactions_with_gaps`, `reported_source_gap/unresolved_items` |
+| `festive_outfits_quest` | `reported_source_gap/unresolved_items` |
+| `fiend_slayer_outfits_quest` | `reported_source_gap/unresolved_items` |
+| `fire_axe_quest` | `claim_item_semantics_missing/canary:reward-claim/kv/fireaxe1` |
+| `fire_fighter_outfits_quest` | `reported_source_gap/unresolved_items` |
+| `forgotten_knowledge_quest` | `reported_source_gap/interactions_with_gaps`, `reported_source_gap/unresolved_items` |
+| `formal_dress_outfits_quest` | `reported_source_gap/unresolved_items` |
+| `formogar_mine_hoist` | `reported_source_gap/interactions_with_gaps`, `reported_source_gap/unresolved_items` |
+| `friends_and_traders` | `requirement_unknown/premium`, `requirement_unknown/min_level` |
+| `fury_gates_mini_world_change` | `reported_source_gap/unresolved_items` |
+| `ghoul_room_quest` | `claim_item_semantics_missing/canary:reward-claim/kv/ghoulroom1` |
+| `giant_smithhammer_quest` | `reported_source_gap/interactions_with_gaps`, `reported_source_gap/unresolved_items` |
+| `glooth_engineer_outfits_quest` | `reported_source_gap/unresolved_items` |
+| `goblin_merchant_quest` | `reported_source_gap/unresolved_items` |
+| `goblin_temple_quest` | `claim_item_semantics_missing/canary:reward-claim/kv/goblintemple2` |
+| `golden_outfits_quest` | `reported_source_gap/unresolved_items` |
+| `grave_danger_quest` | `reported_source_gap/interactions_with_gaps`, `reported_source_gap/unresolved_items` |
+| `grimvale_mini_world_change` | `reported_source_gap/interactions_with_gaps`, `reported_source_gap/unresolved_items` |
+| `grimvale_quest` | `reported_source_gap/interactions_with_gaps`, `reported_source_gap/unresolved_items` |
+| `hand_of_the_inquisition_outfits_quest` | `reported_source_gap/unresolved_items` |
+| `heart_of_destruction_quest` | `reported_source_gap/interactions_with_gaps`, `reported_source_gap/unresolved_items` |
+| `hero_of_rathleton_quest` | `reported_source_gap/interactions_with_gaps`, `reported_source_gap/unresolved_items`, `requirement_unknown/min_level` |
+| `hidden_threats_quest` | `reported_source_gap/interactions_with_gaps`, `reported_source_gap/unresolved_items` |
+| `horse_station_world_change` | `reported_source_gap/unresolved_items` |
+| `hot_cuisine_quest` | `reported_source_gap/interactions_with_gaps`, `reported_source_gap/unresolved_items` |
+| `hunter_outfits_quest` | `reported_source_gap/interactions_with_gaps`, `reported_source_gap/unresolved_items` |
+| `hunting_for_tokens` | `reported_source_gap/unresolved_items` |
+| `hydra_egg_quest` | `reported_source_gap/unresolved_items` |
+| `illuminator_outfit_quest` | `reported_source_gap/unresolved_items` |
+| `illuminator_outfits_quest` | `reported_source_gap/unresolved_items` |
+| `in_service_of_yalahar_quest` | `reported_source_gap/interactions_with_gaps`, `reported_source_gap/unresolved_items` |
+| `killing_in_the_name_of_quest` | `reported_source_gap/interactions_with_gaps`, `reported_source_gap/unresolved_items`, `requirement_unknown/min_level` |
+| `kilmaresh_quest` | `reported_source_gap/interactions_with_gaps`, `reported_source_gap/unresolved_items` |
+| `koshei_the_deathless_quest` | `reported_source_gap/interactions_with_gaps`, `reported_source_gap/unresolved_items` |
+| `krailos_quest` | `reported_source_gap/interactions_with_gaps`, `reported_source_gap/unresolved_items` |
+| `life_ring_quest` | `reported_source_gap/interactions_with_gaps`, `claim_item_semantics_missing/canary:reward-claim/kv/lifering`, `reported_source_gap/unresolved_items` |
+| `lions_rock` | `reported_source_gap/interactions_with_gaps`, `reported_source_gap/unresolved_items` |
+| `liquid_black_quest` | `reported_source_gap/interactions_with_gaps`, `reported_source_gap/unresolved_items` |
+| `machinery_of_war_quest` | `reported_source_gap/unresolved_items` |
+| `mad_mage_room_quest` | `claim_item_semantics_missing/canary:reward-claim/kv/madmageroom3` |
+| `makeshift_warrior_outfits_quest` | `reported_source_gap/unresolved_items`, `requirement_unknown/min_level` |
+| `marlin_trophy_quest` | `reported_source_gap/unresolved_items` |
+| `medusa_shield_quest` | `claim_source_data_missing/canary:reward-claim/quest/u7_3/the_medusa_quest` |
+| `newhaven_legion_helmet_quest` | `requirement_unknown/min_level` |
+| `newhaven_quest` | `reported_source_gap/interactions_with_gaps`, `reported_source_gap/unresolved_items` |
+| `nightmare_isles_mini_world_change` | `reported_source_gap/unresolved_items` |
+| `nightmare_outfits_quest` | `reported_source_gap/interactions_with_gaps`, `reported_source_gap/unresolved_items` |
+| `no_rest_for_the_wicked_quest` | `reported_source_gap/interactions_with_gaps`, `reported_source_gap/unresolved_items` |
+| `nobleman_outfits_quest` | `reported_source_gap/unresolved_items` |
+| `obsidian_knife_quest` | `reported_source_gap/unresolved_items` |
+| `opticording_sphere_quest` | `reported_source_gap/unresolved_items` |
+| `oramond_quest` | `reported_source_gap/interactions_with_gaps`, `reported_source_gap/unresolved_items` |
+| `oriental_outfits_quest` | `reported_source_gap/interactions_with_gaps`, `reported_source_gap/unresolved_items` |
+| `oriental_trader_mini_world_change` | `reported_source_gap/unresolved_items` |
+| `ornamented_shield_quest` | `claim_item_semantics_missing/canary:reward-claim/kv/ornamentedshield`, `claim_source_data_missing/canary:reward-claim/kv/ornamentedshield`, `claim_item_semantics_missing/canary:reward-claim/quest/pre_u6_0/ornamented_shield/rewards/ornamented_shield`, `claim_source_data_missing/canary:reward-claim/quest/pre_u6_0/ornamented_shield/rewards/ornamented_shield` |
+| `outfit_and_addon_quests` | `requirement_unknown/premium`, `requirement_unknown/min_level` |
+| `overhunting_world_change` | `reported_source_gap/unresolved_items` |
+| `pick_quest` | `reported_source_gap/unresolved_items` |
+| `pilgrimage_of_ashes` | `reported_source_gap/unresolved_items` |
+| `power_ring_quest` | `claim_item_semantics_missing/canary:reward-claim/kv/powerring2` |
+| `present_quest` | `claim_item_semantics_missing/canary:reward-claim/kv/present_box` |
+| `primal_ordeal_quest` | `reported_source_gap/interactions_with_gaps`, `reported_source_gap/unresolved_items` |
+| `rapier_quest` | `reported_source_gap/unresolved_items` |
+| `rascoohan_outfits_quest` | `reported_source_gap/unresolved_items`, `requirement_unknown/min_level` |
+| `revenant_outfits_quest` | `reported_source_gap/unresolved_items` |
+| `rift_warrior_outfits_quest` | `reported_source_gap/unresolved_items` |
+| `roshamuul_quest` | `reported_source_gap/interactions_with_gaps`, `reported_source_gap/unresolved_items` |
+| `rotten_blood_quest` | `reported_source_gap/interactions_with_gaps`, `reported_source_gap/unresolved_items` |
+| `rottin_wood_and_the_married_men_quest` | `reported_source_gap/interactions_with_gaps`, `reported_source_gap/unresolved_items` |
+| `royal_costume_outfits_quest` | `reported_source_gap/unresolved_items` |
+| `sanctuary_of_the_lizard_god` | `reported_source_gap/unresolved_items` |
+| `sea_of_light_quest` | `reported_source_gap/interactions_with_gaps`, `reported_source_gap/unresolved_items` |
+| `secret_service_quest` | `reported_source_gap/interactions_with_gaps`, `reported_source_gap/unresolved_items` |
+| `serpentine_tower_quest` | `reported_source_gap/interactions_with_gaps`, `reported_source_gap/unresolved_items` |
+| `shadows_of_yalahar_quest` | `reported_source_gap/interactions_with_gaps`, `reported_source_gap/unresolved_items` |
+| `silver_amulet_quest` | `claim_item_semantics_missing/canary:reward-claim/kv/silveramulet` |
+| `sinatuki_quest` | `reported_source_gap/unresolved_items` |
+| `skull_of_ratha` | `reported_source_gap/unresolved_items` |
+| `small_health_potion` | `reported_source_gap/unresolved_items` |
+| `soil_guardian_outfits_quest` | `reported_source_gap/unresolved_items` |
+| `soul_war_quest` | `reported_source_gap/interactions_with_gaps`, `reported_source_gap/unresolved_items` |
+| `spike_task` | `requirement_unknown/min_level`, `reported_source_gap/interactions_with_gaps`, `reported_source_gap/unresolved_items`, `requirement_unknown/premium` |
+| `spirithunters_quest` | `reported_source_gap/interactions_with_gaps`, `reported_source_gap/unresolved_items` |
+| `stampede_mini_world_change` | `reported_source_gap/unresolved_items` |
+| `steal_from_thieves_quest` | `reported_source_gap/interactions_with_gaps`, `reported_source_gap/unresolved_items` |
+| `stealth_ring_quest` | `claim_item_semantics_missing/canary:reward-claim/kv/stealhring1` |
+| `steamship_world_change` | `reported_source_gap/unresolved_items` |
+| `swamp_fever_world_change` | `reported_source_gap/unresolved_items` |
+| `targuna_quest` | `reported_source_gap/interactions_with_gaps`, `reported_source_gap/unresolved_items`, `claim_item_semantics_missing/crystalserver:reward-claim/quest/u15_24/targuna/silver_amulet_chest`, `requirement_unknown/min_level` |
+| `thais_lighthouse_quest` | `reported_source_gap/interactions_with_gaps`, `reported_source_gap/unresolved_items` |
+| `thawing_mini_world_change` | `reported_source_gap/unresolved_items` |
+| `the_ancient_tombs_quest` | `reported_source_gap/interactions_with_gaps`, `reported_source_gap/unresolved_items` |
+| `the_annihilator_quest` | `reported_source_gap/interactions_with_gaps`, `reported_source_gap/unresolved_items` |
+| `the_ape_city_quest` | `reported_source_gap/interactions_with_gaps`, `reported_source_gap/unresolved_items` |
+| `the_cursed_crystal` | `reported_source_gap/interactions_with_gaps`, `reported_source_gap/unresolved_items` |
+| `the_djinn_war_efreet_faction` | `reported_source_gap/interactions_with_gaps`, `reported_source_gap/unresolved_items` |
+| `the_dream_courts_quest` | `reported_source_gap/interactions_with_gaps`, `reported_source_gap/unresolved_items` |
+| `the_explorer_society_quest` | `reported_source_gap/interactions_with_gaps`, `reported_source_gap/unresolved_items` |
+| `the_first_dragon_quest` | `reported_source_gap/interactions_with_gaps`, `reported_source_gap/unresolved_items` |
+| `the_gravedigger_of_drefia_quest` | `reported_source_gap/interactions_with_gaps`, `reported_source_gap/unresolved_items` |
+| `the_hidden_city_of_beregar_quest` | `reported_source_gap/interactions_with_gaps`, `reported_source_gap/unresolved_items`, `requirement_unknown/min_level` |
+| `the_hunt_for_the_sea_serpent` | `reported_source_gap/interactions_with_gaps`, `reported_source_gap/unresolved_items` |
+| `the_ice_islands_quest` | `reported_source_gap/interactions_with_gaps`, `reported_source_gap/unresolved_items` |
+| `the_inquisition_quest` | `reported_source_gap/interactions_with_gaps`, `reported_source_gap/unresolved_items` |
+| `the_isle_of_evil_quest` | `reported_source_gap/interactions_with_gaps`, `reported_source_gap/unresolved_items` |
+| `the_mages_tower_world_change` | `reported_source_gap/interactions_with_gaps`, `reported_source_gap/unresolved_items` |
+| `the_mummys_curse_world_change` | `reported_source_gap/unresolved_items` |
+| `the_new_frontier_quest` | `reported_source_gap/interactions_with_gaps`, `reported_source_gap/unresolved_items`, `requirement_unknown/min_level` |
+| `the_order_of_the_lion_quest` | `reported_source_gap/interactions_with_gaps`, `reported_source_gap/unresolved_items` |
+| `the_order_of_the_stag_quest` | `reported_source_gap/unresolved_items` |
+| `the_outlaw_camp_quest` | `reported_source_gap/interactions_with_gaps`, `reported_source_gap/unresolved_items` |
+| `the_paradox_tower_quest` | `reported_source_gap/interactions_with_gaps`, `reported_source_gap/unresolved_items` |
+| `the_pits_of_inferno_quest` | `source_kind_log_flag_conflict/null`, `reported_source_gap/interactions_with_gaps`, `reported_source_gap/unresolved_items` |
+| `the_queen_of_the_banshees_quest` | `claim_item_semantics_missing/canary:reward-claim/quest/u7_2/the_queen_of_the_banshees/reward/stone_skin_amulet`, `reported_source_gap/interactions_with_gaps`, `reported_source_gap/unresolved_items` |
+| `the_rookie_guard_quest` | `reported_source_gap/interactions_with_gaps`, `reported_source_gap/unresolved_items` |
+| `the_roost_of_the_graveborn_quest` | `reported_source_gap/unresolved_items` |
+| `the_scatterbrained_sorcerer_quest` | `reported_source_gap/unresolved_items` |
+| `the_secret_library_quest` | `reported_source_gap/interactions_with_gaps`, `reported_source_gap/unresolved_items` |
+| `the_shattered_isles_quest` | `reported_source_gap/interactions_with_gaps`, `reported_source_gap/unresolved_items` |
+| `the_spirit_will_get_you_quest` | `reported_source_gap/unresolved_items` |
+| `the_thieves_guild_quest` | `reported_source_gap/interactions_with_gaps`, `reported_source_gap/unresolved_items` |
+| `the_travelling_trader_quest` | `reported_source_gap/interactions_with_gaps`, `reported_source_gap/unresolved_items` |
+| `the_ultimate_challenges` | `reported_source_gap/interactions_with_gaps`, `reported_source_gap/unresolved_items`, `requirement_unknown/premium`, `requirement_unknown/min_level` |
+| `the_way_of_the_monk_quest` | `reported_source_gap/interactions_with_gaps`, `reported_source_gap/unresolved_items` |
+| `thornfire_world_change` | `reported_source_gap/unresolved_items` |
+| `threatened_dreams_quest` | `reported_source_gap/interactions_with_gaps`, `reported_source_gap/unresolved_items` |
+| `tibia_tales` | `reported_source_gap/interactions_with_gaps`, `reported_source_gap/unresolved_items`, `requirement_unknown/premium`, `requirement_unknown/min_level` |
+| `time_ring_quest` | `claim_item_semantics_missing/canary:reward-claim/kv/timering3` |
+| `tinder_box_quest_chyllfroest` | `reported_source_gap/interactions_with_gaps`, `reported_source_gap/unresolved_items` |
+| `to_blind_the_enemy_quest` | `reported_source_gap/interactions_with_gaps`, `reported_source_gap/unresolved_items` |
+| `tower_defence_quest` | `reported_source_gap/interactions_with_gaps`, `reported_source_gap/unresolved_items` |
+| `treasure_hunt_quest` | `reported_source_gap/unresolved_items`, `requirement_unknown/min_level` |
+| `treasure_island_quest` | `reported_source_gap/unresolved_items` |
+| `triangle_tower_quest` | `reported_source_gap/interactions_with_gaps`, `reported_source_gap/unresolved_items`, `claim_item_semantics_missing/canary:reward-claim/kv/triangletower` |
+| `troll_cave_quest` | `claim_item_semantics_missing/canary:reward-claim/kv/trollcave1` |
+| `troll_sabotage_quest` | `reported_source_gap/interactions_with_gaps`, `reported_source_gap/unresolved_items` |
+| `tutorial` | `reported_source_gap/unresolved_items` |
+| `twenty_miles_beneath_the_sea_quest` | `reported_source_gap/unresolved_items` |
+| `unnatural_selection_quest` | `reported_source_gap/interactions_with_gaps`, `reported_source_gap/unresolved_items` |
+| `warmaster_outfits_quest` | `reported_source_gap/unresolved_items` |
+| `waterfall_quest` | `reported_source_gap/interactions_with_gaps`, `reported_source_gap/unresolved_items` |
+| `wayfarer_outfits_quest` | `reported_source_gap/unresolved_items` |
+| `wedding_ring_quest` | `claim_item_semantics_missing/canary:reward-claim/kv/weddingring1` |
+| `what_a_foolish_quest` | `reported_source_gap/interactions_with_gaps`, `reported_source_gap/unresolved_items`, `requirement_unknown/min_level` |
+| `winterlight_solstice` | `reported_source_gap/unresolved_items`, `requirement_unknown/min_level` |
+| `within_the_tides_quest` | `reported_source_gap/interactions_with_gaps`, `reported_source_gap/unresolved_items`, `requirement_unknown/min_level` |
+| `wrath_of_the_emperor_quest` | `reported_source_gap/interactions_with_gaps`, `reported_source_gap/unresolved_items`, `requirement_unknown/min_level` |
+| `yalaharian_outfits_quest` | `reported_source_gap/unresolved_items` |
+
+### Generated artifacts and verification
+
+The full overlay validator accepted all 241 packets, with 192 resolutions and
+161 unresolved entries. Applying the overlay to the baseline definitions
+produced the same 352 records as the quest generator. The quest generator’s
+`content --check` and SOURCE-packet replay passed.
+
+The dispatch coverage goldens record 57 quests, 97 RewardClaim keys, and 99
+placements, up from 43, 60, and 61. These counts come from the regenerated
+completion matrix and the referenced RewardClaim shards. All coverage
+assertions retain their original conditions.
+
+`qengine_rewards.py` failed with `ValueError: QUESTPC7_FEASTER_DEFINITION_DRIFT`.
+The Feaster builder checks a digest of the entire definition against its
+historical witness. The digest is
+`e2b60e02a8e07240b63cf05d88567ff18f0b3b7cb595228d3747f48bf9cd9bbe` at
+the integration base and
+`37b80ad918926eaa3f10fa57372ed18e47f33f5f405ccc508416864a51c7d603` after
+reconciliation. Reversing the recorded overlay in memory recovers the exact
+baseline definition and recipe. The baseline Feaster builder emits its 13
+world callbacks and 4 reward callbacks. The integrated builder stops before
+it can generate dependent callback and authored quest prop witnesses.
+Both `pin-refresh .` and `pin-check` returned exit 1 with
+`format: authored quest props: source length or digest`.
+
+The independent Quest generators refreshed the definition index and three
+SOURCE shards, mission state and completion candidates, M24 death-binding
+witnesses, shared access callbacks, and the binding packets, rollout,
+completion matrix, candidate inventories and v2 export. The completion
+matrix, QuestState lowering, completion import, shared access callback and
+M24 generator checks passed. `cargo fmt` completed. The protocol and
+resource-limit fragment validators passed, as did seven registry fragment
+tests and nine overlay tests.
+
+All 44 commands in the Quest authoring validator lane
+(`run_checks.py --part checks`) passed. The focused
+`FeasterRouteOwnership.test_phase_entries_replay_the_complete_accepted_contract`
+tooling test returned the same `QUESTPC7_FEASTER_DEFINITION_DRIFT` error as
+the reward generator.
+
+The full donor replay regenerated `npc.json.gz`, `npc-index.json`,
+`npc-dependencies.json`, `components248/crosswalk.json`,
+`components248/dialogue.json.gz`, `components248/summary.json`, and
+`coverage.json` under `samples/donor-source/`. The hashes of the donor
+inputs pinned by the canonical index still match.
+
+The initial tooling run read the Quest index across packet regeneration. Its
+index assertion passed when repeated against the final packet bytes.
+The completion-matrix unit test still expects `claim_item_semantics_missing`
+on Draconia. Its reviewed resolution clears that hold and the matrix retains
+the four native lowering holds. That assertion requires a test change beyond
+the assigned count goldens.
+
+The focused Rust world-change catalogue test passed with the retained Cargo
+target and with an isolated target. The focused dispatch coverage command
+exited 101 while compiling the test harness with `CARGO_BUILD_JOBS=2`. The
+container recorded an out-of-memory kill of `rustc` and the test assertions
+did not run.
+
+The Quest tooling runner completed all 188 modules. Seven modules hit the
+Feaster guard. The Draconia matrix assertion also failed. The ninth failure,
+the index assertion during regeneration, passed on its isolated rerun.
+The Rust `qbind_fragment_matches_boot_verifier` filter passed through the
+six-test native admission module. The supplemental content and game-server
+filters were stopped after the publication blockers were confirmed.
+
+### Feaster guard follow-up
+
+The Feaster generator now reverses the recorded reconciliation on a copy and
+compares the entire historical definition against the original digest. It
+also replays the listed resolutions against the historical definition to
+verify the current requirements, holds, and readiness. The focused test was
+red before the repair and passed afterward. Both closed routes retained
+their historical witnesses. The drift test still rejects changes to later
+recipe stages, the display name, and the revision. It also rejects a direct
+requirements edit that the recorded overlay cannot reproduce.
+
+The reward generator regenerated the Feaster and other quest callback
+citations, death objectives, imbuement knowledge, and authored world prop
+and placement index witnesses. The focused world-change catalogue test
+passed against the repaired tree.
+
+The follow-up `pin-refresh` and `pin-check` passed. The world bundle digest
+is `3d4ea0e32cc99737b770e8fd69b2417a0e0ff0348694d939b3f44a6b7b043428`.
+The compiler updated the client placement index pin to
+`83754ac45340635fb45a27cfa1afb7c1b1190879577d4f5d764b835361ac782d`.
+All six focused Feaster route ownership tests passed. The guard also rejects
+a change from a JSON boolean to a number in the premium requirement.

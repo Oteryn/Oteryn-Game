@@ -3,12 +3,8 @@
   "quest_key": "oteryn:quest.the_thieves_guild_quest",
   "resolutions": [
     {
-      "hold": {
-        "code": "reported_source_gap",
-        "count": 4,
-        "field": "interactions_with_gaps"
-      },
-      "target": "canary:interaction/the_thieves_guild_quest/actions_climbing_vine | canary:interaction/the_thieves_guild_quest/actions_note | crystalserver:interaction/the_thieves_guild_quest/creaturescripts_nomad_kill | canary:interaction/thieves_guild/creaturescripts_nomad_kill",
+      "hold": "reported_source_gap",
+      "target": "interactions_with_gaps",
       "value": {
         "interactions": [
           {
@@ -178,12 +174,8 @@
       }
     },
     {
-      "hold": {
-        "code": "reported_source_gap",
-        "count": 6,
-        "field": "unresolved_items"
-      },
-      "target": "canary:interaction/the_thieves_guild_quest/actions_climbing_vine#rule:0:condition | canary:interaction/the_thieves_guild_quest/actions_climbing_vine#rule:1:condition | canary:interaction/the_thieves_guild_quest/actions_climbing_vine#rule:4:effect | canary:interaction/the_thieves_guild_quest/actions_note#rule:3:effect | crystalserver:interaction/the_thieves_guild_quest/creaturescripts_nomad_kill#unresolved:0 | canary:interaction/thieves_guild/creaturescripts_nomad_kill#unresolved:0",
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
       "value": {
         "operands": [
           {

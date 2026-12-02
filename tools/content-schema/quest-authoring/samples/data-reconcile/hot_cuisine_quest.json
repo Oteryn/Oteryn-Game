@@ -3,12 +3,8 @@
   "quest_key": "oteryn:quest.hot_cuisine_quest",
   "resolutions": [
     {
-      "hold": {
-        "code": "reported_source_gap",
-        "count": 2,
-        "field": "interactions_with_gaps"
-      },
-      "target": "canary:interaction/hot_cuisine/actions_cookbook1, canary:interaction/hot_cuisine/actions_cookbook2",
+      "hold": "reported_source_gap",
+      "target": "interactions_with_gaps",
       "value": {
         "interactions": [
           {
@@ -51,12 +47,8 @@
       }
     },
     {
-      "hold": {
-        "code": "reported_source_gap",
-        "count": 4,
-        "field": "unresolved_items"
-      },
-      "target": "canary:interaction/hot_cuisine/actions_cookbook1 [line@L18, line@L20] | canary:interaction/hot_cuisine/actions_cookbook2 [line@L12, line@L14]",
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
       "value": {
         "interactions": [
           {

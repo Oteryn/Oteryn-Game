@@ -3,12 +3,8 @@
   "quest_key": "oteryn:quest.obsidian_knife_quest",
   "resolutions": [
     {
-      "hold": {
-        "code": "reported_source_gap",
-        "count": 1,
-        "field": "unresolved_items"
-      },
-      "target": "npc/uzgod.lua",
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
       "value": {
         "start_keyword": "piece of draconian steel",
         "offer_if": "ObsidianKnife storage < 1",

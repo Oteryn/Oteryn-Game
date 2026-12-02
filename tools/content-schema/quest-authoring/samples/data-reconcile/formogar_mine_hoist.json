@@ -3,12 +3,8 @@
   "quest_key": "oteryn:quest.formogar_mine_hoist",
   "resolutions": [
     {
-      "hold": {
-        "code": "reported_source_gap",
-        "count": 1,
-        "field": "interactions_with_gaps"
-      },
-      "target": "canary:interaction/formogar_mine_hoist/movements_hoist",
+      "hold": "reported_source_gap",
+      "target": "interactions_with_gaps",
       "value": {
         "entries": [
           {
@@ -117,12 +113,8 @@
       }
     },
     {
-      "hold": {
-        "code": "reported_source_gap",
-        "count": 3,
-        "field": "unresolved_items"
-      },
-      "target": "canary:interaction/formogar_mine_hoist/movements_hoist#/rules/0/otherwise/0/branch/0/when/any/0/quest_stage/progress | canary:interaction/formogar_mine_hoist/movements_hoist#/rules/0/otherwise/0/branch/0/when/any/1/quest_stage/progress | canary:interaction/formogar_mine_hoist/movements_hoist#/rules/0/otherwise/0/otherwise/0/branch/1/then/0/branch/0/when/unresolved",
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
       "value": {
         "entries": [
           {

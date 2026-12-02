@@ -3,12 +3,8 @@
   "quest_key": "oteryn:quest.a_piece_of_cake",
   "resolutions": [
     {
-      "hold": {
-        "code": "reported_source_gap",
-        "count": 3,
-        "field": "interactions_with_gaps"
-      },
-      "target": "crystalserver:interaction/a_piece_of_cake/actions_cake_bite | crystalserver:interaction/a_piece_of_cake/movements_cake_base_isle | crystalserver:interaction/a_piece_of_cake/movements_extraction_spot",
+      "hold": "reported_source_gap",
+      "target": "interactions_with_gaps",
       "value": {
         "entries": [
           {
@@ -523,12 +519,8 @@
       }
     },
     {
-      "hold": {
-        "code": "reported_source_gap",
-        "count": 25,
-        "field": "unresolved_items"
-      },
-      "target": "crystalserver:interaction/a_piece_of_cake/actions_cake_bite#/rules/0/branch/0/when/unresolved | crystalserver:interaction/a_piece_of_cake/actions_cake_bite#/rules/0/otherwise/0/branch/0/when/unresolved | crystalserver:interaction/a_piece_of_cake/actions_cake_bite#/rules/0/otherwise/1/branch/0/when/unresolved | crystalserver:interaction/a_piece_of_cake/actions_cake_bite#/rules/0/otherwise/1/otherwise/0/branch/0/when/unresolved | crystalserver:interaction/a_piece_of_cake/actions_cake_bite#/rules/0/otherwise/1/otherwise/1/branch/0/when/unresolved | crystalserver:interaction/a_piece_of_cake/actions_cake_bite#/rules/0/otherwise/1/otherwise/1/otherwise/0/branch/0/when/unresolved | crystalserver:interaction/a_piece_of_cake/actions_cake_bite#/rules/0/otherwise/1/otherwise/1/otherwise/0/otherwise/0/branch/0/when/unresolved | crystalserver:interaction/a_piece_of_cake/actions_cake_bite#/rules/0/otherwise/1/otherwise/1/otherwise/0/otherwise/0/otherwise/2/branch/0/when/unresolved | crystalserver:interaction/a_piece_of_cake/actions_cake_bite#/unresolved/0 | crystalserver:interaction/a_piece_of_cake/actions_cake_bite#/unresolved/1 | crystalserver:interaction/a_piece_of_cake/actions_cake_bite#/unresolved/2 | crystalserver:interaction/a_piece_of_cake/actions_cake_bite#/unresolved/3 | crystalserver:interaction/a_piece_of_cake/actions_cake_bite#/unresolved/4 | crystalserver:interaction/a_piece_of_cake/actions_cake_bite#/unresolved/5 | crystalserver:interaction/a_piece_of_cake/actions_cake_bite#/unresolved/6 | crystalserver:interaction/a_piece_of_cake/actions_cake_bite#/unresolved/7 | crystalserver:interaction/a_piece_of_cake/movements_cake_base_isle#/rules/0/otherwise/0/branch/0/when/unresolved | crystalserver:interaction/a_piece_of_cake/movements_cake_base_isle#/rules/0/otherwise/1/branch/0/when/unresolved | crystalserver:interaction/a_piece_of_cake/movements_cake_base_isle#/rules/0/otherwise/1/otherwise/0/branch/0/when/unresolved | crystalserver:interaction/a_piece_of_cake/movements_cake_base_isle#/rules/0/otherwise/1/otherwise/1/branch/0/when/unresolved | crystalserver:interaction/a_piece_of_cake/movements_cake_base_isle#/unresolved/0 | crystalserver:interaction/a_piece_of_cake/movements_cake_base_isle#/unresolved/1 | crystalserver:interaction/a_piece_of_cake/movements_extraction_spot#/rules/0/branch/0/when/unresolved | crystalserver:interaction/a_piece_of_cake/movements_extraction_spot#/rules/0/otherwise/0/branch/0/when/unresolved | crystalserver:interaction/a_piece_of_cake/movements_extraction_spot#/rules/0/otherwise/0/otherwise/0/branch/0/when/unresolved",
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
       "value": {
         "entries": [
           {

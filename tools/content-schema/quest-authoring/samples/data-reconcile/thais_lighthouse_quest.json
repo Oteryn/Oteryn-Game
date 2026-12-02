@@ -3,12 +3,8 @@
   "quest_key": "oteryn:quest.thais_lighthouse_quest",
   "resolutions": [
     {
-      "hold": {
-        "code": "reported_source_gap",
-        "count": 3,
-        "field": "interactions_with_gaps"
-      },
-      "target": "canary:interaction/thais_lighthouse/action_lever | canary:interaction/thais_lighthouse/movement_stair_stair | canary:interaction/thais_lighthouse/movement_stair_stair_2",
+      "hold": "reported_source_gap",
+      "target": "interactions_with_gaps",
       "value": {
         "interactions": [
           {
@@ -331,12 +327,8 @@
       }
     },
     {
-      "hold": {
-        "code": "reported_source_gap",
-        "count": 13,
-        "field": "unresolved_items"
-      },
-      "target": "canary:interaction/thais_lighthouse/action_lever#rule:2:effect | canary:interaction/thais_lighthouse/action_lever#rule:4:effect | canary:interaction/thais_lighthouse/action_lever#rule:8:condition | canary:interaction/thais_lighthouse/action_lever#rule:9:effect | canary:interaction/thais_lighthouse/action_lever#rule:10:effect | canary:interaction/thais_lighthouse/action_lever#rule:13:condition | canary:interaction/thais_lighthouse/action_lever#rule:16:condition | canary:interaction/thais_lighthouse/action_lever#rule:17:effect | canary:interaction/thais_lighthouse/action_lever#rule:18:effect | canary:interaction/thais_lighthouse/action_lever#unresolved:0 | canary:interaction/thais_lighthouse/action_lever#unresolved:1 | canary:interaction/thais_lighthouse/movement_stair_stair#rule:1:condition | canary:interaction/thais_lighthouse/movement_stair_stair_2#rule:0:condition",
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
       "value": {
         "operands": [
           {

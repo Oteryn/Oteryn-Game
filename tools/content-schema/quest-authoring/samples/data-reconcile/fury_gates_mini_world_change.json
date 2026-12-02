@@ -3,12 +3,8 @@
   "quest_key": "oteryn:quest.fury_gates_mini_world_change",
   "resolutions": [
     {
-      "hold": {
-        "code": "reported_source_gap",
-        "count": 1,
-        "field": "unresolved_items"
-      },
-      "target": "questlog/manifest.json#/source_checks/script_coverage_holds/1 (scripts/world_changes/fury_gates.lua)",
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
       "value": {
         "entries": [
           {

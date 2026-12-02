@@ -3,12 +3,8 @@
   "quest_key": "oteryn:quest.an_uneasy_alliance_quest",
   "resolutions": [
     {
-      "hold": {
-        "code": "reported_source_gap",
-        "count": 2,
-        "field": "interactions_with_gaps"
-      },
-      "target": "canary:interaction/an_uneasy_alliance/actions_crystal_ball | canary:interaction/an_uneasy_alliance/creaturescripts_renegade_orc_kill",
+      "hold": "reported_source_gap",
+      "target": "interactions_with_gaps",
       "value": {
         "entries": [
           {
@@ -110,12 +106,8 @@
       }
     },
     {
-      "hold": {
-        "code": "reported_source_gap",
-        "count": 3,
-        "field": "unresolved_items"
-      },
-      "target": "canary:interaction/an_uneasy_alliance/actions_crystal_ball#/rules/0/branch/0/when/unresolved | canary:interaction/an_uneasy_alliance/actions_crystal_ball#/rules/0/otherwise/0/branch/0/then/0 | canary:interaction/an_uneasy_alliance/creaturescripts_renegade_orc_kill#/unresolved/0",
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
       "value": {
         "entries": [
           {
@@ -219,10 +211,7 @@
   ],
   "unresolved": [
     {
-      "hold": {
-        "code": "requirement_unknown",
-        "field": "min_level"
-      },
+      "hold": "requirement_unknown",
       "target": "min_level",
       "reason": "The donor crystal-ball and renegade-orc gates check quest storage. Neither pins a quest-wide minimum. TibiaWiki lists 0? and recommends 70+, leaving the actual minimum indeterminate."
     }

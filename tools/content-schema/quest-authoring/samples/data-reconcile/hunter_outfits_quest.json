@@ -3,12 +3,8 @@
   "quest_key": "oteryn:quest.hunter_outfits_quest",
   "resolutions": [
     {
-      "hold": {
-        "code": "reported_source_gap",
-        "count": 2,
-        "field": "interactions_with_gaps"
-      },
-      "target": "canary:interaction/hunter_outfits_quest/action_all_hymn_piano_teleport, canary:interaction/hunter_outfits_quest/action_music_sheet",
+      "hold": "reported_source_gap",
+      "target": "interactions_with_gaps",
       "value": {
         "interactions": [
           {
@@ -63,12 +59,8 @@
       }
     },
     {
-      "hold": {
-        "code": "reported_source_gap",
-        "count": 7,
-        "field": "unresolved_items"
-      },
-      "target": "canary:interaction/hunter_outfits_quest/action_all_hymn_piano_teleport [progress@canary:quest-progress/quest/u7_8/hunter_outfits/hunter_music_sheet01, progress@canary:quest-progress/quest/u7_8/hunter_outfits/hunter_music_sheet02, progress@canary:quest-progress/quest/u7_8/hunter_outfits/hunter_music_sheet03, progress@canary:quest-progress/quest/u7_8/hunter_outfits/hunter_music_sheet04] | canary:interaction/hunter_outfits_quest/action_music_sheet [condition@L11, condition@L16, line@L17]",
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
       "value": {
         "interactions": [
           {

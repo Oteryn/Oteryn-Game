@@ -3,12 +3,8 @@
   "quest_key": "oteryn:quest.newhaven_quest",
   "resolutions": [
     {
-      "hold": {
-        "code": "reported_source_gap",
-        "count": 3,
-        "field": "interactions_with_gaps"
-      },
-      "target": "crystalserver:interaction/newhaven/movement_select_vocation, crystalserver:interaction/newhaven/movement_update_tutorial_hunting, crystalserver:interaction/newhaven/on_death_newhaven",
+      "hold": "reported_source_gap",
+      "target": "interactions_with_gaps",
       "value": {
         "interactions": [
           {
@@ -91,12 +87,8 @@
       }
     },
     {
-      "hold": {
-        "code": "reported_source_gap",
-        "count": 9,
-        "field": "unresolved_items"
-      },
-      "target": "crystalserver:interaction/newhaven/movement_select_vocation [condition@L29, line@L30, line@L31, line@L33] | crystalserver:interaction/newhaven/movement_update_tutorial_hunting [line@L10] | crystalserver:interaction/newhaven/on_death_newhaven [condition@L4, condition@L5, condition@L11, line@L7]",
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
       "value": {
         "interactions": [
           {

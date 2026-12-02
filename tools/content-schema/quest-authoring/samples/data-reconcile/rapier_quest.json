@@ -3,12 +3,8 @@
   "quest_key": "oteryn:quest.rapier_quest",
   "resolutions": [
     {
-      "hold": {
-        "code": "reported_source_gap",
-        "count": 1,
-        "field": "unresolved_items"
-      },
-      "target": "scripts/actions/rookgaard/rapier_quest.lua",
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
       "value": {
         "edge": "USE",
         "unique_id": 14042,

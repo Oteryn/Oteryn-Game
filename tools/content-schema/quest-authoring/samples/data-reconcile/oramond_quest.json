@@ -3,12 +3,8 @@
   "quest_key": "oteryn:quest.oramond_quest",
   "resolutions": [
     {
-      "hold": {
-        "code": "reported_source_gap",
-        "count": 6,
-        "field": "interactions_with_gaps"
-      },
-      "target": "canary:interaction/oramond/actions_glooth_fairy_lever, canary:interaction/oramond/probing/actions_mono_detector_strange_probing_device_actions_mono_detector, canary:interaction/oramond/probing/actions_mono_detector_strange_probing_device_actions_strange_probing_device, canary:interaction/oramond/the_ancient_sewers/actions_the_ancient_sewers, canary:interaction/oramond/the_powder_of_the_stars/actions_blue_pollen, canary:interaction/oramond/to_take_roots/actions_to_take_roots",
+      "hold": "reported_source_gap",
+      "target": "interactions_with_gaps",
       "value": {
         "interactions": [
           {
@@ -165,12 +161,8 @@
       }
     },
     {
-      "hold": {
-        "code": "reported_source_gap",
-        "count": 16,
-        "field": "unresolved_items"
-      },
-      "target": "canary:interaction/oramond/actions_glooth_fairy_lever [condition@L61] | canary:interaction/oramond/probing/actions_mono_detector_strange_probing_device_actions_mono_detector [condition@L45, condition@L47, condition@L63, line@L46, line@L48, line@L50, line@L52] | canary:interaction/oramond/probing/actions_mono_detector_strange_probing_device_actions_strange_probing_device [condition@L85, condition@L89, condition@L95] | canary:interaction/oramond/the_ancient_sewers/actions_the_ancient_sewers [condition@L20, condition@L32] | canary:interaction/oramond/the_powder_of_the_stars/actions_blue_pollen [condition@L19] | canary:interaction/oramond/to_take_roots/actions_to_take_roots [condition@L12, condition@L32]",
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
       "value": {
         "interactions": [
           {

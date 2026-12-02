@@ -3,12 +3,8 @@
   "quest_key": "oteryn:quest.waterfall_quest",
   "resolutions": [
     {
-      "hold": {
-        "code": "reported_source_gap",
-        "count": 1,
-        "field": "interactions_with_gaps"
-      },
-      "target": "canary:interaction/waterfall/movements_waterfall",
+      "hold": "reported_source_gap",
+      "target": "interactions_with_gaps",
       "value": {
         "interactions": [
           {
@@ -130,12 +126,8 @@
       }
     },
     {
-      "hold": {
-        "code": "reported_source_gap",
-        "count": 6,
-        "field": "unresolved_items"
-      },
-      "target": "canary:interaction/waterfall/movements_waterfall#rule:1:condition | canary:interaction/waterfall/movements_waterfall#rule:4:condition | canary:interaction/waterfall/movements_waterfall#rule:6:condition | canary:interaction/waterfall/movements_waterfall#rule:8:condition | canary:interaction/waterfall/movements_waterfall#unresolved:0 | canary:interaction/waterfall/movements_waterfall#unresolved:1",
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
       "value": {
         "operands": [
           {

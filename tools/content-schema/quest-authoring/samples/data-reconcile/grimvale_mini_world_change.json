@@ -3,12 +3,8 @@
   "quest_key": "oteryn:quest.grimvale_mini_world_change",
   "resolutions": [
     {
-      "hold": {
-        "code": "reported_source_gap",
-        "count": 1,
-        "field": "interactions_with_gaps"
-      },
-      "target": "canary:interaction/grimvale/movements_strangely_glowing_mark",
+      "hold": "reported_source_gap",
+      "target": "interactions_with_gaps",
       "value": {
         "player_only": true,
         "cooldown_seconds": 60,
@@ -40,12 +36,8 @@
       }
     },
     {
-      "hold": {
-        "code": "reported_source_gap",
-        "count": 3,
-        "field": "unresolved_items"
-      },
-      "target": "canary:interaction/grimvale/movements_strangely_glowing_mark [condition@L14, condition@L22, line@L17]",
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
       "value": {
         "player_only": true,
         "cooldown_seconds": 60,

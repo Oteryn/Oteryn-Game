@@ -3,12 +3,8 @@
   "quest_key": "oteryn:quest.lions_rock",
   "resolutions": [
     {
-      "hold": {
-        "code": "reported_source_gap",
-        "count": 4,
-        "field": "interactions_with_gaps"
-      },
-      "target": "canary:interaction/lions_rock/actions_lions_rock_lions_rock_fountain, canary:interaction/lions_rock/actions_lions_rock_lions_rock_sacrifices_test, canary:interaction/lions_rock/movements_lions_rock_lions_rock_signs, canary:interaction/lions_rock/movements_lions_rock_lions_rock_translation_scroll",
+      "hold": "reported_source_gap",
+      "target": "interactions_with_gaps",
       "value": {
         "interactions": [
           {
@@ -190,12 +186,8 @@
       }
     },
     {
-      "hold": {
-        "code": "reported_source_gap",
-        "count": 13,
-        "field": "unresolved_items"
-      },
-      "target": "canary:interaction/lions_rock/actions_lions_rock_lions_rock_fountain [condition@L119, condition@L121, line@L123, line@L126] | canary:interaction/lions_rock/actions_lions_rock_lions_rock_sacrifices_test [line@L45, line@L51, line@L60, line@L52] | canary:interaction/lions_rock/movements_lions_rock_lions_rock_signs [line@L109, line@L115, line@L110] | canary:interaction/lions_rock/movements_lions_rock_lions_rock_translation_scroll [condition@L84, line@L75]",
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
       "value": {
         "interactions": [
           {

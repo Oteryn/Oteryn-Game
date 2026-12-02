@@ -3,12 +3,8 @@
   "quest_key": "oteryn:quest.serpentine_tower_quest",
   "resolutions": [
     {
-      "hold": {
-        "code": "reported_source_gap",
-        "count": 3,
-        "field": "interactions_with_gaps"
-      },
-      "target": "canary:interaction/others/actions_serpentine_tower_lever, canary:interaction/others/actions_serpentine_tower_torch, canary:interaction/white_pearl/movements_white_pearl",
+      "hold": "reported_source_gap",
+      "target": "interactions_with_gaps",
       "value": {
         "interactions": [
           {
@@ -147,12 +143,8 @@
   ],
   "unresolved": [
     {
-      "hold": {
-        "code": "reported_source_gap",
-        "count": 13,
-        "field": "unresolved_items"
-      },
-      "target": "canary:interaction/others/actions_serpentine_tower_lever [blocked@L25, line@L11, line@L13, line@L12, line@L21, line@L24] | canary:interaction/others/actions_serpentine_tower_torch [condition@L4] | canary:interaction/white_pearl/movements_white_pearl [condition@L22, condition@L26, condition@L28, blocked@L29, blocked@L35] | scripts/quests/others/actions_serpentine_tower_lever.lua, scripts/quests/others/actions_serpentine_tower_torch.lua, scripts/quests/white_pearl/movements_white_pearl.lua",
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
       "reason": "The donors expose individual lever, torch and White Pearl teleport states. The retained TibiaWiki quest describes the White Pearl reward and lacks a verified sequence connecting those states to a complete tower puzzle."
     }
   ]

@@ -3,12 +3,8 @@
   "quest_key": "oteryn:quest.hidden_threats_quest",
   "resolutions": [
     {
-      "hold": {
-        "code": "reported_source_gap",
-        "count": 4,
-        "field": "interactions_with_gaps"
-      },
-      "target": "canary:interaction/hidden_threats/action_corym_works_doors, canary:interaction/hidden_threats/action_key_forge, canary:interaction/hidden_threats/movement_cave_spider_room, canary:interaction/hidden_threats/movement_chests_check",
+      "hold": "reported_source_gap",
+      "target": "interactions_with_gaps",
       "value": {
         "interactions": [
           {
@@ -148,12 +144,8 @@
       }
     },
     {
-      "hold": {
-        "code": "reported_source_gap",
-        "count": 19,
-        "field": "unresolved_items"
-      },
-      "target": "canary:interaction/hidden_threats/action_corym_works_doors [condition@L12, condition@L14, condition@L16, condition@L22, line@L11, line@L23] | canary:interaction/hidden_threats/action_key_forge [blocked@L7, blocked@L11] | canary:interaction/hidden_threats/movement_cave_spider_room [condition@L27, condition@L31, blocked@L33, condition@L38, blocked@L40, condition@L50, blocked@L55, line@L45, line@L58] | canary:interaction/hidden_threats/movement_chests_check [condition@L9, line@L10]",
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
       "value": {
         "interactions": [
           {

@@ -4,18 +4,12 @@
   "resolutions": [],
   "unresolved": [
     {
-      "hold": {
-        "code": "requirement_unknown",
-        "field": "premium"
-      },
+      "hold": "requirement_unknown",
       "target": "premium",
       "reason": "The donors register Friends and Traders as a quest-log group. Premium values on individual trade pages do not give a premium requirement for the group."
     },
     {
-      "hold": {
-        "code": "requirement_unknown",
-        "field": "min_level"
-      },
+      "hold": "requirement_unknown",
       "target": "min_level",
       "reason": "The donors register Friends and Traders as a quest-log group. The wiki group lists separately scoped trades, with no group-wide numeric level minimum."
     }

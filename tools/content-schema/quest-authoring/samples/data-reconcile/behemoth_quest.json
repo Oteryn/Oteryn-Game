@@ -3,12 +3,8 @@
   "quest_key": "oteryn:quest.behemoth_quest",
   "resolutions": [
     {
-      "hold": {
-        "code": "reported_source_gap",
-        "count": 1,
-        "field": "interactions_with_gaps"
-      },
-      "target": "canary:interaction/behemoth/action_lever",
+      "hold": "reported_source_gap",
+      "target": "interactions_with_gaps",
       "value": {
         "entries": [
           {
@@ -98,12 +94,8 @@
       }
     },
     {
-      "hold": {
-        "code": "reported_source_gap",
-        "count": 1,
-        "field": "unresolved_items"
-      },
-      "target": "canary:interaction/behemoth/action_lever#/unresolved/0",
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
       "value": {
         "entries": [
           {

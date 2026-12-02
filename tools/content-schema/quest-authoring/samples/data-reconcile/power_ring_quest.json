@@ -3,11 +3,8 @@
   "quest_key": "oteryn:quest.power_ring_quest",
   "resolutions": [
     {
-      "hold": {
-        "code": "claim_item_semantics_missing",
-        "source_key": "canary:reward-claim/kv/powerring2"
-      },
-      "target": "canary:reward-claim/kv/powerring2#placements[0].reward.items[0]",
+      "hold": "claim_item_semantics_missing",
+      "target": "canary:reward-claim/kv/powerring2",
       "value": {
         "item_id": 3056,
         "count": 1,

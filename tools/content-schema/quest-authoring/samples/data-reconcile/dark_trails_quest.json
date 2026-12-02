@@ -3,25 +3,8 @@
   "quest_key": "oteryn:quest.dark_trails_quest",
   "resolutions": [
     {
-      "hold": {
-        "code": "source_kind_log_flag_conflict"
-      },
-      "target": "kind",
-      "value": "storyline",
-      "source": {
-        "repository": "zimbadev/crystalserver",
-        "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
-        "path": "data-global/npc/ezebeth.lua",
-        "line": 77
-      }
-    },
-    {
-      "hold": {
-        "code": "reported_source_gap",
-        "count": 5,
-        "field": "interactions_with_gaps"
-      },
-      "target": "canary:interaction/dark_trails/actions_lever_death_priest_shargon | canary:interaction/dark_trails/actions_lever_the_ravager | canary:interaction/dark_trails/creaturescripts_kill_death_priest_shargon | canary:interaction/dark_trails/creaturescripts_kill_the_ravager | canary:interaction/oramond/the_ancient_sewers/actions_the_ancient_sewers",
+      "hold": "reported_source_gap",
+      "target": "interactions_with_gaps",
       "value": {
         "entries": [
           {
@@ -554,12 +537,8 @@
       }
     },
     {
-      "hold": {
-        "code": "reported_source_gap",
-        "count": 19,
-        "field": "unresolved_items"
-      },
-      "target": "canary:interaction/dark_trails/actions_lever_death_priest_shargon#/rules/0/branch/0/then/0/branch/0/when/unresolved | canary:interaction/dark_trails/actions_lever_death_priest_shargon#/rules/0/branch/0/then/0/otherwise/1/branch/0/when/unresolved | canary:interaction/dark_trails/actions_lever_death_priest_shargon#/rules/0/branch/0/then/0/otherwise/1/otherwise/3 | canary:interaction/dark_trails/actions_lever_death_priest_shargon#/unresolved/0 | canary:interaction/dark_trails/actions_lever_death_priest_shargon#/unresolved/1 | canary:interaction/dark_trails/actions_lever_death_priest_shargon#/unresolved/2 | canary:interaction/dark_trails/actions_lever_the_ravager#/rules/0/branch/0/then/0/branch/0/when/unresolved | canary:interaction/dark_trails/actions_lever_the_ravager#/rules/0/branch/0/then/0/otherwise/4 | canary:interaction/dark_trails/actions_lever_the_ravager#/unresolved/0 | canary:interaction/dark_trails/actions_lever_the_ravager#/unresolved/1 | canary:interaction/dark_trails/creaturescripts_kill_death_priest_shargon#/rules/1 | canary:interaction/dark_trails/creaturescripts_kill_death_priest_shargon#/rules/2/branch/0/when/unresolved | canary:interaction/dark_trails/creaturescripts_kill_death_priest_shargon#/unresolved/0 | canary:interaction/dark_trails/creaturescripts_kill_death_priest_shargon#/unresolved/1 | canary:interaction/dark_trails/creaturescripts_kill_the_ravager#/rules/2/branch/0/when/unresolved | canary:interaction/dark_trails/creaturescripts_kill_the_ravager#/unresolved/0 | canary:interaction/dark_trails/creaturescripts_kill_the_ravager#/unresolved/1 | canary:interaction/oramond/the_ancient_sewers/actions_the_ancient_sewers#/rules/0/branch/0/when/unresolved | canary:interaction/oramond/the_ancient_sewers/actions_the_ancient_sewers#/rules/0/otherwise/3/branch/1/when/unresolved",
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
       "value": {
         "entries": [
           {
@@ -1094,12 +1073,14 @@
   ],
   "unresolved": [
     {
-      "hold": {
-        "code": "requirement_unknown",
-        "field": "min_level"
-      },
+      "hold": "requirement_unknown",
       "target": "min_level",
       "reason": "Ezebeth begins the first mission with a dialogue topic and storage check. The donors provide no explicit quest-wide level floor, and the pinned wiki level field is ?."
+    },
+    {
+      "hold": "source_kind_log_flag_conflict",
+      "target": null,
+      "reason": "zimbadev/crystalserver at 201189f871d23597b82caf88fd611454a2ddefb8, data-global/npc/ezebeth.lua:77, starts Mission01 by writing quest storage. That line does not establish the quest classification or quest-log registration needed to resolve the conflict."
     }
   ]
 }

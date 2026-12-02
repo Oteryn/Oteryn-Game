@@ -4,12 +4,8 @@
   "resolutions": [],
   "unresolved": [
     {
-      "hold": {
-        "code": "reported_source_gap",
-        "count": 1,
-        "field": "unresolved_items"
-      },
-      "target": "questlog/manifest.json#/source_checks/script_coverage_holds/11 (npc/undal.lua, npc/vanys.lua, scripts/quests/the_dream_courts/creaturescripts_dream_courts_death.lua)",
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
       "reason": "Undal, Vanys and Dream Courts death callbacks contain separate exchanges and encounter effects. A complete mapping of encounters to item acquisition and subsequent award remains unverified."
     }
   ]

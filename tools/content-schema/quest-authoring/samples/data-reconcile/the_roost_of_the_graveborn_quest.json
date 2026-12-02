@@ -4,12 +4,8 @@
   "resolutions": [],
   "unresolved": [
     {
-      "hold": {
-        "code": "reported_source_gap",
-        "count": 1,
-        "field": "unresolved_items"
-      },
-      "target": "monster/winter_update_2025/bosses/bone_overlord.lua",
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
       "reason": "The Bone Overlord definition provides a creature identity. It does not attach it to the quest or define the mission chain or rewards."
     }
   ]

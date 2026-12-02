@@ -3,12 +3,8 @@
   "quest_key": "oteryn:quest.the_mummys_curse_world_change",
   "resolutions": [
     {
-      "hold": {
-        "code": "reported_source_gap",
-        "count": 1,
-        "field": "unresolved_items"
-      },
-      "target": "scripts/actions/worldchanges/the_mummys_curse/horestis_jars.lua",
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
       "value": {
         "coverage": [
           {

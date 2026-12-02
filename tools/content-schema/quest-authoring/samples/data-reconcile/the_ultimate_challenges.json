@@ -3,12 +3,8 @@
   "quest_key": "oteryn:quest.the_ultimate_challenges",
   "resolutions": [
     {
-      "hold": {
-        "code": "reported_source_gap",
-        "count": 2,
-        "field": "interactions_with_gaps"
-      },
-      "target": "canary:interaction/svargrond_arena/creaturescripts_arena_kill | canary:interaction/svargrond_arena/movements_arena_pit",
+      "hold": "reported_source_gap",
+      "target": "interactions_with_gaps",
       "value": {
         "interactions": [
           {
@@ -1110,12 +1106,8 @@
       }
     },
     {
-      "hold": {
-        "code": "reported_source_gap",
-        "count": 22,
-        "field": "unresolved_items"
-      },
-      "target": "canary:interaction/svargrond_arena/creaturescripts_arena_kill#rule:0:condition | canary:interaction/svargrond_arena/creaturescripts_arena_kill#rule:4:condition | canary:interaction/svargrond_arena/creaturescripts_arena_kill#rule:5:condition | canary:interaction/svargrond_arena/creaturescripts_arena_kill#rule:6:condition | canary:interaction/svargrond_arena/creaturescripts_arena_kill#rule:8:effect | canary:interaction/svargrond_arena/creaturescripts_arena_kill#rule:9:condition | canary:interaction/svargrond_arena/creaturescripts_arena_kill#unresolved:0 | canary:interaction/svargrond_arena/creaturescripts_arena_kill#unresolved:1 | canary:interaction/svargrond_arena/movements_arena_pit#rule:3:effect | canary:interaction/svargrond_arena/movements_arena_pit#rule:6:effect | canary:interaction/svargrond_arena/movements_arena_pit#rule:8:condition | canary:interaction/svargrond_arena/movements_arena_pit#rule:12:condition | canary:interaction/svargrond_arena/movements_arena_pit#rule:16:condition | canary:interaction/svargrond_arena/movements_arena_pit#rule:23:condition | canary:interaction/svargrond_arena/movements_arena_pit#rule:26:effect | canary:interaction/svargrond_arena/movements_arena_pit#unresolved:1 | canary:interaction/svargrond_arena/movements_arena_pit#unresolved:2 | canary:interaction/svargrond_arena/movements_arena_pit#unresolved:3 | canary:interaction/svargrond_arena/movements_arena_pit#unresolved:4 | canary:interaction/svargrond_arena/movements_arena_pit#unresolved:5 | canary:interaction/svargrond_arena/movements_arena_pit#unresolved:6 | canary:interaction/svargrond_arena/movements_arena_pit#unresolved:7",
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
       "value": {
         "operands": [
           {
@@ -2209,18 +2201,12 @@
   ],
   "unresolved": [
     {
-      "hold": {
-        "code": "requirement_unknown",
-        "field": "premium"
-      },
+      "hold": "requirement_unknown",
       "target": "premium",
       "reason": "Halvar’s admission handles the arena fee and arena state. No quest-wide premium predicate was verified in either donor."
     },
     {
-      "hold": {
-        "code": "requirement_unknown",
-        "field": "min_level"
-      },
+      "hold": "requirement_unknown",
       "target": "min_level",
       "reason": "Halvar’s admission checks the fee and arena state. The supported arena tiers do not supply a quest-wide numeric minimum."
     }

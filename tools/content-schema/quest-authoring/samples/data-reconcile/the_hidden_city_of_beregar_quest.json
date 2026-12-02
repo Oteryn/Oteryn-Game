@@ -4,28 +4,17 @@
   "resolutions": [],
   "unresolved": [
     {
-      "hold": {
-        "code": "reported_source_gap",
-        "count": 8,
-        "field": "interactions_with_gaps"
-      },
-      "target": "canary:interaction/the_hidden_city_of_beregar/actions_bargate_lever | canary:interaction/the_hidden_city_of_beregar/actions_ladder | canary:interaction/the_hidden_city_of_beregar/actions_levers | canary:interaction/the_hidden_city_of_beregar/actions_ore_wagon | canary:interaction/the_hidden_city_of_beregar/moviments_bellow_bellow | canary:interaction/the_hidden_city_of_beregar/moviments_elevator | canary:interaction/the_hidden_city_of_beregar/moviments_pythius_boss_teleport | canary:interaction/the_hidden_city_of_beregar/moviments_pythius_teleport",
+      "hold": "reported_source_gap",
+      "target": "interactions_with_gaps",
       "reason": "The ladder checks the uncertain dwarven_legs track. The donor files show reads and wagon movement, while the ladder’s exact track binding and complete tile-effect mapping remain unverified."
     },
     {
-      "hold": {
-        "code": "reported_source_gap",
-        "count": 58,
-        "field": "unresolved_items"
-      },
-      "target": "canary:interaction/the_hidden_city_of_beregar/actions_bargate_lever#rule:0:condition | canary:interaction/the_hidden_city_of_beregar/actions_bargate_lever#rule:1:condition | canary:interaction/the_hidden_city_of_beregar/actions_bargate_lever#unresolved:0 | canary:interaction/the_hidden_city_of_beregar/actions_bargate_lever#unresolved:1 | canary:interaction/the_hidden_city_of_beregar/actions_ladder#rule:0:quest_stage | canary:interaction/the_hidden_city_of_beregar/actions_levers#rule:0:effect | canary:interaction/the_hidden_city_of_beregar/actions_levers#rule:1:effect | canary:interaction/the_hidden_city_of_beregar/actions_levers#rule:2:effect | canary:interaction/the_hidden_city_of_beregar/actions_levers#unresolved:0 | canary:interaction/the_hidden_city_of_beregar/actions_ore_wagon#rule:1:effect | canary:interaction/the_hidden_city_of_beregar/actions_ore_wagon#rule:3:effect | canary:interaction/the_hidden_city_of_beregar/actions_ore_wagon#rule:7:effect | canary:interaction/the_hidden_city_of_beregar/actions_ore_wagon#rule:10:effect | canary:interaction/the_hidden_city_of_beregar/actions_ore_wagon#rule:11:effect | canary:interaction/the_hidden_city_of_beregar/actions_ore_wagon#rule:12:effect | canary:interaction/the_hidden_city_of_beregar/actions_ore_wagon#rule:14:effect | canary:interaction/the_hidden_city_of_beregar/actions_ore_wagon#rule:22:effect | canary:interaction/the_hidden_city_of_beregar/actions_ore_wagon#rule:26:effect | canary:interaction/the_hidden_city_of_beregar/actions_ore_wagon#rule:29:effect | canary:interaction/the_hidden_city_of_beregar/actions_ore_wagon#rule:31:effect | canary:interaction/the_hidden_city_of_beregar/actions_ore_wagon#rule:33:effect | canary:interaction/the_hidden_city_of_beregar/actions_ore_wagon#rule:38:effect | canary:interaction/the_hidden_city_of_beregar/actions_ore_wagon#rule:43:effect | canary:interaction/the_hidden_city_of_beregar/actions_ore_wagon#rule:44:effect | canary:interaction/the_hidden_city_of_beregar/actions_ore_wagon#unresolved:0 | canary:interaction/the_hidden_city_of_beregar/actions_ore_wagon#unresolved:1 | canary:interaction/the_hidden_city_of_beregar/actions_ore_wagon#unresolved:2 | canary:interaction/the_hidden_city_of_beregar/actions_ore_wagon#unresolved:3 | canary:interaction/the_hidden_city_of_beregar/actions_ore_wagon#unresolved:4 | canary:interaction/the_hidden_city_of_beregar/actions_ore_wagon#unresolved:5 | canary:interaction/the_hidden_city_of_beregar/actions_ore_wagon#unresolved:6 | canary:interaction/the_hidden_city_of_beregar/actions_ore_wagon#unresolved:7 | canary:interaction/the_hidden_city_of_beregar/actions_ore_wagon#unresolved:8 | canary:interaction/the_hidden_city_of_beregar/actions_ore_wagon#unresolved:9 | canary:interaction/the_hidden_city_of_beregar/actions_ore_wagon#unresolved:10 | canary:interaction/the_hidden_city_of_beregar/actions_ore_wagon#unresolved:11 | canary:interaction/the_hidden_city_of_beregar/actions_ore_wagon#unresolved:12 | canary:interaction/the_hidden_city_of_beregar/actions_ore_wagon#unresolved:13 | canary:interaction/the_hidden_city_of_beregar/actions_ore_wagon#unresolved:14 | canary:interaction/the_hidden_city_of_beregar/actions_ore_wagon#unresolved:15 | canary:interaction/the_hidden_city_of_beregar/moviments_bellow_bellow#rule:3:condition | canary:interaction/the_hidden_city_of_beregar/moviments_bellow_bellow#rule:4:condition | canary:interaction/the_hidden_city_of_beregar/moviments_bellow_bellow#rule:7:condition | canary:interaction/the_hidden_city_of_beregar/moviments_bellow_bellow#rule:11:condition | canary:interaction/the_hidden_city_of_beregar/moviments_elevator#rule:1:condition | canary:interaction/the_hidden_city_of_beregar/moviments_elevator#rule:3:effect | canary:interaction/the_hidden_city_of_beregar/moviments_pythius_boss_teleport#rule:2:condition | canary:interaction/the_hidden_city_of_beregar/moviments_pythius_boss_teleport#rule:6:effect | canary:interaction/the_hidden_city_of_beregar/moviments_pythius_boss_teleport#rule:7:effect | canary:interaction/the_hidden_city_of_beregar/moviments_pythius_boss_teleport#rule:8:condition | canary:interaction/the_hidden_city_of_beregar/moviments_pythius_boss_teleport#rule:10:effect | canary:interaction/the_hidden_city_of_beregar/moviments_pythius_boss_teleport#rule:14:condition | canary:interaction/the_hidden_city_of_beregar/moviments_pythius_boss_teleport#rule:16:effect | canary:interaction/the_hidden_city_of_beregar/moviments_pythius_boss_teleport#unresolved:0 | canary:interaction/the_hidden_city_of_beregar/moviments_pythius_boss_teleport#unresolved:2 | canary:interaction/the_hidden_city_of_beregar/moviments_pythius_teleport#rule:1:condition | canary:interaction/the_hidden_city_of_beregar/moviments_pythius_teleport#rule:2:effect | canary:interaction/the_hidden_city_of_beregar/moviments_pythius_teleport#unresolved:0",
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
       "reason": "The ladder checks the uncertain dwarven_legs track. The donor files show reads and wagon movement, while the ladder’s exact track binding and complete tile-effect mapping remain unverified."
     },
     {
-      "hold": {
-        "code": "requirement_unknown",
-        "field": "min_level"
-      },
+      "hold": "requirement_unknown",
       "target": "min_level",
       "reason": "The recorded level 100 applies to the Firewalker Boots route. It does not establish an enforced minimum for the whole Beregar quest."
     }

@@ -3,11 +3,8 @@
   "quest_key": "oteryn:quest.mad_mage_room_quest",
   "resolutions": [
     {
-      "hold": {
-        "code": "claim_item_semantics_missing",
-        "source_key": "canary:reward-claim/kv/madmageroom3"
-      },
-      "target": "canary:reward-claim/kv/madmageroom3#placements[0].reward.items[0]",
+      "hold": "claim_item_semantics_missing",
+      "target": "canary:reward-claim/kv/madmageroom3",
       "value": {
         "item_id": 3081,
         "count": 1,

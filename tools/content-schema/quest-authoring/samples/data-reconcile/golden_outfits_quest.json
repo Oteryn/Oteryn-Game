@@ -3,12 +3,8 @@
   "quest_key": "oteryn:quest.golden_outfits_quest",
   "resolutions": [
     {
-      "hold": {
-        "code": "reported_source_gap",
-        "count": 1,
-        "field": "unresolved_items"
-      },
-      "target": "questlog/manifest.json#/source_checks/script_coverage_holds/16 (npc/emperor_kruzak.lua, npc/king_tibianus.lua, npc/queen_eloise.lua)",
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
       "value": {
         "entries": [
           {

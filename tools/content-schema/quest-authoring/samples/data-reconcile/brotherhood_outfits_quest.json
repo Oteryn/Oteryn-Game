@@ -3,12 +3,8 @@
   "quest_key": "oteryn:quest.brotherhood_outfits_quest",
   "resolutions": [
     {
-      "hold": {
-        "code": "reported_source_gap",
-        "count": 3,
-        "field": "interactions_with_gaps"
-      },
-      "target": "canary:interaction/dreamers_challenge_quest/actions_documents | canary:interaction/dreamers_challenge_quest/actions_lever_brotherhood | canary:interaction/dreamers_challenge_quest/actions_lever_nightmare",
+      "hold": "reported_source_gap",
+      "target": "interactions_with_gaps",
       "value": {
         "entries": [
           {
@@ -451,12 +447,8 @@
       }
     },
     {
-      "hold": {
-        "code": "reported_source_gap",
-        "count": 24,
-        "field": "unresolved_items"
-      },
-      "target": "canary:interaction/dreamers_challenge_quest/actions_documents#/rules/0/branch/0/when/unresolved | canary:interaction/dreamers_challenge_quest/actions_documents#/rules/0/otherwise/0/branch/0/when/unresolved | canary:interaction/dreamers_challenge_quest/actions_documents#/rules/0/otherwise/1/branch/0/when/unresolved | canary:interaction/dreamers_challenge_quest/actions_documents#/rules/0/otherwise/1/branch/0/then/0/branch/0/when/unresolved | canary:interaction/dreamers_challenge_quest/actions_documents#/rules/0/otherwise/1/branch/0/then/0/branch/0/then/0/branch/0/when/unresolved | canary:interaction/dreamers_challenge_quest/actions_documents#/rules/0/otherwise/1/branch/0/then/0/branch/0/then/0/branch/0/then/0/branch/0/when/unresolved | canary:interaction/dreamers_challenge_quest/actions_documents#/rules/0/otherwise/1/otherwise/0/branch/0/when/unresolved | canary:interaction/dreamers_challenge_quest/actions_documents#/unresolved/0 | canary:interaction/dreamers_challenge_quest/actions_documents#/unresolved/1 | canary:interaction/dreamers_challenge_quest/actions_documents#/unresolved/2 | canary:interaction/dreamers_challenge_quest/actions_documents#/unresolved/3 | canary:interaction/dreamers_challenge_quest/actions_lever_brotherhood#/rules/0/otherwise/0/branch/0/then/0/branch/0/then/0/branch/0/when/unresolved | canary:interaction/dreamers_challenge_quest/actions_lever_brotherhood#/rules/0/otherwise/0/branch/0/then/0/branch/0/then/0/branch/1/when/unresolved | canary:interaction/dreamers_challenge_quest/actions_lever_brotherhood#/rules/0/otherwise/0/branch/1/then/0/branch/0/then/0/branch/0/when/unresolved | canary:interaction/dreamers_challenge_quest/actions_lever_brotherhood#/rules/0/otherwise/0/branch/1/then/0/branch/0/then/0/branch/1/when/unresolved | canary:interaction/dreamers_challenge_quest/actions_lever_brotherhood#/rules/0/otherwise/0/branch/2/then/0/branch/0/then/0/branch/0/when/unresolved | canary:interaction/dreamers_challenge_quest/actions_lever_brotherhood#/rules/0/otherwise/0/branch/2/then/0/branch/0/then/0/branch/1/when/unresolved | canary:interaction/dreamers_challenge_quest/actions_lever_nightmare#/rules/0/otherwise/0/branch/0/then/0/branch/0/then/0/branch/0/when/unresolved | canary:interaction/dreamers_challenge_quest/actions_lever_nightmare#/rules/0/otherwise/0/branch/0/then/0/branch/0/then/0/branch/1/when/unresolved | canary:interaction/dreamers_challenge_quest/actions_lever_nightmare#/rules/0/otherwise/0/branch/1/then/0/branch/0/then/0/branch/0/when/unresolved | canary:interaction/dreamers_challenge_quest/actions_lever_nightmare#/rules/0/otherwise/0/branch/1/then/0/branch/0/then/0/branch/1/when/unresolved | canary:interaction/dreamers_challenge_quest/actions_lever_nightmare#/rules/0/otherwise/0/branch/2/then/0/branch/0/then/0/branch/0/when/unresolved | canary:interaction/dreamers_challenge_quest/actions_lever_nightmare#/rules/0/otherwise/0/branch/2/then/0/branch/0/then/0/branch/1/when/unresolved | questlog/manifest.json#/source_checks/npc_only_quests/1 (npc/the_bone_master.lua)",
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
       "value": {
         "entries": [
           {

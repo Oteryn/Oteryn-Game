@@ -3,11 +3,8 @@
   "quest_key": "oteryn:quest.edron_goblin_quest",
   "resolutions": [
     {
-      "hold": {
-        "code": "claim_item_semantics_missing",
-        "source_key": "canary:reward-claim/kv/edrongoblin1"
-      },
-      "target": "canary:reward-claim/kv/edrongoblin1#/placements/0/reward/items/0",
+      "hold": "claim_item_semantics_missing",
+      "target": "canary:reward-claim/kv/edrongoblin1",
       "value": {
         "item_id": 3054,
         "quantity": 1,

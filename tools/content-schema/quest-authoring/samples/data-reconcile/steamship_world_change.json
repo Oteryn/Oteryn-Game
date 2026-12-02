@@ -4,12 +4,8 @@
   "resolutions": [],
   "unresolved": [
     {
-      "hold": {
-        "code": "reported_source_gap",
-        "count": 1,
-        "field": "unresolved_items"
-      },
-      "target": "npc/junkar_thais.lua",
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
       "reason": "Junkar’s script implements travel, with no coal-turn-in threshold, operating schedule or world activation predicate."
     }
   ]

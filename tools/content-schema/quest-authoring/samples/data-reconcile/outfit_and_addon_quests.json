@@ -4,18 +4,12 @@
   "resolutions": [],
   "unresolved": [
     {
-      "hold": {
-        "code": "requirement_unknown",
-        "field": "premium"
-      },
+      "hold": "requirement_unknown",
       "target": "premium",
       "reason": "The Crystal and Canary umbrella journals contain no uniform account gate. An individual outfit or addon restriction does not establish premium for the umbrella, which has no matching pinned TibiaWiki infobox."
     },
     {
-      "hold": {
-        "code": "requirement_unknown",
-        "field": "min_level"
-      },
+      "hold": "requirement_unknown",
       "target": "min_level",
       "reason": "The Crystal and Canary entries are umbrella journals. Their start checks use OutfitQuest.DefaultStart and supply no minimum shared by the listed missions. There is no matching pinned TibiaWiki infobox for the umbrella."
     }

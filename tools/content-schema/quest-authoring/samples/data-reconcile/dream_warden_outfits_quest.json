@@ -3,12 +3,8 @@
   "quest_key": "oteryn:quest.dream_warden_outfits_quest",
   "resolutions": [
     {
-      "hold": {
-        "code": "reported_source_gap",
-        "count": 1,
-        "field": "unresolved_items"
-      },
-      "target": "questlog/manifest.json#/source_checks/npc_only_quests/4 (npc/eruaran.lua)",
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
       "value": {
         "entries": [
           {

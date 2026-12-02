@@ -3,12 +3,8 @@
   "quest_key": "oteryn:quest.koshei_the_deathless_quest",
   "resolutions": [
     {
-      "hold": {
-        "code": "reported_source_gap",
-        "count": 3,
-        "field": "interactions_with_gaps"
-      },
-      "target": "canary:interaction/koshei_the_deathless_quest/action_bag, canary:interaction/koshei_the_deathless_quest/action_boss, canary:interaction/koshei_the_deathless_quest/action_switch",
+      "hold": "reported_source_gap",
+      "target": "interactions_with_gaps",
       "value": {
         "interactions": [
           {
@@ -140,12 +136,8 @@
       }
     },
     {
-      "hold": {
-        "code": "reported_source_gap",
-        "count": 11,
-        "field": "unresolved_items"
-      },
-      "target": "canary:interaction/koshei_the_deathless_quest/action_bag [progress@canary:quest-progress/storage/483293, condition@L16, condition@L18, line@L19, line@L20, line@L23] | canary:interaction/koshei_the_deathless_quest/action_boss [progress@canary:quest-progress/sweety_cyclops/amulet_status] | canary:interaction/koshei_the_deathless_quest/action_switch [condition@L31, condition@L37, line@L24, line@L22]",
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
       "value": {
         "interactions": [
           {

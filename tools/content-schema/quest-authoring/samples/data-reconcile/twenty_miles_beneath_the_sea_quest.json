@@ -4,12 +4,8 @@
   "resolutions": [],
   "unresolved": [
     {
-      "hold": {
-        "code": "reported_source_gap",
-        "count": 1,
-        "field": "unresolved_items"
-      },
-      "target": "scripts/movements/oramond/seacrest.lua",
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
       "reason": "Seacrest supplies access movement. It does not establish the Mr Brandon and Guardian quest chain or its rewards."
     }
   ]

@@ -4,12 +4,8 @@
   "resolutions": [],
   "unresolved": [
     {
-      "hold": {
-        "code": "reported_source_gap",
-        "count": 1,
-        "field": "unresolved_items"
-      },
-      "target": "data/scripts/actions/tools/prepared_bucket.lua | data/scripts/movements/thornfire_wolf.lua | scripts/actions/mounts/mounts.lua",
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
       "reason": "The bucket and wolf scripts supply localized effects. The full activation/reset and Coal and Flintstone delivery are unverified."
     }
   ]

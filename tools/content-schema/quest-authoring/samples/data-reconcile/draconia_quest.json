@@ -3,12 +3,8 @@
   "quest_key": "oteryn:quest.draconia_quest",
   "resolutions": [
     {
-      "hold": {
-        "code": "reported_source_gap",
-        "count": 4,
-        "field": "interactions_with_gaps"
-      },
-      "target": "canary:interaction/draconia/action_lever_lever1 | canary:interaction/draconia/action_lever_lever2 | canary:interaction/draconia/movement_escape | canary:interaction/draconia/movement_exit_teleport",
+      "hold": "reported_source_gap",
+      "target": "interactions_with_gaps",
       "value": {
         "entries": [
           {
@@ -249,12 +245,8 @@
       }
     },
     {
-      "hold": {
-        "code": "reported_source_gap",
-        "count": 8,
-        "field": "unresolved_items"
-      },
-      "target": "canary:interaction/draconia/action_lever_lever1#/rules/0/branch/0/then/0 | canary:interaction/draconia/action_lever_lever1#/rules/0/branch/1/then/0 | canary:interaction/draconia/action_lever_lever2#/rules/0/branch/0/then/0 | canary:interaction/draconia/action_lever_lever2#/rules/0/branch/1/then/0 | canary:interaction/draconia/movement_escape#/rules/0/otherwise/0/branch/0/when/unresolved | canary:interaction/draconia/movement_exit_teleport#/rules/0/otherwise/0/branch/0/when/unresolved | canary:interaction/draconia/movement_exit_teleport#/unresolved/0 | canary:interaction/draconia/movement_exit_teleport#/unresolved/1",
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
       "value": {
         "entries": [
           {
@@ -495,11 +487,8 @@
       }
     },
     {
-      "hold": {
-        "code": "claim_item_semantics_missing",
-        "source_key": "canary:reward-claim/kv/draconia1"
-      },
-      "target": "canary:reward-claim/kv/draconia1#/placements/0/reward/items/0",
+      "hold": "claim_item_semantics_missing",
+      "target": "canary:reward-claim/kv/draconia1",
       "value": {
         "item_id": 3284,
         "quantity": 1,

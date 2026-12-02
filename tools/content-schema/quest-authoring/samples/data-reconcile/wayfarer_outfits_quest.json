@@ -3,12 +3,8 @@
   "quest_key": "oteryn:quest.wayfarer_outfits_quest",
   "resolutions": [
     {
-      "hold": {
-        "code": "reported_source_gap",
-        "count": 1,
-        "field": "unresolved_items"
-      },
-      "target": "npc/cranky_lizard_crone.lua | scripts/quests/wrath_of_the_emperor/actions_mission12_just_rewards.lua",
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
       "value": {
         "coverage": [
           {

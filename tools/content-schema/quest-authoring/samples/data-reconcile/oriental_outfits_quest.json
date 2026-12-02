@@ -3,12 +3,8 @@
   "quest_key": "oteryn:quest.oriental_outfits_quest",
   "resolutions": [
     {
-      "hold": {
-        "code": "reported_source_gap",
-        "count": 1,
-        "field": "interactions_with_gaps"
-      },
-      "target": "canary:interaction/others/actions_calassa_comb_door",
+      "hold": "reported_source_gap",
+      "target": "interactions_with_gaps",
       "value": {
         "action_id": 50161,
         "item_id": 5745,
@@ -30,12 +26,8 @@
   ],
   "unresolved": [
     {
-      "hold": {
-        "code": "reported_source_gap",
-        "count": 3,
-        "field": "unresolved_items"
-      },
-      "target": "canary:interaction/others/actions_calassa_comb_door [condition@L7, blocked@L13] | scripts/quests/others/actions_calassa_comb_door.lua",
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
       "reason": "Crystal has the FirstOrientalAddon exchanges in Habdel and Ishina and the SecondOrientalAddon dialogues in Miraia and Razan. The complete Calassa access route and map binding for action 50161 are still unverified, including the concrete door tile used as toPosition."
     }
   ]

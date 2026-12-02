@@ -3,12 +3,8 @@
   "quest_key": "oteryn:quest.battle_mage_outfits_quest",
   "resolutions": [
     {
-      "hold": {
-        "code": "reported_source_gap",
-        "count": 1,
-        "field": "unresolved_items"
-      },
-      "target": "questlog/manifest.json#/source_checks/npc_only_quests/0 (npc/dedoras.lua)",
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
       "value": {
         "entries": [
           {
@@ -126,10 +122,7 @@
   ],
   "unresolved": [
     {
-      "hold": {
-        "code": "requirement_unknown",
-        "field": "min_level"
-      },
+      "hold": "requirement_unknown",
       "target": "min_level",
       "reason": "Dedoras gates the base and addons on Secret Library progress and item checks. Neither donor declares an outfit-specific numeric minimum. In the pinned wiki capture the level field is blank and 300+ is recommended."
     }

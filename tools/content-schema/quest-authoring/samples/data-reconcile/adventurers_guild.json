@@ -3,12 +3,8 @@
   "quest_key": "oteryn:quest.adventurers_guild",
   "resolutions": [
     {
-      "hold": {
-        "code": "reported_source_gap",
-        "count": 2,
-        "field": "interactions_with_gaps"
-      },
-      "target": "canary:interaction/the_great_dragon_hunt_quest/actions_treasure | canary:interaction/the_great_dragon_hunt_quest/creaturescripts_the_great_dragon_hunt",
+      "hold": "reported_source_gap",
+      "target": "interactions_with_gaps",
       "value": {
         "entries": [
           {
@@ -219,12 +215,8 @@
       }
     },
     {
-      "hold": {
-        "code": "reported_source_gap",
-        "count": 5,
-        "field": "unresolved_items"
-      },
-      "target": "canary:interaction/the_great_dragon_hunt_quest/actions_treasure#/rules/0/branch/0/then/3/branch/0/when/unresolved | canary:interaction/the_great_dragon_hunt_quest/actions_treasure#/rules/0/branch/0/then/5/branch/0/when/unresolved | canary:interaction/the_great_dragon_hunt_quest/creaturescripts_the_great_dragon_hunt#/rules/0/branch/0/when/unresolved | canary:interaction/the_great_dragon_hunt_quest/creaturescripts_the_great_dragon_hunt#/unresolved/0 | canary:interaction/the_great_dragon_hunt_quest/creaturescripts_the_great_dragon_hunt#/unresolved/1",
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
       "value": {
         "entries": [
           {
@@ -437,18 +429,12 @@
   ],
   "unresolved": [
     {
-      "hold": {
-        "code": "requirement_unknown",
-        "field": "premium"
-      },
+      "hold": "requirement_unknown",
       "target": "premium",
       "reason": "The donors register a quest-log group with mission-specific access. The wiki guild page describes the location and supplies no premium requirement for the grouped missions."
     },
     {
-      "hold": {
-        "code": "requirement_unknown",
-        "field": "min_level"
-      },
+      "hold": "requirement_unknown",
       "target": "min_level",
       "reason": "Crystal registers Adventurers Guild as a quest-log group keyed by QuestLine with individual missions such as The Great Dragon Hunt. Neither donor provides a group-wide minimum. The wiki guild page describes the location and has no group-wide quest level."
     }

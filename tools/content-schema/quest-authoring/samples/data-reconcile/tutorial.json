@@ -4,12 +4,8 @@
   "resolutions": [],
   "unresolved": [
     {
-      "hold": {
-        "code": "reported_source_gap",
-        "count": 1,
-        "field": "unresolved_items"
-      },
-      "target": "npc/menesto.lua",
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
       "reason": "Menesto reads Storage.Tutorial and writes Storage.Dawnport.Tutorial. The donor callback does not establish their equivalence or the full tutorial acquisition sequence."
     }
   ]

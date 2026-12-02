@@ -3,12 +3,8 @@
   "quest_key": "oteryn:quest.horse_station_world_change",
   "resolutions": [
     {
-      "hold": {
-        "code": "reported_source_gap",
-        "count": 1,
-        "field": "unresolved_items"
-      },
-      "target": "npc/palomino.lua, npc/appaloosa.lua, scripts/globalevents/spawn/horse_station_world_change.lua, scripts/globalevents/others/horse_station.lua, scripts/actions/mounts/mounts.lua",
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
       "value": {
         "rental": {
           "npc_offer_keywords": [

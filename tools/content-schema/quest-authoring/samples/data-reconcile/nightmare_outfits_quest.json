@@ -3,12 +3,8 @@
   "quest_key": "oteryn:quest.nightmare_outfits_quest",
   "resolutions": [
     {
-      "hold": {
-        "code": "reported_source_gap",
-        "count": 1,
-        "field": "interactions_with_gaps"
-      },
-      "target": "canary:interaction/dreamers_challenge_quest/actions_documents",
+      "hold": "reported_source_gap",
+      "target": "interactions_with_gaps",
       "value": {
         "items": {
           "768": {
@@ -45,12 +41,8 @@
       }
     },
     {
-      "hold": {
-        "code": "reported_source_gap",
-        "count": 12,
-        "field": "unresolved_items"
-      },
-      "target": "canary:interaction/dreamers_challenge_quest/actions_documents [condition@L21, condition@L26, condition@L30, condition@L31, condition@L32, condition@L33, condition@L49, line@L34, line@L35, line@L51, line@L52] | npc/the_dream_master.lua",
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
       "value": {
         "interactions": [
           {

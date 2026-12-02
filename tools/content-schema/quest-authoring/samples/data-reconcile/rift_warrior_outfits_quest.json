@@ -4,12 +4,8 @@
   "resolutions": [],
   "unresolved": [
     {
-      "hold": {
-        "code": "reported_source_gap",
-        "count": 1,
-        "field": "unresolved_items"
-      },
-      "target": "npc/cledwyn.lua, scripts/quests/ferumbras_ascension/actions_reward.lua",
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
       "reason": "Cledwyn’s two 100-token addon exchanges require base outfit 845 or 846. Crystal’s Ferumbras reward grants addon mask 3 to outfit 846. Neither held source callback establishes the initial base-outfit entitlement, so that requirement cannot be assigned from their code."
     }
   ]

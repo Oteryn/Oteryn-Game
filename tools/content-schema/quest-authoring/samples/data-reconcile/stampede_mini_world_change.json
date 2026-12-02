@@ -3,12 +3,8 @@
   "quest_key": "oteryn:quest.stampede_mini_world_change",
   "resolutions": [
     {
-      "hold": {
-        "code": "reported_source_gap",
-        "count": 1,
-        "field": "unresolved_items"
-      },
-      "target": "data/scripts/creaturescripts/monster/terrified_elephant_death.lua | monster/mammals/terrified_elephant.lua",
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
       "value": {
         "coverage": [
           {

@@ -3,12 +3,8 @@
   "quest_key": "oteryn:quest.barbarian_test",
   "resolutions": [
     {
-      "hold": {
-        "code": "reported_source_gap",
-        "count": 2,
-        "field": "interactions_with_gaps"
-      },
-      "target": "canary:interaction/barbarian_test/action_horn | canary:interaction/barbarian_test/action_mead",
+      "hold": "reported_source_gap",
+      "target": "interactions_with_gaps",
       "value": {
         "entries": [
           {
@@ -207,12 +203,8 @@
       }
     },
     {
-      "hold": {
-        "code": "reported_source_gap",
-        "count": 8,
-        "field": "unresolved_items"
-      },
-      "target": "canary:interaction/barbarian_test/action_horn#/rules/0/branch/0/when/unresolved | canary:interaction/barbarian_test/action_horn#/rules/0/branch/1/when/unresolved | canary:interaction/barbarian_test/action_horn#/rules/0/branch/1/then/0/branch/0/when/unresolved | canary:interaction/barbarian_test/action_horn#/rules/0/branch/4/then/0/branch/0/then/0/branch/0/when/unresolved | canary:interaction/barbarian_test/action_horn#/unresolved/0 | canary:interaction/barbarian_test/action_mead#/rules/0/branch/1/then/0/branch/0/when/unresolved | canary:interaction/barbarian_test/action_mead#/rules/0/branch/1/then/0/branch/0/then/2/branch/0/when/unresolved | canary:interaction/barbarian_test/action_mead#/rules/0/branch/2/when/unresolved",
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
       "value": {
         "entries": [
           {

@@ -3,12 +3,8 @@
   "quest_key": "oteryn:quest.small_health_potion",
   "resolutions": [
     {
-      "hold": {
-        "code": "reported_source_gap",
-        "count": 1,
-        "field": "unresolved_items"
-      },
-      "target": "npc/billy.lua",
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
       "value": {
         "pan_acquisition": {
           "claim_key": "goblintemple2",

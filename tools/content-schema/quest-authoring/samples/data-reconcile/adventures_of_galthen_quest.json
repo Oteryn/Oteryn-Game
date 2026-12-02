@@ -3,12 +3,8 @@
   "quest_key": "oteryn:quest.adventures_of_galthen_quest",
   "resolutions": [
     {
-      "hold": {
-        "code": "reported_source_gap",
-        "count": 8,
-        "field": "interactions_with_gaps"
-      },
-      "target": "canary:interaction/adventures_of_galthen/actions_galthens_tree | canary:interaction/adventures_of_galthen/actions_idol_of_tukh | canary:interaction/adventures_of_galthen/actions_iksupan_entrance | canary:interaction/adventures_of_galthen/actions_iksupan_exit | canary:interaction/adventures_of_galthen/actions_mitmah_vanguard_exit | canary:interaction/adventures_of_galthen/actions_yselda_entrances | canary:interaction/adventures_of_galthen/actions_yselda_shortcut | crystalserver:interaction/adventures_of_galthen/actions_iksupan_teleports",
+      "hold": "reported_source_gap",
+      "target": "interactions_with_gaps",
       "value": {
         "entries": [
           {
@@ -556,12 +552,8 @@
       }
     },
     {
-      "hold": {
-        "code": "reported_source_gap",
-        "count": 18,
-        "field": "unresolved_items"
-      },
-      "target": "canary:interaction/adventures_of_galthen/actions_galthens_tree#/rules/0/branch/0/when/unresolved | canary:interaction/adventures_of_galthen/actions_idol_of_tukh#/rules/0/branch/0/when/unresolved | canary:interaction/adventures_of_galthen/actions_idol_of_tukh#/rules/0/otherwise/0/branch/0/when/unresolved | canary:interaction/adventures_of_galthen/actions_idol_of_tukh#/unresolved/0 | canary:interaction/adventures_of_galthen/actions_idol_of_tukh#/unresolved/1 | canary:interaction/adventures_of_galthen/actions_iksupan_entrance#/rules/0/otherwise/0/otherwise/0 | canary:interaction/adventures_of_galthen/actions_iksupan_entrance#/unresolved/0 | canary:interaction/adventures_of_galthen/actions_iksupan_exit#/rules/0/otherwise/0 | canary:interaction/adventures_of_galthen/actions_iksupan_exit#/unresolved/0 | canary:interaction/adventures_of_galthen/actions_mitmah_vanguard_exit#/rules/0/otherwise/1 | canary:interaction/adventures_of_galthen/actions_yselda_entrances#/rules/0/otherwise/0/otherwise/0 | canary:interaction/adventures_of_galthen/actions_yselda_entrances#/unresolved/0 | canary:interaction/adventures_of_galthen/actions_yselda_shortcut#/rules/0/otherwise/0/branch/0/when/unresolved | canary:interaction/adventures_of_galthen/actions_yselda_shortcut#/rules/0/otherwise/0/otherwise/0 | canary:interaction/adventures_of_galthen/actions_yselda_shortcut#/unresolved/0 | crystalserver:interaction/adventures_of_galthen/actions_iksupan_teleports#/rules/0/otherwise/0 | crystalserver:interaction/adventures_of_galthen/actions_iksupan_teleports#/unresolved/0 | questlog/manifest.json#/source_checks/quest_requirement_interpretations/7 (requirements.min_level scope)",
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
       "value": {
         "entries": [
           {

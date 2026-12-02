@@ -3,12 +3,8 @@
   "quest_key": "oteryn:quest.rottin_wood_and_the_married_men_quest",
   "resolutions": [
     {
-      "hold": {
-        "code": "reported_source_gap",
-        "count": 3,
-        "field": "interactions_with_gaps"
-      },
-      "target": "canary:interaction/rottin_wood_and_married_men/actions_corpse, canary:interaction/rottin_wood_and_married_men/actions_trap, crystalserver:interaction/rottin_wood_and_married_men/moviment_trap",
+      "hold": "reported_source_gap",
+      "target": "interactions_with_gaps",
       "value": {
         "interactions": [
           {
@@ -92,12 +88,8 @@
       }
     },
     {
-      "hold": {
-        "code": "reported_source_gap",
-        "count": 10,
-        "field": "unresolved_items"
-      },
-      "target": "canary:interaction/rottin_wood_and_married_men/actions_corpse [condition@L16, condition@L21, line@L24, line@L29] | canary:interaction/rottin_wood_and_married_men/actions_trap [condition@L82, blocked@L87, condition@L90, blocked@L95] | crystalserver:interaction/rottin_wood_and_married_men/moviment_trap [condition@L4, condition@L8]",
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
       "value": {
         "interactions": [
           {

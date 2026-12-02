@@ -3,12 +3,8 @@
   "quest_key": "oteryn:quest.fire_fighter_outfits_quest",
   "resolutions": [
     {
-      "hold": {
-        "code": "reported_source_gap",
-        "count": 1,
-        "field": "unresolved_items"
-      },
-      "target": "questlog/manifest.json#/source_checks/script_coverage_holds/14 (data/scripts/actions/items/usable_outfit_items.lua, scripts/quests/the_primal_ordeal/creaturescripts_magma_bubble_death.lua)",
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
       "value": {
         "entries": [
           {

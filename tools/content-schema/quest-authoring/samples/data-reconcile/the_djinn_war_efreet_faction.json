@@ -3,12 +3,8 @@
   "quest_key": "oteryn:quest.the_djinn_war_efreet_faction",
   "resolutions": [
     {
-      "hold": {
-        "code": "reported_source_gap",
-        "count": 1,
-        "field": "interactions_with_gaps"
-      },
-      "target": "canary:interaction/the_djinn_war_quest/action_water_fountain",
+      "hold": "reported_source_gap",
+      "target": "interactions_with_gaps",
       "value": {
         "interactions": [
           {
@@ -42,12 +38,8 @@
       }
     },
     {
-      "hold": {
-        "code": "reported_source_gap",
-        "count": 1,
-        "field": "unresolved_items"
-      },
-      "target": "canary:interaction/the_djinn_war_quest/action_water_fountain#rule:1:effect",
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
       "value": {
         "operands": [
           {

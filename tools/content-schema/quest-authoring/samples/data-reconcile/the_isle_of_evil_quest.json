@@ -3,12 +3,8 @@
   "quest_key": "oteryn:quest.the_isle_of_evil_quest",
   "resolutions": [
     {
-      "hold": {
-        "code": "reported_source_gap",
-        "count": 4,
-        "field": "interactions_with_gaps"
-      },
-      "target": "crystalserver:interaction/the_isle_of_evil_quest/actions_corpse_bosses | crystalserver:interaction/the_isle_of_evil_quest/actions_heat_worm_punisher | crystalserver:interaction/the_isle_of_evil_quest/actions_heated_worm_punisher | crystalserver:interaction/the_isle_of_evil_quest/movements_isle_enter",
+      "hold": "reported_source_gap",
+      "target": "interactions_with_gaps",
       "value": {
         "interactions": [
           {
@@ -235,12 +231,8 @@
       }
     },
     {
-      "hold": {
-        "code": "reported_source_gap",
-        "count": 11,
-        "field": "unresolved_items"
-      },
-      "target": "crystalserver:interaction/the_isle_of_evil_quest/actions_corpse_bosses#rule:0:condition | crystalserver:interaction/the_isle_of_evil_quest/actions_corpse_bosses#rule:2:condition | crystalserver:interaction/the_isle_of_evil_quest/actions_corpse_bosses#rule:4:condition | crystalserver:interaction/the_isle_of_evil_quest/actions_heat_worm_punisher#rule:1:condition | crystalserver:interaction/the_isle_of_evil_quest/actions_heated_worm_punisher#rule:1:condition | crystalserver:interaction/the_isle_of_evil_quest/actions_heated_worm_punisher#rule:2:condition | crystalserver:interaction/the_isle_of_evil_quest/actions_heated_worm_punisher#rule:3:condition | crystalserver:interaction/the_isle_of_evil_quest/actions_heated_worm_punisher#rule:6:condition | crystalserver:interaction/the_isle_of_evil_quest/actions_heated_worm_punisher#rule:9:condition | crystalserver:interaction/the_isle_of_evil_quest/actions_heated_worm_punisher#rule:12:condition | crystalserver:interaction/the_isle_of_evil_quest/movements_isle_enter#rule:1:condition",
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
       "value": {
         "operands": [
           {

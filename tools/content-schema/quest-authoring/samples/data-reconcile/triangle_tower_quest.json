@@ -3,12 +3,8 @@
   "quest_key": "oteryn:quest.triangle_tower_quest",
   "resolutions": [
     {
-      "hold": {
-        "code": "reported_source_gap",
-        "count": 1,
-        "field": "interactions_with_gaps"
-      },
-      "target": "canary:interaction/triangle_tower_quest/actions_triangle_tower_lever",
+      "hold": "reported_source_gap",
+      "target": "interactions_with_gaps",
       "value": {
         "interactions": [
           {
@@ -64,12 +60,8 @@
       }
     },
     {
-      "hold": {
-        "code": "reported_source_gap",
-        "count": 2,
-        "field": "unresolved_items"
-      },
-      "target": "canary:interaction/triangle_tower_quest/actions_triangle_tower_lever#rule:1:condition | canary:interaction/triangle_tower_quest/actions_triangle_tower_lever#rule:2:effect",
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
       "value": {
         "operands": [
           {
@@ -120,11 +112,8 @@
       }
     },
     {
-      "hold": {
-        "code": "claim_item_semantics_missing",
-        "source_key": "canary:reward-claim/kv/triangletower"
-      },
-      "target": "canary:reward-claim/kv/triangletower#uid:6160/reward.items[0]/oteryn:item.tibia.i3083",
+      "hold": "claim_item_semantics_missing",
+      "target": "canary:reward-claim/kv/triangletower",
       "value": {
         "item_id": 3083,
         "count": 1,

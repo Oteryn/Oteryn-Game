@@ -3,12 +3,8 @@
   "quest_key": "oteryn:quest.between_the_lines_quest",
   "resolutions": [
     {
-      "hold": {
-        "code": "reported_source_gap",
-        "count": 1,
-        "field": "interactions_with_gaps"
-      },
-      "target": "crystalserver:interaction/between_the_lines/actions_teleport_book_world",
+      "hold": "reported_source_gap",
+      "target": "interactions_with_gaps",
       "value": {
         "entries": [
           {
@@ -224,12 +220,8 @@
       }
     },
     {
-      "hold": {
-        "code": "reported_source_gap",
-        "count": 13,
-        "field": "unresolved_items"
-      },
-      "target": "crystalserver:interaction/between_the_lines/actions_teleport_book_world#/rules/0/branch/0/when/unresolved | crystalserver:interaction/between_the_lines/actions_teleport_book_world#/rules/0/branch/0/then/0 | crystalserver:interaction/between_the_lines/actions_teleport_book_world#/rules/0/branch/1/when/unresolved | crystalserver:interaction/between_the_lines/actions_teleport_book_world#/rules/0/branch/1/then/0 | crystalserver:interaction/between_the_lines/actions_teleport_book_world#/rules/0/branch/2/when/unresolved | crystalserver:interaction/between_the_lines/actions_teleport_book_world#/rules/0/branch/2/then/0 | crystalserver:interaction/between_the_lines/actions_teleport_book_world#/rules/0/branch/3/when/unresolved | crystalserver:interaction/between_the_lines/actions_teleport_book_world#/rules/0/branch/3/then/0 | crystalserver:interaction/between_the_lines/actions_teleport_book_world#/rules/0/branch/4/when/unresolved | crystalserver:interaction/between_the_lines/actions_teleport_book_world#/rules/0/branch/4/then/0 | crystalserver:interaction/between_the_lines/actions_teleport_book_world#/rules/0/branch/5/when/unresolved | crystalserver:interaction/between_the_lines/actions_teleport_book_world#/rules/0/branch/5/then/0/branch/0/when/unresolved | crystalserver:interaction/between_the_lines/actions_teleport_book_world#/rules/0/branch/5/then/0/branch/0/then/0",
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
       "value": {
         "entries": [
           {

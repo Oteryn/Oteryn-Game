@@ -3,12 +3,8 @@
   "quest_key": "oteryn:quest.demon_oak",
   "resolutions": [
     {
-      "hold": {
-        "code": "reported_source_gap",
-        "count": 6,
-        "field": "interactions_with_gaps"
-      },
-      "target": "canary:interaction/demon_oak/actions_demon_oak | canary:interaction/demon_oak/actions_demon_oak_chest | canary:interaction/demon_oak/actions_demon_oak_gravestone | canary:interaction/demon_oak/movements_area_damage | canary:interaction/demon_oak/movements_entrance | canary:interaction/demon_oak/movements_squares",
+      "hold": "reported_source_gap",
+      "target": "interactions_with_gaps",
       "value": {
         "entries": [
           {
@@ -717,12 +713,8 @@
       }
     },
     {
-      "hold": {
-        "code": "reported_source_gap",
-        "count": 25,
-        "field": "unresolved_items"
-      },
-      "target": "canary:interaction/demon_oak/actions_demon_oak#/rules/0/branch/0/when/unresolved | canary:interaction/demon_oak/actions_demon_oak#/rules/0/otherwise/0/branch/0/when/unresolved | canary:interaction/demon_oak/actions_demon_oak#/rules/0/otherwise/0/otherwise/0/branch/0/when/unresolved | canary:interaction/demon_oak/actions_demon_oak#/rules/0/otherwise/0/otherwise/0/branch/0/then/0 | canary:interaction/demon_oak/actions_demon_oak#/rules/0/otherwise/0/otherwise/0/otherwise/0/branch/0/when/unresolved | canary:interaction/demon_oak/actions_demon_oak#/rules/0/otherwise/0/otherwise/0/otherwise/0/otherwise/0/branch/0/when/unresolved | canary:interaction/demon_oak/actions_demon_oak#/rules/0/otherwise/0/otherwise/0/otherwise/0/otherwise/0/branch/0/then/0/branch/0/when/unresolved | canary:interaction/demon_oak/actions_demon_oak#/rules/0/otherwise/0/otherwise/0/otherwise/0/otherwise/0/branch/1/when/unresolved | canary:interaction/demon_oak/actions_demon_oak#/unresolved/0 | canary:interaction/demon_oak/actions_demon_oak#/unresolved/1 | canary:interaction/demon_oak/actions_demon_oak#/unresolved/2 | canary:interaction/demon_oak/actions_demon_oak#/unresolved/3 | canary:interaction/demon_oak/actions_demon_oak#/unresolved/4 | canary:interaction/demon_oak/actions_demon_oak_chest#/rules/0/branch/0/when/unresolved | canary:interaction/demon_oak/actions_demon_oak_chest#/rules/0/branch/0/then/0/otherwise/0/branch/0/when/unresolved | canary:interaction/demon_oak/actions_demon_oak_gravestone#/rules/0/branch/0/then/0 | canary:interaction/demon_oak/movements_area_damage#/rules/0/otherwise/0/branch/0/when/unresolved | canary:interaction/demon_oak/movements_area_damage#/unresolved/0 | canary:interaction/demon_oak/movements_entrance#/rules/0/otherwise/0/branch/0/then/0 | canary:interaction/demon_oak/movements_entrance#/rules/0/otherwise/0/otherwise/0/branch/0/then/1 | canary:interaction/demon_oak/movements_entrance#/rules/0/otherwise/0/otherwise/0/otherwise/0/branch/0/when/unresolved | canary:interaction/demon_oak/movements_entrance#/rules/0/otherwise/0/otherwise/0/otherwise/0/branch/0/then/0/branch/0/then/0/branch/0/then/1 | canary:interaction/demon_oak/movements_entrance#/rules/0/otherwise/0/otherwise/0/otherwise/0/branch/0/then/3 | canary:interaction/demon_oak/movements_entrance#/rules/0/otherwise/0/otherwise/0/otherwise/0/otherwise/0 | canary:interaction/demon_oak/movements_squares#/rules/0/otherwise/0/branch/0/when/unresolved",
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
       "value": {
         "entries": [
           {

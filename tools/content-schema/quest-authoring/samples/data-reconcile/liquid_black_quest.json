@@ -3,12 +3,8 @@
   "quest_key": "oteryn:quest.liquid_black_quest",
   "resolutions": [
     {
-      "hold": {
-        "code": "reported_source_gap",
-        "count": 2,
-        "field": "interactions_with_gaps"
-      },
-      "target": "canary:interaction/liquid_black/actions_seashell_key, canary:interaction/liquid_black/creaturescripts_deepling_boss_kill",
+      "hold": "reported_source_gap",
+      "target": "interactions_with_gaps",
       "value": {
         "interactions": [
           {
@@ -96,12 +92,8 @@
       }
     },
     {
-      "hold": {
-        "code": "reported_source_gap",
-        "count": 6,
-        "field": "unresolved_items"
-      },
-      "target": "canary:interaction/liquid_black/actions_seashell_key [condition@L6, condition@L11, condition@L18, condition@L20] | canary:interaction/liquid_black/creaturescripts_deepling_boss_kill [condition@L10, line@L13]",
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
       "value": {
         "interactions": [
           {

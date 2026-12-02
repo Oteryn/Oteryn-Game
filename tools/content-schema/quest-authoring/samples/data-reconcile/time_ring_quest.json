@@ -3,11 +3,8 @@
   "quest_key": "oteryn:quest.time_ring_quest",
   "resolutions": [
     {
-      "hold": {
-        "code": "claim_item_semantics_missing",
-        "source_key": "canary:reward-claim/kv/timering3"
-      },
-      "target": "canary:reward-claim/kv/timering3#uid:6051/reward.items[0]/oteryn:item.tibia.i3082",
+      "hold": "claim_item_semantics_missing",
+      "target": "canary:reward-claim/kv/timering3",
       "value": {
         "item_id": 3082,
         "count": 1,

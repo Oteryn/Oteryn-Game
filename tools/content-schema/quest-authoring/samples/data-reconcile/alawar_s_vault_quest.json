@@ -3,12 +3,8 @@
   "quest_key": "oteryn:quest.alawar_s_vault_quest",
   "resolutions": [
     {
-      "hold": {
-        "code": "reported_source_gap",
-        "count": 1,
-        "field": "interactions_with_gaps"
-      },
-      "target": "canary:interaction/alawars_vault/action_lever",
+      "hold": "reported_source_gap",
+      "target": "interactions_with_gaps",
       "value": {
         "entries": [
           {
@@ -82,12 +78,8 @@
       }
     },
     {
-      "hold": {
-        "code": "reported_source_gap",
-        "count": 2,
-        "field": "unresolved_items"
-      },
-      "target": "canary:interaction/alawars_vault/action_lever#/rules/0 | canary:interaction/alawars_vault/action_lever#/unresolved/0",
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
       "value": {
         "entries": [
           {

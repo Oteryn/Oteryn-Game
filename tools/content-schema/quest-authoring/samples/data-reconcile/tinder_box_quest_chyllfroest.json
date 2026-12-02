@@ -3,12 +3,8 @@
   "quest_key": "oteryn:quest.tinder_box_quest_chyllfroest",
   "resolutions": [
     {
-      "hold": {
-        "code": "reported_source_gap",
-        "count": 3,
-        "field": "interactions_with_gaps"
-      },
-      "target": "canary:interaction/tinder_box_quest_chyllfroest/actions_reward | canary:interaction/tinder_box_quest_chyllfroest/actions_ursagrodon | canary:interaction/tinder_box_quest_chyllfroest/movements_prohibit_entry",
+      "hold": "reported_source_gap",
+      "target": "interactions_with_gaps",
       "value": {
         "interactions": [
           {
@@ -132,12 +128,8 @@
       }
     },
     {
-      "hold": {
-        "code": "reported_source_gap",
-        "count": 5,
-        "field": "unresolved_items"
-      },
-      "target": "canary:interaction/tinder_box_quest_chyllfroest/actions_reward#rule:0:condition | canary:interaction/tinder_box_quest_chyllfroest/actions_reward#rule:1:condition | canary:interaction/tinder_box_quest_chyllfroest/actions_ursagrodon#rule:0:condition | canary:interaction/tinder_box_quest_chyllfroest/actions_ursagrodon#rule:6:condition | canary:interaction/tinder_box_quest_chyllfroest/movements_prohibit_entry#rule:1:condition",
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
       "value": {
         "operands": [
           {

@@ -3,12 +3,8 @@
   "quest_key": "oteryn:quest.dawnport_quest",
   "resolutions": [
     {
-      "hold": {
-        "code": "reported_source_gap",
-        "count": 7,
-        "field": "interactions_with_gaps"
-      },
-      "target": "canary:interaction/dawnport/actions_legion_helmet | canary:interaction/dawnport/actions_the_rare_herb | canary:interaction/dawnport/actions_vocation_reward | canary:interaction/dawnport/creaturescripts_goblin_kill | canary:interaction/dawnport/creaturescripts_minotaur_kill | canary:interaction/dawnport/creaturescripts_troll_kill | canary:interaction/dawnport/movements_legion_helmet",
+      "hold": "reported_source_gap",
+      "target": "interactions_with_gaps",
       "value": {
         "entries": [
           {
@@ -692,12 +688,8 @@
       }
     },
     {
-      "hold": {
-        "code": "reported_source_gap",
-        "count": 19,
-        "field": "unresolved_items"
-      },
-      "target": "canary:interaction/dawnport/actions_legion_helmet#/unresolved/1 | canary:interaction/dawnport/actions_the_rare_herb#/rules/0/branch/0/when/unresolved | canary:interaction/dawnport/actions_vocation_reward#/rules/0/branch/0/when/unresolved | canary:interaction/dawnport/actions_vocation_reward#/rules/0/otherwise/0/otherwise/0/branch/0/when/unresolved | canary:interaction/dawnport/actions_vocation_reward#/rules/0/otherwise/0/otherwise/0/otherwise/0/branch/0/when/unresolved | canary:interaction/dawnport/actions_vocation_reward#/rules/0/otherwise/0/otherwise/0/otherwise/0/otherwise/1/branch/0/when/unresolved | canary:interaction/dawnport/actions_vocation_reward#/unresolved/0 | canary:interaction/dawnport/actions_vocation_reward#/unresolved/1 | canary:interaction/dawnport/actions_vocation_reward#/unresolved/2 | canary:interaction/dawnport/actions_vocation_reward#/unresolved/3 | canary:interaction/dawnport/actions_vocation_reward#/unresolved/4 | canary:interaction/dawnport/actions_vocation_reward#/unresolved/5 | canary:interaction/dawnport/actions_vocation_reward#/unresolved/6 | canary:interaction/dawnport/actions_vocation_reward#/unresolved/7 | canary:interaction/dawnport/creaturescripts_goblin_kill#/unresolved/0 | canary:interaction/dawnport/creaturescripts_minotaur_kill#/unresolved/0 | canary:interaction/dawnport/creaturescripts_troll_kill#/unresolved/0 | canary:interaction/dawnport/movements_legion_helmet#/rules/0/otherwise/0/branch/0/when/quest_stage/progress | questlog/manifest.json#/source_checks/quest_requirement_interpretations/0 (requirements.min_level scope)",
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
       "value": {
         "entries": [
           {

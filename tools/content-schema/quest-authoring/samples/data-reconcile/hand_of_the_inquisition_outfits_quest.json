@@ -3,12 +3,8 @@
   "quest_key": "oteryn:quest.hand_of_the_inquisition_outfits_quest",
   "resolutions": [
     {
-      "hold": {
-        "code": "reported_source_gap",
-        "count": 1,
-        "field": "unresolved_items"
-      },
-      "target": "data/scripts/actions/items/usable_outfit_items.lua, npc/jack_springer.lua, scripts/quests/grave_danger/creaturescripts_zelosDeath.lua",
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
       "value": {
         "base_grant": {
           "npc": "Jack Springer",

@@ -4,21 +4,13 @@
   "resolutions": [],
   "unresolved": [
     {
-      "hold": {
-        "code": "reported_source_gap",
-        "count": 5,
-        "field": "interactions_with_gaps"
-      },
-      "target": "canary:interaction/raging_mage_tower/creaturescripts_energized_raging_mage_kill | canary:interaction/raging_mage_tower/creaturescripts_raging_mage_1 | canary:interaction/raging_mage_tower/creaturescripts_raging_mage_2 | canary:interaction/raging_mage_tower/creaturescripts_raging_mage_kill | canary:interaction/raging_mage_tower/creaturescripts_yielothax_kill",
+      "hold": "reported_source_gap",
+      "target": "interactions_with_gaps",
       "reason": "The kill handlers mutate eligibility, reward state and spawn counters. A complete mapping of receivers and world activation for the chained mage callbacks remains unverified."
     },
     {
-      "hold": {
-        "code": "reported_source_gap",
-        "count": 24,
-        "field": "unresolved_items"
-      },
-      "target": "canary:interaction/raging_mage_tower/creaturescripts_energized_raging_mage_kill#rule:0:condition | canary:interaction/raging_mage_tower/creaturescripts_energized_raging_mage_kill#unresolved:0 | canary:interaction/raging_mage_tower/creaturescripts_energized_raging_mage_kill#unresolved:1 | canary:interaction/raging_mage_tower/creaturescripts_energized_raging_mage_kill#unresolved:2 | canary:interaction/raging_mage_tower/creaturescripts_raging_mage_1#rule:0:condition | canary:interaction/raging_mage_tower/creaturescripts_raging_mage_1#rule:11:condition | canary:interaction/raging_mage_tower/creaturescripts_raging_mage_1#unresolved:0 | canary:interaction/raging_mage_tower/creaturescripts_raging_mage_1#unresolved:1 | canary:interaction/raging_mage_tower/creaturescripts_raging_mage_1#unresolved:2 | canary:interaction/raging_mage_tower/creaturescripts_raging_mage_2#unresolved:0 | canary:interaction/raging_mage_tower/creaturescripts_raging_mage_2#unresolved:1 | canary:interaction/raging_mage_tower/creaturescripts_raging_mage_2#unresolved:2 | canary:interaction/raging_mage_tower/creaturescripts_raging_mage_2#unresolved:3 | canary:interaction/raging_mage_tower/creaturescripts_raging_mage_2#unresolved:4 | canary:interaction/raging_mage_tower/creaturescripts_raging_mage_2#unresolved:5 | canary:interaction/raging_mage_tower/creaturescripts_raging_mage_2#unresolved:6 | canary:interaction/raging_mage_tower/creaturescripts_raging_mage_2#unresolved:7 | canary:interaction/raging_mage_tower/creaturescripts_raging_mage_2#unresolved:8 | canary:interaction/raging_mage_tower/creaturescripts_raging_mage_2#unresolved:9 | canary:interaction/raging_mage_tower/creaturescripts_raging_mage_2#unresolved:11 | canary:interaction/raging_mage_tower/creaturescripts_raging_mage_kill#unresolved:0 | canary:interaction/raging_mage_tower/creaturescripts_raging_mage_kill#unresolved:1 | canary:interaction/raging_mage_tower/creaturescripts_yielothax_kill#unresolved:0 | scripts/quests/raging_mage_tower/creaturescripts_energized_raging_mage_kill.lua | scripts/quests/raging_mage_tower/creaturescripts_raging_mage_1.lua | scripts/quests/raging_mage_tower/creaturescripts_raging_mage_2.lua | scripts/quests/raging_mage_tower/creaturescripts_raging_mage_kill.lua | scripts/quests/raging_mage_tower/creaturescripts_yielothax_kill.lua",
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
       "reason": "The kill handlers mutate eligibility, reward state and spawn counters. A complete mapping of receivers and world activation for the chained mage callbacks remains unverified. The kill handlers provide encounter effects. The complete world-change start/reset, creature attachment and eligibility mapping remains unverified."
     }
   ]

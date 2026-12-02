@@ -3,12 +3,8 @@
   "quest_key": "oteryn:quest.tower_defence_quest",
   "resolutions": [
     {
-      "hold": {
-        "code": "reported_source_gap",
-        "count": 1,
-        "field": "interactions_with_gaps"
-      },
-      "target": "canary:interaction/tower_defence_quest/creaturescripts_goblin_leader_kill",
+      "hold": "reported_source_gap",
+      "target": "interactions_with_gaps",
       "value": {
         "interactions": [
           {
@@ -49,12 +45,8 @@
       }
     },
     {
-      "hold": {
-        "code": "reported_source_gap",
-        "count": 1,
-        "field": "unresolved_items"
-      },
-      "target": "canary:interaction/tower_defence_quest/creaturescripts_goblin_leader_kill#unresolved:0",
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
       "value": {
         "operands": [
           {

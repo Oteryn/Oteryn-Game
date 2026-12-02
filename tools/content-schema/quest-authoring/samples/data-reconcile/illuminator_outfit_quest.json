@@ -3,12 +3,8 @@
   "quest_key": "oteryn:quest.illuminator_outfit_quest",
   "resolutions": [
     {
-      "hold": {
-        "code": "reported_source_gap",
-        "count": 1,
-        "field": "unresolved_items"
-      },
-      "target": "data/scripts/actions/items/usable_outfit_items.lua",
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
       "value": {
         "item_ids_by_addon": {
           "1": 51656,

@@ -3,12 +3,8 @@
   "quest_key": "oteryn:quest.citizen_outfits_quest_on_rook",
   "resolutions": [
     {
-      "hold": {
-        "code": "reported_source_gap",
-        "count": 1,
-        "field": "unresolved_items"
-      },
-      "target": "questlog/manifest.json#/source_checks/script_coverage_holds/8 (npc/amber.lua, npc/norma.lua)",
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
       "value": {
         "entries": [
           {

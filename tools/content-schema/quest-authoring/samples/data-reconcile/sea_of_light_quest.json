@@ -3,12 +3,8 @@
   "quest_key": "oteryn:quest.sea_of_light_quest",
   "resolutions": [
     {
-      "hold": {
-        "code": "reported_source_gap",
-        "count": 1,
-        "field": "interactions_with_gaps"
-      },
-      "target": "canary:interaction/sea_of_light/actions_sea_of_light_rare_crystal",
+      "hold": "reported_source_gap",
+      "target": "interactions_with_gaps",
       "value": {
         "condition": {
           "position_operand": "toPosition",
@@ -26,12 +22,8 @@
       }
     },
     {
-      "hold": {
-        "code": "reported_source_gap",
-        "count": 1,
-        "field": "unresolved_items"
-      },
-      "target": "canary:interaction/sea_of_light/actions_sea_of_light_rare_crystal [condition@L9]",
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
       "value": {
         "condition": {
           "position_operand": "toPosition",

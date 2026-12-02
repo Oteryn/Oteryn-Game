@@ -4,12 +4,8 @@
   "resolutions": [],
   "unresolved": [
     {
-      "hold": {
-        "code": "reported_source_gap",
-        "count": 1,
-        "field": "unresolved_items"
-      },
-      "target": "questlog/manifest.json#/source_checks/script_coverage_holds/59 (npc/junkar_mines.lua)",
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
       "reason": "Junkar Mines dialogue supplies join points, but the counted check also needs the pump, 202-coal drainage, Deepling kill and server-save transitions attached to the same world event. The donors and wiki do not supply an unambiguous shared event owner or complete transition mapping."
     }
   ]

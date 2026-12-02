@@ -3,11 +3,8 @@
   "quest_key": "oteryn:quest.troll_cave_quest",
   "resolutions": [
     {
-      "hold": {
-        "code": "claim_item_semantics_missing",
-        "source_key": "canary:reward-claim/kv/trollcave1"
-      },
-      "target": "canary:reward-claim/kv/trollcave1#uid:6039/reward.items[0]/oteryn:item.tibia.i3083",
+      "hold": "claim_item_semantics_missing",
+      "target": "canary:reward-claim/kv/trollcave1",
       "value": {
         "item_id": 3083,
         "count": 1,

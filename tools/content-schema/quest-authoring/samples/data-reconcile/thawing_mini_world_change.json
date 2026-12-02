@@ -4,12 +4,8 @@
   "resolutions": [],
   "unresolved": [
     {
-      "hold": {
-        "code": "reported_source_gap",
-        "count": 1,
-        "field": "unresolved_items"
-      },
-      "target": "scripts/world_changes/thawing.lua",
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
       "reason": "Crystal’s startup event supplies a 10% roll and Ice Flower 13842 spawn locations. The event has no reset or flower-use effects, and no complete NPC exchange was confirmed."
     }
   ]

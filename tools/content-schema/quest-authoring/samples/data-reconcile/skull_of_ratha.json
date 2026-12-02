@@ -3,12 +3,8 @@
   "quest_key": "oteryn:quest.skull_of_ratha",
   "resolutions": [
     {
-      "hold": {
-        "code": "reported_source_gap",
-        "count": 1,
-        "field": "unresolved_items"
-      },
-      "target": "npc/mortimer.lua",
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
       "value": {
         "chests": [
           {

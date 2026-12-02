@@ -3,12 +3,8 @@
   "quest_key": "oteryn:quest.rascoohan_outfits_quest",
   "resolutions": [
     {
-      "hold": {
-        "code": "reported_source_gap",
-        "count": 1,
-        "field": "unresolved_items"
-      },
-      "target": "data/scripts/actions/items/usable_outfit_items.lua, scripts/quests/a_pirates_tail/creaturescripts_ratmiral_death.lua",
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
       "value": {
         "base": {
           "outfit_ids": [
@@ -73,10 +69,7 @@
   ],
   "unresolved": [
     {
-      "hold": {
-        "code": "requirement_unknown",
-        "field": "min_level"
-      },
+      "hold": "requirement_unknown",
       "target": "min_level",
       "reason": "The donor Ratmiral reward and outfit-use branches do not define a quest-wide level. Pinned TibiaWiki page 93016 revision 895793 has lvl=? and recommends 250."
     }

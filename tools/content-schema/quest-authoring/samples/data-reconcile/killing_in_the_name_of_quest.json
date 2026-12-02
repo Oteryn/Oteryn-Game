@@ -3,12 +3,8 @@
   "quest_key": "oteryn:quest.killing_in_the_name_of_quest",
   "resolutions": [
     {
-      "hold": {
-        "code": "reported_source_gap",
-        "count": 3,
-        "field": "interactions_with_gaps"
-      },
-      "target": "canary:interaction/killing_in_the_name_of/creaturescripts_boss_kill, canary:interaction/killing_in_the_name_of/creaturescripts_monster_kill, canary:interaction/killing_in_the_name_of/movements_boss",
+      "hold": "reported_source_gap",
+      "target": "interactions_with_gaps",
       "value": {
         "interactions": [
           {
@@ -113,12 +109,8 @@
       }
     },
     {
-      "hold": {
-        "code": "reported_source_gap",
-        "count": 8,
-        "field": "unresolved_items"
-      },
-      "target": "canary:interaction/killing_in_the_name_of/creaturescripts_boss_kill [line@L42] | canary:interaction/killing_in_the_name_of/creaturescripts_monster_kill [line@L21] | canary:interaction/killing_in_the_name_of/movements_boss [blocked@L404, line@L403, line@L406, line@L409, line@L411, line@L396]",
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
       "value": {
         "interactions": [
           {
@@ -225,10 +217,7 @@
   ],
   "unresolved": [
     {
-      "hold": {
-        "code": "requirement_unknown",
-        "field": "min_level"
-      },
+      "hold": "requirement_unknown",
       "target": "min_level",
       "reason": "Grizzly Adams applies different task and promotion levels. Pinned TibiaWiki page 36695 revision 843864 likewise records lvl=various, so there is no single minimum for this combined quest."
     }

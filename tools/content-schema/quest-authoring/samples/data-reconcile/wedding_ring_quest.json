@@ -3,11 +3,8 @@
   "quest_key": "oteryn:quest.wedding_ring_quest",
   "resolutions": [
     {
-      "hold": {
-        "code": "claim_item_semantics_missing",
-        "source_key": "canary:reward-claim/kv/weddingring1"
-      },
-      "target": "canary:reward-claim/kv/weddingring1#uid:6043/reward.items[0]/oteryn:item.tibia.i3085",
+      "hold": "claim_item_semantics_missing",
+      "target": "canary:reward-claim/kv/weddingring1",
       "value": {
         "item_id": 3085,
         "count": 1,

@@ -3,11 +3,8 @@
   "quest_key": "oteryn:quest.stealth_ring_quest",
   "resolutions": [
     {
-      "hold": {
-        "code": "claim_item_semantics_missing",
-        "source_key": "canary:reward-claim/kv/stealhring1"
-      },
-      "target": "canary:reward-claim/kv/stealhring1#uid:6174/reward.items[0]/oteryn:item.tibia.i3084",
+      "hold": "claim_item_semantics_missing",
+      "target": "canary:reward-claim/kv/stealhring1",
       "value": {
         "item_id": 3084,
         "count": 1,
