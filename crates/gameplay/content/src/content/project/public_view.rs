@@ -65,12 +65,7 @@ fn wire_source_text(text: &str) -> bool {
 fn project_creature_fields(profile: &ProjectV2CreatureAuthoring, data: &mut Value) -> bool {
     let mut complete = true;
     // The v1 creature payload exposes the display name. The authored plural is unsupported.
-    if let Some(ProjectV2CreatureDetails {
-        display_name,
-        plural: _,
-        ..
-    }) = profile.details.as_deref()
-    {
+    if let Some(ProjectV2CreatureDetails { display_name, .. }) = profile.details.as_deref() {
         if wire_source_text(display_name) {
             data["name"] = json!(display_name);
         } else {
