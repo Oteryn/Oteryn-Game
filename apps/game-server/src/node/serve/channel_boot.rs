@@ -351,35 +351,8 @@ pub(super) async fn prepare_channel(
         daily.grimvale_full_moon,
         daily.flower_month,
     ));
-    let npc_calendar = if reset_epoch == 0 {
-        None
-    } else {
-        Some(
-            root.world_change_calendar(material.world, reset_epoch)
-                .await
-                .map_err(|_| BootError::Readiness("conditional NPC calendar binding"))?,
-        )
-    };
-    let mut timed_npcs = bundle_npcs::TimedNpcSpawns::from_boot(npc_boot)
-        .with_seasonal(npc_boot, &seasonal, |position| {
-            bundle.as_ref().is_some_and(|world| {
-                if (position.x, position.y, position.floor) == (33303, 32064, -7) {
-                    // Crystal data-global/scripts/lib/a_piece_of_cake_config.lua:470 force=true bypasses collision on
-                    // this exact source tile. A plain captured tile needs no
-                    // floor/teleport redirection; unresolved redirects refuse
-                    // qualification rather than silently placing incorrectly.
-                    world
-                        .base()
-                        .tile(position.x, position.y, position.floor)
-                        .is_some()
-                        && !world.floors().contains(position)
-                        && world.floors().teleport(position).is_none()
-                } else {
-                    world.enterable(position)
-                }
-            })
-        })
-        .with_calendar(npc_calendar);
+    let npc_calendar = conditional_npc_calendar(root, material.world, reset_epoch).await?;
+    let mut timed_npcs = timed_npc_spawns(npc_boot, &seasonal, bundle.as_ref(), npc_calendar);
     timed_npcs
         .refresh_event_contacts(root, material.world)
         .await
@@ -468,6 +441,49 @@ pub(super) fn bootstrap_world_changes() -> oteryn_gameplay_world_change::daily::
         shared_used_sources_mask: 0,
     }
 }
+pub(super) fn timed_npc_spawns(
+    npc_boot: Option<&bundle_npcs::NpcBoot>,
+    seasonal: &[String],
+    bundle: Option<&crate::map::boot::BundleWorld>,
+    npc_calendar: Option<(u8, u8)>,
+) -> bundle_npcs::TimedNpcSpawns {
+    bundle_npcs::TimedNpcSpawns::from_boot(npc_boot)
+        .with_seasonal(
+            npc_boot,
+            seasonal,
+            |position| {
+                bundle.is_some_and(|world| {
+                    if (position.x, position.y, position.floor) == (33303, 32064, -7) {
+                        // Crystal data-global/scripts/lib/a_piece_of_cake_config.lua:470 force=true bypasses collision on
+                        // this exact source tile. A plain captured tile needs no
+                        // floor/teleport redirection; unresolved redirects refuse
+                        // qualification rather than silently placing incorrectly.
+                        world
+                            .base()
+                            .tile(position.x, position.y, position.floor)
+                            .is_some()
+                            && !world.floors().contains(position)
+                            && world.floors().teleport(position).is_none()
+                    } else {
+                        world.enterable(position)
+                    }
+                })
+            },
+            bundle,
+        )
+        .with_calendar(npc_calendar)
+}
+
+pub(super) async fn conditional_npc_calendar(
+    root: &DurabilityRoot,
+    world: WorldId,
+    reset_epoch: u64,
+) -> Result<Option<(u8, u8)>, BootError> {
+    root.active_server_save_day(world, reset_epoch)
+        .await
+        .map_err(|_| BootError::Readiness("conditional NPC calendar binding"))
+}
+
 #[cfg(test)]
 mod worldchg_bootstrap_tests {
     #[test]

@@ -9,6 +9,7 @@ use super::item_transfer::CurrentCharacterItemFence;
 use super::runtime_scope_assignment::NodeIncarnationProof;
 use super::{DurabilityError, DurabilityRoot};
 use crate::foundation::WorldId;
+use oteryn_gameplay_world_change::owner::SeasonalWindow;
 use oteryn_gameplay_world_change::scheduled::announcement_for_epoch;
 use oteryn_protocol_oteryn::world_event::{
     WorldEventState, decode_world_event_state, encode_world_event_state,
@@ -50,24 +51,49 @@ async fn seasonal_for_epoch(
     )
 }
 
-/// Winterlight is active from the December 22 reset up to the January 10 reset.
+/// Winterlight runs from the December 22 server save up to the January 10 server save.
+pub const WINTERLIGHT_WINDOW: SeasonalWindow = SeasonalWindow {
+    start: (12, 22),
+    end: (1, 10),
+};
+
+async fn active_server_save_day(
+    tx: &mut Transaction<'_, Postgres>,
+    world: WorldId,
+) -> Result<Option<(u64, (u8, u8))>, DurabilityError> {
+    // Lock the pointer before reading its day, so a reset cannot change epochs
+    // between the presence/exchange decision and the caller's commit.
+    let epoch: Option<String> = sqlx::query_scalar(
+        "SELECT reset_epoch::text FROM game_world_reset_active
+         WHERE world_id=encode($1,'hex')::uuid FOR SHARE",
+    )
+    .bind(world.as_bytes().as_slice()).fetch_optional(&mut **tx).await?;
+    let Some(epoch) = epoch else {
+        return Ok(None);
+    };
+    let epoch = epoch.parse().map_err(|_| DurabilityError::InvalidStoredState)?;
+    let (month, day): (i16, i16) = sqlx::query_as(
+        "SELECT EXTRACT(MONTH FROM day)::smallint,EXTRACT(DAY FROM day)::smallint
+         FROM (SELECT game_task_board_reset_day(encode($1,'hex')::uuid) AS day) reset",
+    )
+    .bind(world.as_bytes().as_slice()).fetch_one(&mut **tx).await?;
+    Ok(Some((epoch, calendar_day(month, day)?)))
+}
+
+fn calendar_day(month: i16, day: i16) -> Result<(u8, u8), DurabilityError> {
+    Ok((
+        u8::try_from(month).map_err(|_| DurabilityError::InvalidStoredState)?,
+        u8::try_from(day).map_err(|_| DurabilityError::InvalidStoredState)?,
+    ))
+}
+
 pub(super) async fn winterlight_active(
     tx: &mut Transaction<'_, Postgres>,
     world: WorldId,
 ) -> Result<bool, DurabilityError> {
-    Ok(sqlx::query_scalar::<_, bool>(
-        "SELECT COALESCE(day >= '12-22' OR day < '01-10', FALSE)
-         FROM game_world_reset_active a
-         CROSS JOIN LATERAL (
-             SELECT to_char(game_task_board_reset_day(a.world_id), 'MM-DD') AS day
-         ) reset
-         WHERE a.world_id=encode($1,'hex')::uuid
-         FOR SHARE OF a",
-    )
-    .bind(world.as_bytes().as_slice())
-    .fetch_optional(&mut **tx)
-    .await?
-    .unwrap_or(false))
+    Ok(active_server_save_day(tx, world)
+        .await?
+        .is_some_and(|(_, (month, day))| WINTERLIGHT_WINDOW.contains(month, day)))
 }
 
 fn announcement(base: String, seasonal: &[String]) -> String {
@@ -239,6 +265,25 @@ impl DurabilityRoot {
             .await
     }
 
+    /// The current epoch's committed Berlin server-save day. An initialized epoch
+    /// zero has a date; an uninitialized World has no calendar.
+    pub async fn active_server_save_day(
+        &self,
+        world: WorldId,
+        expected_epoch: u64,
+    ) -> Result<Option<(u8, u8)>, DurabilityError> {
+        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
+            let mut tx = begin_semantic_transaction(holder, deadline).await?;
+            let day = match active_server_save_day(&mut tx, world).await? {
+                Some((epoch, day)) if epoch == expected_epoch => Some(day),
+                None if expected_epoch == 0 => None,
+                _ => return Err(DurabilityError::InvalidStoredState),
+            };
+            commit_semantic_read(tx, deadline).await?;
+            Ok(day)
+        })).await
+    }
+
     /// Read the calendar captured atomically by reset finalization.
     pub async fn world_change_calendar(
         &self,
@@ -256,7 +301,7 @@ impl DurabilityRoot {
             capture_calendar(&mut tx, world, epoch, &catalogue).await?;
             let (month, day): (i16, i16) = sqlx::query_as("SELECT c.month,c.day FROM game_world_change_calendar c JOIN game_world_reset_active a USING(world_id,reset_epoch) WHERE c.world_id=encode($1,'hex')::uuid AND c.reset_epoch=$2::text::numeric")
                 .bind(world.as_bytes().as_slice()).bind(epoch.to_string()).fetch_one(&mut *tx).await?;
-            let calendar = (u8::try_from(month).map_err(|_| DurabilityError::InvalidStoredState)?, u8::try_from(day).map_err(|_| DurabilityError::InvalidStoredState)?);
+            let calendar = calendar_day(month, day)?;
             commit_semantic_transaction(tx, deadline).await?;
             Ok(calendar)
         })).await
@@ -491,18 +536,38 @@ async fn capture_calendar(
     catalogue: &oteryn_gameplay_world_change::rules::Catalogue,
 ) -> Result<(), DurabilityError> {
     occurrence::lock(tx, world).await?;
-    let created = sqlx::query("INSERT INTO game_world_change_calendar(world_id,reset_epoch,month,day,decision_required) SELECT world_id,reset_epoch,EXTRACT(MONTH FROM activated_at AT TIME ZONE 'UTC')::smallint,EXTRACT(DAY FROM activated_at AT TIME ZONE 'UTC')::smallint,true FROM game_world_reset_epochs WHERE world_id=encode($1,'hex')::uuid AND reset_epoch=$2::text::numeric ON CONFLICT DO NOTHING")
-        .bind(world.as_bytes().as_slice()).bind(epoch.to_string()).execute(&mut **tx).await?.rows_affected() == 1;
-    let (month, day, required, matches): (i16,i16,bool,bool) = sqlx::query_as("SELECT c.month,c.day,c.decision_required,c.month=EXTRACT(MONTH FROM e.activated_at AT TIME ZONE 'UTC')::smallint AND c.day=EXTRACT(DAY FROM e.activated_at AT TIME ZONE 'UTC')::smallint FROM game_world_change_calendar c JOIN game_world_reset_epochs e USING(world_id,reset_epoch) WHERE c.world_id=encode($1,'hex')::uuid AND c.reset_epoch=$2::text::numeric")
-        .bind(world.as_bytes().as_slice()).bind(epoch.to_string()).fetch_one(&mut **tx).await?;
-    if !matches {
+    let (month, day, legacy_month, legacy_day): (i16, i16, i16, i16) = sqlx::query_as(
+        "SELECT EXTRACT(MONTH FROM save_day)::smallint,EXTRACT(DAY FROM save_day)::smallint,
+                EXTRACT(MONTH FROM utc_day)::smallint,EXTRACT(DAY FROM utc_day)::smallint
+         FROM (
+             SELECT (activated_at AT TIME ZONE 'Europe/Berlin') - interval '6 hours' AS save_day,
+                    activated_at AT TIME ZONE 'UTC' AS utc_day
+             FROM game_world_reset_epochs
+             WHERE world_id=encode($1,'hex')::uuid AND reset_epoch=$2::text::numeric
+         ) dates",
+    )
+    .bind(world.as_bytes().as_slice()).bind(epoch.to_string()).fetch_one(&mut **tx).await?;
+    let created = sqlx::query(
+        "INSERT INTO game_world_change_calendar(world_id,reset_epoch,month,day,decision_required)
+         VALUES(encode($1,'hex')::uuid,$2::text::numeric,$3,$4,true) ON CONFLICT DO NOTHING",
+    )
+    .bind(world.as_bytes().as_slice()).bind(epoch.to_string()).bind(month).bind(day)
+    .execute(&mut **tx).await?.rows_affected() == 1;
+    let (stored_month, stored_day, required): (i16,i16,bool) = sqlx::query_as(
+        "SELECT month,day,decision_required FROM game_world_change_calendar
+         WHERE world_id=encode($1,'hex')::uuid AND reset_epoch=$2::text::numeric",
+    )
+    .bind(world.as_bytes().as_slice()).bind(epoch.to_string()).fetch_one(&mut **tx).await?;
+    let stored = (stored_month, stored_day);
+    // Historical occurrences were sealed against their UTC day. Preserve the
+    // bound outcomes and validate that day against their immutable activation.
+    if stored != (month, day) && stored != (legacy_month, legacy_day) {
         return Err(DurabilityError::InvalidStoredState);
     }
     if required && !created {
         occurrence::load(tx, world, epoch).await?;
     }
-    let month = u8::try_from(month).map_err(|_| DurabilityError::InvalidStoredState)?;
-    let day = u8::try_from(day).map_err(|_| DurabilityError::InvalidStoredState)?;
+    let (month, day) = calendar_day(stored_month, stored_day)?;
     occurrence::capture(tx, world, epoch, month, day, catalogue).await?;
     if !required {
         sqlx::query("UPDATE game_world_change_calendar SET decision_required=true WHERE world_id=encode($1,'hex')::uuid AND reset_epoch=$2::text::numeric AND NOT decision_required")
