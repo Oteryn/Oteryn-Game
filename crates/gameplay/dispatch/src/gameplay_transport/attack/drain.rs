@@ -1896,6 +1896,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 constants,
                 root,
                 states.target_armor(runtime, hit.target, target_session),
+                states.target_physical_protection(runtime, hit.target, target_session),
             )
         });
         let mut vitals = PlayerBiteVitals {
@@ -2031,8 +2032,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 PlayerHitKind::Holy => Kind::Holy,
                 _ => return None,
             };
-            // PvP qualification admits empty equipment or charge-only protection.
-            let sum = if hit.weapon.ranged.is_none() && kind != Kind::Physical {
+            let sum = if kind != Kind::Physical {
                 target.equipped_element_protection(kind)
             } else {
                 None
@@ -2643,22 +2643,25 @@ fn ranged_player_damage(
     constants: &AttackConstants,
     root: &GameplayDecisionRoot,
     armor: u32,
+    protection: impl IntoIterator<Item = crate::content::ReferenceRationalPercent>,
 ) -> Option<crate::spell::cast::WheelAttackComponents> {
     use crate::content::ProjectV2RangedElement as Element;
     let physical = if physical > 0 {
-        oteryn_gameplay_combat_rules::resolution::swing_mitigated(
-            root,
-            constants,
-            hit.actor.placement_identity(),
-            (
-                *hit.lineage.game_session_id().as_bytes(),
-                hit.lineage.command_id().get(),
-            ),
-            hit.ordinal,
-            physical,
-            None,
-            armor,
-        )?
+        player_melee_after_defence(physical, protection, |protected| {
+            swing_mitigated(
+                root,
+                constants,
+                hit.actor.placement_identity(),
+                (
+                    *hit.lineage.game_session_id().as_bytes(),
+                    hit.lineage.command_id().get(),
+                ),
+                hit.ordinal,
+                protected,
+                None,
+                armor,
+            )
+        })?
     } else {
         0
     };

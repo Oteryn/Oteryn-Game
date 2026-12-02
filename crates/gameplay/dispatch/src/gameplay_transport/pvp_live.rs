@@ -44,17 +44,7 @@ pub(super) async fn legal_player(
     modes: oteryn_protocol_oteryn::pvp_expert::ExpertFightModes,
 ) -> Result<storage::LivePvpFacts, SpellCastDisposition> {
     legal_player_at(
-        tx,
-        root,
-        authority,
-        runtime,
-        states,
-        room,
-        objects,
-        actor,
-        target,
-        modes,
-        PvpDamage::Spell,
+        tx, root, authority, runtime, states, room, objects, actor, target, modes, None,
     )
     .await
     .map_err(|_| SpellCastDisposition::TargetIllegal)
@@ -74,7 +64,7 @@ pub(super) async fn legal_player_field(
     destination: crate::foundation::MovementLocalPosition,
 ) -> Result<storage::LivePvpFacts, SpellCastDisposition> {
     // Fields bypass secure mode, but retain current World, protection, relation,
-    // skull, tile, equipment and identity qualification on every application.
+    // skull, tile and identity qualification on every application.
     let policy = crate::durability::spell_field_policy::read_world_field_policy_in_transaction(
         tx,
         root,
@@ -113,17 +103,10 @@ pub(super) async fn legal_player_field(
             },
             expert: oteryn_protocol_oteryn::pvp_expert::ExpertMode::RedFist,
         },
-        PvpDamage::Field(destination),
+        Some(destination),
     )
     .await
     .map_err(|_| SpellCastDisposition::TargetIllegal)
-}
-
-#[derive(Clone, Copy)]
-enum PvpDamage {
-    Spell,
-    Swing,
-    Field(crate::foundation::MovementLocalPosition),
 }
 
 #[derive(Debug)]
@@ -171,12 +154,8 @@ async fn legal_player_at(
     actor: ExactActorRef,
     target: ExactActorRef,
     modes: oteryn_protocol_oteryn::pvp_expert::ExpertFightModes,
-    damage: PvpDamage,
+    field_destination: Option<crate::foundation::MovementLocalPosition>,
 ) -> Result<storage::LivePvpFacts, PvpRefusal> {
-    let field_destination = match damage {
-        PvpDamage::Field(position) => Some(position),
-        _ => None,
-    };
     let reject = || PvpRefusal::Illegal;
     if runtime.actor_staff_visibility(actor).is_ok_and(|f| f.0)
         || runtime.actor_staff_visibility(target).is_ok_and(|f| f.0)
@@ -251,11 +230,6 @@ async fn legal_player_at(
         marked: facts.marked,
     };
     check_pvp_legality(facts.world, &a, &t, &facts.relation).map_err(|_| reject())?;
-    if matches!(damage, PvpDamage::Spell)
-        && !storage::unarmoured_pvp_target_in_transaction(tx, &facts).await?
-    {
-        return Err(reject());
-    }
     Ok(facts)
 }
 
@@ -374,17 +348,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     )
                     .await?;
                     let facts = legal_player_at(
-                        &mut tx,
-                        owner.root,
-                        &authority,
-                        runtime,
-                        states,
-                        room,
-                        objects,
-                        actor,
-                        target,
-                        modes,
-                        PvpDamage::Swing,
+                        &mut tx, owner.root, &authority, runtime, states, room, objects, actor,
+                        target, modes, None,
                     )
                     .await?;
                     let equipment =
@@ -576,7 +541,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         hit.batch.caster,
                         target,
                         modes,
-                        PvpDamage::Swing,
+                        None,
                     )
                     .await
                     {

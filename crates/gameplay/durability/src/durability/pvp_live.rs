@@ -194,8 +194,7 @@ async fn war_between_in_transaction(
         .bind(attacker.as_slice()).bind(target.as_slice()).fetch_one(&mut **tx).await
 }
 
-/// Basic unarmoured target qualification. Unknown or equipped mitigation fails closed.
-/// Advanced equipment mitigation is deliberately not approximated by creature resistance.
+/// Check for initialized, empty equipment. Swings against geared targets read a fenced snapshot.
 pub async fn unarmoured_pvp_target_in_transaction(
     tx: &mut Transaction<'_, Postgres>,
     facts: &LivePvpFacts,
