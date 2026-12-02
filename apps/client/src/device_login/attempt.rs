@@ -91,14 +91,14 @@ impl DeviceAttempt {
             }
             self.journal
                 .observe_process_credential(Some(&session.device_credential))?;
+            if let Some(predecessor) = predecessor {
+                self.journal.defer_process_rotation(predecessor)?;
+            }
         } else {
             self.state.remembered = true;
         }
         self.state.session = Some(session);
         self.state.vault_clear_failed = false;
-        if let Some(predecessor) = predecessor {
-            self.journal.discard_after_rotation(predecessor);
-        }
         Ok(())
     }
 
@@ -145,6 +145,7 @@ impl DeviceAttempt {
     ) -> Result<(), NativeLoginError> {
         self.state.pending.retain(|pending| pending != predecessor);
         self.save(client, session).await?;
+        #[cfg(not(target_os = "linux"))]
         if self.remembered {
             self.journal.discard(predecessor)?;
         }
@@ -214,12 +215,24 @@ impl DeviceAttempt {
         client: &NativeLoginClient,
     ) -> Result<(), NativeLoginError> {
         #[cfg(target_os = "linux")]
+        let family = self
+            .state
+            .session
+            .as_ref()
+            .map(|session| session.family_id.clone());
+        #[cfg(target_os = "linux")]
         let local = self.clear_vault();
         self.forget_session();
         self.journal.observe_process_credential(None)?;
         #[cfg(not(target_os = "linux"))]
         let local = self.clear_vault();
         let remote = self.revoke_pending(client).await;
+        #[cfg(target_os = "linux")]
+        if remote.is_ok()
+            && let Some(family) = family
+        {
+            self.journal.discard_family(&family, None);
+        }
         local.and(remote)
     }
 
@@ -248,10 +261,12 @@ impl DeviceAttempt {
             let _ = self.revoke_pending(client).await;
             let _ = self.journal.replay(client, &[]).await;
         }
-        if let Some(bytes) = readback?
-            && bytes.len() <= 1024
-            && let Ok(session) = serde_json::from_slice::<DeviceSession>(&bytes)
-        {
+        let stored = readback?
+            .filter(|bytes| bytes.len() <= 1024)
+            .and_then(|bytes| serde_json::from_slice::<DeviceSession>(&bytes).ok());
+        #[cfg(target_os = "linux")]
+        let family = stored.as_ref().map(|session| session.family_id.clone());
+        if let Some(session) = stored {
             self.remember_revocation(session.device_credential);
         }
         if self.journal.has_folder() {
@@ -272,9 +287,16 @@ impl DeviceAttempt {
             #[cfg(not(target_os = "linux"))]
             local?;
             self.state.pending.clear();
+            #[cfg(not(target_os = "linux"))]
             let remote = self.journal.replay(client, &[]).await;
             #[cfg(target_os = "linux")]
-            let remote = local.and(remote);
+            let remote = {
+                let remote = match family {
+                    Some(family) => self.journal.replay_sign_out(client, &family).await,
+                    None => self.journal.replay(client, &[]).await,
+                };
+                local.and(remote)
+            };
             remote
         } else {
             self.revoke_pending(client).await?;

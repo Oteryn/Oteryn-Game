@@ -26,12 +26,15 @@ impl vault::Vault for MemoryVault {
     }
 }
 fn manager(vault: Arc<MemoryVault>, folder: PathBuf) -> DeviceLogin {
+    let journal = journal_entries(Some(folder.clone()));
+    #[cfg(target_os = "linux")]
+    let journal = journal.with_remembered_vault(vault.clone());
     DeviceLogin {
         enabled: true,
         forget_requested: Default::default(),
         #[cfg(target_os = "linux")]
         storage_notice: Arc::default(),
-        journal: super::test_server::journal(Some(folder.clone())),
+        journal: Arc::new(journal),
         vault,
         commerce: Default::default(),
         state: Default::default(),

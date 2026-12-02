@@ -212,6 +212,10 @@ pub(super) fn enrollment_response() -> Result<Vec<u8>, Box<dyn std::error::Error
 }
 
 pub(super) fn journal(folder: Option<PathBuf>) -> Arc<revocation_journal::Journal> {
+    Arc::new(journal_entries(folder))
+}
+
+pub(super) fn journal_entries(folder: Option<PathBuf>) -> revocation_journal::Journal {
     use std::{
         collections::HashMap,
         sync::{LazyLock, Mutex, PoisonError},
@@ -219,7 +223,7 @@ pub(super) fn journal(folder: Option<PathBuf>) -> Arc<revocation_journal::Journa
     static ENTRIES: LazyLock<Mutex<HashMap<PathBuf, Arc<JournalEntry>>>> =
         LazyLock::new(Mutex::default);
     let namespace = folder.clone().unwrap_or_default();
-    Arc::new(revocation_journal::Journal::with_vault(
+    revocation_journal::Journal::with_vault(
         folder,
         Arc::new(move |reference| {
             ENTRIES
@@ -229,7 +233,7 @@ pub(super) fn journal(folder: Option<PathBuf>) -> Arc<revocation_journal::Journa
                 .or_default()
                 .clone()
         }),
-    ))
+    )
 }
 
 #[derive(Default)]

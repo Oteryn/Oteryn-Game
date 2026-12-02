@@ -7,21 +7,13 @@ use std::{path::Path, sync::Mutex};
 type ResolveVault = dyn Fn(&str) -> Arc<dyn vault::Vault> + Send + Sync;
 const PREFIX: &str = "revoke-credential-";
 
-#[cfg(all(test, target_os = "linux"))]
-thread_local! {
-    static FAIL_MARKER_REMOVE: std::cell::Cell<Option<PathBuf>> = const { std::cell::Cell::new(None) };
-}
-
-#[cfg(all(test, target_os = "linux"))]
-pub(super) fn fail_next_marker_remove(path: PathBuf) {
-    FAIL_MARKER_REMOVE.set(Some(path));
-}
-
 #[derive(Default)]
 struct ProcessCredential {
     credential: Option<DeviceCredential>,
     forgetting: bool,
     pending: Vec<DeviceCredential>,
+    #[cfg(target_os = "linux")]
+    deferred_rotation: Option<String>,
 }
 
 pub(super) struct Journal {
@@ -31,7 +23,7 @@ pub(super) struct Journal {
     #[cfg(target_os = "linux")]
     remembered: Arc<dyn vault::Vault>,
     #[cfg(target_os = "linux")]
-    pending_clears: Mutex<Vec<String>>,
+    retired_items: Mutex<Vec<String>>,
 }
 
 impl Journal {
@@ -63,7 +55,7 @@ impl Journal {
             #[cfg(target_os = "linux")]
             remembered: Arc::new(vault::Unavailable),
             #[cfg(target_os = "linux")]
-            pending_clears: Mutex::default(),
+            retired_items: Mutex::default(),
         }
     }
 
@@ -96,7 +88,21 @@ impl Journal {
         {
             self.stage_process(&mut process, credential)?;
         }
+        #[cfg(target_os = "linux")]
+        if credential.is_none() {
+            process.deferred_rotation = None;
+        }
         process.credential = credential.cloned();
+        Ok(())
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(super) fn defer_process_rotation(
+        &self,
+        predecessor: &DeviceCredential,
+    ) -> Result<(), NativeLoginError> {
+        let mut process = self.process.lock().map_err(|_| storage_error())?;
+        process.deferred_rotation = Some(credential_reference(predecessor.expose()));
         Ok(())
     }
 
@@ -115,8 +121,10 @@ impl Journal {
         let credential = &session.device_credential;
         // Keep the family binding in the same vault item as the predecessor.
         let entry = format!("{} {}", credential.expose(), session.family_id);
-        self.publish(credential, entry.as_bytes(), false)
-            .map(|_| ())
+        if self.publish(credential, entry.as_bytes(), false)? {
+            self.discard_family(&session.family_id, Some(credential));
+        }
+        Ok(())
     }
 
     fn stage_process(
@@ -164,6 +172,33 @@ impl Journal {
         client: &NativeLoginClient,
         deferred: &[DeviceCredential],
     ) -> Result<(), NativeLoginError> {
+        self.replay_entries(
+            client,
+            deferred,
+            #[cfg(target_os = "linux")]
+            None,
+        )
+        .await
+    }
+
+    /// The caller has staged the active credential as an unconditional revocation.
+    #[cfg(target_os = "linux")]
+    pub(super) async fn replay_sign_out(
+        &self,
+        client: &NativeLoginClient,
+        family: &str,
+    ) -> Result<(), NativeLoginError> {
+        self.replay_entries(client, &[], Some(family)).await?;
+        self.discard_family(family, None);
+        Ok(())
+    }
+
+    async fn replay_entries(
+        &self,
+        client: &NativeLoginClient,
+        deferred: &[DeviceCredential],
+        #[cfg(target_os = "linux")] ending_family: Option<&str>,
+    ) -> Result<(), NativeLoginError> {
         let pending = self
             .process
             .lock()
@@ -184,7 +219,16 @@ impl Journal {
             return Ok(());
         };
         #[cfg(target_os = "linux")]
-        self.retry_pending_clears();
+        self.retry_retired_items();
+        #[cfg(target_os = "linux")]
+        let deferred_rotation = {
+            let process = self.process.lock().map_err(|_| storage_error())?;
+            if process.forgetting {
+                None
+            } else {
+                process.deferred_rotation.clone()
+            }
+        };
         let entries = match std::fs::read_dir(folder) {
             Ok(entries) => entries,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
@@ -196,6 +240,10 @@ impl Journal {
             let Some(reference) = name.to_str().and_then(|name| name.strip_prefix(PREFIX)) else {
                 continue;
             };
+            #[cfg(target_os = "linux")]
+            if deferred_rotation.as_deref() == Some(reference) {
+                continue;
+            }
             // The live attempt retries these under its recovery deadline. After a
             // restart the in-memory queue is empty and every marker is replayed.
             if deferred
@@ -209,6 +257,8 @@ impl Journal {
                 #[cfg(not(target_os = "linux"))]
                 &entry.path(),
                 reference,
+                #[cfg(target_os = "linux")]
+                ending_family,
             )
             .await?;
         }
@@ -220,6 +270,7 @@ impl Journal {
         client: &NativeLoginClient,
         #[cfg(not(target_os = "linux"))] marker: &Path,
         reference: &str,
+        #[cfg(target_os = "linux")] ending_family: Option<&str>,
     ) -> Result<(), NativeLoginError> {
         if reference.len() != 64 || !reference.bytes().all(|byte| byte.is_ascii_hexdigit()) {
             return Err(storage_error());
@@ -252,9 +303,10 @@ impl Journal {
         }
         #[cfg(target_os = "linux")]
         if let Some(family) = family
-            && self.has_remembered_successor(&credential, family)
+            && (ending_family == Some(family) || self.has_remembered_successor(&credential, family))
         {
-            self.cleanup_rotated_reference(reference.to_owned());
+            // A readable successor does not establish durability. An explicit
+            // sign-out also keeps this predecessor until its active revoke succeeds.
             return Ok(());
         }
         // The revoke route acknowledges already-absent families with the same success body.
@@ -277,26 +329,46 @@ impl Journal {
     }
 
     #[cfg(target_os = "linux")]
-    pub(super) fn discard_after_rotation(&self, credential: &DeviceCredential) {
-        self.cleanup_rotated_reference(credential_reference(credential.expose()));
-    }
-
-    #[cfg(target_os = "linux")]
-    fn cleanup_rotated_reference(&self, reference: String) {
-        if self.discard_reference(&reference, false).is_err() {
-            // Platform has consumed the old credential. Retry only the local clear
-            // because revoking its family would also invalidate the saved successor.
-            self.pending_clears
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .push(reference);
+    pub(super) fn discard_family(&self, family: &str, keep: Option<&DeviceCredential>) {
+        let Some(entries) = self
+            .folder
+            .as_ref()
+            .and_then(|folder| std::fs::read_dir(folder).ok())
+        else {
+            return;
+        };
+        let keep = keep.map(|credential| credential_reference(credential.expose()));
+        for entry in entries.flatten() {
+            let name = entry.file_name();
+            let Some(reference) = name.to_str().and_then(|name| name.strip_prefix(PREFIX)) else {
+                continue;
+            };
+            if keep.as_deref() == Some(reference) {
+                continue;
+            }
+            let Ok(Some(bytes)) = (self.resolve)(reference).read() else {
+                continue;
+            };
+            let Ok(raw) = std::str::from_utf8(&bytes) else {
+                continue;
+            };
+            if let Some((credential, stored_family)) = raw.split_once(' ')
+                && stored_family == family
+                && credential_reference(credential) == reference
+                && self.discard_reference(reference, false).is_err()
+            {
+                self.retired_items
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .push(reference.to_owned());
+            }
         }
     }
 
     #[cfg(target_os = "linux")]
-    fn retry_pending_clears(&self) {
+    fn retry_retired_items(&self) {
         let mut pending = self
-            .pending_clears
+            .retired_items
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         pending.retain(|reference| self.discard_reference(reference, true).is_err());
@@ -323,13 +395,6 @@ impl Journal {
             return Ok(());
         }
         if marked {
-            #[cfg(all(test, target_os = "linux"))]
-            if let Some(path) = FAIL_MARKER_REMOVE.take() {
-                if path == marker {
-                    return Err(storage_error());
-                }
-                FAIL_MARKER_REMOVE.set(Some(path));
-            }
             std::fs::remove_file(marker).map_err(|_| storage_error())?;
             sync_directory(folder)?;
         }
