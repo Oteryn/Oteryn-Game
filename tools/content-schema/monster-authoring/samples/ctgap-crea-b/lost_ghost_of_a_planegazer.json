@@ -1,0 +1,260 @@
+{
+  "monster": {
+    "creature": {
+      "identity": {
+        "key": "oteryn:creature.lost_ghost_of_a_planegazer",
+        "revision": "definition-r1"
+      },
+      "behavior": {
+        "family": "Behavior",
+        "key": "oteryn:behavior.lost_ghost_of_a_planegazer",
+        "revision": "definition-r1"
+      },
+      "presentation": {
+        "family": "Presentation",
+        "key": "oteryn:presentation.lost_ghost_of_a_planegazer",
+        "revision": "definition-r1"
+      },
+      "display_name": "Lost Ghost of a Planegazer",
+      "inspection": {
+        "description": "a lost ghost of a planegazer"
+      },
+      "name_forms": {
+        "article": "a"
+      },
+      "stats": {},
+      "flags": {
+        "illusionable": false
+      },
+      "summoning": {
+        "summonable": false,
+        "convinceable": false
+      },
+      "resistances": [
+        {"damage_type": "physical", "reduction_percent": {"numerator": 100, "denominator": 1}},
+        {"damage_type": "earth", "reduction_percent": {"numerator": 100, "denominator": 1}},
+        {"damage_type": "fire", "reduction_percent": {"numerator": 100, "denominator": 1}},
+        {"damage_type": "death", "reduction_percent": {"numerator": 100, "denominator": 1}},
+        {"damage_type": "energy", "reduction_percent": {"numerator": 100, "denominator": 1}},
+        {"damage_type": "holy", "reduction_percent": {"numerator": 100, "denominator": 1}},
+        {"damage_type": "ice", "reduction_percent": {"numerator": 100, "denominator": 1}}
+      ]
+    },
+    "behavior": {
+      "identity": {
+        "key": "oteryn:behavior.lost_ghost_of_a_planegazer",
+        "revision": "definition-r1"
+      },
+      "targeting": {
+        "target_distance_tiles": 4
+      },
+      "attacks": [
+        {"ability": {"family": "Ability", "key": "oteryn:ability.creature.lost_ghost_of_a_planegazer.attack-1", "revision": "definition-r1"}, "magnitude": {"minimum": 120, "maximum": 225}},
+        {"ability": {"family": "Ability", "key": "oteryn:ability.creature.lost_ghost_of_a_planegazer.attack-2", "revision": "definition-r1"}}
+      ]
+    },
+    "presentation": {
+      "identity": {
+        "key": "oteryn:presentation.lost_ghost_of_a_planegazer",
+        "revision": "definition-r1"
+      }
+    }
+  },
+  "dependencies": {
+    "abilities": [
+      {"identity": {"key": "oteryn:ability.creature.lost_ghost_of_a_planegazer.attack-1", "revision": "definition-r1"}, "kind": "spell"},
+      {"identity": {"key": "oteryn:ability.creature.lost_ghost_of_a_planegazer.attack-2", "revision": "definition-r1"}, "kind": "spell"}
+    ],
+    "effects": [],
+    "formulas": [],
+    "documents": [],
+    "items": [],
+    "loot_tables": []
+  },
+  "observations": {
+    "client_staticdata": {
+      "match": "absent"
+    },
+    "race_id": null,
+    "boss": false,
+    "abilities": [
+      {"name": "Fireball", "source_line": 18, "stated_amount": "120-225", "element": "fire"},
+      {"name": "Ethereal Spear", "source_line": 18}
+    ],
+    "loot_status": "unknown"
+  },
+  "fandom_fields": {
+    "name": {
+      "value": "Lost Ghost of a Planegazer",
+      "line": 2
+    },
+    "actualname": {
+      "value": "lost ghost of a planegazer",
+      "line": 4
+    },
+    "article": {
+      "value": "a",
+      "line": 3
+    },
+    "implemented": {
+      "value": "12.31.9667",
+      "line": 38
+    },
+    "creatureclass": {
+      "value": "The Undead",
+      "line": 12
+    },
+    "primarytype": {
+      "value": "Ghosts",
+      "line": 13
+    },
+    "isboss": {
+      "value": "no",
+      "line": 15
+    },
+    "location": {
+      "value": "In [[The Cube (Location)|The Cube]].",
+      "line": 43
+    },
+    "hp": {
+      "value": "?",
+      "line": 6
+    },
+    "exp": {
+      "value": "?",
+      "line": 7
+    },
+    "speed": {
+      "value": "?",
+      "line": 41
+    },
+    "armor": {
+      "value": "?",
+      "line": 8
+    },
+    "summon": {
+      "value": "--",
+      "line": 9
+    },
+    "convince": {
+      "value": "--",
+      "line": 10
+    },
+    "illusionable": {
+      "value": "no",
+      "line": 11
+    },
+    "pushable": {
+      "value": "?",
+      "line": 21
+    },
+    "pushobjects": {
+      "value": "?",
+      "line": 22
+    },
+    "walksaround": {
+      "value": "?",
+      "line": 23
+    },
+    "walksthrough": {
+      "value": "?",
+      "line": 24
+    },
+    "paraimmune": {
+      "value": "?",
+      "line": 25
+    },
+    "senseinvis": {
+      "value": "?",
+      "line": 26
+    },
+    "behaviour": {
+      "value": "Stands at a distance of 4 tiles and attacks.",
+      "line": 39
+    },
+    "usedelements": {
+      "value": "fire",
+      "line": 19
+    },
+    "maxdmg": {
+      "value": "?",
+      "line": 20
+    },
+    "abilities": {
+      "value": "{{Ability List| {{Ability|[[Fireball]]|120-225|element=fire}}|{{Ability|[[Ethereal Spear]]|element=?}} }}",
+      "line": 18
+    },
+    "physicalDmgMod": {
+      "value": "0%",
+      "line": 27
+    },
+    "earthDmgMod": {
+      "value": "0%",
+      "line": 28
+    },
+    "fireDmgMod": {
+      "value": "0%",
+      "line": 29
+    },
+    "deathDmgMod": {
+      "value": "0%",
+      "line": 30
+    },
+    "energyDmgMod": {
+      "value": "0%",
+      "line": 31
+    },
+    "holyDmgMod": {
+      "value": "0%",
+      "line": 32
+    },
+    "iceDmgMod": {
+      "value": "0%",
+      "line": 33
+    },
+    "hpDrainDmgMod": {
+      "value": "100%?",
+      "line": 35
+    },
+    "drownDmgMod": {
+      "value": "100%?",
+      "line": 36
+    },
+    "healMod": {
+      "value": "100%?",
+      "line": 34
+    }
+  },
+  "manifest": {
+    "sources": [
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Lost Ghost of a Planegazer", "page_id": 91236, "revision_id": 906779, "content_sha256": "b3aa551002675e3a3731f0f2caa0ee77ab2b972507ff401c93a38455011e3e3e"}
+    ],
+    "entries": [
+      {"source_index": 0, "source_file": "Lost Ghost of a Planegazer", "source_line": 2, "source_field": "name", "kind": "field", "status": "mapped", "resolution": "Transcribed from the infobox.", "destination": "/monster/creature/display_name"},
+      {"source_index": 0, "source_file": "Lost Ghost of a Planegazer", "source_line": 15, "source_field": "isboss", "kind": "field", "status": "metadata_only", "resolution": "Wiki boss classification. Reward system eligibility is a separate field."},
+      {"source_index": 0, "source_file": "Lost Ghost of a Planegazer", "source_line": 4, "source_field": "actualname", "kind": "field", "status": "metadata_only", "resolution": "Retained in fandom_fields."},
+      {"source_index": 0, "source_file": "Lost Ghost of a Planegazer", "source_line": 38, "source_field": "implemented", "kind": "field", "status": "metadata_only", "resolution": "Retained in fandom_fields."},
+      {"source_index": 0, "source_file": "Lost Ghost of a Planegazer", "source_line": 12, "source_field": "creatureclass", "kind": "field", "status": "metadata_only", "resolution": "Retained in fandom_fields."},
+      {"source_index": 0, "source_file": "Lost Ghost of a Planegazer", "source_line": 13, "source_field": "primarytype", "kind": "field", "status": "metadata_only", "resolution": "Retained in fandom_fields."},
+      {"source_index": 0, "source_file": "Lost Ghost of a Planegazer", "source_line": 43, "source_field": "location", "kind": "field", "status": "metadata_only", "resolution": "Retained in fandom_fields."},
+      {"source_index": 0, "source_file": "Lost Ghost of a Planegazer", "source_line": 4, "source_field": "actualname", "kind": "field", "status": "mapped", "resolution": "Archived actualname with its explicit article when present.", "destination": "/monster/creature/inspection/description"},
+      {"source_index": 0, "source_file": "Lost Ghost of a Planegazer", "source_line": 3, "source_field": "article", "kind": "field", "status": "mapped", "resolution": "Archived article precedes actualname.", "destination": "/monster/creature/inspection/description"},
+      {"source_index": 0, "source_file": "Lost Ghost of a Planegazer", "source_line": 3, "source_field": "article", "kind": "field", "status": "mapped", "resolution": "Transcribed from the infobox.", "destination": "/monster/creature/name_forms/article"},
+      {"source_index": 0, "source_file": "Lost Ghost of a Planegazer", "source_line": 11, "source_field": "illusionable", "kind": "field", "status": "mapped", "resolution": "Transcribed from the infobox.", "destination": "/monster/creature/flags/illusionable"},
+      {"source_index": 0, "source_file": "Lost Ghost of a Planegazer", "source_line": 9, "source_field": "summon", "kind": "field", "status": "mapped", "resolution": "Explicit unavailable marker.", "destination": "/monster/creature/summoning/summonable"},
+      {"source_index": 0, "source_file": "Lost Ghost of a Planegazer", "source_line": 10, "source_field": "convince", "kind": "field", "status": "mapped", "resolution": "Explicit unavailable marker.", "destination": "/monster/creature/summoning/convinceable"},
+      {"source_index": 0, "source_file": "Lost Ghost of a Planegazer", "source_line": 27, "source_field": "physicalDmgMod", "kind": "field", "status": "mapped", "resolution": "Reduction equals 100 minus the stated incoming percentage.", "destination": "/monster/creature/resistances/0"},
+      {"source_index": 0, "source_file": "Lost Ghost of a Planegazer", "source_line": 28, "source_field": "earthDmgMod", "kind": "field", "status": "mapped", "resolution": "Reduction equals 100 minus the stated incoming percentage.", "destination": "/monster/creature/resistances/1"},
+      {"source_index": 0, "source_file": "Lost Ghost of a Planegazer", "source_line": 29, "source_field": "fireDmgMod", "kind": "field", "status": "mapped", "resolution": "Reduction equals 100 minus the stated incoming percentage.", "destination": "/monster/creature/resistances/2"},
+      {"source_index": 0, "source_file": "Lost Ghost of a Planegazer", "source_line": 30, "source_field": "deathDmgMod", "kind": "field", "status": "mapped", "resolution": "Reduction equals 100 minus the stated incoming percentage.", "destination": "/monster/creature/resistances/3"},
+      {"source_index": 0, "source_file": "Lost Ghost of a Planegazer", "source_line": 31, "source_field": "energyDmgMod", "kind": "field", "status": "mapped", "resolution": "Reduction equals 100 minus the stated incoming percentage.", "destination": "/monster/creature/resistances/4"},
+      {"source_index": 0, "source_file": "Lost Ghost of a Planegazer", "source_line": 32, "source_field": "holyDmgMod", "kind": "field", "status": "mapped", "resolution": "Reduction equals 100 minus the stated incoming percentage.", "destination": "/monster/creature/resistances/5"},
+      {"source_index": 0, "source_file": "Lost Ghost of a Planegazer", "source_line": 33, "source_field": "iceDmgMod", "kind": "field", "status": "mapped", "resolution": "Reduction equals 100 minus the stated incoming percentage.", "destination": "/monster/creature/resistances/6"},
+      {"source_index": 0, "source_file": "Lost Ghost of a Planegazer", "source_line": 39, "source_field": "behaviour", "kind": "field", "status": "mapped", "resolution": "The archive gives a distance of four tiles.", "destination": "/monster/behavior/targeting/target_distance_tiles"},
+      {"source_index": 0, "source_file": "Lost Ghost of a Planegazer", "source_line": 18, "source_field": "abilities[0]", "kind": "field", "status": "mapped", "resolution": "Known ability and exact damage/healing bounds retained. Scheduling, targeting and effect data are open.", "destination": "/monster/behavior/attacks/0"},
+      {"source_index": 0, "source_file": "Lost Ghost of a Planegazer", "source_line": 18, "source_field": "abilities[1]", "kind": "field", "status": "mapped", "resolution": "Known ability and exact damage/healing bounds retained. Scheduling, targeting and effect data are open.", "destination": "/monster/behavior/attacks/1"},
+      {"source_index": 0, "source_file": "Lost Ghost of a Planegazer", "source_line": 18, "source_field": "abilities", "kind": "field", "status": "metadata_only", "resolution": "Raw clauses retain stated scene geometry, summons and uncertain qualifiers."},
+      {"source_index": 0, "source_file": "Lost Ghost of a Planegazer", "source_line": 2, "source_field": "loot", "kind": "field", "status": "unresolved_semantics", "resolution": "The archived page makes no statement about loot."}
+    ]
+  }
+}

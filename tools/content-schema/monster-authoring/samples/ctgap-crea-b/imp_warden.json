@@ -1,0 +1,197 @@
+{
+  "monster": {
+    "creature": {
+      "identity": {
+        "key": "oteryn:creature.imp_warden",
+        "revision": "definition-r1"
+      },
+      "behavior": {
+        "family": "Behavior",
+        "key": "oteryn:behavior.imp_warden",
+        "revision": "definition-r1"
+      },
+      "presentation": {
+        "family": "Presentation",
+        "key": "oteryn:presentation.imp_warden",
+        "revision": "definition-r1"
+      },
+      "display_name": "Imp Warden",
+      "inspection": {
+        "description": "a imp warden"
+      },
+      "name_forms": {
+        "article": "a"
+      },
+      "stats": {
+        "max_health": 10500
+      },
+      "summoning": {
+        "summonable": false,
+        "convinceable": false
+      },
+      "resistances": [
+        {"damage_type": "earth", "reduction_percent": {"numerator": -20, "denominator": 1}},
+        {"damage_type": "energy", "reduction_percent": {"numerator": -15, "denominator": 1}},
+        {"damage_type": "holy", "reduction_percent": {"numerator": -15, "denominator": 1}},
+        {"damage_type": "healing", "reduction_percent": {"numerator": 0, "denominator": 1}}
+      ]
+    },
+    "behavior": {
+      "identity": {
+        "key": "oteryn:behavior.imp_warden",
+        "revision": "definition-r1"
+      }
+    },
+    "presentation": {
+      "identity": {
+        "key": "oteryn:presentation.imp_warden",
+        "revision": "definition-r1"
+      }
+    }
+  },
+  "dependencies": {
+    "abilities": [],
+    "effects": [],
+    "formulas": [],
+    "documents": [],
+    "items": [],
+    "loot_tables": []
+  },
+  "observations": {
+    "client_staticdata": {
+      "match": "absent"
+    },
+    "race_id": null,
+    "boss": false,
+    "loot_status": "no_loot"
+  },
+  "fandom_fields": {
+    "name": {
+      "value": "Imp Warden",
+      "line": 2
+    },
+    "actualname": {
+      "value": "imp warden",
+      "line": 4
+    },
+    "article": {
+      "value": "a",
+      "line": 3
+    },
+    "race_id": {
+      "value": "",
+      "line": 44
+    },
+    "implemented": {
+      "value": "14.10.4e0c16",
+      "line": 43
+    },
+    "isboss": {
+      "value": "no",
+      "line": 23
+    },
+    "hp": {
+      "value": "10500",
+      "line": 6
+    },
+    "exp": {
+      "value": "",
+      "line": 7
+    },
+    "speed": {
+      "value": "",
+      "line": 47
+    },
+    "armor": {
+      "value": "",
+      "line": 8
+    },
+    "mitigation": {
+      "value": "",
+      "line": 9
+    },
+    "summon": {
+      "value": "--",
+      "line": 10
+    },
+    "convince": {
+      "value": "--",
+      "line": 11
+    },
+    "maxdmg": {
+      "value": "0",
+      "line": 25
+    },
+    "abilities": {
+      "value": "{{Ability List|}}",
+      "line": 24
+    },
+    "loot": {
+      "value": "{{Loot Table}}",
+      "line": 50
+    },
+    "physicalDmgMod": {
+      "value": "100%?",
+      "line": 32
+    },
+    "earthDmgMod": {
+      "value": "120%",
+      "line": 33
+    },
+    "fireDmgMod": {
+      "value": "100%?",
+      "line": 34
+    },
+    "deathDmgMod": {
+      "value": "100%?",
+      "line": 35
+    },
+    "energyDmgMod": {
+      "value": "115%",
+      "line": 36
+    },
+    "holyDmgMod": {
+      "value": "115%",
+      "line": 37
+    },
+    "iceDmgMod": {
+      "value": "100%?",
+      "line": 38
+    },
+    "hpDrainDmgMod": {
+      "value": "100%?",
+      "line": 39
+    },
+    "drownDmgMod": {
+      "value": "100%?",
+      "line": 40
+    },
+    "healMod": {
+      "value": "100%",
+      "line": 41
+    }
+  },
+  "manifest": {
+    "sources": [
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Imp Warden", "page_id": 107617, "revision_id": 1083972, "content_sha256": "bb42584aab84b7cb0d7c550601bb778db8a37338b4f1af3f8002e0d91852bc47"}
+    ],
+    "entries": [
+      {"source_index": 0, "source_file": "Imp Warden", "source_line": 2, "source_field": "name", "kind": "field", "status": "mapped", "resolution": "Transcribed from the infobox.", "destination": "/monster/creature/display_name"},
+      {"source_index": 0, "source_file": "Imp Warden", "source_line": 23, "source_field": "isboss", "kind": "field", "status": "metadata_only", "resolution": "Wiki boss classification. Reward system eligibility is a separate field."},
+      {"source_index": 0, "source_file": "Imp Warden", "source_line": 4, "source_field": "actualname", "kind": "field", "status": "metadata_only", "resolution": "Retained in fandom_fields."},
+      {"source_index": 0, "source_file": "Imp Warden", "source_line": 43, "source_field": "implemented", "kind": "field", "status": "metadata_only", "resolution": "Retained in fandom_fields."},
+      {"source_index": 0, "source_file": "Imp Warden", "source_line": 4, "source_field": "actualname", "kind": "field", "status": "mapped", "resolution": "Archived actualname with its explicit article when present.", "destination": "/monster/creature/inspection/description"},
+      {"source_index": 0, "source_file": "Imp Warden", "source_line": 3, "source_field": "article", "kind": "field", "status": "mapped", "resolution": "Archived article precedes actualname.", "destination": "/monster/creature/inspection/description"},
+      {"source_index": 0, "source_file": "Imp Warden", "source_line": 3, "source_field": "article", "kind": "field", "status": "mapped", "resolution": "Transcribed from the infobox.", "destination": "/monster/creature/name_forms/article"},
+      {"source_index": 0, "source_file": "Imp Warden", "source_line": 6, "source_field": "hp", "kind": "field", "status": "mapped", "resolution": "Transcribed from the infobox.", "destination": "/monster/creature/stats/max_health"},
+      {"source_index": 0, "source_file": "Imp Warden", "source_line": 10, "source_field": "summon", "kind": "field", "status": "mapped", "resolution": "Explicit unavailable marker.", "destination": "/monster/creature/summoning/summonable"},
+      {"source_index": 0, "source_file": "Imp Warden", "source_line": 11, "source_field": "convince", "kind": "field", "status": "mapped", "resolution": "Explicit unavailable marker.", "destination": "/monster/creature/summoning/convinceable"},
+      {"source_index": 0, "source_file": "Imp Warden", "source_line": 33, "source_field": "earthDmgMod", "kind": "field", "status": "mapped", "resolution": "Reduction equals 100 minus the stated incoming percentage.", "destination": "/monster/creature/resistances/0"},
+      {"source_index": 0, "source_file": "Imp Warden", "source_line": 36, "source_field": "energyDmgMod", "kind": "field", "status": "mapped", "resolution": "Reduction equals 100 minus the stated incoming percentage.", "destination": "/monster/creature/resistances/1"},
+      {"source_index": 0, "source_file": "Imp Warden", "source_line": 37, "source_field": "holyDmgMod", "kind": "field", "status": "mapped", "resolution": "Reduction equals 100 minus the stated incoming percentage.", "destination": "/monster/creature/resistances/2"},
+      {"source_index": 0, "source_file": "Imp Warden", "source_line": 41, "source_field": "healMod", "kind": "field", "status": "mapped", "resolution": "Reduction equals 100 minus the stated incoming percentage.", "destination": "/monster/creature/resistances/3"},
+      {"source_index": 0, "source_file": "Imp Warden", "source_line": 24, "source_field": "abilities", "kind": "field", "status": "unresolved_semantics", "resolution": "No explicit ability list. An empty Ability List renders Unknown."},
+      {"source_index": 0, "source_file": "Imp Warden", "source_line": 50, "source_field": "loot", "kind": "field", "status": "metadata_only", "resolution": "Source explicitly reports no loot. Empty Loot Table uses the template no-loot text."}
+    ]
+  }
+}

@@ -1,0 +1,267 @@
+{
+  "monster": {
+    "creature": {
+      "identity": {
+        "key": "oteryn:creature.greedok",
+        "revision": "definition-r1"
+      },
+      "behavior": {
+        "family": "Behavior",
+        "key": "oteryn:behavior.greedok",
+        "revision": "definition-r1"
+      },
+      "presentation": {
+        "family": "Presentation",
+        "key": "oteryn:presentation.greedok",
+        "revision": "definition-r1"
+      },
+      "display_name": "Greedok",
+      "inspection": {
+        "description": "Greedok"
+      },
+      "stats": {
+        "max_health": 50000
+      },
+      "flags": {
+        "illusionable": false
+      },
+      "summoning": {
+        "summonable": false,
+        "convinceable": false
+      },
+      "resistances": [
+        {"damage_type": "physical", "reduction_percent": {"numerator": 0, "denominator": 1}},
+        {"damage_type": "fire", "reduction_percent": {"numerator": 100, "denominator": 1}},
+        {"damage_type": "energy", "reduction_percent": {"numerator": 0, "denominator": 1}},
+        {"damage_type": "ice", "reduction_percent": {"numerator": 0, "denominator": 1}}
+      ],
+      "healing_from_damage": [
+        {"damage_type": "death", "percent": {"numerator": 50, "denominator": 1}}
+      ],
+      "immunities": {
+        "conditions": [
+          "paralyze"
+        ]
+      }
+    },
+    "behavior": {
+      "identity": {
+        "key": "oteryn:behavior.greedok",
+        "revision": "definition-r1"
+      },
+      "movement": {
+        "pushable": false,
+        "push_items": true,
+        "field_permissions": {
+          "energy": true,
+          "fire": true,
+          "poison": true
+        }
+      },
+      "targeting": {
+        "sense_invisible": true
+      }
+    },
+    "presentation": {
+      "identity": {
+        "key": "oteryn:presentation.greedok",
+        "revision": "definition-r1"
+      }
+    }
+  },
+  "dependencies": {
+    "abilities": [],
+    "effects": [],
+    "formulas": [],
+    "documents": [],
+    "items": [],
+    "loot_tables": []
+  },
+  "observations": {
+    "client_staticdata": {
+      "match": "absent"
+    },
+    "race_id": null,
+    "boss": true,
+    "loot_status": "no_loot"
+  },
+  "fandom_fields": {
+    "name": {
+      "value": "Greedok",
+      "line": 2
+    },
+    "actualname": {
+      "value": "Greedok",
+      "line": 4
+    },
+    "race_id": {
+      "value": "",
+      "line": 38
+    },
+    "implemented": {
+      "value": "13.30.14423",
+      "line": 37
+    },
+    "primarytype": {
+      "value": "Dragons",
+      "line": 15
+    },
+    "spawntype": {
+      "value": "Triggered",
+      "line": 18
+    },
+    "isboss": {
+      "value": "yes",
+      "line": 19
+    },
+    "location": {
+      "value": "[[Nimmersatt's Breeding Ground]]",
+      "line": 43
+    },
+    "hp": {
+      "value": "50000",
+      "line": 6
+    },
+    "exp": {
+      "value": "",
+      "line": 7
+    },
+    "speed": {
+      "value": "",
+      "line": 41
+    },
+    "armor": {
+      "value": "",
+      "line": 8
+    },
+    "mitigation": {
+      "value": "",
+      "line": 9
+    },
+    "summon": {
+      "value": "--",
+      "line": 12
+    },
+    "convince": {
+      "value": "--",
+      "line": 13
+    },
+    "illusionable": {
+      "value": "no",
+      "line": 14
+    },
+    "pushable": {
+      "value": "no",
+      "line": 20
+    },
+    "pushobjects": {
+      "value": "yes",
+      "line": 21
+    },
+    "walksaround": {
+      "value": "--",
+      "line": 22
+    },
+    "walksthrough": {
+      "value": "Fire, Energy, Poison",
+      "line": 23
+    },
+    "paraimmune": {
+      "value": "yes",
+      "line": 24
+    },
+    "senseinvis": {
+      "value": "yes",
+      "line": 25
+    },
+    "attacktype": {
+      "value": "melee",
+      "line": 16
+    },
+    "usespells": {
+      "value": "yes",
+      "line": 17
+    },
+    "abilities": {
+      "value": "{{Ability List}}",
+      "line": 11
+    },
+    "loot": {
+      "value": "Due to the nature of the fight, this creature has no loot. See: [[Dragon Hoard]].",
+      "line": 44
+    },
+    "physicalDmgMod": {
+      "value": "100%",
+      "line": 26
+    },
+    "earthDmgMod": {
+      "value": "100%?",
+      "line": 27
+    },
+    "fireDmgMod": {
+      "value": "0%",
+      "line": 28
+    },
+    "deathDmgMod": {
+      "value": "-50%",
+      "line": 29
+    },
+    "energyDmgMod": {
+      "value": "100%",
+      "line": 30
+    },
+    "holyDmgMod": {
+      "value": "100%?",
+      "line": 31
+    },
+    "iceDmgMod": {
+      "value": "100%",
+      "line": 32
+    },
+    "hpDrainDmgMod": {
+      "value": "100%?",
+      "line": 33
+    },
+    "drownDmgMod": {
+      "value": "100%?",
+      "line": 34
+    },
+    "healMod": {
+      "value": "100%?",
+      "line": 35
+    }
+  },
+  "manifest": {
+    "sources": [
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Greedok", "page_id": 104359, "revision_id": 1059419, "content_sha256": "bc3c7207bda89ed280d4fd932b4ef3d5161807ed42c52650a69e8a0123ae234b"}
+    ],
+    "entries": [
+      {"source_index": 0, "source_file": "Greedok", "source_line": 2, "source_field": "name", "kind": "field", "status": "mapped", "resolution": "Transcribed from the infobox.", "destination": "/monster/creature/display_name"},
+      {"source_index": 0, "source_file": "Greedok", "source_line": 19, "source_field": "isboss", "kind": "field", "status": "metadata_only", "resolution": "Wiki boss classification. Reward system eligibility is a separate field."},
+      {"source_index": 0, "source_file": "Greedok", "source_line": 4, "source_field": "actualname", "kind": "field", "status": "metadata_only", "resolution": "Retained in fandom_fields."},
+      {"source_index": 0, "source_file": "Greedok", "source_line": 37, "source_field": "implemented", "kind": "field", "status": "metadata_only", "resolution": "Retained in fandom_fields."},
+      {"source_index": 0, "source_file": "Greedok", "source_line": 15, "source_field": "primarytype", "kind": "field", "status": "metadata_only", "resolution": "Retained in fandom_fields."},
+      {"source_index": 0, "source_file": "Greedok", "source_line": 18, "source_field": "spawntype", "kind": "field", "status": "metadata_only", "resolution": "Retained in fandom_fields."},
+      {"source_index": 0, "source_file": "Greedok", "source_line": 43, "source_field": "location", "kind": "field", "status": "metadata_only", "resolution": "Retained in fandom_fields."},
+      {"source_index": 0, "source_file": "Greedok", "source_line": 4, "source_field": "actualname", "kind": "field", "status": "mapped", "resolution": "Archived actualname with its explicit article when present.", "destination": "/monster/creature/inspection/description"},
+      {"source_index": 0, "source_file": "Greedok", "source_line": 6, "source_field": "hp", "kind": "field", "status": "mapped", "resolution": "Transcribed from the infobox.", "destination": "/monster/creature/stats/max_health"},
+      {"source_index": 0, "source_file": "Greedok", "source_line": 14, "source_field": "illusionable", "kind": "field", "status": "mapped", "resolution": "Transcribed from the infobox.", "destination": "/monster/creature/flags/illusionable"},
+      {"source_index": 0, "source_file": "Greedok", "source_line": 12, "source_field": "summon", "kind": "field", "status": "mapped", "resolution": "Explicit unavailable marker.", "destination": "/monster/creature/summoning/summonable"},
+      {"source_index": 0, "source_file": "Greedok", "source_line": 13, "source_field": "convince", "kind": "field", "status": "mapped", "resolution": "Explicit unavailable marker.", "destination": "/monster/creature/summoning/convinceable"},
+      {"source_index": 0, "source_file": "Greedok", "source_line": 26, "source_field": "physicalDmgMod", "kind": "field", "status": "mapped", "resolution": "Reduction equals 100 minus the stated incoming percentage.", "destination": "/monster/creature/resistances/0"},
+      {"source_index": 0, "source_file": "Greedok", "source_line": 28, "source_field": "fireDmgMod", "kind": "field", "status": "mapped", "resolution": "Reduction equals 100 minus the stated incoming percentage.", "destination": "/monster/creature/resistances/1"},
+      {"source_index": 0, "source_file": "Greedok", "source_line": 29, "source_field": "deathDmgMod", "kind": "field", "status": "mapped", "resolution": "Negative damage taken restores health in the stated proportion.", "destination": "/monster/creature/healing_from_damage/0"},
+      {"source_index": 0, "source_file": "Greedok", "source_line": 30, "source_field": "energyDmgMod", "kind": "field", "status": "mapped", "resolution": "Reduction equals 100 minus the stated incoming percentage.", "destination": "/monster/creature/resistances/2"},
+      {"source_index": 0, "source_file": "Greedok", "source_line": 32, "source_field": "iceDmgMod", "kind": "field", "status": "mapped", "resolution": "Reduction equals 100 minus the stated incoming percentage.", "destination": "/monster/creature/resistances/3"},
+      {"source_index": 0, "source_file": "Greedok", "source_line": 24, "source_field": "paraimmune", "kind": "field", "status": "mapped", "resolution": "Transcribed from the infobox.", "destination": "/monster/creature/immunities/conditions/0"},
+      {"source_index": 0, "source_file": "Greedok", "source_line": 20, "source_field": "pushable", "kind": "field", "status": "mapped", "resolution": "Transcribed from the infobox.", "destination": "/monster/behavior/movement/pushable"},
+      {"source_index": 0, "source_file": "Greedok", "source_line": 21, "source_field": "pushobjects", "kind": "field", "status": "mapped", "resolution": "Transcribed from the infobox.", "destination": "/monster/behavior/movement/push_items"},
+      {"source_index": 0, "source_file": "Greedok", "source_line": 25, "source_field": "senseinvis", "kind": "field", "status": "mapped", "resolution": "Transcribed from the infobox.", "destination": "/monster/behavior/targeting/sense_invisible"},
+      {"source_index": 0, "source_file": "Greedok", "source_line": 23, "source_field": "walksthrough", "kind": "field", "status": "mapped", "resolution": "Archive explicitly lists this field as walked through or avoided.", "destination": "/monster/behavior/movement/field_permissions/energy"},
+      {"source_index": 0, "source_file": "Greedok", "source_line": 23, "source_field": "walksthrough", "kind": "field", "status": "mapped", "resolution": "Archive explicitly lists this field as walked through or avoided.", "destination": "/monster/behavior/movement/field_permissions/fire"},
+      {"source_index": 0, "source_file": "Greedok", "source_line": 23, "source_field": "walksthrough", "kind": "field", "status": "mapped", "resolution": "Archive explicitly lists this field as walked through or avoided.", "destination": "/monster/behavior/movement/field_permissions/poison"},
+      {"source_index": 0, "source_file": "Greedok", "source_line": 11, "source_field": "abilities", "kind": "field", "status": "unresolved_semantics", "resolution": "No explicit ability list. An empty Ability List renders Unknown."},
+      {"source_index": 0, "source_file": "Greedok", "source_line": 44, "source_field": "loot", "kind": "field", "status": "metadata_only", "resolution": "Source explicitly reports no loot. Empty Loot Table uses the template no-loot text."}
+    ]
+  }
+}

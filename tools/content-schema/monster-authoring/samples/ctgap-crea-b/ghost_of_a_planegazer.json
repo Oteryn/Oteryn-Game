@@ -1,0 +1,354 @@
+{
+  "monster": {
+    "creature": {
+      "identity": {
+        "key": "oteryn:creature.ghost_of_a_planegazer",
+        "revision": "definition-r1"
+      },
+      "behavior": {
+        "family": "Behavior",
+        "key": "oteryn:behavior.ghost_of_a_planegazer",
+        "revision": "definition-r1"
+      },
+      "presentation": {
+        "family": "Presentation",
+        "key": "oteryn:presentation.ghost_of_a_planegazer",
+        "revision": "definition-r1"
+      },
+      "display_name": "Ghost of a Planegazer",
+      "inspection": {
+        "description": "a ghost of a planegazer"
+      },
+      "name_forms": {
+        "article": "a",
+        "plural": "ghosts of a planegazer"
+      },
+      "stats": {
+        "max_health": 1450,
+        "experience": 1100
+      },
+      "flags": {
+        "illusionable": false
+      },
+      "summoning": {
+        "summonable": false,
+        "convinceable": false
+      },
+      "resistances": [
+        {"damage_type": "physical", "reduction_percent": {"numerator": 100, "denominator": 1}},
+        {"damage_type": "earth", "reduction_percent": {"numerator": 100, "denominator": 1}},
+        {"damage_type": "fire", "reduction_percent": {"numerator": 90, "denominator": 1}},
+        {"damage_type": "death", "reduction_percent": {"numerator": 100, "denominator": 1}},
+        {"damage_type": "energy", "reduction_percent": {"numerator": 100, "denominator": 1}},
+        {"damage_type": "holy", "reduction_percent": {"numerator": 100, "denominator": 1}},
+        {"damage_type": "ice", "reduction_percent": {"numerator": 100, "denominator": 1}}
+      ],
+      "immunities": {
+        "conditions": [
+          "paralyze"
+        ]
+      },
+      "loot": {
+        "family": "Loot",
+        "key": "oteryn:loot.creature.ghost_of_a_planegazer",
+        "revision": "definition-r1"
+      }
+    },
+    "behavior": {
+      "identity": {
+        "key": "oteryn:behavior.ghost_of_a_planegazer",
+        "revision": "definition-r1"
+      },
+      "movement": {
+        "pushable": false,
+        "push_items": true,
+        "field_permissions": {
+          "fire": false,
+          "energy": true,
+          "poison": true
+        }
+      },
+      "targeting": {
+        "sense_invisible": true
+      },
+      "attacks": [
+        {"ability": {"family": "Ability", "key": "oteryn:ability.creature.ghost_of_a_planegazer.attack-1", "revision": "definition-r1"}, "magnitude": {"minimum": 0, "maximum": 30}},
+        {"ability": {"family": "Ability", "key": "oteryn:ability.creature.ghost_of_a_planegazer.attack-2", "revision": "definition-r1"}, "magnitude": {"minimum": 135, "maximum": 185}},
+        {"ability": {"family": "Ability", "key": "oteryn:ability.creature.ghost_of_a_planegazer.attack-4", "revision": "definition-r1"}}
+      ],
+      "defenses": [
+        {"ability": {"family": "Ability", "key": "oteryn:ability.creature.ghost_of_a_planegazer.defense-3", "revision": "definition-r1"}, "magnitude": {"minimum": 115, "maximum": 330}},
+        {"ability": {"family": "Ability", "key": "oteryn:ability.creature.ghost_of_a_planegazer.defense-5", "revision": "definition-r1"}}
+      ]
+    },
+    "presentation": {
+      "identity": {
+        "key": "oteryn:presentation.ghost_of_a_planegazer",
+        "revision": "definition-r1"
+      }
+    },
+    "loot": {
+      "identity": {
+        "key": "oteryn:loot.creature.ghost_of_a_planegazer",
+        "revision": "definition-r1"
+      },
+      "entries": [
+        {"min_count": 1, "max_count": 172, "item": {"family": "Item", "key": "oteryn:item.tibia.i3031", "revision": "definition-r1"}},
+        {"min_count": 1, "max_count": 2, "item": {"family": "Item", "key": "oteryn:item.tibia.i3033", "revision": "definition-r1"}},
+        {"item": {"family": "Item", "key": "oteryn:item.tibia.i3035", "revision": "definition-r1"}},
+        {"item": {"family": "Item", "key": "oteryn:item.tibia.i237", "revision": "definition-r1"}},
+        {"item": {"family": "Item", "key": "oteryn:item.tibia.i238", "revision": "definition-r1"}},
+        {"item": {"family": "Item", "key": "oteryn:item.tibia.i3052", "revision": "definition-r1"}}
+      ]
+    }
+  },
+  "dependencies": {
+    "abilities": [
+      {"identity": {"key": "oteryn:ability.creature.ghost_of_a_planegazer.attack-1", "revision": "definition-r1"}, "kind": "melee"},
+      {"identity": {"key": "oteryn:ability.creature.ghost_of_a_planegazer.attack-2", "revision": "definition-r1"}, "kind": "spell"},
+      {"identity": {"key": "oteryn:ability.creature.ghost_of_a_planegazer.defense-3", "revision": "definition-r1"}, "kind": "spell"},
+      {"identity": {"key": "oteryn:ability.creature.ghost_of_a_planegazer.attack-4", "revision": "definition-r1"}, "kind": "spell"},
+      {"identity": {"key": "oteryn:ability.creature.ghost_of_a_planegazer.defense-5", "revision": "definition-r1"}, "kind": "spell"}
+    ],
+    "effects": [],
+    "formulas": [],
+    "documents": [],
+    "items": [],
+    "loot_tables": []
+  },
+  "observations": {
+    "client_staticdata": {
+      "match": "absent"
+    },
+    "race_id": 1564,
+    "boss": false,
+    "abilities": [
+      {"name": "Melee", "source_line": 17, "stated_amount": "0-30"},
+      {"name": "Fire Missile", "source_line": 18, "stated_amount": "135-185", "element": "fire"},
+      {"name": "Healing", "source_line": 20, "stated_amount": "115-330"},
+      {"name": "Electrified Strike", "source_line": 21, "stated_amount": "6 turns; 25 HP", "element": "electrified"},
+      {"name": "Invisibility", "source_line": 23, "stated_amount": "4 seconds", "element": "invisible"}
+    ],
+    "loot_status": "listed",
+    "loot_items": [
+      {"name": "Gold Coin", "source_line": 50, "item_ids": [3031], "stated_quantity": "1-172", "item_definition_paths": ["content/items/definitions/items-17500-17999.json"]},
+      {"name": "Small Amethyst", "source_line": 51, "item_ids": [3033], "stated_quantity": "1-2", "item_definition_paths": ["content/items/definitions/items-17500-17999.json"]},
+      {"name": "Platinum Coin", "source_line": 52, "item_ids": [3035], "item_definition_paths": ["content/items/definitions/items-17500-17999.json"]},
+      {"name": "Strong Mana Potion", "source_line": 53, "item_ids": [237], "item_definition_paths": ["content/items/definitions/items-12500-12999.json"]},
+      {"name": "Great Mana Potion", "source_line": 54, "item_ids": [238], "item_definition_paths": ["content/items/definitions/items-12500-12999.json"]},
+      {"name": "Life Ring", "source_line": 55, "item_ids": [3052], "item_definition_paths": ["content/items/definitions/items-17500-17999.json"]}
+    ]
+  },
+  "fandom_fields": {
+    "name": {
+      "value": "Ghost of a Planegazer",
+      "line": 2
+    },
+    "actualname": {
+      "value": "ghost of a planegazer",
+      "line": 4
+    },
+    "article": {
+      "value": "a",
+      "line": 3
+    },
+    "plural": {
+      "value": "ghosts of a planegazer",
+      "line": 5
+    },
+    "race_id": {
+      "value": "1564",
+      "line": 44
+    },
+    "implemented": {
+      "value": "11.50.6055",
+      "line": 43
+    },
+    "creatureclass": {
+      "value": "The Undead",
+      "line": 12
+    },
+    "primarytype": {
+      "value": "Ghosts",
+      "line": 13
+    },
+    "isboss": {
+      "value": "no",
+      "line": 15
+    },
+    "location": {
+      "value": "[[Headquarters of the Planegazers]], {{Mapper Coords|132.122|125.109|15|2|text=here}}.",
+      "line": 48
+    },
+    "hp": {
+      "value": "1450",
+      "line": 6
+    },
+    "exp": {
+      "value": "1100",
+      "line": 7
+    },
+    "speed": {
+      "value": "?",
+      "line": 46
+    },
+    "armor": {
+      "value": "?",
+      "line": 8
+    },
+    "summon": {
+      "value": "--",
+      "line": 9
+    },
+    "convince": {
+      "value": "--",
+      "line": 10
+    },
+    "illusionable": {
+      "value": "no",
+      "line": 11
+    },
+    "pushable": {
+      "value": "no",
+      "line": 26
+    },
+    "pushobjects": {
+      "value": "yes",
+      "line": 27
+    },
+    "walksaround": {
+      "value": "Fire",
+      "line": 28
+    },
+    "walksthrough": {
+      "value": "Energy, Poison",
+      "line": 29
+    },
+    "paraimmune": {
+      "value": "yes",
+      "line": 30
+    },
+    "senseinvis": {
+      "value": "yes",
+      "line": 31
+    },
+    "behaviour": {
+      "value": "Stays at a distance shooting its magic.",
+      "line": 45
+    },
+    "maxdmg": {
+      "value": "185",
+      "line": 25
+    },
+    "abilities": {
+      "value": "{{Ability List\n |{{Melee|0-30}}\n |{{Ability|Fire Missile|135-185|element=fire\n  |scene={{Scene|spell=7sqmstrike|caster=Ghost of a Planegazer|look_direction=south|effect=Fire Effect|missile=Fire Missile|missile_direction=south-east|missile_distance=7/7}}}}\n |{{Healing|range=115-330}}\n |{{Ability|Electrified Strike|6 turns; 25 HP|element=electrified\n  |scene={{Scene|spell=7sqmstrike|caster=Ghost of a Planegazer|look_direction=south|effect=Chain Effect (Green)|missile=Ethereal Spear Missile|missile_direction=south-east|missile_distance=7/7}}}}\n |{{Ability|[[Invisibility]]|4 seconds|element=invisible}}\n}}",
+      "line": 16
+    },
+    "loot": {
+      "value": "{{Loot Table\n |{{Loot Item|1-172|Gold Coin}}\n |{{Loot Item|1-2|Small Amethyst}}\n |{{Loot Item|Platinum Coin}}\n |{{Loot Item|Strong Mana Potion}}\n |{{Loot Item|Great Mana Potion}}\n |{{Loot Item|Life Ring}}\n}}",
+      "line": 49
+    },
+    "physicalDmgMod": {
+      "value": "0%",
+      "line": 32
+    },
+    "earthDmgMod": {
+      "value": "0%",
+      "line": 33
+    },
+    "fireDmgMod": {
+      "value": "10%",
+      "line": 34
+    },
+    "deathDmgMod": {
+      "value": "0%",
+      "line": 35
+    },
+    "energyDmgMod": {
+      "value": "0%",
+      "line": 36
+    },
+    "holyDmgMod": {
+      "value": "0%",
+      "line": 37
+    },
+    "iceDmgMod": {
+      "value": "0%",
+      "line": 38
+    },
+    "hpDrainDmgMod": {
+      "value": "100%?",
+      "line": 39
+    },
+    "drownDmgMod": {
+      "value": "100%?",
+      "line": 40
+    },
+    "healMod": {
+      "value": "100%?",
+      "line": 41
+    }
+  },
+  "manifest": {
+    "sources": [
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Ghost of a Planegazer", "page_id": 83247, "revision_id": 1135966, "content_sha256": "413b3ebad75cc9b7a499416d6bbc122e61bbd3392eb3539f4fe8f304136e0720"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Gold Coin", "page_id": 2119, "revision_id": 1175624, "content_sha256": "e6991816b95fe9eb461a0ab384e40242eafe0aea3e83dd3659ab06f25325051e"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Small Amethyst", "page_id": 2952, "revision_id": 1113919, "content_sha256": "f4bd0f536e1224dd56b79f6520da2e6beff75bc25782bab7047a9f06d0e9e09e"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Platinum Coin", "page_id": 2828, "revision_id": 1113898, "content_sha256": "7dd36688e6b7130e609935e3bf84228673b6c73da350d0cee7590af940abb279"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Strong Mana Potion", "page_id": 20044, "revision_id": 1183193, "content_sha256": "49db198fd8160a1b2c89b2d36583dc0758a187322cf72860ef0d93fded74a478"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Great Mana Potion", "page_id": 20052, "revision_id": 1190635, "content_sha256": "19a88bb2878d18584d0eede84fbc33bc1935862a39665a787585c57e19468e40"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Life Ring", "page_id": 2185, "revision_id": 1194087, "content_sha256": "20ae02e6072bbe5f0e2ce751029d480f085b09dc5774a56711779da8f1d221b7"}
+    ],
+    "entries": [
+      {"source_index": 0, "source_file": "Ghost of a Planegazer", "source_line": 2, "source_field": "name", "kind": "field", "status": "mapped", "resolution": "Transcribed from the infobox.", "destination": "/monster/creature/display_name"},
+      {"source_index": 0, "source_file": "Ghost of a Planegazer", "source_line": 44, "source_field": "race_id", "kind": "field", "status": "metadata_only", "resolution": "Wiki race ID 1564. The current client has no matching row."},
+      {"source_index": 0, "source_file": "Ghost of a Planegazer", "source_line": 15, "source_field": "isboss", "kind": "field", "status": "metadata_only", "resolution": "Wiki boss classification. Reward system eligibility is a separate field."},
+      {"source_index": 0, "source_file": "Ghost of a Planegazer", "source_line": 4, "source_field": "actualname", "kind": "field", "status": "metadata_only", "resolution": "Retained in fandom_fields."},
+      {"source_index": 0, "source_file": "Ghost of a Planegazer", "source_line": 43, "source_field": "implemented", "kind": "field", "status": "metadata_only", "resolution": "Retained in fandom_fields."},
+      {"source_index": 0, "source_file": "Ghost of a Planegazer", "source_line": 12, "source_field": "creatureclass", "kind": "field", "status": "metadata_only", "resolution": "Retained in fandom_fields."},
+      {"source_index": 0, "source_file": "Ghost of a Planegazer", "source_line": 13, "source_field": "primarytype", "kind": "field", "status": "metadata_only", "resolution": "Retained in fandom_fields."},
+      {"source_index": 0, "source_file": "Ghost of a Planegazer", "source_line": 48, "source_field": "location", "kind": "field", "status": "metadata_only", "resolution": "Retained in fandom_fields."},
+      {"source_index": 0, "source_file": "Ghost of a Planegazer", "source_line": 4, "source_field": "actualname", "kind": "field", "status": "mapped", "resolution": "Archived actualname with its explicit article when present.", "destination": "/monster/creature/inspection/description"},
+      {"source_index": 0, "source_file": "Ghost of a Planegazer", "source_line": 3, "source_field": "article", "kind": "field", "status": "mapped", "resolution": "Archived article precedes actualname.", "destination": "/monster/creature/inspection/description"},
+      {"source_index": 0, "source_file": "Ghost of a Planegazer", "source_line": 3, "source_field": "article", "kind": "field", "status": "mapped", "resolution": "Transcribed from the infobox.", "destination": "/monster/creature/name_forms/article"},
+      {"source_index": 0, "source_file": "Ghost of a Planegazer", "source_line": 5, "source_field": "plural", "kind": "field", "status": "mapped", "resolution": "Transcribed from the infobox.", "destination": "/monster/creature/name_forms/plural"},
+      {"source_index": 0, "source_file": "Ghost of a Planegazer", "source_line": 6, "source_field": "hp", "kind": "field", "status": "mapped", "resolution": "Transcribed from the infobox.", "destination": "/monster/creature/stats/max_health"},
+      {"source_index": 0, "source_file": "Ghost of a Planegazer", "source_line": 7, "source_field": "exp", "kind": "field", "status": "mapped", "resolution": "Transcribed from the infobox.", "destination": "/monster/creature/stats/experience"},
+      {"source_index": 0, "source_file": "Ghost of a Planegazer", "source_line": 11, "source_field": "illusionable", "kind": "field", "status": "mapped", "resolution": "Transcribed from the infobox.", "destination": "/monster/creature/flags/illusionable"},
+      {"source_index": 0, "source_file": "Ghost of a Planegazer", "source_line": 9, "source_field": "summon", "kind": "field", "status": "mapped", "resolution": "Explicit unavailable marker.", "destination": "/monster/creature/summoning/summonable"},
+      {"source_index": 0, "source_file": "Ghost of a Planegazer", "source_line": 10, "source_field": "convince", "kind": "field", "status": "mapped", "resolution": "Explicit unavailable marker.", "destination": "/monster/creature/summoning/convinceable"},
+      {"source_index": 0, "source_file": "Ghost of a Planegazer", "source_line": 32, "source_field": "physicalDmgMod", "kind": "field", "status": "mapped", "resolution": "Reduction equals 100 minus the stated incoming percentage.", "destination": "/monster/creature/resistances/0"},
+      {"source_index": 0, "source_file": "Ghost of a Planegazer", "source_line": 33, "source_field": "earthDmgMod", "kind": "field", "status": "mapped", "resolution": "Reduction equals 100 minus the stated incoming percentage.", "destination": "/monster/creature/resistances/1"},
+      {"source_index": 0, "source_file": "Ghost of a Planegazer", "source_line": 34, "source_field": "fireDmgMod", "kind": "field", "status": "mapped", "resolution": "Reduction equals 100 minus the stated incoming percentage.", "destination": "/monster/creature/resistances/2"},
+      {"source_index": 0, "source_file": "Ghost of a Planegazer", "source_line": 35, "source_field": "deathDmgMod", "kind": "field", "status": "mapped", "resolution": "Reduction equals 100 minus the stated incoming percentage.", "destination": "/monster/creature/resistances/3"},
+      {"source_index": 0, "source_file": "Ghost of a Planegazer", "source_line": 36, "source_field": "energyDmgMod", "kind": "field", "status": "mapped", "resolution": "Reduction equals 100 minus the stated incoming percentage.", "destination": "/monster/creature/resistances/4"},
+      {"source_index": 0, "source_file": "Ghost of a Planegazer", "source_line": 37, "source_field": "holyDmgMod", "kind": "field", "status": "mapped", "resolution": "Reduction equals 100 minus the stated incoming percentage.", "destination": "/monster/creature/resistances/5"},
+      {"source_index": 0, "source_file": "Ghost of a Planegazer", "source_line": 38, "source_field": "iceDmgMod", "kind": "field", "status": "mapped", "resolution": "Reduction equals 100 minus the stated incoming percentage.", "destination": "/monster/creature/resistances/6"},
+      {"source_index": 0, "source_file": "Ghost of a Planegazer", "source_line": 30, "source_field": "paraimmune", "kind": "field", "status": "mapped", "resolution": "Transcribed from the infobox.", "destination": "/monster/creature/immunities/conditions/0"},
+      {"source_index": 0, "source_file": "Ghost of a Planegazer", "source_line": 26, "source_field": "pushable", "kind": "field", "status": "mapped", "resolution": "Transcribed from the infobox.", "destination": "/monster/behavior/movement/pushable"},
+      {"source_index": 0, "source_file": "Ghost of a Planegazer", "source_line": 27, "source_field": "pushobjects", "kind": "field", "status": "mapped", "resolution": "Transcribed from the infobox.", "destination": "/monster/behavior/movement/push_items"},
+      {"source_index": 0, "source_file": "Ghost of a Planegazer", "source_line": 31, "source_field": "senseinvis", "kind": "field", "status": "mapped", "resolution": "Transcribed from the infobox.", "destination": "/monster/behavior/targeting/sense_invisible"},
+      {"source_index": 0, "source_file": "Ghost of a Planegazer", "source_line": 28, "source_field": "walksaround", "kind": "field", "status": "mapped", "resolution": "Archive explicitly lists this field as walked through or avoided.", "destination": "/monster/behavior/movement/field_permissions/fire"},
+      {"source_index": 0, "source_file": "Ghost of a Planegazer", "source_line": 29, "source_field": "walksthrough", "kind": "field", "status": "mapped", "resolution": "Archive explicitly lists this field as walked through or avoided.", "destination": "/monster/behavior/movement/field_permissions/energy"},
+      {"source_index": 0, "source_file": "Ghost of a Planegazer", "source_line": 29, "source_field": "walksthrough", "kind": "field", "status": "mapped", "resolution": "Archive explicitly lists this field as walked through or avoided.", "destination": "/monster/behavior/movement/field_permissions/poison"},
+      {"source_index": 0, "source_file": "Ghost of a Planegazer", "source_line": 17, "source_field": "abilities[0]", "kind": "field", "status": "mapped", "resolution": "Known ability and exact damage/healing bounds retained. Scheduling, targeting and effect data are open.", "destination": "/monster/behavior/attacks/0"},
+      {"source_index": 0, "source_file": "Ghost of a Planegazer", "source_line": 18, "source_field": "abilities[1]", "kind": "field", "status": "mapped", "resolution": "Known ability and exact damage/healing bounds retained. Scheduling, targeting and effect data are open.", "destination": "/monster/behavior/attacks/1"},
+      {"source_index": 0, "source_file": "Ghost of a Planegazer", "source_line": 20, "source_field": "abilities[2]", "kind": "field", "status": "mapped", "resolution": "Known ability and exact damage/healing bounds retained. Scheduling, targeting and effect data are open.", "destination": "/monster/behavior/defenses/0"},
+      {"source_index": 0, "source_file": "Ghost of a Planegazer", "source_line": 21, "source_field": "abilities[3]", "kind": "field", "status": "mapped", "resolution": "Known ability and exact damage/healing bounds retained. Scheduling, targeting and effect data are open.", "destination": "/monster/behavior/attacks/2"},
+      {"source_index": 0, "source_file": "Ghost of a Planegazer", "source_line": 23, "source_field": "abilities[4]", "kind": "field", "status": "mapped", "resolution": "Known ability and exact damage/healing bounds retained. Scheduling, targeting and effect data are open.", "destination": "/monster/behavior/defenses/1"},
+      {"source_index": 0, "source_file": "Ghost of a Planegazer", "source_line": 16, "source_field": "abilities", "kind": "field", "status": "metadata_only", "resolution": "Raw clauses retain stated scene geometry, summons and uncertain qualifiers."},
+      {"source_index": 0, "source_file": "Ghost of a Planegazer", "source_line": 50, "source_field": "loot[0]", "kind": "field", "status": "mapped", "resolution": "Confirmed item reference and only expressly stated exact quantities or chances.", "destination": "/monster/loot/entries/0"},
+      {"source_index": 1, "source_file": "Gold Coin", "source_line": 5, "source_field": "itemid", "kind": "dependency", "status": "mapped", "resolution": "Archive ID resolves to an existing Item definition.", "destination": "/monster/loot/entries/0/item"},
+      {"source_index": 0, "source_file": "Ghost of a Planegazer", "source_line": 51, "source_field": "loot[1]", "kind": "field", "status": "mapped", "resolution": "Confirmed item reference and only expressly stated exact quantities or chances.", "destination": "/monster/loot/entries/1"},
+      {"source_index": 2, "source_file": "Small Amethyst", "source_line": 6, "source_field": "itemid", "kind": "dependency", "status": "mapped", "resolution": "Archive ID resolves to an existing Item definition.", "destination": "/monster/loot/entries/1/item"},
+      {"source_index": 0, "source_file": "Ghost of a Planegazer", "source_line": 52, "source_field": "loot[2]", "kind": "field", "status": "mapped", "resolution": "Confirmed item reference and only expressly stated exact quantities or chances.", "destination": "/monster/loot/entries/2"},
+      {"source_index": 3, "source_file": "Platinum Coin", "source_line": 6, "source_field": "itemid", "kind": "dependency", "status": "mapped", "resolution": "Archive ID resolves to an existing Item definition.", "destination": "/monster/loot/entries/2/item"},
+      {"source_index": 0, "source_file": "Ghost of a Planegazer", "source_line": 53, "source_field": "loot[3]", "kind": "field", "status": "mapped", "resolution": "Confirmed item reference and only expressly stated exact quantities or chances.", "destination": "/monster/loot/entries/3"},
+      {"source_index": 4, "source_file": "Strong Mana Potion", "source_line": 6, "source_field": "itemid", "kind": "dependency", "status": "mapped", "resolution": "Archive ID resolves to an existing Item definition.", "destination": "/monster/loot/entries/3/item"},
+      {"source_index": 0, "source_file": "Ghost of a Planegazer", "source_line": 54, "source_field": "loot[4]", "kind": "field", "status": "mapped", "resolution": "Confirmed item reference and only expressly stated exact quantities or chances.", "destination": "/monster/loot/entries/4"},
+      {"source_index": 5, "source_file": "Great Mana Potion", "source_line": 6, "source_field": "itemid", "kind": "dependency", "status": "mapped", "resolution": "Archive ID resolves to an existing Item definition.", "destination": "/monster/loot/entries/4/item"},
+      {"source_index": 0, "source_file": "Ghost of a Planegazer", "source_line": 55, "source_field": "loot[5]", "kind": "field", "status": "mapped", "resolution": "Confirmed item reference and only expressly stated exact quantities or chances.", "destination": "/monster/loot/entries/5"},
+      {"source_index": 6, "source_file": "Life Ring", "source_line": 5, "source_field": "itemid", "kind": "dependency", "status": "mapped", "resolution": "Archive ID resolves to an existing Item definition.", "destination": "/monster/loot/entries/5/item"}
+    ]
+  }
+}

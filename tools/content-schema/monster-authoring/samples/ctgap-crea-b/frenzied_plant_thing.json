@@ -1,0 +1,254 @@
+{
+  "monster": {
+    "creature": {
+      "identity": {
+        "key": "oteryn:creature.frenzied_plant_thing",
+        "revision": "definition-r1"
+      },
+      "behavior": {
+        "family": "Behavior",
+        "key": "oteryn:behavior.frenzied_plant_thing",
+        "revision": "definition-r1"
+      },
+      "presentation": {
+        "family": "Presentation",
+        "key": "oteryn:presentation.frenzied_plant_thing",
+        "revision": "definition-r1"
+      },
+      "display_name": "Frenzied Plant Thing",
+      "inspection": {
+        "description": "a frenzied plant thing"
+      },
+      "name_forms": {
+        "article": "a"
+      },
+      "stats": {
+        "max_health": 100000,
+        "experience": 0
+      },
+      "flags": {
+        "illusionable": false
+      },
+      "summoning": {
+        "summonable": false,
+        "convinceable": false
+      }
+    },
+    "behavior": {
+      "identity": {
+        "key": "oteryn:behavior.frenzied_plant_thing",
+        "revision": "definition-r1"
+      },
+      "movement": {
+        "pushable": false,
+        "push_items": true,
+        "field_permissions": {
+          "energy": true,
+          "fire": true,
+          "poison": true
+        }
+      },
+      "targeting": {
+        "sense_invisible": true
+      },
+      "attacks": [
+        {"ability": {"family": "Ability", "key": "oteryn:ability.creature.frenzied_plant_thing.attack-1", "revision": "definition-r1"}}
+      ]
+    },
+    "presentation": {
+      "identity": {
+        "key": "oteryn:presentation.frenzied_plant_thing",
+        "revision": "definition-r1"
+      }
+    }
+  },
+  "dependencies": {
+    "abilities": [
+      {"identity": {"key": "oteryn:ability.creature.frenzied_plant_thing.attack-1", "revision": "definition-r1"}, "kind": "melee"}
+    ],
+    "effects": [],
+    "formulas": [],
+    "documents": [],
+    "items": [],
+    "loot_tables": []
+  },
+  "observations": {
+    "client_staticdata": {
+      "match": "absent"
+    },
+    "race_id": null,
+    "boss": false,
+    "abilities": [
+      {"name": "Melee", "source_line": 21}
+    ],
+    "loot_status": "no_loot"
+  },
+  "fandom_fields": {
+    "name": {
+      "value": "Frenzied Plant Thing",
+      "line": 2
+    },
+    "actualname": {
+      "value": "frenzied plant thing",
+      "line": 4
+    },
+    "article": {
+      "value": "a",
+      "line": 3
+    },
+    "race_id": {
+      "value": "",
+      "line": 44
+    },
+    "implemented": {
+      "value": "13.40.54ea79",
+      "line": 43
+    },
+    "isboss": {
+      "value": "no",
+      "line": 19
+    },
+    "location": {
+      "value": "Deep inside the [[Podzilla]].",
+      "line": 49
+    },
+    "hp": {
+      "value": "100000",
+      "line": 6
+    },
+    "exp": {
+      "value": "0",
+      "line": 7
+    },
+    "speed": {
+      "value": "",
+      "line": 47
+    },
+    "armor": {
+      "value": "?",
+      "line": 8
+    },
+    "mitigation": {
+      "value": "?",
+      "line": 9
+    },
+    "summon": {
+      "value": "--",
+      "line": 10
+    },
+    "convince": {
+      "value": "--",
+      "line": 11
+    },
+    "illusionable": {
+      "value": "no",
+      "line": 12
+    },
+    "pushable": {
+      "value": "no",
+      "line": 24
+    },
+    "pushobjects": {
+      "value": "yes",
+      "line": 25
+    },
+    "walksthrough": {
+      "value": "Poison, Fire, Energy",
+      "line": 27
+    },
+    "paraimmune": {
+      "value": "no",
+      "line": 28
+    },
+    "senseinvis": {
+      "value": "yes",
+      "line": 29
+    },
+    "attacktype": {
+      "value": "Melee",
+      "line": 52
+    },
+    "usespells": {
+      "value": "yes",
+      "line": 51
+    },
+    "abilities": {
+      "value": "{{Ability List\n |{{Melee}}\n}}",
+      "line": 20
+    },
+    "loot": {
+      "value": "{{Loot Table|}}",
+      "line": 50
+    },
+    "physicalDmgMod": {
+      "value": "55%?",
+      "line": 30
+    },
+    "earthDmgMod": {
+      "value": "55%?",
+      "line": 31
+    },
+    "fireDmgMod": {
+      "value": "55%?",
+      "line": 32
+    },
+    "deathDmgMod": {
+      "value": "55%?",
+      "line": 33
+    },
+    "energyDmgMod": {
+      "value": "55%?",
+      "line": 34
+    },
+    "holyDmgMod": {
+      "value": "55%?",
+      "line": 35
+    },
+    "iceDmgMod": {
+      "value": "55%?",
+      "line": 36
+    },
+    "hpDrainDmgMod": {
+      "value": "?",
+      "line": 37
+    },
+    "drownDmgMod": {
+      "value": "55%?",
+      "line": 38
+    },
+    "healMod": {
+      "value": "?",
+      "line": 39
+    }
+  },
+  "manifest": {
+    "sources": [
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Frenzied Plant Thing", "page_id": 107846, "revision_id": 1104495, "content_sha256": "6ff2efab9204f3701ed39293caa8fb78da355c4d7f5d2d35225d7ba95c66680d"}
+    ],
+    "entries": [
+      {"source_index": 0, "source_file": "Frenzied Plant Thing", "source_line": 2, "source_field": "name", "kind": "field", "status": "mapped", "resolution": "Transcribed from the infobox.", "destination": "/monster/creature/display_name"},
+      {"source_index": 0, "source_file": "Frenzied Plant Thing", "source_line": 19, "source_field": "isboss", "kind": "field", "status": "metadata_only", "resolution": "Wiki boss classification. Reward system eligibility is a separate field."},
+      {"source_index": 0, "source_file": "Frenzied Plant Thing", "source_line": 4, "source_field": "actualname", "kind": "field", "status": "metadata_only", "resolution": "Retained in fandom_fields."},
+      {"source_index": 0, "source_file": "Frenzied Plant Thing", "source_line": 43, "source_field": "implemented", "kind": "field", "status": "metadata_only", "resolution": "Retained in fandom_fields."},
+      {"source_index": 0, "source_file": "Frenzied Plant Thing", "source_line": 49, "source_field": "location", "kind": "field", "status": "metadata_only", "resolution": "Retained in fandom_fields."},
+      {"source_index": 0, "source_file": "Frenzied Plant Thing", "source_line": 4, "source_field": "actualname", "kind": "field", "status": "mapped", "resolution": "Archived actualname with its explicit article when present.", "destination": "/monster/creature/inspection/description"},
+      {"source_index": 0, "source_file": "Frenzied Plant Thing", "source_line": 3, "source_field": "article", "kind": "field", "status": "mapped", "resolution": "Archived article precedes actualname.", "destination": "/monster/creature/inspection/description"},
+      {"source_index": 0, "source_file": "Frenzied Plant Thing", "source_line": 3, "source_field": "article", "kind": "field", "status": "mapped", "resolution": "Transcribed from the infobox.", "destination": "/monster/creature/name_forms/article"},
+      {"source_index": 0, "source_file": "Frenzied Plant Thing", "source_line": 6, "source_field": "hp", "kind": "field", "status": "mapped", "resolution": "Transcribed from the infobox.", "destination": "/monster/creature/stats/max_health"},
+      {"source_index": 0, "source_file": "Frenzied Plant Thing", "source_line": 7, "source_field": "exp", "kind": "field", "status": "mapped", "resolution": "Transcribed from the infobox.", "destination": "/monster/creature/stats/experience"},
+      {"source_index": 0, "source_file": "Frenzied Plant Thing", "source_line": 12, "source_field": "illusionable", "kind": "field", "status": "mapped", "resolution": "Transcribed from the infobox.", "destination": "/monster/creature/flags/illusionable"},
+      {"source_index": 0, "source_file": "Frenzied Plant Thing", "source_line": 10, "source_field": "summon", "kind": "field", "status": "mapped", "resolution": "Explicit unavailable marker.", "destination": "/monster/creature/summoning/summonable"},
+      {"source_index": 0, "source_file": "Frenzied Plant Thing", "source_line": 11, "source_field": "convince", "kind": "field", "status": "mapped", "resolution": "Explicit unavailable marker.", "destination": "/monster/creature/summoning/convinceable"},
+      {"source_index": 0, "source_file": "Frenzied Plant Thing", "source_line": 28, "source_field": "paraimmune", "kind": "field", "status": "metadata_only", "resolution": "Explicit susceptibility to paralysis. Other condition immunities remain unknown."},
+      {"source_index": 0, "source_file": "Frenzied Plant Thing", "source_line": 24, "source_field": "pushable", "kind": "field", "status": "mapped", "resolution": "Transcribed from the infobox.", "destination": "/monster/behavior/movement/pushable"},
+      {"source_index": 0, "source_file": "Frenzied Plant Thing", "source_line": 25, "source_field": "pushobjects", "kind": "field", "status": "mapped", "resolution": "Transcribed from the infobox.", "destination": "/monster/behavior/movement/push_items"},
+      {"source_index": 0, "source_file": "Frenzied Plant Thing", "source_line": 29, "source_field": "senseinvis", "kind": "field", "status": "mapped", "resolution": "Transcribed from the infobox.", "destination": "/monster/behavior/targeting/sense_invisible"},
+      {"source_index": 0, "source_file": "Frenzied Plant Thing", "source_line": 27, "source_field": "walksthrough", "kind": "field", "status": "mapped", "resolution": "Archive explicitly lists this field as walked through or avoided.", "destination": "/monster/behavior/movement/field_permissions/energy"},
+      {"source_index": 0, "source_file": "Frenzied Plant Thing", "source_line": 27, "source_field": "walksthrough", "kind": "field", "status": "mapped", "resolution": "Archive explicitly lists this field as walked through or avoided.", "destination": "/monster/behavior/movement/field_permissions/fire"},
+      {"source_index": 0, "source_file": "Frenzied Plant Thing", "source_line": 27, "source_field": "walksthrough", "kind": "field", "status": "mapped", "resolution": "Archive explicitly lists this field as walked through or avoided.", "destination": "/monster/behavior/movement/field_permissions/poison"},
+      {"source_index": 0, "source_file": "Frenzied Plant Thing", "source_line": 21, "source_field": "abilities[0]", "kind": "field", "status": "mapped", "resolution": "Known ability and exact damage/healing bounds retained. Scheduling, targeting and effect data are open.", "destination": "/monster/behavior/attacks/0"},
+      {"source_index": 0, "source_file": "Frenzied Plant Thing", "source_line": 20, "source_field": "abilities", "kind": "field", "status": "metadata_only", "resolution": "Raw clauses retain stated scene geometry, summons and uncertain qualifiers."},
+      {"source_index": 0, "source_file": "Frenzied Plant Thing", "source_line": 50, "source_field": "loot", "kind": "field", "status": "metadata_only", "resolution": "Source explicitly reports no loot. Empty Loot Table uses the template no-loot text."}
+    ]
+  }
+}

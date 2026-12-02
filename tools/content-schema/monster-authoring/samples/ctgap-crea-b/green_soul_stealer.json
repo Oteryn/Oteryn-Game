@@ -1,0 +1,271 @@
+{
+  "monster": {
+    "creature": {
+      "identity": {
+        "key": "oteryn:creature.green_soul_stealer",
+        "revision": "definition-r1"
+      },
+      "behavior": {
+        "family": "Behavior",
+        "key": "oteryn:behavior.green_soul_stealer",
+        "revision": "definition-r1"
+      },
+      "presentation": {
+        "family": "Presentation",
+        "key": "oteryn:presentation.green_soul_stealer",
+        "revision": "definition-r1"
+      },
+      "display_name": "Green Soul Stealer",
+      "inspection": {
+        "description": "a green soul stealer"
+      },
+      "name_forms": {
+        "article": "a"
+      },
+      "stats": {},
+      "flags": {
+        "illusionable": false
+      },
+      "summoning": {
+        "summonable": false,
+        "convinceable": false
+      },
+      "resistances": [
+        {"damage_type": "physical", "reduction_percent": {"numerator": 100, "denominator": 1}},
+        {"damage_type": "earth", "reduction_percent": {"numerator": 100, "denominator": 1}},
+        {"damage_type": "fire", "reduction_percent": {"numerator": 100, "denominator": 1}},
+        {"damage_type": "death", "reduction_percent": {"numerator": 100, "denominator": 1}},
+        {"damage_type": "energy", "reduction_percent": {"numerator": 100, "denominator": 1}},
+        {"damage_type": "holy", "reduction_percent": {"numerator": 100, "denominator": 1}},
+        {"damage_type": "ice", "reduction_percent": {"numerator": 100, "denominator": 1}},
+        {"damage_type": "life_drain", "reduction_percent": {"numerator": 100, "denominator": 1}},
+        {"damage_type": "healing", "reduction_percent": {"numerator": 0, "denominator": 1}}
+      ],
+      "immunities": {
+        "conditions": [
+          "paralyze"
+        ]
+      }
+    },
+    "behavior": {
+      "identity": {
+        "key": "oteryn:behavior.green_soul_stealer",
+        "revision": "definition-r1"
+      },
+      "movement": {
+        "pushable": false
+      },
+      "targeting": {
+        "sense_invisible": true,
+        "flee_health": 0
+      },
+      "attacks": [
+        {"ability": {"family": "Ability", "key": "oteryn:ability.creature.green_soul_stealer.attack-1", "revision": "definition-r1"}}
+      ]
+    },
+    "presentation": {
+      "identity": {
+        "key": "oteryn:presentation.green_soul_stealer",
+        "revision": "definition-r1"
+      }
+    }
+  },
+  "dependencies": {
+    "abilities": [
+      {"identity": {"key": "oteryn:ability.creature.green_soul_stealer.attack-1", "revision": "definition-r1"}, "kind": "melee"}
+    ],
+    "effects": [],
+    "formulas": [],
+    "documents": [],
+    "items": [],
+    "loot_tables": []
+  },
+  "observations": {
+    "client_staticdata": {
+      "match": "absent"
+    },
+    "race_id": null,
+    "boss": false,
+    "encounter_context": "The ghost is lured to its matching vortex and can affect the boss when it crosses the wrong colour.",
+    "abilities": [
+      {"name": "Melee", "source_line": 16, "stated_amount": "?"}
+    ],
+    "loot_status": "no_loot"
+  },
+  "fandom_fields": {
+    "name": {
+      "value": "Green Soul Stealer",
+      "line": 2
+    },
+    "actualname": {
+      "value": "green soul stealer",
+      "line": 4
+    },
+    "article": {
+      "value": "a",
+      "line": 3
+    },
+    "implemented": {
+      "value": "12.30.9287",
+      "line": 35
+    },
+    "creatureclass": {
+      "value": "The Undead",
+      "line": 12
+    },
+    "primarytype": {
+      "value": "Ghosts",
+      "line": 13
+    },
+    "isboss": {
+      "value": "no",
+      "line": 15
+    },
+    "location": {
+      "value": "[[Zarganash]]",
+      "line": 40
+    },
+    "hp": {
+      "value": "?",
+      "line": 6
+    },
+    "exp": {
+      "value": "?",
+      "line": 7
+    },
+    "speed": {
+      "value": "?",
+      "line": 38
+    },
+    "armor": {
+      "value": "?",
+      "line": 8
+    },
+    "summon": {
+      "value": "--",
+      "line": 9
+    },
+    "convince": {
+      "value": "--",
+      "line": 10
+    },
+    "illusionable": {
+      "value": "no",
+      "line": 11
+    },
+    "pushable": {
+      "value": "no",
+      "line": 18
+    },
+    "walksaround": {
+      "value": "?",
+      "line": 20
+    },
+    "walksthrough": {
+      "value": "?",
+      "line": 21
+    },
+    "paraimmune": {
+      "value": "yes",
+      "line": 22
+    },
+    "senseinvis": {
+      "value": "yes",
+      "line": 23
+    },
+    "runsat": {
+      "value": "0",
+      "line": 37
+    },
+    "maxdmg": {
+      "value": "?",
+      "line": 17
+    },
+    "abilities": {
+      "value": "{{Ability List| {{Melee|?}} }}",
+      "line": 16
+    },
+    "loot": {
+      "value": "{{Loot Table}}",
+      "line": 42
+    },
+    "physicalDmgMod": {
+      "value": "0%",
+      "line": 24
+    },
+    "earthDmgMod": {
+      "value": "0%",
+      "line": 25
+    },
+    "fireDmgMod": {
+      "value": "0%",
+      "line": 26
+    },
+    "deathDmgMod": {
+      "value": "0%",
+      "line": 27
+    },
+    "energyDmgMod": {
+      "value": "0%",
+      "line": 28
+    },
+    "holyDmgMod": {
+      "value": "0%",
+      "line": 29
+    },
+    "iceDmgMod": {
+      "value": "0%",
+      "line": 30
+    },
+    "hpDrainDmgMod": {
+      "value": "0%",
+      "line": 31
+    },
+    "drownDmgMod": {
+      "value": "100%?",
+      "line": 32
+    },
+    "healMod": {
+      "value": "100%",
+      "line": 33
+    }
+  },
+  "manifest": {
+    "sources": [
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Green Soul Stealer", "page_id": 89755, "revision_id": 927282, "content_sha256": "5e0f21a53e57825f0b302a166a92a7d0ff9d054f297e01936baed5567727a209"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Feaster of Souls Quest/Spoiler", "page_id": 89657, "revision_id": 1153851, "content_sha256": "dad27a37a1f33d15b012d955832fbf962e34c9943db536f20dc929d5e4d45f90"}
+    ],
+    "entries": [
+      {"source_index": 0, "source_file": "Green Soul Stealer", "source_line": 2, "source_field": "name", "kind": "field", "status": "mapped", "resolution": "Transcribed from the infobox.", "destination": "/monster/creature/display_name"},
+      {"source_index": 0, "source_file": "Green Soul Stealer", "source_line": 15, "source_field": "isboss", "kind": "field", "status": "metadata_only", "resolution": "Wiki boss classification. Reward system eligibility is a separate field."},
+      {"source_index": 0, "source_file": "Green Soul Stealer", "source_line": 4, "source_field": "actualname", "kind": "field", "status": "metadata_only", "resolution": "Retained in fandom_fields."},
+      {"source_index": 0, "source_file": "Green Soul Stealer", "source_line": 35, "source_field": "implemented", "kind": "field", "status": "metadata_only", "resolution": "Retained in fandom_fields."},
+      {"source_index": 0, "source_file": "Green Soul Stealer", "source_line": 12, "source_field": "creatureclass", "kind": "field", "status": "metadata_only", "resolution": "Retained in fandom_fields."},
+      {"source_index": 0, "source_file": "Green Soul Stealer", "source_line": 13, "source_field": "primarytype", "kind": "field", "status": "metadata_only", "resolution": "Retained in fandom_fields."},
+      {"source_index": 0, "source_file": "Green Soul Stealer", "source_line": 40, "source_field": "location", "kind": "field", "status": "metadata_only", "resolution": "Retained in fandom_fields."},
+      {"source_index": 0, "source_file": "Green Soul Stealer", "source_line": 4, "source_field": "actualname", "kind": "field", "status": "mapped", "resolution": "Archived actualname with its explicit article when present.", "destination": "/monster/creature/inspection/description"},
+      {"source_index": 0, "source_file": "Green Soul Stealer", "source_line": 3, "source_field": "article", "kind": "field", "status": "mapped", "resolution": "Archived article precedes actualname.", "destination": "/monster/creature/inspection/description"},
+      {"source_index": 0, "source_file": "Green Soul Stealer", "source_line": 3, "source_field": "article", "kind": "field", "status": "mapped", "resolution": "Transcribed from the infobox.", "destination": "/monster/creature/name_forms/article"},
+      {"source_index": 0, "source_file": "Green Soul Stealer", "source_line": 11, "source_field": "illusionable", "kind": "field", "status": "mapped", "resolution": "Transcribed from the infobox.", "destination": "/monster/creature/flags/illusionable"},
+      {"source_index": 0, "source_file": "Green Soul Stealer", "source_line": 9, "source_field": "summon", "kind": "field", "status": "mapped", "resolution": "Explicit unavailable marker.", "destination": "/monster/creature/summoning/summonable"},
+      {"source_index": 0, "source_file": "Green Soul Stealer", "source_line": 10, "source_field": "convince", "kind": "field", "status": "mapped", "resolution": "Explicit unavailable marker.", "destination": "/monster/creature/summoning/convinceable"},
+      {"source_index": 0, "source_file": "Green Soul Stealer", "source_line": 24, "source_field": "physicalDmgMod", "kind": "field", "status": "mapped", "resolution": "Reduction equals 100 minus the stated incoming percentage.", "destination": "/monster/creature/resistances/0"},
+      {"source_index": 0, "source_file": "Green Soul Stealer", "source_line": 25, "source_field": "earthDmgMod", "kind": "field", "status": "mapped", "resolution": "Reduction equals 100 minus the stated incoming percentage.", "destination": "/monster/creature/resistances/1"},
+      {"source_index": 0, "source_file": "Green Soul Stealer", "source_line": 26, "source_field": "fireDmgMod", "kind": "field", "status": "mapped", "resolution": "Reduction equals 100 minus the stated incoming percentage.", "destination": "/monster/creature/resistances/2"},
+      {"source_index": 0, "source_file": "Green Soul Stealer", "source_line": 27, "source_field": "deathDmgMod", "kind": "field", "status": "mapped", "resolution": "Reduction equals 100 minus the stated incoming percentage.", "destination": "/monster/creature/resistances/3"},
+      {"source_index": 0, "source_file": "Green Soul Stealer", "source_line": 28, "source_field": "energyDmgMod", "kind": "field", "status": "mapped", "resolution": "Reduction equals 100 minus the stated incoming percentage.", "destination": "/monster/creature/resistances/4"},
+      {"source_index": 0, "source_file": "Green Soul Stealer", "source_line": 29, "source_field": "holyDmgMod", "kind": "field", "status": "mapped", "resolution": "Reduction equals 100 minus the stated incoming percentage.", "destination": "/monster/creature/resistances/5"},
+      {"source_index": 0, "source_file": "Green Soul Stealer", "source_line": 30, "source_field": "iceDmgMod", "kind": "field", "status": "mapped", "resolution": "Reduction equals 100 minus the stated incoming percentage.", "destination": "/monster/creature/resistances/6"},
+      {"source_index": 0, "source_file": "Green Soul Stealer", "source_line": 31, "source_field": "hpDrainDmgMod", "kind": "field", "status": "mapped", "resolution": "Reduction equals 100 minus the stated incoming percentage.", "destination": "/monster/creature/resistances/7"},
+      {"source_index": 0, "source_file": "Green Soul Stealer", "source_line": 33, "source_field": "healMod", "kind": "field", "status": "mapped", "resolution": "Reduction equals 100 minus the stated incoming percentage.", "destination": "/monster/creature/resistances/8"},
+      {"source_index": 0, "source_file": "Green Soul Stealer", "source_line": 22, "source_field": "paraimmune", "kind": "field", "status": "mapped", "resolution": "Transcribed from the infobox.", "destination": "/monster/creature/immunities/conditions/0"},
+      {"source_index": 0, "source_file": "Green Soul Stealer", "source_line": 18, "source_field": "pushable", "kind": "field", "status": "mapped", "resolution": "Transcribed from the infobox.", "destination": "/monster/behavior/movement/pushable"},
+      {"source_index": 0, "source_file": "Green Soul Stealer", "source_line": 23, "source_field": "senseinvis", "kind": "field", "status": "mapped", "resolution": "Transcribed from the infobox.", "destination": "/monster/behavior/targeting/sense_invisible"},
+      {"source_index": 0, "source_file": "Green Soul Stealer", "source_line": 37, "source_field": "runsat", "kind": "field", "status": "mapped", "resolution": "Transcribed from the infobox.", "destination": "/monster/behavior/targeting/flee_health"},
+      {"source_index": 1, "source_file": "Feaster of Souls Quest/Spoiler", "source_line": 260, "source_field": "quest walkthrough", "kind": "field", "status": "metadata_only", "resolution": "The ghost is lured to its matching vortex and can affect the boss when it crosses the wrong colour."},
+      {"source_index": 0, "source_file": "Green Soul Stealer", "source_line": 16, "source_field": "abilities[0]", "kind": "field", "status": "mapped", "resolution": "Known ability and exact damage/healing bounds retained. Scheduling, targeting and effect data are open.", "destination": "/monster/behavior/attacks/0"},
+      {"source_index": 0, "source_file": "Green Soul Stealer", "source_line": 16, "source_field": "abilities", "kind": "field", "status": "metadata_only", "resolution": "Raw clauses retain stated scene geometry, summons and uncertain qualifiers."},
+      {"source_index": 0, "source_file": "Green Soul Stealer", "source_line": 42, "source_field": "loot", "kind": "field", "status": "metadata_only", "resolution": "Source explicitly reports no loot. Empty Loot Table uses the template no-loot text."}
+    ]
+  }
+}

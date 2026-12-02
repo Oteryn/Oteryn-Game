@@ -1,0 +1,290 @@
+{
+  "monster": {
+    "creature": {
+      "identity": {
+        "key": "oteryn:creature.furious_morshabaal",
+        "revision": "definition-r1"
+      },
+      "behavior": {
+        "family": "Behavior",
+        "key": "oteryn:behavior.furious_morshabaal",
+        "revision": "definition-r1"
+      },
+      "presentation": {
+        "family": "Presentation",
+        "key": "oteryn:presentation.furious_morshabaal",
+        "revision": "definition-r1"
+      },
+      "display_name": "Furious Morshabaal",
+      "inspection": {
+        "description": "Furious Morshabaal"
+      },
+      "stats": {
+        "max_health": 1000000
+      },
+      "flags": {
+        "illusionable": false
+      },
+      "summoning": {
+        "summonable": false,
+        "convinceable": false
+      },
+      "resistances": [
+        {"damage_type": "energy", "reduction_percent": {"numerator": 50, "denominator": 1}}
+      ],
+      "immunities": {
+        "conditions": [
+          "paralyze"
+        ]
+      }
+    },
+    "behavior": {
+      "identity": {
+        "key": "oteryn:behavior.furious_morshabaal",
+        "revision": "definition-r1"
+      },
+      "movement": {
+        "pushable": false,
+        "push_items": true,
+        "field_permissions": {
+          "energy": true,
+          "fire": true,
+          "poison": true
+        }
+      },
+      "targeting": {
+        "sense_invisible": true
+      },
+      "attacks": [
+        {"ability": {"family": "Ability", "key": "oteryn:ability.creature.furious_morshabaal.attack-1", "revision": "definition-r1"}},
+        {"ability": {"family": "Ability", "key": "oteryn:ability.creature.furious_morshabaal.attack-3", "revision": "definition-r1"}},
+        {"ability": {"family": "Ability", "key": "oteryn:ability.creature.furious_morshabaal.attack-4", "revision": "definition-r1"}},
+        {"ability": {"family": "Ability", "key": "oteryn:ability.creature.furious_morshabaal.attack-5", "revision": "definition-r1"}},
+        {"ability": {"family": "Ability", "key": "oteryn:ability.creature.furious_morshabaal.attack-6", "revision": "definition-r1"}},
+        {"ability": {"family": "Ability", "key": "oteryn:ability.creature.furious_morshabaal.attack-7", "revision": "definition-r1"}},
+        {"ability": {"family": "Ability", "key": "oteryn:ability.creature.furious_morshabaal.attack-8", "revision": "definition-r1"}}
+      ]
+    },
+    "presentation": {
+      "identity": {
+        "key": "oteryn:presentation.furious_morshabaal",
+        "revision": "definition-r1"
+      }
+    }
+  },
+  "dependencies": {
+    "abilities": [
+      {"identity": {"key": "oteryn:ability.creature.furious_morshabaal.attack-1", "revision": "definition-r1"}, "kind": "melee"},
+      {"identity": {"key": "oteryn:ability.creature.furious_morshabaal.attack-3", "revision": "definition-r1"}, "kind": "spell"},
+      {"identity": {"key": "oteryn:ability.creature.furious_morshabaal.attack-4", "revision": "definition-r1"}, "kind": "spell"},
+      {"identity": {"key": "oteryn:ability.creature.furious_morshabaal.attack-5", "revision": "definition-r1"}, "kind": "spell"},
+      {"identity": {"key": "oteryn:ability.creature.furious_morshabaal.attack-6", "revision": "definition-r1"}, "kind": "spell"},
+      {"identity": {"key": "oteryn:ability.creature.furious_morshabaal.attack-7", "revision": "definition-r1"}, "kind": "spell"},
+      {"identity": {"key": "oteryn:ability.creature.furious_morshabaal.attack-8", "revision": "definition-r1"}, "kind": "spell"}
+    ],
+    "effects": [],
+    "formulas": [],
+    "documents": [],
+    "items": [],
+    "loot_tables": []
+  },
+  "observations": {
+    "client_staticdata": {
+      "match": "absent"
+    },
+    "race_id": 2120,
+    "boss": true,
+    "abilities": [
+      {"name": "Melee", "source_line": 15},
+      {"name": "Reflect Damage", "source_line": 16, "stated_amount": "8300%", "scope": "unspecified"},
+      {"name": "Great Energy Beam", "source_line": 17, "stated_amount": "5500+"},
+      {"name": "Musical Beam", "source_line": 19, "stated_amount": "?"},
+      {"name": "Death Bomb", "source_line": 21, "stated_amount": "?"},
+      {"name": "Fire Explosion", "source_line": 23, "stated_amount": "?"},
+      {"name": "Fire Ball", "source_line": 25, "stated_amount": "1500+"},
+      {"name": "Ice Chain (damage increases for each player hit)", "source_line": 27, "stated_amount": "1500~30000+"}
+    ],
+    "loot_status": "no_loot"
+  },
+  "fandom_fields": {
+    "name": {
+      "value": "Furious Morshabaal",
+      "line": 2
+    },
+    "actualname": {
+      "value": "Furious Morshabaal",
+      "line": 3
+    },
+    "race_id": {
+      "value": "2120",
+      "line": 52
+    },
+    "implemented": {
+      "value": "12.85.11485",
+      "line": 51
+    },
+    "creatureclass": {
+      "value": "Demons",
+      "line": 10
+    },
+    "primarytype": {
+      "value": "Demon Lords",
+      "line": 11
+    },
+    "spawntype": {
+      "value": "Raid",
+      "line": 12
+    },
+    "isboss": {
+      "value": "yes",
+      "line": 13
+    },
+    "location": {
+      "value": "Morshabaal appears inside a teleporter that spawns at the stone circle in the northwest of [[Edron]], {{Mapper Coords|129.94|123.213|7|3|text=here}}. Only characters of level 150 or higher can enter",
+      "line": 53
+    },
+    "hp": {
+      "value": "1000000",
+      "line": 4
+    },
+    "exp": {
+      "value": "?",
+      "line": 5
+    },
+    "armor": {
+      "value": "?",
+      "line": 6
+    },
+    "summon": {
+      "value": "--",
+      "line": 7
+    },
+    "convince": {
+      "value": "--",
+      "line": 8
+    },
+    "illusionable": {
+      "value": "no",
+      "line": 9
+    },
+    "pushable": {
+      "value": "no",
+      "line": 32
+    },
+    "pushobjects": {
+      "value": "yes",
+      "line": 33
+    },
+    "walksaround": {
+      "value": "--",
+      "line": 34
+    },
+    "walksthrough": {
+      "value": "Energy, Fire, Poison",
+      "line": 35
+    },
+    "paraimmune": {
+      "value": "yes",
+      "line": 36
+    },
+    "senseinvis": {
+      "value": "yes",
+      "line": 37
+    },
+    "usedelements": {
+      "value": "Death, Physical, Ice, Fire, Earth",
+      "line": 30
+    },
+    "maxdmg": {
+      "value": "30000+",
+      "line": 31
+    },
+    "abilities": {
+      "value": "{{Ability List\n| {{Melee|}}\n |{{Ability|Reflect Damage|8300%|?}} \n |{{Ability|Great Energy Beam|5500+|?\n  |scene={{Scene|spell=8sqmbeam|effect=Chain Effect (Grey)|caster=Furious Morshabaal|background=lava_ground|look_direction=east}}}} \n |{{Ability|Musical Beam|?|?\n  |scene={{Scene|spell=8sqmbeam|effect=Red Notes Effect|caster=Furious Morshabaal|background=lava_ground|look_direction=east}}}}\n |{{Ability|Death Bomb|?|?\n  |scene={{Scene|spell=2sqmballself|effect=Death Effect|effect_on_caster=yes|caster=Furious Morshabaal|background=lava_ground|edge_size=32}}}}\n |{{Ability|Fire Explosion|?|fire\n  |scene={{Scene|spell=6sqmballself|effect=Fire Effect|caster=Furious Morshabaal|background=lava_ground}}}}\n |{{Ability|Fire Ball|1500+|?\n  |scene={{Scene|spell=3sqmballtarget|effect=Purple Teleport Effect|missile=Death Missile (Large)|missile_direction=south-east|missile_distance=3/3|caster=Furious Morshabaal|background=lava_ground}}}}\n |{{Ability|Ice Chain (damage increases for each player hit)|1500~30000+|Ice\n  |scene={{Scene|spell=chainadjacent|effect=Ice Explosion Effect|caster=Furious Morshabaal|sprite_1=Target Dummy (Object)|background=lava_ground}}}}\n}}",
+      "line": 14
+    },
+    "loot": {
+      "value": "{{Loot Table}}",
+      "line": 54
+    },
+    "physicalDmgMod": {
+      "value": "50%?",
+      "line": 38
+    },
+    "earthDmgMod": {
+      "value": "50%?",
+      "line": 39
+    },
+    "fireDmgMod": {
+      "value": "50%?",
+      "line": 40
+    },
+    "deathDmgMod": {
+      "value": "50%?",
+      "line": 41
+    },
+    "energyDmgMod": {
+      "value": "50%",
+      "line": 42
+    },
+    "holyDmgMod": {
+      "value": "50%?",
+      "line": 43
+    },
+    "iceDmgMod": {
+      "value": "50%?",
+      "line": 44
+    },
+    "hpDrainDmgMod": {
+      "value": "50%?",
+      "line": 45
+    },
+    "drownDmgMod": {
+      "value": "50%?",
+      "line": 46
+    },
+    "healMod": {
+      "value": "100%?",
+      "line": 47
+    }
+  },
+  "manifest": {
+    "sources": [
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Furious Morshabaal", "page_id": 96361, "revision_id": 1135962, "content_sha256": "3b874de889eca096ab674015eafa9ca0fa686875c0078d75dc423d0b044e765e"}
+    ],
+    "entries": [
+      {"source_index": 0, "source_file": "Furious Morshabaal", "source_line": 2, "source_field": "name", "kind": "field", "status": "mapped", "resolution": "Transcribed from the infobox.", "destination": "/monster/creature/display_name"},
+      {"source_index": 0, "source_file": "Furious Morshabaal", "source_line": 52, "source_field": "race_id", "kind": "field", "status": "metadata_only", "resolution": "Wiki race ID 2120. The current client has no matching row."},
+      {"source_index": 0, "source_file": "Furious Morshabaal", "source_line": 13, "source_field": "isboss", "kind": "field", "status": "metadata_only", "resolution": "Wiki boss classification. Reward system eligibility is a separate field."},
+      {"source_index": 0, "source_file": "Furious Morshabaal", "source_line": 3, "source_field": "actualname", "kind": "field", "status": "metadata_only", "resolution": "Retained in fandom_fields."},
+      {"source_index": 0, "source_file": "Furious Morshabaal", "source_line": 51, "source_field": "implemented", "kind": "field", "status": "metadata_only", "resolution": "Retained in fandom_fields."},
+      {"source_index": 0, "source_file": "Furious Morshabaal", "source_line": 10, "source_field": "creatureclass", "kind": "field", "status": "metadata_only", "resolution": "Retained in fandom_fields."},
+      {"source_index": 0, "source_file": "Furious Morshabaal", "source_line": 11, "source_field": "primarytype", "kind": "field", "status": "metadata_only", "resolution": "Retained in fandom_fields."},
+      {"source_index": 0, "source_file": "Furious Morshabaal", "source_line": 12, "source_field": "spawntype", "kind": "field", "status": "metadata_only", "resolution": "Retained in fandom_fields."},
+      {"source_index": 0, "source_file": "Furious Morshabaal", "source_line": 53, "source_field": "location", "kind": "field", "status": "metadata_only", "resolution": "Retained in fandom_fields."},
+      {"source_index": 0, "source_file": "Furious Morshabaal", "source_line": 3, "source_field": "actualname", "kind": "field", "status": "mapped", "resolution": "Archived actualname with its explicit article when present.", "destination": "/monster/creature/inspection/description"},
+      {"source_index": 0, "source_file": "Furious Morshabaal", "source_line": 4, "source_field": "hp", "kind": "field", "status": "mapped", "resolution": "Transcribed from the infobox.", "destination": "/monster/creature/stats/max_health"},
+      {"source_index": 0, "source_file": "Furious Morshabaal", "source_line": 9, "source_field": "illusionable", "kind": "field", "status": "mapped", "resolution": "Transcribed from the infobox.", "destination": "/monster/creature/flags/illusionable"},
+      {"source_index": 0, "source_file": "Furious Morshabaal", "source_line": 7, "source_field": "summon", "kind": "field", "status": "mapped", "resolution": "Explicit unavailable marker.", "destination": "/monster/creature/summoning/summonable"},
+      {"source_index": 0, "source_file": "Furious Morshabaal", "source_line": 8, "source_field": "convince", "kind": "field", "status": "mapped", "resolution": "Explicit unavailable marker.", "destination": "/monster/creature/summoning/convinceable"},
+      {"source_index": 0, "source_file": "Furious Morshabaal", "source_line": 42, "source_field": "energyDmgMod", "kind": "field", "status": "mapped", "resolution": "Reduction equals 100 minus the stated incoming percentage.", "destination": "/monster/creature/resistances/0"},
+      {"source_index": 0, "source_file": "Furious Morshabaal", "source_line": 36, "source_field": "paraimmune", "kind": "field", "status": "mapped", "resolution": "Transcribed from the infobox.", "destination": "/monster/creature/immunities/conditions/0"},
+      {"source_index": 0, "source_file": "Furious Morshabaal", "source_line": 32, "source_field": "pushable", "kind": "field", "status": "mapped", "resolution": "Transcribed from the infobox.", "destination": "/monster/behavior/movement/pushable"},
+      {"source_index": 0, "source_file": "Furious Morshabaal", "source_line": 33, "source_field": "pushobjects", "kind": "field", "status": "mapped", "resolution": "Transcribed from the infobox.", "destination": "/monster/behavior/movement/push_items"},
+      {"source_index": 0, "source_file": "Furious Morshabaal", "source_line": 37, "source_field": "senseinvis", "kind": "field", "status": "mapped", "resolution": "Transcribed from the infobox.", "destination": "/monster/behavior/targeting/sense_invisible"},
+      {"source_index": 0, "source_file": "Furious Morshabaal", "source_line": 35, "source_field": "walksthrough", "kind": "field", "status": "mapped", "resolution": "Archive explicitly lists this field as walked through or avoided.", "destination": "/monster/behavior/movement/field_permissions/energy"},
+      {"source_index": 0, "source_file": "Furious Morshabaal", "source_line": 35, "source_field": "walksthrough", "kind": "field", "status": "mapped", "resolution": "Archive explicitly lists this field as walked through or avoided.", "destination": "/monster/behavior/movement/field_permissions/fire"},
+      {"source_index": 0, "source_file": "Furious Morshabaal", "source_line": 35, "source_field": "walksthrough", "kind": "field", "status": "mapped", "resolution": "Archive explicitly lists this field as walked through or avoided.", "destination": "/monster/behavior/movement/field_permissions/poison"},
+      {"source_index": 0, "source_file": "Furious Morshabaal", "source_line": 15, "source_field": "abilities[0]", "kind": "field", "status": "mapped", "resolution": "Known ability and exact damage/healing bounds retained. Scheduling, targeting and effect data are open.", "destination": "/monster/behavior/attacks/0"},
+      {"source_index": 0, "source_file": "Furious Morshabaal", "source_line": 16, "source_field": "abilities[1]", "kind": "field", "status": "unresolved_semantics", "resolution": "Reflection is stated, but reflected damage types and trigger semantics are unspecified."},
+      {"source_index": 0, "source_file": "Furious Morshabaal", "source_line": 17, "source_field": "abilities[2]", "kind": "field", "status": "mapped", "resolution": "Known ability and exact damage/healing bounds retained. Scheduling, targeting and effect data are open.", "destination": "/monster/behavior/attacks/1"},
+      {"source_index": 0, "source_file": "Furious Morshabaal", "source_line": 19, "source_field": "abilities[3]", "kind": "field", "status": "mapped", "resolution": "Known ability and exact damage/healing bounds retained. Scheduling, targeting and effect data are open.", "destination": "/monster/behavior/attacks/2"},
+      {"source_index": 0, "source_file": "Furious Morshabaal", "source_line": 21, "source_field": "abilities[4]", "kind": "field", "status": "mapped", "resolution": "Known ability and exact damage/healing bounds retained. Scheduling, targeting and effect data are open.", "destination": "/monster/behavior/attacks/3"},
+      {"source_index": 0, "source_file": "Furious Morshabaal", "source_line": 23, "source_field": "abilities[5]", "kind": "field", "status": "mapped", "resolution": "Known ability and exact damage/healing bounds retained. Scheduling, targeting and effect data are open.", "destination": "/monster/behavior/attacks/4"},
+      {"source_index": 0, "source_file": "Furious Morshabaal", "source_line": 25, "source_field": "abilities[6]", "kind": "field", "status": "mapped", "resolution": "Known ability and exact damage/healing bounds retained. Scheduling, targeting and effect data are open.", "destination": "/monster/behavior/attacks/5"},
+      {"source_index": 0, "source_file": "Furious Morshabaal", "source_line": 27, "source_field": "abilities[7]", "kind": "field", "status": "mapped", "resolution": "Known ability and exact damage/healing bounds retained. Scheduling, targeting and effect data are open.", "destination": "/monster/behavior/attacks/6"},
+      {"source_index": 0, "source_file": "Furious Morshabaal", "source_line": 14, "source_field": "abilities", "kind": "field", "status": "metadata_only", "resolution": "Raw clauses retain stated scene geometry, summons and uncertain qualifiers."},
+      {"source_index": 0, "source_file": "Furious Morshabaal", "source_line": 54, "source_field": "loot", "kind": "field", "status": "metadata_only", "resolution": "Source explicitly reports no loot. Empty Loot Table uses the template no-loot text."}
+    ]
+  }
+}

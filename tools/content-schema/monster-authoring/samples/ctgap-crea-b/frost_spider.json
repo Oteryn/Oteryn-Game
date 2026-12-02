@@ -1,0 +1,261 @@
+{
+  "monster": {
+    "creature": {
+      "identity": {
+        "key": "oteryn:creature.frost_spider",
+        "revision": "definition-r1"
+      },
+      "behavior": {
+        "family": "Behavior",
+        "key": "oteryn:behavior.frost_spider",
+        "revision": "definition-r1"
+      },
+      "presentation": {
+        "family": "Presentation",
+        "key": "oteryn:presentation.frost_spider",
+        "revision": "definition-r1"
+      },
+      "display_name": "Frost Spider",
+      "inspection": {
+        "description": "a frost spider"
+      },
+      "name_forms": {
+        "article": "a",
+        "plural": "frost spiders"
+      },
+      "stats": {
+        "max_health": 1250,
+        "experience": 0,
+        "armor": 38
+      },
+      "flags": {
+        "illusionable": false
+      },
+      "summoning": {
+        "summonable": false
+      }
+    },
+    "behavior": {
+      "identity": {
+        "key": "oteryn:behavior.frost_spider",
+        "revision": "definition-r1"
+      },
+      "movement": {
+        "field_permissions": {
+          "energy": false
+        }
+      },
+      "attacks": [
+        {"ability": {"family": "Ability", "key": "oteryn:ability.creature.frost_spider.attack-1", "revision": "definition-r1"}},
+        {"ability": {"family": "Ability", "key": "oteryn:ability.creature.frost_spider.attack-2", "revision": "definition-r1"}},
+        {"ability": {"family": "Ability", "key": "oteryn:ability.creature.frost_spider.attack-3", "revision": "definition-r1"}}
+      ]
+    },
+    "presentation": {
+      "identity": {
+        "key": "oteryn:presentation.frost_spider",
+        "revision": "definition-r1"
+      }
+    }
+  },
+  "dependencies": {
+    "abilities": [
+      {"identity": {"key": "oteryn:ability.creature.frost_spider.attack-1", "revision": "definition-r1"}, "kind": "melee"},
+      {"identity": {"key": "oteryn:ability.creature.frost_spider.attack-2", "revision": "definition-r1"}, "kind": "spell"},
+      {"identity": {"key": "oteryn:ability.creature.frost_spider.attack-3", "revision": "definition-r1"}, "kind": "spell"}
+    ],
+    "effects": [],
+    "formulas": [],
+    "documents": [],
+    "items": [],
+    "loot_tables": []
+  },
+  "observations": {
+    "client_staticdata": {
+      "match": "absent"
+    },
+    "race_id": null,
+    "boss": false,
+    "abilities": [
+      {"name": "Melee", "source_line": 15, "stated_amount": "?"},
+      {"name": "Paralyzing Ice Bomb", "source_line": 15, "condition": "slowed"},
+      {"name": "Paralyzing snowball", "source_line": 15, "condition": "slowed"}
+    ],
+    "loot_status": "no_loot"
+  },
+  "fandom_fields": {
+    "name": {
+      "value": "Frost Spider",
+      "line": 2
+    },
+    "actualname": {
+      "value": "frost spider",
+      "line": 4
+    },
+    "article": {
+      "value": "a",
+      "line": 3
+    },
+    "plural": {
+      "value": "frost spiders",
+      "line": 5
+    },
+    "implemented": {
+      "value": "10.20",
+      "line": 34
+    },
+    "creatureclass": {
+      "value": "Invertebrates",
+      "line": 12
+    },
+    "primarytype": {
+      "value": "Arachnids",
+      "line": 13
+    },
+    "isboss": {
+      "value": "no",
+      "line": 14
+    },
+    "location": {
+      "value": "[[Ice Witch Temple]], second floor, in the centre when [[Zushuka]] has spawned.",
+      "line": 39
+    },
+    "hp": {
+      "value": "1250",
+      "line": 6
+    },
+    "exp": {
+      "value": "0",
+      "line": 7
+    },
+    "speed": {
+      "value": "?",
+      "line": 37
+    },
+    "armor": {
+      "value": "38",
+      "line": 8
+    },
+    "summon": {
+      "value": "--",
+      "line": 9
+    },
+    "convince": {
+      "value": "?",
+      "line": 10
+    },
+    "illusionable": {
+      "value": "no",
+      "line": 11
+    },
+    "pushable": {
+      "value": "?",
+      "line": 17
+    },
+    "pushobjects": {
+      "value": "?",
+      "line": 18
+    },
+    "walksaround": {
+      "value": "Energy",
+      "line": 19
+    },
+    "walksthrough": {
+      "value": "?",
+      "line": 20
+    },
+    "paraimmune": {
+      "value": "?",
+      "line": 21
+    },
+    "senseinvis": {
+      "value": "?",
+      "line": 22
+    },
+    "behaviour": {
+      "value": "Frost Spiders chase their opponent and try to obstruct them from defeating their master, [[Zushuka]].",
+      "line": 36
+    },
+    "maxdmg": {
+      "value": "200?",
+      "line": 16
+    },
+    "abilities": {
+      "value": "{{Ability List| {{Melee|?|poison=?}}|{{Ability|[[Paralyze|Paralyzing Ice Bomb]]|element=|condition=slowed}}|{{Ability|[[Paralyze|Paralyzing snowball]]|element=|condition=slowed}}|and more? }}",
+      "line": 15
+    },
+    "loot": {
+      "value": "{{Loot Table}}",
+      "line": 40
+    },
+    "physicalDmgMod": {
+      "value": "100%?",
+      "line": 23
+    },
+    "earthDmgMod": {
+      "value": "100%?",
+      "line": 24
+    },
+    "fireDmgMod": {
+      "value": "100%?",
+      "line": 25
+    },
+    "deathDmgMod": {
+      "value": "100%?",
+      "line": 26
+    },
+    "energyDmgMod": {
+      "value": "100%?",
+      "line": 27
+    },
+    "holyDmgMod": {
+      "value": "100%?",
+      "line": 28
+    },
+    "iceDmgMod": {
+      "value": "100%?",
+      "line": 29
+    },
+    "hpDrainDmgMod": {
+      "value": "100%?",
+      "line": 30
+    },
+    "drownDmgMod": {
+      "value": "100%?",
+      "line": 31
+    },
+    "healMod": {
+      "value": "100%?",
+      "line": 32
+    }
+  },
+  "manifest": {
+    "sources": [
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Frost Spider", "page_id": 70512, "revision_id": 1181530, "content_sha256": "ccad93382d3db87c72c707d5c93dcc909aa1a6e92505e2fa3ec46f34e3deed65"}
+    ],
+    "entries": [
+      {"source_index": 0, "source_file": "Frost Spider", "source_line": 2, "source_field": "name", "kind": "field", "status": "mapped", "resolution": "Transcribed from the infobox.", "destination": "/monster/creature/display_name"},
+      {"source_index": 0, "source_file": "Frost Spider", "source_line": 14, "source_field": "isboss", "kind": "field", "status": "metadata_only", "resolution": "Wiki boss classification. Reward system eligibility is a separate field."},
+      {"source_index": 0, "source_file": "Frost Spider", "source_line": 4, "source_field": "actualname", "kind": "field", "status": "metadata_only", "resolution": "Retained in fandom_fields."},
+      {"source_index": 0, "source_file": "Frost Spider", "source_line": 34, "source_field": "implemented", "kind": "field", "status": "metadata_only", "resolution": "Retained in fandom_fields."},
+      {"source_index": 0, "source_file": "Frost Spider", "source_line": 12, "source_field": "creatureclass", "kind": "field", "status": "metadata_only", "resolution": "Retained in fandom_fields."},
+      {"source_index": 0, "source_file": "Frost Spider", "source_line": 13, "source_field": "primarytype", "kind": "field", "status": "metadata_only", "resolution": "Retained in fandom_fields."},
+      {"source_index": 0, "source_file": "Frost Spider", "source_line": 39, "source_field": "location", "kind": "field", "status": "metadata_only", "resolution": "Retained in fandom_fields."},
+      {"source_index": 0, "source_file": "Frost Spider", "source_line": 4, "source_field": "actualname", "kind": "field", "status": "mapped", "resolution": "Archived actualname with its explicit article when present.", "destination": "/monster/creature/inspection/description"},
+      {"source_index": 0, "source_file": "Frost Spider", "source_line": 3, "source_field": "article", "kind": "field", "status": "mapped", "resolution": "Archived article precedes actualname.", "destination": "/monster/creature/inspection/description"},
+      {"source_index": 0, "source_file": "Frost Spider", "source_line": 3, "source_field": "article", "kind": "field", "status": "mapped", "resolution": "Transcribed from the infobox.", "destination": "/monster/creature/name_forms/article"},
+      {"source_index": 0, "source_file": "Frost Spider", "source_line": 5, "source_field": "plural", "kind": "field", "status": "mapped", "resolution": "Transcribed from the infobox.", "destination": "/monster/creature/name_forms/plural"},
+      {"source_index": 0, "source_file": "Frost Spider", "source_line": 6, "source_field": "hp", "kind": "field", "status": "mapped", "resolution": "Transcribed from the infobox.", "destination": "/monster/creature/stats/max_health"},
+      {"source_index": 0, "source_file": "Frost Spider", "source_line": 7, "source_field": "exp", "kind": "field", "status": "mapped", "resolution": "Transcribed from the infobox.", "destination": "/monster/creature/stats/experience"},
+      {"source_index": 0, "source_file": "Frost Spider", "source_line": 8, "source_field": "armor", "kind": "field", "status": "mapped", "resolution": "Transcribed from the infobox.", "destination": "/monster/creature/stats/armor"},
+      {"source_index": 0, "source_file": "Frost Spider", "source_line": 11, "source_field": "illusionable", "kind": "field", "status": "mapped", "resolution": "Transcribed from the infobox.", "destination": "/monster/creature/flags/illusionable"},
+      {"source_index": 0, "source_file": "Frost Spider", "source_line": 9, "source_field": "summon", "kind": "field", "status": "mapped", "resolution": "Explicit unavailable marker.", "destination": "/monster/creature/summoning/summonable"},
+      {"source_index": 0, "source_file": "Frost Spider", "source_line": 19, "source_field": "walksaround", "kind": "field", "status": "mapped", "resolution": "Archive explicitly lists this field as walked through or avoided.", "destination": "/monster/behavior/movement/field_permissions/energy"},
+      {"source_index": 0, "source_file": "Frost Spider", "source_line": 15, "source_field": "abilities[0]", "kind": "field", "status": "mapped", "resolution": "Known ability and exact damage/healing bounds retained. Scheduling, targeting and effect data are open.", "destination": "/monster/behavior/attacks/0"},
+      {"source_index": 0, "source_file": "Frost Spider", "source_line": 15, "source_field": "abilities[1]", "kind": "field", "status": "mapped", "resolution": "Known ability and exact damage/healing bounds retained. Scheduling, targeting and effect data are open.", "destination": "/monster/behavior/attacks/1"},
+      {"source_index": 0, "source_file": "Frost Spider", "source_line": 15, "source_field": "abilities[2]", "kind": "field", "status": "mapped", "resolution": "Known ability and exact damage/healing bounds retained. Scheduling, targeting and effect data are open.", "destination": "/monster/behavior/attacks/2"},
+      {"source_index": 0, "source_file": "Frost Spider", "source_line": 15, "source_field": "abilities", "kind": "field", "status": "metadata_only", "resolution": "Raw clauses retain stated scene geometry, summons and uncertain qualifiers."},
+      {"source_index": 0, "source_file": "Frost Spider", "source_line": 40, "source_field": "loot", "kind": "field", "status": "metadata_only", "resolution": "Source explicitly reports no loot. Empty Loot Table uses the template no-loot text."}
+    ]
+  }
+}

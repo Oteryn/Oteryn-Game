@@ -1,0 +1,370 @@
+{
+  "monster": {
+    "creature": {
+      "identity": {
+        "key": "oteryn:creature.furious_fire_elemental",
+        "revision": "definition-r1"
+      },
+      "behavior": {
+        "family": "Behavior",
+        "key": "oteryn:behavior.furious_fire_elemental",
+        "revision": "definition-r1"
+      },
+      "presentation": {
+        "family": "Presentation",
+        "key": "oteryn:presentation.furious_fire_elemental",
+        "revision": "definition-r1"
+      },
+      "display_name": "furious fire elemental",
+      "inspection": {
+        "description": "a furious fire elemental"
+      },
+      "name_forms": {
+        "article": "a",
+        "plural": "furious fire elementals"
+      },
+      "stats": {
+        "max_health": 280,
+        "experience": 220,
+        "speed": 95,
+        "armor": 18,
+        "mitigation_percent": {
+          "numerator": 4,
+          "denominator": 5
+        }
+      },
+      "flags": {
+        "illusionable": false
+      },
+      "summoning": {
+        "summonable": false,
+        "convinceable": false
+      },
+      "resistances": [
+        {"damage_type": "physical", "reduction_percent": {"numerator": 0, "denominator": 1}},
+        {"damage_type": "earth", "reduction_percent": {"numerator": 0, "denominator": 1}},
+        {"damage_type": "fire", "reduction_percent": {"numerator": 100, "denominator": 1}},
+        {"damage_type": "death", "reduction_percent": {"numerator": 100, "denominator": 1}},
+        {"damage_type": "energy", "reduction_percent": {"numerator": 0, "denominator": 1}},
+        {"damage_type": "holy", "reduction_percent": {"numerator": 0, "denominator": 1}},
+        {"damage_type": "ice", "reduction_percent": {"numerator": -25, "denominator": 1}},
+        {"damage_type": "life_drain", "reduction_percent": {"numerator": 100, "denominator": 1}},
+        {"damage_type": "drowning", "reduction_percent": {"numerator": 0, "denominator": 1}},
+        {"damage_type": "healing", "reduction_percent": {"numerator": 0, "denominator": 1}}
+      ],
+      "immunities": {
+        "conditions": [
+          "paralyze"
+        ]
+      }
+    },
+    "behavior": {
+      "identity": {
+        "key": "oteryn:behavior.furious_fire_elemental",
+        "revision": "definition-r1"
+      },
+      "movement": {
+        "field_permissions": {
+          "fire": true
+        }
+      },
+      "targeting": {
+        "sense_invisible": true,
+        "flee_health": 0
+      },
+      "attacks": [
+        {"ability": {"family": "Ability", "key": "oteryn:ability.creature.furious_fire_elemental.attack-1", "revision": "definition-r1"}, "magnitude": {"minimum": 0, "maximum": 100}},
+        {"ability": {"family": "Ability", "key": "oteryn:ability.creature.furious_fire_elemental.attack-2", "revision": "definition-r1"}},
+        {"ability": {"family": "Ability", "key": "oteryn:ability.creature.furious_fire_elemental.attack-3", "revision": "definition-r1"}, "magnitude": {"minimum": 0, "maximum": 120}}
+      ]
+    },
+    "presentation": {
+      "identity": {
+        "key": "oteryn:presentation.furious_fire_elemental",
+        "revision": "definition-r1"
+      },
+      "appearance": {
+        "asset_binding": "canary.appearance:outfit/49",
+        "palette_bindings": [],
+        "attachment_bindings": []
+      },
+      "light": {
+        "level": 4
+      }
+    }
+  },
+  "dependencies": {
+    "abilities": [
+      {"identity": {"key": "oteryn:ability.creature.furious_fire_elemental.attack-1", "revision": "definition-r1"}, "kind": "melee"},
+      {"identity": {"key": "oteryn:ability.creature.furious_fire_elemental.attack-2", "revision": "definition-r1"}, "kind": "spell"},
+      {"identity": {"key": "oteryn:ability.creature.furious_fire_elemental.attack-3", "revision": "definition-r1"}, "kind": "spell"}
+    ],
+    "effects": [],
+    "formulas": [],
+    "documents": [],
+    "items": [],
+    "loot_tables": []
+  },
+  "observations": {
+    "client_staticdata": {
+      "table": "creatures",
+      "source_id": 1000,
+      "source_index": 425,
+      "name": "furious fire elemental",
+      "source_path": "content/assets/files/staticdata-174bb6cf49114cde17fdc1a2e2a3dbdca5521dea086f670f8cbb04954ba1d3d8.dat",
+      "source_commit": "c48d322a189206c18c027335df843a7b16763c5d",
+      "imported_15_30_path": "imports/cipsoft-staticdata/creatures/creatures-00250-00499.json",
+      "staticdata_sha256": "b263e776b1705dc84a27a0000d10e751759202307c0e6bf618901a19c45c9b2e",
+      "look_type": 49,
+      "outfit_colors": {
+        "head": 0,
+        "body": 0,
+        "legs": 0,
+        "feet": 0
+      },
+      "addons": 0,
+      "look_hex": "0831120808001000180020001800"
+    },
+    "race_id": 1000,
+    "boss": false,
+    "abilities": [
+      {"name": "Melee", "source_line": 19, "stated_amount": "0-100"},
+      {"name": "Fire Field on target", "source_line": 19, "element": "fire field"},
+      {"name": "Fire Explosion", "source_line": 19, "stated_amount": "0-120", "element": "fire"}
+    ],
+    "loot_status": "no_loot"
+  },
+  "fandom_fields": {
+    "name": {
+      "value": "Furious Fire Elemental",
+      "line": 2
+    },
+    "actualname": {
+      "value": "furious fire elemental",
+      "line": 4
+    },
+    "article": {
+      "value": "a",
+      "line": 3
+    },
+    "plural": {
+      "value": "furious fire elementals",
+      "line": 5
+    },
+    "race_id": {
+      "value": "1000",
+      "line": 41
+    },
+    "implemented": {
+      "value": "10.10",
+      "line": 40
+    },
+    "creatureclass": {
+      "value": "Elementals",
+      "line": 13
+    },
+    "primarytype": {
+      "value": "Pyro-Elementals",
+      "line": 14
+    },
+    "isboss": {
+      "value": "no",
+      "line": 18
+    },
+    "bestiaryclass": {
+      "value": "Elemental",
+      "line": 15
+    },
+    "bestiarylevel": {
+      "value": "Medium",
+      "line": 16
+    },
+    "occurrence": {
+      "value": "Common",
+      "line": 17
+    },
+    "location": {
+      "value": "[[Hellgate]], {{Mapper Coords|text=here|127.128|123.76|14|4|1|0.250.25}}.",
+      "line": 47
+    },
+    "hp": {
+      "value": "280",
+      "line": 6
+    },
+    "exp": {
+      "value": "220",
+      "line": 7
+    },
+    "speed": {
+      "value": "95",
+      "line": 45
+    },
+    "armor": {
+      "value": "18",
+      "line": 8
+    },
+    "mitigation": {
+      "value": "0.80",
+      "line": 9
+    },
+    "summon": {
+      "value": "--",
+      "line": 10
+    },
+    "convince": {
+      "value": "--",
+      "line": 11
+    },
+    "illusionable": {
+      "value": "no",
+      "line": 12
+    },
+    "pushable": {
+      "value": "?",
+      "line": 23
+    },
+    "pushobjects": {
+      "value": "?",
+      "line": 24
+    },
+    "walksaround": {
+      "value": "?",
+      "line": 25
+    },
+    "walksthrough": {
+      "value": "Fire",
+      "line": 26
+    },
+    "paraimmune": {
+      "value": "yes",
+      "line": 27
+    },
+    "senseinvis": {
+      "value": "yes",
+      "line": 28
+    },
+    "runsat": {
+      "value": "0",
+      "line": 44
+    },
+    "attacktype": {
+      "value": "Melee",
+      "line": 51
+    },
+    "usespells": {
+      "value": "yes",
+      "line": 50
+    },
+    "maxdmg": {
+      "value": "240",
+      "line": 20
+    },
+    "abilities": {
+      "value": "{{Ability List| {{Melee|0-100}}|{{Ability|[[Fire Field]] on target|element=fire field}}|{{Ability|[[Explosion|Fire Explosion]]|0-120|element=fire}} }}",
+      "line": 19
+    },
+    "lightradius": {
+      "value": "4",
+      "line": 22
+    },
+    "lightcolor": {
+      "value": "208",
+      "line": 21
+    },
+    "loot": {
+      "value": "{{Loot Table}}",
+      "line": 48
+    },
+    "physicalDmgMod": {
+      "value": "100%",
+      "line": 29
+    },
+    "earthDmgMod": {
+      "value": "100%",
+      "line": 30
+    },
+    "fireDmgMod": {
+      "value": "0%",
+      "line": 31
+    },
+    "deathDmgMod": {
+      "value": "0%",
+      "line": 32
+    },
+    "energyDmgMod": {
+      "value": "100%",
+      "line": 33
+    },
+    "holyDmgMod": {
+      "value": "100%",
+      "line": 34
+    },
+    "iceDmgMod": {
+      "value": "125%",
+      "line": 35
+    },
+    "hpDrainDmgMod": {
+      "value": "0%",
+      "line": 36
+    },
+    "drownDmgMod": {
+      "value": "100%",
+      "line": 37
+    },
+    "healMod": {
+      "value": "100%",
+      "line": 38
+    }
+  },
+  "manifest": {
+    "sources": [
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Furious Fire Elemental", "page_id": 81377, "revision_id": 1191718, "content_sha256": "9470d0ab1d7269f1831a67e0c07e1168738f0fd4123b3ed98d4e78c387bf4af6"},
+      {"repository": "https://github.com/Oteryn/Oteryn-Game", "revision": "c48d322a189206c18c027335df843a7b16763c5d"}
+    ],
+    "entries": [
+      {"source_index": 1, "source_file": "content/assets/files/staticdata-174bb6cf49114cde17fdc1a2e2a3dbdca5521dea086f670f8cbb04954ba1d3d8.dat", "source_line": 1, "source_field": "creatures[source_id=1000].name", "kind": "field", "status": "mapped", "resolution": "Exact current client name. Binary table row is identified by source_id.", "destination": "/monster/creature/display_name"},
+      {"source_index": 1, "source_file": "content/assets/files/staticdata-174bb6cf49114cde17fdc1a2e2a3dbdca5521dea086f670f8cbb04954ba1d3d8.dat", "source_line": 1, "source_field": "creatures[source_id=1000].source_id", "kind": "field", "status": "metadata_only", "resolution": "Client race ID 1000."},
+      {"source_index": 1, "source_file": "content/assets/files/staticdata-174bb6cf49114cde17fdc1a2e2a3dbdca5521dea086f670f8cbb04954ba1d3d8.dat", "source_line": 1, "source_field": "creatures[source_id=1000].look", "kind": "field", "status": "mapped", "resolution": "Decoded client look and matched existing presentation asset bindings.", "destination": "/monster/presentation/appearance"},
+      {"source_index": 0, "source_file": "Furious Fire Elemental", "source_line": 2, "source_field": "name", "kind": "field", "status": "metadata_only", "resolution": "Wiki name retained separately from the current client name."},
+      {"source_index": 0, "source_file": "Furious Fire Elemental", "source_line": 41, "source_field": "race_id", "kind": "field", "status": "metadata_only", "resolution": "Archive race ID agrees with the current client row."},
+      {"source_index": 0, "source_file": "Furious Fire Elemental", "source_line": 18, "source_field": "isboss", "kind": "field", "status": "metadata_only", "resolution": "Wiki boss classification. Reward system eligibility is a separate field."},
+      {"source_index": 0, "source_file": "Furious Fire Elemental", "source_line": 4, "source_field": "actualname", "kind": "field", "status": "metadata_only", "resolution": "Retained in fandom_fields."},
+      {"source_index": 0, "source_file": "Furious Fire Elemental", "source_line": 40, "source_field": "implemented", "kind": "field", "status": "metadata_only", "resolution": "Retained in fandom_fields."},
+      {"source_index": 0, "source_file": "Furious Fire Elemental", "source_line": 13, "source_field": "creatureclass", "kind": "field", "status": "metadata_only", "resolution": "Retained in fandom_fields."},
+      {"source_index": 0, "source_file": "Furious Fire Elemental", "source_line": 14, "source_field": "primarytype", "kind": "field", "status": "metadata_only", "resolution": "Retained in fandom_fields."},
+      {"source_index": 0, "source_file": "Furious Fire Elemental", "source_line": 47, "source_field": "location", "kind": "field", "status": "metadata_only", "resolution": "Retained in fandom_fields."},
+      {"source_index": 0, "source_file": "Furious Fire Elemental", "source_line": 4, "source_field": "actualname", "kind": "field", "status": "mapped", "resolution": "Archived actualname with its explicit article when present.", "destination": "/monster/creature/inspection/description"},
+      {"source_index": 0, "source_file": "Furious Fire Elemental", "source_line": 3, "source_field": "article", "kind": "field", "status": "mapped", "resolution": "Archived article precedes actualname.", "destination": "/monster/creature/inspection/description"},
+      {"source_index": 0, "source_file": "Furious Fire Elemental", "source_line": 3, "source_field": "article", "kind": "field", "status": "mapped", "resolution": "Transcribed from the infobox.", "destination": "/monster/creature/name_forms/article"},
+      {"source_index": 0, "source_file": "Furious Fire Elemental", "source_line": 5, "source_field": "plural", "kind": "field", "status": "mapped", "resolution": "Transcribed from the infobox.", "destination": "/monster/creature/name_forms/plural"},
+      {"source_index": 0, "source_file": "Furious Fire Elemental", "source_line": 6, "source_field": "hp", "kind": "field", "status": "mapped", "resolution": "Transcribed from the infobox.", "destination": "/monster/creature/stats/max_health"},
+      {"source_index": 0, "source_file": "Furious Fire Elemental", "source_line": 7, "source_field": "exp", "kind": "field", "status": "mapped", "resolution": "Transcribed from the infobox.", "destination": "/monster/creature/stats/experience"},
+      {"source_index": 0, "source_file": "Furious Fire Elemental", "source_line": 45, "source_field": "speed", "kind": "field", "status": "mapped", "resolution": "Transcribed from the infobox.", "destination": "/monster/creature/stats/speed"},
+      {"source_index": 0, "source_file": "Furious Fire Elemental", "source_line": 8, "source_field": "armor", "kind": "field", "status": "mapped", "resolution": "Transcribed from the infobox.", "destination": "/monster/creature/stats/armor"},
+      {"source_index": 0, "source_file": "Furious Fire Elemental", "source_line": 9, "source_field": "mitigation", "kind": "field", "status": "mapped", "resolution": "Transcribed from the infobox.", "destination": "/monster/creature/stats/mitigation_percent"},
+      {"source_index": 0, "source_file": "Furious Fire Elemental", "source_line": 12, "source_field": "illusionable", "kind": "field", "status": "mapped", "resolution": "Transcribed from the infobox.", "destination": "/monster/creature/flags/illusionable"},
+      {"source_index": 0, "source_file": "Furious Fire Elemental", "source_line": 10, "source_field": "summon", "kind": "field", "status": "mapped", "resolution": "Explicit unavailable marker.", "destination": "/monster/creature/summoning/summonable"},
+      {"source_index": 0, "source_file": "Furious Fire Elemental", "source_line": 11, "source_field": "convince", "kind": "field", "status": "mapped", "resolution": "Explicit unavailable marker.", "destination": "/monster/creature/summoning/convinceable"},
+      {"source_index": 0, "source_file": "Furious Fire Elemental", "source_line": 29, "source_field": "physicalDmgMod", "kind": "field", "status": "mapped", "resolution": "Reduction equals 100 minus the stated incoming percentage.", "destination": "/monster/creature/resistances/0"},
+      {"source_index": 0, "source_file": "Furious Fire Elemental", "source_line": 30, "source_field": "earthDmgMod", "kind": "field", "status": "mapped", "resolution": "Reduction equals 100 minus the stated incoming percentage.", "destination": "/monster/creature/resistances/1"},
+      {"source_index": 0, "source_file": "Furious Fire Elemental", "source_line": 31, "source_field": "fireDmgMod", "kind": "field", "status": "mapped", "resolution": "Reduction equals 100 minus the stated incoming percentage.", "destination": "/monster/creature/resistances/2"},
+      {"source_index": 0, "source_file": "Furious Fire Elemental", "source_line": 32, "source_field": "deathDmgMod", "kind": "field", "status": "mapped", "resolution": "Reduction equals 100 minus the stated incoming percentage.", "destination": "/monster/creature/resistances/3"},
+      {"source_index": 0, "source_file": "Furious Fire Elemental", "source_line": 33, "source_field": "energyDmgMod", "kind": "field", "status": "mapped", "resolution": "Reduction equals 100 minus the stated incoming percentage.", "destination": "/monster/creature/resistances/4"},
+      {"source_index": 0, "source_file": "Furious Fire Elemental", "source_line": 34, "source_field": "holyDmgMod", "kind": "field", "status": "mapped", "resolution": "Reduction equals 100 minus the stated incoming percentage.", "destination": "/monster/creature/resistances/5"},
+      {"source_index": 0, "source_file": "Furious Fire Elemental", "source_line": 35, "source_field": "iceDmgMod", "kind": "field", "status": "mapped", "resolution": "Reduction equals 100 minus the stated incoming percentage.", "destination": "/monster/creature/resistances/6"},
+      {"source_index": 0, "source_file": "Furious Fire Elemental", "source_line": 36, "source_field": "hpDrainDmgMod", "kind": "field", "status": "mapped", "resolution": "Reduction equals 100 minus the stated incoming percentage.", "destination": "/monster/creature/resistances/7"},
+      {"source_index": 0, "source_file": "Furious Fire Elemental", "source_line": 37, "source_field": "drownDmgMod", "kind": "field", "status": "mapped", "resolution": "Reduction equals 100 minus the stated incoming percentage.", "destination": "/monster/creature/resistances/8"},
+      {"source_index": 0, "source_file": "Furious Fire Elemental", "source_line": 38, "source_field": "healMod", "kind": "field", "status": "mapped", "resolution": "Reduction equals 100 minus the stated incoming percentage.", "destination": "/monster/creature/resistances/9"},
+      {"source_index": 0, "source_file": "Furious Fire Elemental", "source_line": 27, "source_field": "paraimmune", "kind": "field", "status": "mapped", "resolution": "Transcribed from the infobox.", "destination": "/monster/creature/immunities/conditions/0"},
+      {"source_index": 0, "source_file": "Furious Fire Elemental", "source_line": 28, "source_field": "senseinvis", "kind": "field", "status": "mapped", "resolution": "Transcribed from the infobox.", "destination": "/monster/behavior/targeting/sense_invisible"},
+      {"source_index": 0, "source_file": "Furious Fire Elemental", "source_line": 26, "source_field": "walksthrough", "kind": "field", "status": "mapped", "resolution": "Archive explicitly lists this field as walked through or avoided.", "destination": "/monster/behavior/movement/field_permissions/fire"},
+      {"source_index": 0, "source_file": "Furious Fire Elemental", "source_line": 44, "source_field": "runsat", "kind": "field", "status": "mapped", "resolution": "Transcribed from the infobox.", "destination": "/monster/behavior/targeting/flee_health"},
+      {"source_index": 0, "source_file": "Furious Fire Elemental", "source_line": 22, "source_field": "lightradius", "kind": "field", "status": "mapped", "resolution": "Transcribed from the infobox.", "destination": "/monster/presentation/light/level"},
+      {"source_index": 0, "source_file": "Furious Fire Elemental", "source_line": 19, "source_field": "abilities[0]", "kind": "field", "status": "mapped", "resolution": "Known ability and exact damage/healing bounds retained. Scheduling, targeting and effect data are open.", "destination": "/monster/behavior/attacks/0"},
+      {"source_index": 0, "source_file": "Furious Fire Elemental", "source_line": 19, "source_field": "abilities[1]", "kind": "field", "status": "mapped", "resolution": "Known ability and exact damage/healing bounds retained. Scheduling, targeting and effect data are open.", "destination": "/monster/behavior/attacks/1"},
+      {"source_index": 0, "source_file": "Furious Fire Elemental", "source_line": 19, "source_field": "abilities[2]", "kind": "field", "status": "mapped", "resolution": "Known ability and exact damage/healing bounds retained. Scheduling, targeting and effect data are open.", "destination": "/monster/behavior/attacks/2"},
+      {"source_index": 0, "source_file": "Furious Fire Elemental", "source_line": 19, "source_field": "abilities", "kind": "field", "status": "metadata_only", "resolution": "Raw clauses retain stated scene geometry, summons and uncertain qualifiers."},
+      {"source_index": 0, "source_file": "Furious Fire Elemental", "source_line": 48, "source_field": "loot", "kind": "field", "status": "metadata_only", "resolution": "Source explicitly reports no loot. Empty Loot Table uses the template no-loot text."}
+    ]
+  }
+}

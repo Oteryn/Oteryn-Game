@@ -1,0 +1,268 @@
+{
+  "monster": {
+    "creature": {
+      "identity": {
+        "key": "oteryn:creature.magma_fiend",
+        "revision": "definition-r1"
+      },
+      "behavior": {
+        "family": "Behavior",
+        "key": "oteryn:behavior.magma_fiend",
+        "revision": "definition-r1"
+      },
+      "presentation": {
+        "family": "Presentation",
+        "key": "oteryn:presentation.magma_fiend",
+        "revision": "definition-r1"
+      },
+      "display_name": "Magma Fiend",
+      "inspection": {
+        "description": "a magma fiend"
+      },
+      "name_forms": {
+        "article": "a",
+        "plural": "magma fiends"
+      },
+      "stats": {
+        "max_health": 1600,
+        "experience": 0
+      },
+      "flags": {
+        "illusionable": false,
+        "attackable": true
+      },
+      "summoning": {
+        "summonable": false,
+        "convinceable": false
+      },
+      "resistances": [
+        {"damage_type": "physical", "reduction_percent": {"numerator": 0, "denominator": 1}},
+        {"damage_type": "earth", "reduction_percent": {"numerator": 100, "denominator": 1}},
+        {"damage_type": "fire", "reduction_percent": {"numerator": 100, "denominator": 1}},
+        {"damage_type": "death", "reduction_percent": {"numerator": 5, "denominator": 1}},
+        {"damage_type": "energy", "reduction_percent": {"numerator": 0, "denominator": 1}},
+        {"damage_type": "holy", "reduction_percent": {"numerator": 0, "denominator": 1}},
+        {"damage_type": "ice", "reduction_percent": {"numerator": -5, "denominator": 1}}
+      ],
+      "immunities": {
+        "conditions": [
+          "paralyze"
+        ]
+      }
+    },
+    "behavior": {
+      "identity": {
+        "key": "oteryn:behavior.magma_fiend",
+        "revision": "definition-r1"
+      },
+      "movement": {
+        "pushable": false,
+        "push_items": true
+      },
+      "targeting": {
+        "sense_invisible": true
+      }
+    },
+    "presentation": {
+      "identity": {
+        "key": "oteryn:presentation.magma_fiend",
+        "revision": "definition-r1"
+      }
+    }
+  },
+  "dependencies": {
+    "abilities": [],
+    "effects": [],
+    "formulas": [],
+    "documents": [],
+    "items": [],
+    "loot_tables": []
+  },
+  "observations": {
+    "client_staticdata": {
+      "match": "absent"
+    },
+    "race_id": null,
+    "boss": false,
+    "encounter_context": "A fishing encounter actor that becomes a stone pillar when killed.",
+    "loot_status": "no_loot"
+  },
+  "fandom_fields": {
+    "name": {
+      "value": "Magma Fiend",
+      "line": 2
+    },
+    "actualname": {
+      "value": "magma fiend",
+      "line": 4
+    },
+    "article": {
+      "value": "a",
+      "line": 3
+    },
+    "plural": {
+      "value": "magma fiends",
+      "line": 5
+    },
+    "implemented": {
+      "value": "12.70.10953",
+      "line": 6
+    },
+    "creatureclass": {
+      "value": "Elementals",
+      "line": 13
+    },
+    "primarytype": {
+      "value": "Magma-Elementals",
+      "line": 14
+    },
+    "secondarytype": {
+      "value": "Apes",
+      "line": 15
+    },
+    "spawntype": {
+      "value": "Triggered",
+      "line": 17
+    },
+    "isboss": {
+      "value": "no",
+      "line": 16
+    },
+    "location": {
+      "value": "[[Dwelling of the Forgotten]], at the [[Too_Hot_to_Handle_Quest#Lava Fishing|Too Hot to Handle]] Lava Fishing mission.",
+      "line": 40
+    },
+    "hp": {
+      "value": "1600",
+      "line": 7
+    },
+    "exp": {
+      "value": "0",
+      "line": 8
+    },
+    "speed": {
+      "value": "",
+      "line": 39
+    },
+    "armor": {
+      "value": "",
+      "line": 9
+    },
+    "summon": {
+      "value": "--",
+      "line": 10
+    },
+    "convince": {
+      "value": "--",
+      "line": 11
+    },
+    "illusionable": {
+      "value": "no",
+      "line": 12
+    },
+    "pushable": {
+      "value": "no",
+      "line": 20
+    },
+    "pushobjects": {
+      "value": "yes",
+      "line": 21
+    },
+    "paraimmune": {
+      "value": "yes",
+      "line": 25
+    },
+    "senseinvis": {
+      "value": "yes",
+      "line": 24
+    },
+    "runsat": {
+      "value": "red",
+      "line": 38
+    },
+    "abilities": {
+      "value": "{{Ability List|}}",
+      "line": 18
+    },
+    "loot": {
+      "value": "{{Loot Table|}}",
+      "line": 42
+    },
+    "physicalDmgMod": {
+      "value": "100%",
+      "line": 26
+    },
+    "earthDmgMod": {
+      "value": "0%",
+      "line": 27
+    },
+    "fireDmgMod": {
+      "value": "0%",
+      "line": 28
+    },
+    "deathDmgMod": {
+      "value": "95%",
+      "line": 29
+    },
+    "energyDmgMod": {
+      "value": "100%",
+      "line": 30
+    },
+    "holyDmgMod": {
+      "value": "100%",
+      "line": 31
+    },
+    "iceDmgMod": {
+      "value": "105%",
+      "line": 32
+    },
+    "hpDrainDmgMod": {
+      "value": "100%?",
+      "line": 34
+    },
+    "drownDmgMod": {
+      "value": "100%?",
+      "line": 33
+    }
+  },
+  "manifest": {
+    "sources": [
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Magma Fiend", "page_id": 95007, "revision_id": 1107071, "content_sha256": "3071897d43e8c83ba151f9ec8b27f383c82648684349f9bdeb1803859b0425e9"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Too Hot to Handle Quest/Spoiler", "page_id": 94742, "revision_id": 1107109, "content_sha256": "628c00bed2f25975f77441169f8edcc0568787876772a61deee68c46b2c73b6b"}
+    ],
+    "entries": [
+      {"source_index": 0, "source_file": "Magma Fiend", "source_line": 2, "source_field": "name", "kind": "field", "status": "mapped", "resolution": "Transcribed from the infobox.", "destination": "/monster/creature/display_name"},
+      {"source_index": 0, "source_file": "Magma Fiend", "source_line": 16, "source_field": "isboss", "kind": "field", "status": "metadata_only", "resolution": "Wiki boss classification. Reward system eligibility is a separate field."},
+      {"source_index": 0, "source_file": "Magma Fiend", "source_line": 4, "source_field": "actualname", "kind": "field", "status": "metadata_only", "resolution": "Retained in fandom_fields."},
+      {"source_index": 0, "source_file": "Magma Fiend", "source_line": 6, "source_field": "implemented", "kind": "field", "status": "metadata_only", "resolution": "Retained in fandom_fields."},
+      {"source_index": 0, "source_file": "Magma Fiend", "source_line": 13, "source_field": "creatureclass", "kind": "field", "status": "metadata_only", "resolution": "Retained in fandom_fields."},
+      {"source_index": 0, "source_file": "Magma Fiend", "source_line": 14, "source_field": "primarytype", "kind": "field", "status": "metadata_only", "resolution": "Retained in fandom_fields."},
+      {"source_index": 0, "source_file": "Magma Fiend", "source_line": 17, "source_field": "spawntype", "kind": "field", "status": "metadata_only", "resolution": "Retained in fandom_fields."},
+      {"source_index": 0, "source_file": "Magma Fiend", "source_line": 40, "source_field": "location", "kind": "field", "status": "metadata_only", "resolution": "Retained in fandom_fields."},
+      {"source_index": 0, "source_file": "Magma Fiend", "source_line": 4, "source_field": "actualname", "kind": "field", "status": "mapped", "resolution": "Archived actualname with its explicit article when present.", "destination": "/monster/creature/inspection/description"},
+      {"source_index": 0, "source_file": "Magma Fiend", "source_line": 3, "source_field": "article", "kind": "field", "status": "mapped", "resolution": "Archived article precedes actualname.", "destination": "/monster/creature/inspection/description"},
+      {"source_index": 0, "source_file": "Magma Fiend", "source_line": 3, "source_field": "article", "kind": "field", "status": "mapped", "resolution": "Transcribed from the infobox.", "destination": "/monster/creature/name_forms/article"},
+      {"source_index": 0, "source_file": "Magma Fiend", "source_line": 5, "source_field": "plural", "kind": "field", "status": "mapped", "resolution": "Transcribed from the infobox.", "destination": "/monster/creature/name_forms/plural"},
+      {"source_index": 0, "source_file": "Magma Fiend", "source_line": 7, "source_field": "hp", "kind": "field", "status": "mapped", "resolution": "Transcribed from the infobox.", "destination": "/monster/creature/stats/max_health"},
+      {"source_index": 0, "source_file": "Magma Fiend", "source_line": 8, "source_field": "exp", "kind": "field", "status": "mapped", "resolution": "Transcribed from the infobox.", "destination": "/monster/creature/stats/experience"},
+      {"source_index": 0, "source_file": "Magma Fiend", "source_line": 12, "source_field": "illusionable", "kind": "field", "status": "mapped", "resolution": "Transcribed from the infobox.", "destination": "/monster/creature/flags/illusionable"},
+      {"source_index": 0, "source_file": "Magma Fiend", "source_line": 10, "source_field": "summon", "kind": "field", "status": "mapped", "resolution": "Explicit unavailable marker.", "destination": "/monster/creature/summoning/summonable"},
+      {"source_index": 0, "source_file": "Magma Fiend", "source_line": 11, "source_field": "convince", "kind": "field", "status": "mapped", "resolution": "Explicit unavailable marker.", "destination": "/monster/creature/summoning/convinceable"},
+      {"source_index": 0, "source_file": "Magma Fiend", "source_line": 26, "source_field": "physicalDmgMod", "kind": "field", "status": "mapped", "resolution": "Reduction equals 100 minus the stated incoming percentage.", "destination": "/monster/creature/resistances/0"},
+      {"source_index": 0, "source_file": "Magma Fiend", "source_line": 27, "source_field": "earthDmgMod", "kind": "field", "status": "mapped", "resolution": "Reduction equals 100 minus the stated incoming percentage.", "destination": "/monster/creature/resistances/1"},
+      {"source_index": 0, "source_file": "Magma Fiend", "source_line": 28, "source_field": "fireDmgMod", "kind": "field", "status": "mapped", "resolution": "Reduction equals 100 minus the stated incoming percentage.", "destination": "/monster/creature/resistances/2"},
+      {"source_index": 0, "source_file": "Magma Fiend", "source_line": 29, "source_field": "deathDmgMod", "kind": "field", "status": "mapped", "resolution": "Reduction equals 100 minus the stated incoming percentage.", "destination": "/monster/creature/resistances/3"},
+      {"source_index": 0, "source_file": "Magma Fiend", "source_line": 30, "source_field": "energyDmgMod", "kind": "field", "status": "mapped", "resolution": "Reduction equals 100 minus the stated incoming percentage.", "destination": "/monster/creature/resistances/4"},
+      {"source_index": 0, "source_file": "Magma Fiend", "source_line": 31, "source_field": "holyDmgMod", "kind": "field", "status": "mapped", "resolution": "Reduction equals 100 minus the stated incoming percentage.", "destination": "/monster/creature/resistances/5"},
+      {"source_index": 0, "source_file": "Magma Fiend", "source_line": 32, "source_field": "iceDmgMod", "kind": "field", "status": "mapped", "resolution": "Reduction equals 100 minus the stated incoming percentage.", "destination": "/monster/creature/resistances/6"},
+      {"source_index": 0, "source_file": "Magma Fiend", "source_line": 25, "source_field": "paraimmune", "kind": "field", "status": "mapped", "resolution": "Transcribed from the infobox.", "destination": "/monster/creature/immunities/conditions/0"},
+      {"source_index": 0, "source_file": "Magma Fiend", "source_line": 20, "source_field": "pushable", "kind": "field", "status": "mapped", "resolution": "Transcribed from the infobox.", "destination": "/monster/behavior/movement/pushable"},
+      {"source_index": 0, "source_file": "Magma Fiend", "source_line": 21, "source_field": "pushobjects", "kind": "field", "status": "mapped", "resolution": "Transcribed from the infobox.", "destination": "/monster/behavior/movement/push_items"},
+      {"source_index": 0, "source_file": "Magma Fiend", "source_line": 24, "source_field": "senseinvis", "kind": "field", "status": "mapped", "resolution": "Transcribed from the infobox.", "destination": "/monster/behavior/targeting/sense_invisible"},
+      {"source_index": 1, "source_file": "Too Hot to Handle Quest/Spoiler", "source_line": 229, "source_field": "quest walkthrough", "kind": "field", "status": "metadata_only", "resolution": "A fishing encounter actor that becomes a stone pillar when killed."},
+      {"source_index": 1, "source_file": "Too Hot to Handle Quest/Spoiler", "source_line": 229, "source_field": "quest walkthrough", "kind": "field", "status": "mapped", "resolution": "The walkthrough confirms the target can be attacked or killed.", "destination": "/monster/creature/flags/attackable"},
+      {"source_index": 0, "source_file": "Magma Fiend", "source_line": 18, "source_field": "abilities", "kind": "field", "status": "unresolved_semantics", "resolution": "No explicit ability list. An empty Ability List renders Unknown."},
+      {"source_index": 0, "source_file": "Magma Fiend", "source_line": 42, "source_field": "loot", "kind": "field", "status": "metadata_only", "resolution": "Source explicitly reports no loot. Empty Loot Table uses the template no-loot text."}
+    ]
+  }
+}
