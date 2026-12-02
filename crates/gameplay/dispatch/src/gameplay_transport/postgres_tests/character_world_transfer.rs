@@ -87,6 +87,7 @@ async fn exercise(h: &Harness, case: &str, expected: &str) -> TestResult {
     let target = operation(80);
     let hardcore = operation(81);
     let closed = operation(82);
+    let other_open = operation(84);
     if case != "session" {
         publish_world(h, now, id(42), id(43), 2, true, None).await?;
     }
@@ -94,6 +95,7 @@ async fn exercise(h: &Harness, case: &str, expected: &str) -> TestResult {
     if case == "move" {
         publish_world(h, now, operation_bytes(81), id(43), 3, true, Some(81)).await?;
         publish_world(h, now, operation_bytes(82), id(43), 2, false, Some(82)).await?;
+        publish_world(h, now, operation_bytes(84), id(43), 2, true, Some(84)).await?;
     }
 
     let seal = h.recovery.seal_current().map_err(debug)?;
@@ -233,10 +235,18 @@ async fn exercise(h: &Harness, case: &str, expected: &str) -> TestResult {
     );
     assert_eq!(decide.snapshot().await?, after);
     decide
-        .refused(6, binding, "CHAR_CMD_STALE_PRECONDITION")
+        .refused(
+            6,
+            (&target, &other_open, &revision),
+            "CHAR_CMD_STALE_PRECONDITION",
+        )
         .await?;
     decide
-        .refused(7, (&from, &hardcore, &next), "CHAR_CMD_STALE_PRECONDITION")
+        .refused(
+            7,
+            (&from, &other_open, &next),
+            "CHAR_CMD_STALE_PRECONDITION",
+        )
         .await?;
     decide
         .refused(
