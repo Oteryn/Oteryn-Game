@@ -1728,6 +1728,12 @@ async fn read_priority_case(
         .ok_or("ready trade")?;
     assert_eq!(state.phase, 2);
     let trade_id = state.trade_id.ok_or("trade id")?;
+    trade_inspection_retries_busy_spell_lane(
+        owner,
+        admitted[0],
+        state.counter.ok_or("current counter offer")?,
+    )
+    .await?;
     trade_inspection_and_look_finish_in_fifo_order(
         h,
         owner,
@@ -1811,6 +1817,47 @@ async fn reserved_trade_command(
         })
         .ok_or("terminalize trade command")?;
     Ok(result)
+}
+
+async fn trade_inspection_retries_busy_spell_lane(
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+    counter: wire::Offer,
+) -> TestResult {
+    use crate::durability::DurabilityRoot;
+    use crate::gameplay_transport::HOLDER_TICKET_REGISTERED;
+    use oteryn_protocol_oteryn::inspection::Request;
+    use std::sync::Arc;
+    use tokio::sync::Notify;
+
+    let lane = owner.spell_lane.try_acquire().ok_or("hold spell lane")?;
+    let registered = Arc::new(Notify::new());
+    let inspection = DurabilityRoot::with_holder_owner(HOLDER_TICKET_REGISTERED.scope(
+        Arc::clone(&registered),
+        owner.inspection_command(
+            admitted,
+            2,
+            Request::Trade {
+                counter: true,
+                index: 0,
+            },
+            None,
+        ),
+    ));
+    let mut inspection = std::pin::pin!(inspection);
+    tokio::select! {
+        () = registered.notified() => {},
+        reply = &mut inspection => {
+            return Err(format!("trade inspection returned before entering the holder FIFO: {reply:?}").into());
+        }
+    }
+    drop(lane);
+    let reply = inspection.await;
+    assert_eq!(reply.status, 1);
+    assert_eq!(reply.items.len(), 1);
+    assert_eq!(reply.items[0].definition_ref, counter.definition);
+    assert_eq!(reply.items[0].count, counter.count);
+    Ok(())
 }
 
 async fn trade_inspection_and_look_finish_in_fifo_order(
