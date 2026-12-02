@@ -61,27 +61,26 @@ def stage(root, *, expected_digest=None):
         sys.path.insert(0, str(root / AUTHORING))
         from validate_monster import validate
 
-    documents = list(bundles(root, lambda path: json.loads(
-        path.read_text(encoding='utf-8'), parse_float=Decimal,
-    )))
     digest = hashlib.sha256()
-    for path, bundle in documents:
-        if validate is not None:
-            errors = validate(*(bundle[field] for field in PARTS))
-            if errors:
-                raise ValueError(f'{path}: {errors}')
-        else:
-            # The receipt renders Decimal as text. A quoted chance must not
-            # pass as the pinned number or change zero-drop handling.
-            entries = bundle['monster'].get('loot', {}).get('entries', [])
-            if any(type(entry['probability_percent']) not in (int, Decimal) for entry in entries):
-                raise ValueError(f'{path}: CTGAP loot probability must be a number')
-        for field in PARTS:
-            data = json.dumps(bundle[field], ensure_ascii=False, sort_keys=True, default=str)
-            digest.update(data.encode('utf-8') + b'\0')
+
+    def read(path):
+        raw = path.read_bytes()
+        locator = path.relative_to(root).as_posix().encode('utf-8')
+        # Bind both the layout and the exact bytes parsed by the same reader.
+        for part in (locator, raw):
+            digest.update(len(part).to_bytes(8, 'big'))
+            digest.update(part)
+        return json.loads(raw.decode('utf-8'), parse_float=Decimal)
+
+    documents = list(bundles(root, read))
     cohort_digest = digest.hexdigest()
     if expected_digest is not None and cohort_digest != expected_digest:
         raise ValueError(f'CTGAP Creature cohort digest mismatch: {cohort_digest} != {expected_digest}')
+    if validate is not None:
+        for path, bundle in documents:
+            errors = validate(*(bundle[field] for field in PARTS))
+            if errors:
+                raise ValueError(f'{path}: {errors}')
 
     items = json.loads((root / 'imports/crystalserver/bindings/items.json').read_bytes())
     item_map = {
@@ -166,16 +165,24 @@ def native_authoring(authoring, presentation, has_illusion_source):
 
 def install(root, world):
     """Add the cohort before generating World pins and the playable content tree."""
-    from cake_native_successor import source_profile
-    from import_spell_families import canonical_bytes
-    from questpc7_world_seal import refresh
-
     receipts = json.loads((root / 'content/world/provenance/imports.json').read_bytes())
     pins = [row['source_artifact_sha256'] for row in receipts['batches']
             if (row['batch_id'], row['source_revision']) == (BATCH, REVISION)]
     if len(pins) != 1 or not isinstance(pins[0], str) or not re.fullmatch('[0-9a-f]{64}', pins[0]):
         raise ValueError('CTGAP Creature cohort requires one valid provenance digest')
-    cohort, digest = stage(root, expected_digest=pins[0])
+    _write_cohort(root, world, *stage(root, expected_digest=pins[0]))
+
+
+def refresh_authoring(root, world):
+    """Regenerate the provenance pin after validating the exact new source bytes."""
+    _write_cohort(root, world, *stage(root))
+
+
+def _write_cohort(root, world, cohort, digest):
+    from cake_native_successor import source_profile
+    from import_spell_families import canonical_bytes
+    from questpc7_world_seal import refresh
+
     locators = (
         'definitions/reference.json',
         'definitions/declarations.json',

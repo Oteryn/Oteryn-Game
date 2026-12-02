@@ -49,9 +49,9 @@
   "legacy_blobs": {
     "declarations": "3d1593ead4778aadc44a357aff4b0b42c7d5b816",
     "editor": "ec0ee6cb9195cb6db3f12b1f226fbbf0cac536e7",
-    "imports": "fc091917678a602245bf42fa27db97dfa8de6fc4",
+    "imports": "e3275f007f79e4e4319b8e79dc6ec8828ab8ad28",
     "reference": "55eb6adcee1f13488cd7136ed384bd402e1dd6b7",
-    "sources": "f2dc352b42b37167cd56f19f7d9ae84d125e7105"
+    "sources": "bc97030fa2dbd6ae43884dd419ab739241878572"
   },
   "project_revision": "tree-npc-reviewed-definitions-r1",
   "ruleset_counts": {
@@ -163,7 +163,7 @@
             "kind": "rust_serde",
             "path": "apps/game-server/src/content/native_gameplay.rs#CreatureProfilesDocument"
           },
-          "sha256": "b1cc4914213b5448398ab1a5277abffc06afcba5ec6de916a575197e3a11725c"
+          "sha256": "1767762b74c62fa601658c77d30e639130543781a854abd180894a3aa229c6f2"
         },
         {
           "creates_canonical_identities": false,

@@ -18,7 +18,7 @@ const DOCUMENTS: [(&str, usize, &str); 11] = [
     (
         "content.lock.json",
         433,
-        "f5b27196739713221f19bede9909865d38350bfbaf5196fa475e7a4c6d46d90a",
+        "956dcd62fe367082dae13b65820c23658dd1e838c1432a5a6df15e084ed69e4e",
     ),
     (
         "definitions/declarations.json",
@@ -38,7 +38,7 @@ const DOCUMENTS: [(&str, usize, &str); 11] = [
     (
         "manifest.json",
         1962,
-        "33e5e944e84236923a73982381fb03be37f680c1c6a60d29fd0af8b8955bb87f",
+        "7fdd599888ab8eb484a9b4c7b83d753291a7d662431f50594c9bbe0535c87c63",
     ),
     (
         "presentations/bindings.json",
@@ -48,17 +48,17 @@ const DOCUMENTS: [(&str, usize, &str); 11] = [
     (
         "project.json",
         413,
-        "8f3664af71ab1498ce6032066952e8944359d7276dbc90350a071cfd4da311c1",
+        "17ec5f1c42683796fba072dd81798382adcce2ad57738e4fdd0196bc16452996",
     ),
     (
         "provenance/imports.json",
         6_777_747,
-        "f72d4fcc89c3da2a0a7691abec5e53c145c3b6615fe6467a0e5859a080e3c613",
+        "7e30ac4ab51e86b430f0bd00d231ac01e1744d88a3b52596e1d91f2c9662c359",
     ),
     (
         "provenance/sources.json",
         1_759_115,
-        "16fb8eae5d228ba485a551299fbb9fad1edd87fd7a73f1bd27aeb95e35164c37",
+        "132e469b840ffa5b6e8d0189d3872185af575cd26094ec6a40a89d3e918e5dbf",
     ),
     (
         "worlds/world.json",
@@ -145,7 +145,7 @@ const WORLD_CATALOGUE_SHARDS: [(&str, &str); 4] = [
 const TREE_CONTRACT: &str =
     "docs/agents/evidence/OTV2-20260925-full-game-content-ruleset-tree-v1.json";
 const TREE_DIRECTORY_NODES: usize = 97;
-const TREE_SHA256: &str = "269d1fcf7ecbe472caea8096248a9de99686ce655a601a714b162a2d8fd0ae50";
+const TREE_SHA256: &str = "00c008acfe32640ce9680160b72520a743e42c51b3f6dc784cc1a621459d9463";
 /// A12 (ITEM-ID-1b): the protected Item family less the 4,590 D149 records, on Tibia keys,
 /// plus the 404 donor epoch-2 records and the 62 appearance-only records (ITEM-ADD-1, Snowball 53855, r25 40450),
 /// plus the 68 client-only Crystal market Items minted by E06.
