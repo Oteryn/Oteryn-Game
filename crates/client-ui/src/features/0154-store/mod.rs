@@ -29,3 +29,6 @@ mod e2e_e10;
 #[path = "protocol/extensions.rs"]
 mod extensions;
 pub use extensions::{home, is_name_change, name_input};
+
+#[path = "protocol/service_requests.rs"]
+mod service_requests;
