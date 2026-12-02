@@ -153,6 +153,7 @@ def refresh_bestiary_inventory(root: Path) -> None:
     text = target.read_text()
     replacements = (
         (r"const SHARDS: \[\(&str, &\[u8\]\); [0-9]+\] = \[[\s\S]*?\n\];\nconst CREATURE_COUNT: usize = [0-9_]+;\nconst CREATURE_BINDING_COUNT: usize = [0-9_]+;\nconst BESTIARY_COUNT: usize = [0-9_]+;", body),
+        (r"max_documents: [0-9_]+,", f"max_documents: {len(shards) + 1},"),
         (r"assert_eq!\(catalogue\.bestiary\.len\(\), [0-9_]+\);", f"assert_eq!(catalogue.bestiary.len(), {bestiary_count:_});"),
         (r"assert_eq!\(catalogue\.bosstiary\.len\(\), [0-9_]+\);",
          f"assert_eq!(catalogue.bosstiary.len(), {sum(boss_counts.values()):_});"),
@@ -184,6 +185,14 @@ def refresh_bestiary_inventory(root: Path) -> None:
         )
     elif pinned != 1:
         raise RuntimeError("BESTIARY_VALIDATOR_PIN_SEAM")
+    validator_text, binding_pinned = re.subn(
+        r"^LEGACY_CREATURE_BINDING_COUNT = [0-9_]+$",
+        f"LEGACY_CREATURE_BINDING_COUNT = {binding_count:_}",
+        validator_text,
+        flags=re.MULTILINE,
+    )
+    if binding_pinned != 1:
+        raise RuntimeError("BESTIARY_VALIDATOR_BINDING_PIN_SEAM")
     validator_text, guarded = re.subn(
         r"""require\(counts\[(['"])Creature\1\] == (?:[0-9_]+|LEGACY_CREATURE_COUNT), (['"])LEGACY_CREATURE_COUNT\2\)""",
         'require(counts["Creature"] == LEGACY_CREATURE_COUNT, "LEGACY_CREATURE_COUNT")',
@@ -211,12 +220,41 @@ def refresh_bestiary_inventory(root: Path) -> None:
     )
     if charm_pinned != 1:
         raise RuntimeError("BESTIARY_CHARM_GOLDEN_SEAM")
+    # The embedded source occupies one index plus the generated Creature shards.
+    # Keep caller limits exact without raising their other decoding budgets.
+    document_limits = {}
+    for relative, expected in (
+        ("apps/game-server/src/qualification/client_phases/full_row_p02.rs", 1),
+        ("apps/game-server/src/qualification/client_phases/full_row_p05.rs", 1),
+        ("apps/game-server/src/qualification/client_phases/full_row_w22b.rs", 1),
+        ("crates/gameplay/content/src/content/creature_reward.rs", 1),
+        ("crates/gameplay/dispatch/src/gameplay_transport/charm_progression.rs", 2),
+        ("crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/echo_warden.rs", 1),
+        ("crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/support/character_title_sources_fixtures.rs", 1),
+        ("crates/gameplay/durability/src/durability/bestiary_progress.rs", 1),
+        ("crates/gameplay/durability/src/durability/character_title/charm.rs", 1),
+        ("crates/gameplay/durability/src/durability/character_title/completion.rs", 1),
+        ("crates/gameplay/progression/src/bestiary_charm_crystal_parity_tests.rs", 1),
+    ):
+        path = root / relative
+        if not path.is_file():
+            continue
+        updated, matches = re.subn(
+            r"max_documents: [0-9_]+,(\s+max_document_bytes: 2_500_000,\s+max_total_bytes: 8_000_000,)",
+            rf"max_documents: {len(shards) + 1},\1",
+            path.read_text(),
+        )
+        if matches != expected:
+            raise RuntimeError(f"BESTIARY_DOCUMENT_LIMIT_SEAM:{relative}")
+        document_limits[path] = updated
     # Validate every source and replacement seam before publishing the strict
     # reader, validator and record/binding/charm population pins together.
     target.write_text(text)
     validator.write_text(validator_text)
     golden.write_text(golden_text)
     charm.write_text(charm_text)
+    for path, updated in document_limits.items():
+        path.write_text(updated)
 
 
 def retained_quest_registration(root: Path) -> tuple[dict[str, Any], list[str]]:

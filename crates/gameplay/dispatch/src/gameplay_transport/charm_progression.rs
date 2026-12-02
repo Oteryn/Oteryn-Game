@@ -44,7 +44,7 @@ fn bestiary() -> Option<&'static Bestiary> {
     static BESTIARY: LazyLock<Option<Bestiary>> = LazyLock::new(|| {
         // The creature reward table's evidence limits for the same source.
         let rows = crate::content::canonical_bestiary_rows(ProjectEvidenceLimits {
-            max_documents: 5,
+            max_documents: 6,
             max_document_bytes: 2_500_000,
             max_total_bytes: 8_000_000,
             max_json_depth: 10,
@@ -64,7 +64,7 @@ fn bestiary() -> Option<&'static Bestiary> {
             }))
             .ok()?;
         let bosses = crate::content::canonical_title_catalogue(ProjectEvidenceLimits {
-            max_documents: 5,
+            max_documents: 6,
             max_document_bytes: 2_500_000,
             max_total_bytes: 8_000_000,
             max_json_depth: 10,

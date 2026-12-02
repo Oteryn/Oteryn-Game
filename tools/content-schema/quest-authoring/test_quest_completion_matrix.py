@@ -272,8 +272,8 @@ class QuestCompletionMatrixTest(unittest.TestCase):
         )
         self.assertEqual(
             {
-                "SOURCE_HOLDS_CLEAR": 152,
-                "SOURCE_HOLDS_PRESENT": 221,
+                "SOURCE_HOLDS_CLEAR": 259,
+                "SOURCE_HOLDS_PRESENT": 114,
             },
             self.result["summary"]["source_fidelity_state"],
         )

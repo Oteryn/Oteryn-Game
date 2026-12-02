@@ -99,7 +99,7 @@ fn gut_and_rat_indexes() -> TestResult<(std::num::NonZeroU32, std::num::NonZeroU
         .position(|definition| definition.key.as_str() == "oteryn:charm.gut")
         .ok_or("Gut absent from the canonical Charm catalogue")?;
     let races = crate::content::canonical_bestiary_rows(crate::content::ProjectEvidenceLimits {
-        max_documents: 5,
+        max_documents: 6,
         max_document_bytes: 2_500_000,
         max_total_bytes: 8_000_000,
         max_json_depth: 10,

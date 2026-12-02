@@ -1946,6 +1946,9 @@ def _outputs(
 
     cyclopedia_creatures.apply(root, generated)
     crystal_creature_parity.apply_native(root, generated)
+    from ctgap_creature_admission import apply_native as apply_ctgap_creatures
+
+    apply_ctgap_creatures(root, generated)
 
     generated = bind_definitions(root, generated)
     presentation_path = spell_import.PROVIDER_DESTINATIONS["presentation_profiles"]

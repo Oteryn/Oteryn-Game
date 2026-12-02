@@ -85,6 +85,19 @@ def claim_catalogue(root):
             for binding in claim.get('source_variant', {}).get('item_bindings', [])
             if binding.get('canonical_item'))
         key = claim['identity']['key']
+        if (key == 'oteryn:reward-claim.kv.legiondawnport'
+                and claim.get('quest', {}).get('key') == 'canary:quest/sanctuary_of_the_lizard_god'):
+            # NHPKG corrected the live Dawnport owner. The retained SOURCE
+            # recipe still records UID 6006 under the historical quest name.
+            placements = claim['placements']
+            if (claim['provenance']['pilot_key'] != 'canary:reward-claim/kv/legiondawnport'
+                    or len(placements) != 1
+                    or {'server': 'crystalserver', 'unique_id': 6006}
+                    not in placements[0]['source_binding']['legacy_unique_ids']):
+                raise ValueError(f'{key}: Dawnport SOURCE claim selector changed')
+            claim['quest'] = {
+                **claim['quest'], 'key': 'canary:quest/newhaven_legion_helmet_quest',
+            }
         if key in {
                 'oteryn:reward-claim.kv.madmageroom3',
                 'oteryn:reward-claim.kv.powerring2',
