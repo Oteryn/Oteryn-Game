@@ -162,8 +162,8 @@ jobs:
           set -euo pipefail
           if [[ -f tools/repository/check_dispatch_pg_shards.py ]] && \
               python3 tools/repository/check_dispatch_pg_shards.py --help 2>/dev/null | grep -q -- '--test'; then
-            shard="$(python3 tools/repository/check_dispatch_pg_shards.py 6 --test "$DISPATCH_TEST_NAME")"
-            [[ "$shard" =~ ^[1-6]/6$ ]]
+            shard="$(python3 tools/repository/check_dispatch_pg_shards.py 3 --test "$DISPATCH_TEST_NAME")"
+            [[ "$shard" =~ ^[123]/3$ ]]
             echo "OTERYN_DISPATCH_PG_SHARD=$shard" >> "$GITHUB_ENV"
           else
             # Older PR heads lack the exact-test resolver. Keep their complete
