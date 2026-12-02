@@ -13,6 +13,8 @@ pub(super) mod underwater_drown;
 #[cfg(test)]
 tokio::task_local! {
     pub(in crate::gameplay_transport) static FIELD_STEP_DOOR_WAIT: std::sync::Arc<tokio::sync::Notify>;
+    pub(in crate::gameplay_transport) static STEP_DOOR_CALLBACK_BARRIER:
+        std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>;
     pub(in crate::gameplay_transport) static STEP_SPITE_RESOLUTION_FAULT:
         (ExactActorRef, GameSessionId, std::cell::Cell<bool>);
 }
@@ -73,6 +75,7 @@ use crate::foundation::MovementPositionSnapshot;
 pub(super) struct StepPublications {
     pending: std::sync::Mutex<Vec<PendingStepPublication>>,
     active: std::sync::Mutex<Vec<(ExactActorRef, GameSessionId)>>,
+    drain_finished: tokio::sync::Notify,
 }
 
 struct StepDrain<'a> {
@@ -85,6 +88,7 @@ impl Drop for StepDrain<'_> {
         if let Ok(mut active) = self.publications.active.lock() {
             active.retain(|key| *key != self.key);
         }
+        self.publications.drain_finished.notify_waiters();
     }
 }
 
@@ -130,6 +134,12 @@ enum StepCallback {
     Cyclopedia,
     Speed,
     Done,
+}
+
+enum StepDrainResult {
+    Complete(Option<MovementPositionSnapshot>),
+    DoorHolderBusy,
+    DoorDrainActive,
 }
 
 /// Output is written at the physical translation, before an acknowledgement,
@@ -327,9 +337,32 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         follow: Option<(ExactActorRef, MovementPositionSnapshot)>,
         moved: &mut Option<(StepOutcome, Option<Duration>)>,
     ) -> (StepOutcome, Option<Duration>) {
-        if self.drain_step_publication(actor, session).await.is_none() {
-            operator_event("event=step_rejected_pending_publication");
-            return (StepOutcome::rejected(), None);
+        {
+            let mut retry = None;
+            loop {
+                let finished = self.states.step_publications.drain_finished.notified();
+                match self.try_drain_step_publication(actor, session).await {
+                    Some(StepDrainResult::Complete(_)) => break,
+                    Some(StepDrainResult::DoorDrainActive) => {
+                        self.root.without_holder_reservation(finished).await;
+                        continue;
+                    }
+                    Some(StepDrainResult::DoorHolderBusy) => {
+                        let budget = retry
+                            .get_or_insert_with(|| AdmissionRetryBudget::for_command(self.root));
+                        // The attempt released the drain, lane and Channel locks.
+                        if budget
+                            .retries_unavailable(AdmissionRefusal::Unavailable)
+                            .await
+                        {
+                            continue;
+                        }
+                    }
+                    None => {}
+                }
+                operator_event("event=step_rejected_pending_publication");
+                return (StepOutcome::rejected(), None);
+            }
         }
         if !self.resume_dawnport_departure(actor, session).await {
             #[cfg(test)]
@@ -857,6 +890,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         actor: ExactActorRef,
         session: GameSessionId,
     ) -> Option<Option<MovementPositionSnapshot>> {
+        match self.try_drain_step_publication(actor, session).await? {
+            StepDrainResult::Complete(at) => Some(at),
+            StepDrainResult::DoorHolderBusy | StepDrainResult::DoorDrainActive => None,
+        }
+    }
+
+    async fn try_drain_step_publication(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+    ) -> Option<StepDrainResult> {
         let Some(mut step) = self
             .states
             .step_publications
@@ -867,14 +911,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .find(|step| step.actor == actor && step.session == session)
             .copied()
         else {
-            return Some(None);
+            return Some(StepDrainResult::Complete(None));
         };
         let publications = &self.states.step_publications;
         let _drain = {
             let key = (actor, session);
             let mut active = publications.active.lock().ok()?;
             if active.contains(&key) {
-                return None;
+                return (step.phase == StepCallback::Door)
+                    .then_some(StepDrainResult::DoorDrainActive);
             }
             active.push(key);
             StepDrain { publications, key }
@@ -895,7 +940,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .await;
             let mut pending = self.states.step_publications.pending.lock().ok()?;
             let Some(current) = pending.iter_mut().find(|current| current.same_step(&step)) else {
-                return Some(None);
+                return Some(StepDrainResult::Complete(None));
             };
             if !states.current_cooldown_transport(actor, session, step.generation)
                 || !runtime
@@ -903,7 +948,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .is_ok_and(|facts| facts.control_loss.is_none())
             {
                 pending.retain(|other| !other.same_step(&step));
-                return Some(None);
+                return Some(StepDrainResult::Complete(None));
             }
             if runtime.read_actor_position(actor) != Ok(current.at) {
                 // A receipt owner can relocate this actor during resolution.
@@ -946,7 +991,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .lock()
                     .ok()?
                     .retain(|other| !other.same_step(&step));
-                return Some(Some(step.at));
+                return Some(StepDrainResult::Complete(Some(step.at)));
             }
             let callback = Box::pin(async {
                 let phase = match step.phase {
@@ -1002,6 +1047,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         StepCallback::Door
                     }
                     StepCallback::Door => {
+                        #[cfg(test)]
+                        if let Ok(barrier) =
+                            STEP_DOOR_CALLBACK_BARRIER.try_with(std::sync::Arc::clone)
+                        {
+                            barrier.0.notify_one();
+                            barrier.1.notified().await;
+                        }
                         let permit = self.spell_lane_permit().await?;
                         if let Some(origin) = step.origin {
                             self.close_departed_door(
@@ -1076,18 +1128,20 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 Some(phase)
             });
             let next = if guarded {
-                let (phase, blocked) = self
-                    .root
-                    .without_holder_reservation(super::NO_HOLDER_WAIT.scope(
-                        std::cell::Cell::new(false),
-                        async {
-                            let phase = callback.await;
-                            (phase, super::NO_HOLDER_WAIT.with(std::cell::Cell::get))
-                        },
-                    ))
-                    .await;
+                let attempt = super::NO_HOLDER_WAIT.scope(std::cell::Cell::new(false), async {
+                    let phase = callback.await;
+                    (phase, super::NO_HOLDER_WAIT.with(std::cell::Cell::get))
+                });
+                let door = step.phase == StepCallback::Door;
+                let (phase, blocked) = if door {
+                    // Lane acquisition already suspends the reservation. Keep
+                    // the ticket for the door's actual durable reads and move.
+                    attempt.await
+                } else {
+                    self.root.without_holder_reservation(attempt).await
+                };
                 if blocked {
-                    return None;
+                    return door.then_some(StepDrainResult::DoorHolderBusy);
                 }
                 phase
             } else {

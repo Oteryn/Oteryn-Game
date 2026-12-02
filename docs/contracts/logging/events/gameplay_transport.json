@@ -673,6 +673,22 @@
       "note": "Node boot step rejection evidence (NBROUTE, #3076)."
     },
     {
+      "event": "step_rejected_operation_deadline",
+      "level": "warn",
+      "span": false,
+      "fields": [],
+      "codes": [],
+      "note": "The movement operation reached its deadline without a committed step outcome."
+    },
+    {
+      "event": "step_rejected_pending_publication",
+      "level": "warn",
+      "span": false,
+      "fields": [],
+      "codes": [],
+      "note": "The previous step publication could not be drained before processing the next step."
+    },
+    {
       "event": "step_rejected_pending_spell",
       "level": "info",
       "span": false,

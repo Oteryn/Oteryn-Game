@@ -51,10 +51,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             admitted.game_session_id,
             CommandId::new(id).map_err(|_| ResultCode::Rejected)?,
         );
-        let lane = self
-            .spell_lane
-            .try_observe_read_fence()
-            .ok_or(ResultCode::Stale)?;
+        let Some(lane) = self.spell_lane.try_observe_read_fence() else {
+            return Err(self.trade_inspection_busy().await);
+        };
         let room = self
             .rooms()
             .gate_attack_target()
@@ -100,19 +99,23 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         self.trade_unchanged(&record, fences).await?;
         self.trade_fences(&lives).await?;
 
-        self.root
+        let result = self
+            .root
             .without_holder_reservation(async {
                 let _observation = self
                     .spell_lane
                     .try_observe_unchanged(&lane)
-                    .ok_or(ResultCode::Stale)?;
-                let runtime = self.runtime.try_lock().map_err(|_| ResultCode::Stale)?;
+                    .ok_or(CheckError::Unavailable)?;
+                let runtime = self
+                    .runtime
+                    .try_lock()
+                    .map_err(|_| CheckError::Unavailable)?;
                 let states = self
                     .states
                     .spell_states
                     .try_lock()
-                    .map_err(|_| ResultCode::Stale)?;
-                let objects = self.door.try_lock().map_err(|_| ResultCode::Stale)?;
+                    .map_err(|_| CheckError::Unavailable)?;
+                let objects = self.door.try_lock().map_err(|_| CheckError::Unavailable)?;
                 if objects.revision() != object_revision
                     || record.binding != runtime.binding()
                     || record.digest != runtime.content_pin().server_artifact_digest()
@@ -156,7 +159,20 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .and_then(|offer| offer.indexed_item(index).ok().flatten())
                     .ok_or_else(|| ResultCode::Rejected.into())
             })
-            .await
+            .await;
+        if matches!(result, Err(CheckError::Unavailable)) {
+            return Err(self.trade_inspection_busy().await);
+        }
+        result
+    }
+
+    async fn trade_inspection_busy(&self) -> CheckError {
+        // An idle holder can return the FIFO turn immediately. Back off with the
+        // reservation suspended so the current lane owner can use the holder.
+        self.root
+            .without_holder_reservation(tokio::time::sleep(super::super::HOLDER_RETRY_FLOOR))
+            .await;
+        CheckError::Unavailable
     }
 }
 impl ComposedFreshAdmission<'_, '_, '_> {

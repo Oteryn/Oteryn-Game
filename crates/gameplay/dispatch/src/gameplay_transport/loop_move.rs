@@ -863,6 +863,23 @@ pub async fn loop_ground(
     base: &Arc<WorldBase>,
     index: Option<&ItemDefinitionIndex>,
 ) -> Option<Arc<LoopGroundOverlay>> {
+    loop_ground_with_policy(admission, base, index, false).await
+}
+
+pub(super) async fn loop_ground_for_door(
+    admission: &ComposedFreshAdmission<'_, '_, '_>,
+    base: &Arc<WorldBase>,
+    index: &ItemDefinitionIndex,
+) -> Option<Arc<LoopGroundOverlay>> {
+    loop_ground_with_policy(admission, base, Some(index), true).await
+}
+
+async fn loop_ground_with_policy(
+    admission: &ComposedFreshAdmission<'_, '_, '_>,
+    base: &Arc<WorldBase>,
+    index: Option<&ItemDefinitionIndex>,
+    door_callback: bool,
+) -> Option<Arc<LoopGroundOverlay>> {
     let (scope, field_pin) = {
         let runtime = admission.runtime.lock().await;
         (
@@ -883,6 +900,14 @@ pub async fn loop_ground(
         return Some(cached);
     }
     let index = index?;
+    // The staged door callback owns the lane. Report a busy projection to
+    // its drain so it can release the lane before waiting in the holder FIFO.
+    let retry_busy = |busy| {
+        busy && (!door_callback
+            || super::NO_HOLDER_WAIT
+                .try_with(|blocked| blocked.set(true))
+                .is_err())
+    };
     let items = projection_read(
         || async {
             if synchronize_sculpture {
@@ -894,7 +919,12 @@ pub async fn loop_ground(
                 admission.root.read_item_loop_ground_for_scope(scope).await
             }
         },
-        |error| matches!(error, crate::durability::DurabilityError::RootUnavailable),
+        |error| {
+            retry_busy(matches!(
+                error,
+                crate::durability::DurabilityError::RootUnavailable
+            ))
+        },
     )
     .await?;
     let taken = if let crate::foundation::RuntimeScopeRefV1::Channel {
@@ -913,12 +943,12 @@ pub async fn loop_ground(
                 )
             },
             |error| {
-                matches!(
+                retry_busy(matches!(
                     error,
                     crate::durability::map_item_mint::MapItemMintError::Unavailable(
                         crate::durability::DurabilityError::RootUnavailable
                     )
-                )
+                ))
             },
         )
         .await?
