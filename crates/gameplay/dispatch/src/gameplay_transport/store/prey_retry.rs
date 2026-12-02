@@ -2,7 +2,13 @@
 //! The caller's old quote is never authority by itself: every byte must match its journal.
 use super::*;
 
-pub(super) const OFFER_KEY: &str = "store:prey-list-expansion";
+pub(super) fn product(offer_key: &str) -> Option<PreyStoreProduct> {
+    match offer_key {
+        "store:permanent-prey-slot" => Some(PreyStoreProduct::PermanentSlot),
+        "store:prey-list-expansion" => Some(PreyStoreProduct::ListExpansion),
+        _ => None,
+    }
+}
 
 pub(super) enum Resume {
     Fresh,
@@ -14,8 +20,9 @@ pub(super) async fn resume(
     platform: &StorePlatform,
     admitted: AdmittedSession,
     request: &wire::StorePurchaseRequest,
+    product: PreyStoreProduct,
 ) -> Option<Resume> {
-    if request.offer_key != OFFER_KEY || request.currency != "TIBIA_COIN" || request.price == 0 {
+    if request.currency != "TIBIA_COIN" || request.price == 0 {
         return None;
     }
     let fence = gameplay_fence(owner, admitted).await?;
@@ -35,8 +42,8 @@ pub(super) async fn resume(
         character_id: *fence.character_id.as_bytes(),
         binding: binding.binding_digest().to_vec(),
     };
-    let Some(retained) = owner.root.read_prey_expansion_purchase(
-        owner.character, owner.holder, fence, journal.clone(),
+    let Some(retained) = owner.root.read_prey_store_purchase(
+        owner.character, owner.holder, fence, journal.clone(), product,
     ).await.ok()? else {
         // A bare journal without the original reservation cannot already have debited
         // this permanent offer. Restore mode must not create that missing reservation.
@@ -49,7 +56,7 @@ pub(super) async fn resume(
         PurchaseRequestState::Sent => {
             // The first answer may have been lost after Platform debited the purchase.
             // Reconcile its original request id and immutable quote, never create a new id.
-            let unit_kind = platform_unit_kind(&request.catalog_revision, OFFER_KEY)?;
+            let unit_kind = platform_unit_kind(&request.catalog_revision, &binding.offer_key)?;
             let answer = purchase_answer(platform.lock().await.purchase(&PurchaseStoreOffer {
                 purchase_request_id: uuid_text(&request.purchase_request_id),
                 account_id: uuid_text(&account),
@@ -61,18 +68,17 @@ pub(super) async fn resume(
                 quantity: 1,
                 currency: "COINS".into(),
             }, unit_kind).await)?;
-            let answer = serde_json::to_vec(&RetainedAnswer::of(&answer)).ok()?;
-            owner.root.record_store_answer(journal.clone(), answer).await.ok()?
+            record_purchase_answer(owner, journal.clone(), &binding, &answer).await?
         }
     };
     let answer: RetainedAnswer = serde_json::from_slice(&saved).ok()?;
     let code = answer.code()?;
     if code != wire::StorePurchaseCode::Accepted {
-        owner.root.release_refused_prey_expansion_purchase(owner.character, journal).await.ok()?;
+        owner.root.release_refused_prey_store_purchase(owner.character, journal, product).await.ok()?;
         return Some(Resume::Completed(refusal(code)));
     }
     let (order_id, operation_id) = delivery_ids(&answer)?;
-    deliver(owner, platform, admitted, &binding, &answer.operation_ids[0]).await?;
+    deliver(owner, platform, admitted, &binding, &answer.operation_ids[0], product).await?;
     Some(Resume::Completed(wire::StorePurchaseResult {
         code,
         order_id: Some(order_id),
@@ -90,12 +96,13 @@ pub(super) fn delivery_ids(answer: &RetainedAnswer) -> Option<([u8; 16], [u8; 16
     Some((canonical(answer.order_id.as_deref()?)?, canonical(operation)?))
 }
 
-async fn deliver(
+pub(super) async fn deliver(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     platform: &StorePlatform,
     admitted: AdmittedSession,
     binding: &rules::PurchaseStoreOffer,
     operation: &str,
+    product: PreyStoreProduct,
 ) -> Option<()> {
     let operation_id = uuid_bytes(operation)?;
     if owner.root.has_store_restore_conflict(operation_id).await.ok()? {
@@ -107,17 +114,21 @@ async fn deliver(
     if intent.quantity != Some(1)
         || intent.operation_id != operation
         || intent.account_id != uuid_text(&account_id)
-        || intent.offer_key.as_deref() != Some(OFFER_KEY)
         || intent.offer_key.as_deref() != Some(binding.offer_key.as_str())
         || intent.catalog_revision.as_deref() != Some(binding.catalog_revision.as_str())
+        || (product == PreyStoreProduct::PermanentSlot
+            && (intent.unit_kind != "COSMETIC"
+                || intent.grant_key.as_deref() != Some(product.entitlement())))
     {
         return None;
     }
     // The retained reservation already fixes this product's permanent effect. Consulting
     // a newer catalogue here would strand an accepted old operation or change its effect.
-    let receipt = owner.deliver_prey_expansion(admitted, crate::durability::prey::PreyStoreDelivery {
+    let slot_purchase = (product == PreyStoreProduct::PermanentSlot)
+        .then_some(*binding.purchase_request_id.as_bytes());
+    let receipt = owner.deliver_prey_store(admitted, crate::durability::prey::PreyStoreDelivery {
         operation_id, account_id, world_id, fulfilment_unit_id: intent.entitlement_id.clone(),
-    }).await?;
+    }, slot_purchase).await?;
     publish(owner, platform, operation_id, &intent, &receipt).await
 }
 

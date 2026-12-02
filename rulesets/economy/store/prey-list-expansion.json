@@ -4,9 +4,9 @@
   "key": "store:prey-list-expansion",
   "category": "useful-things.prey",
   "title": "Prey List Expansion",
-  "price": 900,
-  "enabled": true,
+  "price": null,
+  "enabled": false,
   "currency": "TIBIA_COIN",
   "unlock_key": "prey-list-expansion",
-  "price_status": "OWNER_APPROVED"
+  "price_status": "OWNER_APPROVAL_PENDING"
 }

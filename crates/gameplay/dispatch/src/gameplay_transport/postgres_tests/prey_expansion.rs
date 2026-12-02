@@ -1,5 +1,5 @@
 //! PREY-DIFF permanent Store delivery: current authority, immutable replay and atomic proof.
-//! Also exercises the active catalogue and a fresh purchase through the Store wire route.
+//! Also exercises a retained purchase of the retired offer through the Store wire route.
 use super::*;
 use crate::durability::prey::{PreyExpansionError, PreyStoreDelivery};
 use crate::durability::store::{PurchaseRequest, PurchaseRequestState, StoreDurabilityError};
@@ -69,7 +69,7 @@ fn prey_diff_expansion_survives_cold_admission_and_only_next_draw_expands() -> T
 }
 
 #[test]
-fn prey_diff_active_store_quote_purchases_once_and_grants_entitlement() -> TestResult {
+fn prey_diff_retired_store_quote_refuses_new_orders_and_resumes_reserved_purchase() -> TestResult {
     run_case(Case::StorePurchase)
 }
 
@@ -205,7 +205,7 @@ async fn store_purchase(
     admitted: &mut AdmittedSession,
     account: [u8; 16],
 ) -> TestResult {
-    use super::store_fixtures::{FakePlatform, Ledger, purchase, serve, uuid};
+    use super::store_fixtures::{FakePlatform, Ledger, purchase, serve, sha256, uuid};
     use crate::native_admission_source::store::StoreClient;
     use oteryn_protocol_oteryn::store;
     use std::sync::{Arc, Mutex};
@@ -214,7 +214,6 @@ async fn store_purchase(
     let ledger = Arc::new(Mutex::new(Ledger {
         balance: 1_800,
         world: uuid(&world),
-        enforce_active_import: true,
         ..Ledger::default()
     }));
     owner.store_purchases = crate::gameplay_transport::StorePurchaseMode::Enabled;
@@ -245,24 +244,52 @@ async fn store_purchase(
     .await?;
     assert_eq!(results[0].0, CommandStatus::Accepted);
     let page = store::decode_catalogue_page(&results[0].1).map_err(debug)?;
-    let offer = page
-        .offers
-        .into_iter()
-        .find(|offer| offer.offer_key == "store:prey-list-expansion")
-        .ok_or("active Prey expansion offer")?;
-    assert_eq!(offer.price, 900);
+    assert!(page.offers.iter().all(|offer| offer.offer_key != "store:prey-list-expansion"));
+    let snapshots: Vec<String> = serde_json::from_slice(include_bytes!(
+        "../../../../../../rulesets/economy/store/platform-predecessors.json"
+    ))?;
+    let revision = snapshots.iter().find_map(|bytes| {
+        let document: serde_json::Value = serde_json::from_str(bytes).ok()?;
+        document["offers"].as_array()?.iter().any(|row| {
+            row["offer_key"] == "store:prey-list-expansion" && row["unit_price"] == "900"
+        }).then(|| sha256(bytes.as_bytes()))
+    }).ok_or("retained expansion quote")?;
     let mut request = store::StorePurchaseRequest {
         purchase_request_id: id(230),
-        offer_key: offer.offer_key,
-        catalog_revision: page.catalog_revision,
-        price: offer.price,
-        currency: offer.currency,
+        offer_key: "store:prey-list-expansion".into(),
+        catalog_revision: revision,
+        price: 900,
+        currency: "TIBIA_COIN".into(),
     };
     let command = |request: &store::StorePurchaseRequest| {
         store::encode_purchase_request(request)
             .map(|bytes| (store::COMMAND_TYPE_STORE_PURCHASE, bytes))
             .map_err(debug)
     };
+    let retired = purchase(owner, admitted, command(&request)?).await?;
+    assert_eq!(retired.code, store::StorePurchaseCode::OfferUnavailable);
+    use oteryn_gameplay_economy::store as rules;
+    let fence = current(owner, *admitted).await?;
+    let old_binding = rules::PurchaseStoreOffer {
+        purchase_request_id: rules::PurchaseRequestId::from_bytes(request.purchase_request_id).map_err(debug)?,
+        account_id: crate::domain::AccountId::from_bytes(account).map_err(debug)?,
+        character_id: fence.character_id,
+        offer_key: request.offer_key.clone(),
+        catalog_revision: request.catalog_revision.clone(),
+        price: request.price,
+        currency: rules::CurrencyKind::TibiaCoin,
+    };
+    let journal = PurchaseRequest {
+        purchase_request_id: request.purchase_request_id,
+        account_id: account,
+        character_id: *fence.character_id.as_bytes(),
+        binding: old_binding.binding_digest().to_vec(),
+    };
+    owner.root.record_purchase_request(journal.clone()).await.map_err(debug)?;
+    assert!(owner.root.reserve_prey_expansion_purchase(
+        owner.character, owner.holder, fence, journal,
+    ).await.map_err(debug)?);
+
     let bought = purchase(owner, admitted, command(&request)?).await?;
     assert_eq!(bought.code, store::StorePurchaseCode::Accepted);
     assert_eq!(purchase(owner, admitted, command(&request)?).await?, bought);
@@ -272,7 +299,7 @@ async fn store_purchase(
     {
         let ledger = ledger.lock().map_err(|_| "Platform ledger")?;
         assert_eq!(ledger.purchases, 1);
-        assert_eq!(ledger.debits, [offer.price]);
+        assert_eq!(ledger.debits, [request.price]);
         assert_eq!(ledger.receipts, 2);
     }
     let operation_id = bought.operation_id.ok_or("Store operation")?;

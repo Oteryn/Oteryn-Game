@@ -186,7 +186,11 @@ fn prey_expansion_catalogue_hides_disabled_offers_and_rejects_missing_prices() {
 
 #[test]
 fn prey_expansion_store_offer_has_one_per_character_unlock_and_no_item_delivery() {
-    let catalogue = CATALOGUE.as_ref().expect("production catalogue");
+    let active = CATALOGUE.as_ref().expect("production catalogue");
+    assert!(active.rules.offer("store:prey-list-expansion").is_none());
+    let catalogue = PREDECESSOR_CATALOGUES.iter().flatten()
+        .find(|catalogue| catalogue.rules.offer("store:prey-list-expansion").is_some())
+        .expect("retained catalogue with the previously active expansion");
     assert_eq!(
         platform_unit_kind(catalogue.rules.revision(), "store:prey-list-expansion"),
         Some("COSMETIC")
@@ -215,6 +219,20 @@ fn prey_expansion_store_offer_has_one_per_character_unlock_and_no_item_delivery(
         rules::build_quote(&catalogue.rules, &offer.key, &character),
         Err(rules::QuoteRefusal::UnlockAlreadyOwned)
     );
+}
+
+#[test]
+fn permanent_prey_slot_catalogue_routes_the_900_coin_entitlement() {
+    let catalogue = CATALOGUE.as_ref().expect("production catalogue");
+    let key = "store:permanent-prey-slot";
+    let offer = catalogue.rules.offer(key).expect("Permanent Prey Slot");
+    assert_eq!(offer.price_coins, 900);
+    assert_eq!(offer.delivery, rules::DeliveryKind::Unlock {
+        unlock_key: "permanent-prey-slot".into(),
+    });
+    assert_eq!(catalogue.item_revision(key), None);
+    assert_eq!(platform_unit_kind(catalogue.rules.revision(), key), Some("COSMETIC"));
+    assert!(matches!(prey_retry::product(key), Some(PreyStoreProduct::PermanentSlot)));
 }
 
 #[test]
