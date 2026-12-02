@@ -118252,7 +118252,7 @@
       "binding_status": "CLIENT_AND_CANONICAL_NAME",
       "identity_evidence": {
         "canonical_path": "content/items/definitions/items-33500-33999.json",
-        "canonical_definition_sha256": "5dc9928e7ad40be94ab14be773c15b1a7f0146e802c02d9e56015ac7f2c6507a",
+        "canonical_definition_sha256": "523ece5119f60008f7e48af04c6b2863982ca3838feadd458600f45ea7a7be19",
         "canonical_name": "crown backpack",
         "wiki_observations": [
           {
@@ -136842,7 +136842,7 @@
       "binding_status": "CLIENT_AND_CANONICAL_NAME",
       "identity_evidence": {
         "canonical_path": "content/items/definitions/items-17500-17999.json",
-        "canonical_definition_sha256": "aced407da8f593c78634a603b002768b52bbcbc9ac3fbde5fe578855e976ec12",
+        "canonical_definition_sha256": "80805259722e32c592e1ebb8c4c411c605f08c4a97b17672e57da07a6d92d680",
         "canonical_name": "festive backpack",
         "wiki_observations": [
           {

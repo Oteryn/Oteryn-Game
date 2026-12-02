@@ -248,6 +248,9 @@ def input_helpers(root, *, real_conditional=False):
     modules["primal_reference_overlay"] = SimpleNamespace(
         apply_reference=lambda *_: None
     )
+    modules["quest_callback_profiles"] = SimpleNamespace(
+        _requested_inputs=lambda _: (set(), set(), [])
+    )
     with ExitStack() as stack:
         native_tools = TOOL.parents[2] / "tools/content-schema/native-gameplay"
         stack.enter_context(patch.object(sys, "path", [str(native_tools), *sys.path]))

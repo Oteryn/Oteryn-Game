@@ -3,7 +3,7 @@
   "records": [
     {
       "item": "oteryn:item.tibia.i30226",
-      "canonical_sha256": "60f2452abec0931f00ea095bc34fc874f77478a641d6f4ea8c4419fce551ad51",
+      "canonical_sha256": "b0b0bea47491521ceddc9afe13116b698bccb85ddc5c0fb8d75b103c24ec8ca2",
       "source_xml_weight": 100000,
       "weight": 400,
       "sources": [
@@ -34,7 +34,7 @@
     },
     {
       "item": "oteryn:item.tibia.i6533",
-      "canonical_sha256": "97366b88a8437d1a8415a46c9419f52b2ba5ff689857eb9989da97fe46c59ad4",
+      "canonical_sha256": "d4df57144c1b68d07c430abbb77a5c671d1c2a919a6fa7374d95838418c90d5f",
       "source_xml_weight": 750,
       "weight": 1300,
       "sources": [

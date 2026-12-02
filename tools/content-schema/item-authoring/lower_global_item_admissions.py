@@ -170,6 +170,8 @@ def checked(path, digest):
 
 
 def header_holds(root, ground_carriers):
+    from quest_callback_profiles import _requested_inputs
+
     holds = {
         row["target"]["key"]: "sealed_navigation_header"
         for path in NAVIGATION_PROOFS
@@ -204,6 +206,10 @@ def header_holds(root, ground_carriers):
         for row in read(root / WRITING_ADMISSION)["records"]
         if row["production_definition"]["production_key"] in ground_carriers
     )
+    # The authored callback's XML custody path depends on the Reference header.
+    # Keep that path so its richer native mechanics survive ordinary composition.
+    _, authored_items, _ = _requested_inputs(root)
+    keys.update(authored_items)
     for key in keys:
         holds.setdefault(key, "sealed_owner_header")
     return holds
