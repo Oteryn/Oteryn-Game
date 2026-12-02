@@ -80,21 +80,43 @@ class NativeWitnessTests(unittest.TestCase):
         self.assertEqual(tree.source_projection(self.root, self.rows), before)
 
     def test_claim_hold_clears_and_promotes_when_last_hold(self):
-        self.definition['missing_data'] = [self.claim_hold]
-        self.write(self.witness('claim', self.claim['identity'], self.claim_hold))
+        self.write(self.reward_claim_witness(REWARD_CLAIMS, None))
         self.apply()
         self.assertEqual(self.definition['missing_data'], [])
         self.assertEqual(self.definition['readiness'], 'definition_ready')
 
-    def reward_claim_witness(self, path, entry):
-        claim_key = self.claim['identity']['key']
+    def write_reward_shard(self, path, *definitions):
         shard = self.root / path
         shard.parent.mkdir(parents=True, exist_ok=True)
-        shard.write_text(json.dumps({'records': [{'identity': self.claim['identity']}]}),
-                         encoding='utf-8')
+        shard.write_text(json.dumps({
+            'schema': 'OTERYN_REWARD_CLAIM_SHARD/v1', 'family': 'RewardClaim',
+            'records': [{'definition': definition} for definition in definitions],
+        }), encoding='utf-8')
+
+    def claim_delivery(self):
+        return self.claim | {
+            'readiness': 'ready',
+            'claim': {'per': 'character', 'repeat': {'kind': 'once'}},
+            'placements': [{
+                'appearance_tibia_id': 23740,
+                'reward': {'items': [{'count': 1, 'item': {
+                    'family': 'Item', 'key': 'oteryn:item.tibia.i23986', 'revision': 'definition-r1',
+                }}]},
+                'source_binding': {
+                    'legacy_unique_ids': [{'server': 'crystalserver', 'unique_id': 6001}],
+                    'project_position': {'x': 32349, 'y': 32194, 'z': 9},
+                },
+            }],
+        }
+
+    def reward_claim_witness(self, path, entry):
+        claim_key = self.claim['identity']['key']
+        self.write_reward_shard(path, self.claim_delivery())
         self.definition['missing_data'] = [self.claim_hold]
         witness = self.witness('claim', self.claim['identity'], self.claim_hold)
-        witness['native'] = {'path': path, 'entry': claim_key if entry is None else entry}
+        entry = claim_key if entry is None else entry
+        witness['native'] = {'path': path, 'entry': entry}
+        witness['admitted'] = {'kind': 'delivery', 'id': entry}
         return witness
 
     def test_reward_claim_shard_witness_accepts_existing_entry(self):
@@ -107,6 +129,40 @@ class NativeWitnessTests(unittest.TestCase):
         self.write(self.reward_claim_witness(REWARD_CLAIMS, 'absent'))
         with self.assertRaisesRegex(ValueError, 'native entry missing'):
             self.apply()
+
+    def test_reward_claim_witness_for_one_claim_cannot_clear_another_hold(self):
+        witness = self.reward_claim_witness(REWARD_CLAIMS, 'oteryn:reward-claim.other')
+        other = self.claim_delivery() | {
+            'identity': self.claim['identity'] | {'key': witness['native']['entry']},
+        }
+        self.write_reward_shard(REWARD_CLAIMS, self.claim_delivery(), other)
+        self.write(witness)
+        before = copy.deepcopy(self.rows)
+        with self.assertRaisesRegex(ValueError, 'native claim entry does not match subject'):
+            self.apply()
+        self.assertEqual(self.rows, before)
+
+    def test_reward_claim_shard_rejects_wrong_revision_and_unadmitted_delivery(self):
+        witness = self.reward_claim_witness(REWARD_CLAIMS, None)
+        delivery = self.claim_delivery()
+        before = copy.deepcopy(self.rows)
+        cases = (
+            (delivery | {'identity': self.claim['identity'] | {'revision': 'reward-claim-r2'}},
+             witness, 'native claim entry does not match subject'),
+            (delivery | {'readiness': 'waiting_implementation'},
+             witness, 'native claim delivery is not admitted'),
+            ({'identity': self.claim['identity']},
+             witness, 'native claim delivery is not admitted'),
+            (delivery, witness | {'admitted': {'kind': 'event', 'id': witness['native']['entry']}},
+             'native claim delivery is not admitted'),
+        )
+        for definition, candidate, message in cases:
+            with self.subTest(message=message):
+                self.write_reward_shard(REWARD_CLAIMS, definition)
+                self.write(candidate)
+                with self.assertRaisesRegex(ValueError, message):
+                    self.apply()
+                self.assertEqual(self.rows, before)
 
     def test_reward_claim_witness_rejects_other_content_path(self):
         self.write(self.reward_claim_witness('content/interactions/reward_claims/index.json', None))

@@ -86,6 +86,24 @@ def test_committed_bytes_regenerate() -> None:
     assert stage.base.compare(ROOT / stage.DEFAULT_OUTPUT, expected) == []
 
 
+def test_in_place_refresh_removes_superseded_shards() -> None:
+    with tempfile.TemporaryDirectory() as tmp:
+        output = Path(tmp)
+        args = ["--input-dir", str(ROOT / stage.DEFAULT_INPUT_DIR), "--output", tmp]
+        assert stage.main([*args, "--client-version", stage.base.LEGACY_VERSION]) == 0
+        stale = [
+            output / "bosses/bosses-00250-00446.json",
+            output / "quest-lines/quest-lines-00000-00101.json",
+        ]
+        assert all(path.is_file() for path in stale)
+        readme = output / "bosses/README.md"
+        readme.write_text("keep", encoding="utf-8")
+        assert stage.main(args) == 0
+        assert all(not path.exists() for path in stale)
+        assert readme.read_text(encoding="utf-8") == "keep"
+        assert stage.main([*args, "--check"]) == 0
+
+
 if __name__ == "__main__":
     for name, fn in sorted(globals().items()):
         if name.startswith("test_"):

@@ -14,6 +14,7 @@ from __future__ import annotations
 import argparse
 import importlib.util
 from pathlib import Path
+import re
 import sys
 
 HERE = Path(__file__).resolve().parent
@@ -132,6 +133,11 @@ def main(argv: list[str] | None = None) -> int:
         path = args.output / rel
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(data)
+    for directory, (_, stem, *_rest) in FAMILIES.items():
+        shard = re.compile(rf"{re.escape(stem)}-[0-9]{{5}}-[0-9]{{5}}\.json")
+        for path in (args.output / directory).glob("*.json"):
+            if shard.fullmatch(path.name) and f"{directory}/{path.name}" not in expected:
+                path.unlink()
     return 0
 
 

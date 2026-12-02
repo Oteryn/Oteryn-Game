@@ -81,8 +81,11 @@ def bind_attack_definitions(root: Path, creatures):
         if key not in records or key not in profiles:
             raise ValueError("incomplete canonical monster Creature root")
         canonical_name = profiles[key]["data"]["profile"]["details"].get("display_name")
-        if canonical_name is not None:
-            profile["data"]["profile"]["details"]["display_name"] = canonical_name
+        details = profile["data"]["profile"]["details"]
+        if canonical_name is not None and details["display_name"] != canonical_name:
+            # Crystal's registered name is a spell parameter. Wiki corrections are display labels.
+            creature.setdefault("registration_name", details["display_name"])
+            details["display_name"] = canonical_name
         if not behavior:
             continue
         behavior_key = identity(behavior["target"])

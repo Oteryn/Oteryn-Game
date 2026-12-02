@@ -827,8 +827,7 @@ impl ChannelRuntimeV1 {
                 oteryn_gameplay_domain::domain::carrier_values::CarrierError::ContentPinWorldMismatch,
             );
         }
-        // Qualified exact identity always wins over the display-name fallback.
-        // Source variants may share a real display name; never select one by export order.
+        // Qualified exact identity always wins over the donor registration name.
         if let Some(exact) = table
             .policies()
             .iter()
@@ -836,19 +835,9 @@ impl ChannelRuntimeV1 {
         {
             return Ok(Arc::clone(exact));
         }
-        let mut matches = table
-            .policies()
-            .iter()
-            .filter(|p| p.display_name.eq_ignore_ascii_case(name_or_key));
-        let first = matches.next().ok_or(
+        table.by_registration_name(name_or_key).cloned().ok_or(
             oteryn_gameplay_domain::domain::carrier_values::CarrierError::InvalidCreatureTarget,
-        )?;
-        if matches.next().is_some() {
-            return Err(
-                oteryn_gameplay_domain::domain::carrier_values::CarrierError::InvalidCreatureTarget,
-            );
-        }
-        Ok(Arc::clone(first))
+        )
     }
     /// Active spawn realization binds its wild creature to its actual decoded policy. Convince
     /// subsequently reads this binding, never guesses the definition from a spawn instance id.

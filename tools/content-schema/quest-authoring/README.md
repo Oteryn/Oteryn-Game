@@ -515,7 +515,7 @@ Place one `OTERYN_QUEST_NATIVE_WITNESS/v1` packet per quest in
 `samples/native-witness/<key suffix>.json`. The suffix omits `oteryn:quest.`.
 Use the full canonical quest key and its exact revision in the packet. See the
 [packet schema](quest_native_witness.schema.json).
-For a claim-only quest already admitted by a RewardClaim shard, set `native.path` to `content/interactions/reward_claims/reward-claims-NNNNN-NNNNN.json` and `native.entry` to its existing claim key.
+For a RewardClaim witness, use its exact key and revision from a ready delivery record in a `content/interactions/reward_claims/reward-claims-NNNNN-NNNNN.json` shard and use the claim key for both `native.entry` and the `admitted` delivery ID.
 
 ```json
 {
@@ -554,7 +554,8 @@ For a claim-only quest already admitted by a RewardClaim shard, set `native.path
   authored native hold from the definition. Both authored holds clear
   together after every stage (including completion) and every reward has
   a PG-qualified witness. A `none` intent represents no delivery.
-- Set `native.path` to the repository-relative `content/quests/<dir>/r4_*.json`
+- For quest, stage, and authored reward witnesses, set `native.path` to the
+  repository-relative `content/quests/<dir>/r4_*.json`
   and `native.entry` to the exact entry identifier (an object key or an
   entry's `id`, `key`, `entry`, `quest`, or `claim` field). Name the
   admitted event or delivery in `admitted`, the PostgreSQL test function

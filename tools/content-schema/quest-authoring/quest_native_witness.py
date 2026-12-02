@@ -13,6 +13,7 @@ SCHEMA_PATH = TOOLS + 'quest_native_witness.schema.json'
 QUEST_HOLD = 'quest_native_lowering_missing'
 CLAIM_HOLD = 'claim_native_lowering_missing'
 AUTHORED_HOLD = 'authored_trigger_and_delivery_bindings_missing'
+REWARD_CLAIMS = 'content/interactions/reward_claims/'
 
 
 def source_schema():
@@ -128,8 +129,11 @@ def has_entry(value, entry):
     return False
 
 
-def verify_native(root, native, cache):
+def verify_native(root, witness, cache, *, reward_claim):
+    native = witness['native']
     relative = native['path']
+    if reward_claim != relative.startswith(REWARD_CLAIMS):
+        raise ValueError('native RewardClaim shards and RewardClaim subjects must be used together')
     if relative not in cache:
         candidate = root.resolve() / relative
         path = candidate.resolve()
@@ -138,6 +142,31 @@ def verify_native(root, native, cache):
         raw = path.read_bytes()
         cache[relative] = (decode_json(raw.decode('utf-8')), hashlib.sha256(raw).hexdigest())
     document, _ = cache[relative]
+    if reward_claim:
+        if (not isinstance(document, dict)
+                or document.get('schema') != 'OTERYN_REWARD_CLAIM_SHARD/v1'
+                or document.get('family') != 'RewardClaim'
+                or not isinstance(document.get('records'), list)):
+            raise ValueError(f'invalid native RewardClaim shard: {relative}')
+        entry = native['entry']
+        definitions = [row['definition'] for row in document['records']
+                       if isinstance(row, dict) and isinstance(row.get('definition'), dict)
+                       and isinstance(row['definition'].get('identity'), dict)
+                       and row['definition']['identity'].get('key') == entry]
+        if not definitions:
+            raise ValueError(f'native entry missing in {relative}: {entry}')
+        subject = witness['subject']
+        identity = {'key': subject['key'], 'revision': subject['revision']}
+        matches = [definition for definition in definitions if definition['identity'] == identity]
+        if len(matches) != 1:
+            raise ValueError(f'native claim entry does not match subject {identity}')
+        definition = matches[0]
+        placements = definition.get('placements')
+        if (witness['admitted'] != {'kind': 'delivery', 'id': entry}
+                or definition.get('readiness') != 'ready'
+                or not isinstance(placements, list) or not placements):
+            raise ValueError(f'native claim delivery is not admitted: {entry}')
+        return
     if not has_entry(document, native['entry']):
         raise ValueError(f'native entry missing in {relative}: {native["entry"]}')
 
@@ -167,7 +196,8 @@ def prepare(root, definition, packet, claims, native_files):
         seen.add((identity, encoded))
         if witness['recipe_digest'] != expected:
             raise ValueError(f'recipe digest mismatch for subject {identity}: expected {expected}')
-        verify_native(root, witness['native'], native_files)
+        verify_native(root, witness, native_files,
+                      reward_claim=kind == 'claim' and (key, subject['revision']) in claims)
         if witness['commit'] == 'PENDING_PG':
             continue
         qualified.add((kind, key))

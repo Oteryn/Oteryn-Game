@@ -144,8 +144,12 @@ class DefinitionBindingTests(unittest.TestCase):
             bind_attack_definitions(root, native)
 
             self.assertEqual(details["display_name"], "Armenius")
+            self.assertEqual(native["records"][0]["registration_name"], "Armenius (Creature)")
             self.assertEqual(profile["target"], target)
             self.assertIn(profile, native["records"][0]["attack_definitions"]["profiles"])
+            before = copy.deepcopy(native)
+            bind_attack_definitions(root, native)
+            self.assertEqual(native, before)
 
     def test_duplicate_and_incomplete_canonical_roots_are_refused(self):
         with tempfile.TemporaryDirectory() as directory:
