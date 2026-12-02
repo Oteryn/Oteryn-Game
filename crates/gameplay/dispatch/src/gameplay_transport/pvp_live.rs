@@ -591,14 +591,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     {
                         return Err(DurabilityError::Unavailable);
                     }
-                    window.attempt_mut().player.pvp_locks = vec![
-                        (
-                            source,
-                            source_session,
-                            !facts.relation.target_aggressor_of_actor,
-                        ),
-                        (target, target_session, false),
-                    ];
+                    window.attempt_mut().player.pvp_locks =
+                        harm_locks(&facts, (source, source_session), (target, target_session))
+                            .into();
                     let hit = window.attempt();
                     check_owner_batch(runtime, states, &hit.physical, Some(&hit.player))
                         .map_err(|_| DurabilityError::Unavailable)?;
@@ -765,6 +760,25 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     }
 }
 
+/// For a legal hit, both actors receive logout locks. A war also PZ-locks
+/// both actors, including when the caster is retaliating.
+pub(super) fn harm_locks(
+    facts: &storage::LivePvpFacts,
+    (source, source_session): (ExactActorRef, GameSessionId),
+    (target, target_session): (ExactActorRef, GameSessionId),
+) -> [(ExactActorRef, GameSessionId, bool); 2] {
+    // legal_player_at refuses same-party harm before any of these writers.
+    let war = facts.relation.war_between;
+    [
+        (
+            source,
+            source_session,
+            war || !facts.relation.target_aggressor_of_actor,
+        ),
+        (target, target_session, war),
+    ]
+}
+
 /// Native spells write harm in their existing cost/training SQL transaction.
 #[allow(clippy::too_many_arguments)]
 pub(super) async fn record_spell_harm(
@@ -857,12 +871,11 @@ pub(super) async fn record_spell_harm(
             .find(|(a, _, _)| *a == effect.target)
             .ok_or(SpellCastDisposition::Rejected)?
             .1;
-        pvp_locks.push((
-            batch.caster,
-            batch.command.game_session_id(),
-            !facts.relation.target_aggressor_of_actor,
+        pvp_locks.extend(harm_locks(
+            &facts,
+            (batch.caster, batch.command.game_session_id()),
+            (effect.target, target_session),
         ));
-        pvp_locks.push((effect.target, target_session, false));
     }
     player.pvp_locks = pvp_locks;
     Ok(())
