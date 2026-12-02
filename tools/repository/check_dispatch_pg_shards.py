@@ -14,6 +14,7 @@ ROOT = Path(__file__).resolve().parents[2]
 DISPATCH = ROOT / "crates/gameplay/dispatch"
 OWNER = DISPATCH / "src/gameplay_transport/monk_save_postgres_tests.rs"
 SHARD_ENV = "OTERYN_DISPATCH_PG_SHARD"
+UNITS_ENV = "OTERYN_DISPATCH_PG_UNITS"
 MOUNT = re.compile(r'^#\[path\s*=\s*"([^"]+)"\s*\]([^\n]*)$', re.M)
 MOD = re.compile(r"^(?:pub(?:\(.+?\))? )?mod (\w+);$")
 INCLUDE = re.compile(r'^include!\("([^"]+)"\);$')
@@ -109,7 +110,10 @@ def resolve_test_shard(exact_test, shards):
     return f"{matches[0]}/{len(shards)}"
 
 
-def check(count, *, exact_test=None):
+def check(count, *, exact_test=None, units_separate=False):
+    if units_separate and count < 2:
+        raise ValueError("separate units require at least two shards")
+    family_shards = count - 1 if units_separate else count
     diagnostics = sys.stderr if exact_test is not None else sys.stdout
     with tempfile.TemporaryDirectory() as tmp:
         output = Path(tmp)
@@ -118,13 +122,17 @@ def check(count, *, exact_test=None):
                         "build.rs", "-o", str(build)], cwd=DISPATCH, check=True)
         env = dict(os.environ, CARGO_MANIFEST_DIR=str(DISPATCH), OUT_DIR=str(output))
         env.pop(SHARD_ENV, None)
+        env.pop(UNITS_ENV, None)
 
         def generate(shard=None):
             if shard is not None:
                 env[SHARD_ENV] = f"{shard}/{count}"
+                if units_separate:
+                    env[UNITS_ENV] = "separate"
             result = subprocess.check_output([build], cwd=DISPATCH, env=env, text=True)
             primary = "cargo:rustc-cfg=oteryn_pg_shard_primary" in result.splitlines()
-            if primary != (shard in (None, 1)):
+            secondary = "cargo:rustc-cfg=oteryn_pg_shard_secondary" in result.splitlines()
+            if primary != (shard in (None, 1)) or secondary == primary:
                 raise ValueError(f"incorrect primary cfg for shard {shard}")
             return primary, mounts(output, "postgres_tests_mounts.rs"), mounts(
                 output, "postgres_test_support_mounts.rs"
@@ -140,6 +148,8 @@ def check(count, *, exact_test=None):
             primary, test_mounts, shared_mounts = generate(shard)
             if shared_mounts != support:
                 raise ValueError(f"support mounts changed for shard {shard}")
+            if units_separate and shard == 1 and test_mounts:
+                raise ValueError("unit shard contains generated PostgreSQL family mounts")
             files, tests = inventory((*test_mounts, OWNER), primary)
             mount_sets.append(Counter(test_mounts))
             case_sets.append(tests)
@@ -148,7 +158,7 @@ def check(count, *, exact_test=None):
             print(f"{shard}/{count}: {test_bytes:,} test bytes ({test_bytes / 1e6:.3f} MB), "
                   f"{support_bytes:,} shared bytes, {sum(tests.values()):,} named tests",
                   file=diagnostics)
-            if count == 3 and test_bytes > 5_500_000:
+            if family_shards == 3 and test_bytes > 5_500_000:
                 raise ValueError(f"shard {shard} exceeds the 5.5 MB test source budget")
         verify_partition(Counter(all_mounts), mount_sets, "mounts")
         verify_partition(all_tests, case_sets, "tests")
@@ -161,12 +171,13 @@ def check(count, *, exact_test=None):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("count", type=int)
+    parser.add_argument("--units-separate", action="store_true", help="reserve shard 1 for units and the static owner")
     parser.add_argument("--test", help="resolve this fully qualified PostgreSQL test; print only k/n")
     args = parser.parse_args()
     if args.count < 1:
         parser.error("count must be positive")
     try:
-        selected = check(args.count, exact_test=args.test)
+        selected = check(args.count, exact_test=args.test, units_separate=args.units_separate)
     except ValueError as error:
         parser.error(str(error))
     if selected is not None:

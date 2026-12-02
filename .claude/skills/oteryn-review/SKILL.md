@@ -31,7 +31,7 @@ review is requested on a head, the head has:
 - the head that will merge: a train PR is reviewed on its integrated train
   head, and a unit that lands only through the train PR gets no review of its own. A
   PR that merges on its own, a train unit merged through its own PR included,
-  is reviewed after its first push (§5);
+  is reviewed on its candidate head before CI (§5);
 - the author's self-review at effort high (owner decision 2026-11-25): the
   whole diff against `docs/agents/review/CODEX-CHECKLIST.md` and, when it
   touches a subsystem, that subsystem's invariant file
@@ -109,10 +109,11 @@ of root `AGENTS.md`, *Review guidelines*:
 
 Owner decision 2026-11-09 (replaces the 2026-10-29 trial and its "at most 5 a
 day" limit; `docs/agents/OWNER_FUNDED_AI_POLICY.md` authorizes it): every PR
-gets an independent Codex review before it merges. The review runs in parallel
-with CI and never blocks or delays it.
+gets an independent Codex review before it merges. The review runs before CI,
+on the candidate's `-rv` branch (owner 2026-12-02, "review first, CI last").
 
-- When: once per PR, after its first push, over the whole diff against `main`,
+- When: once per PR, on the candidate head before CI (pushed to its `-rv`
+  review branch, owner 2026-12-02), over the whole diff against the PR's base,
   at effort high. Every content train PR and every PR with code in a risk
   class (`oteryn-coding`, *Risk classes*) gets this review even with the
   `heavy-tests` label (owner decision 2026-11-25); only a data-only

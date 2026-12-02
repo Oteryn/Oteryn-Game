@@ -49,6 +49,16 @@ class CheckDispatchPgShardsTests(unittest.TestCase):
     def test_repository_shards_cover_the_unsharded_inventory(self):
         check(3)
 
+    def test_units_separate_covers_unsharded_inventory_and_keeps_static_owner_first(self):
+        prefix = "gameplay_transport::monk_save::postgres_tests::"
+        _, tests = inventory([checker.OWNER], True)
+        static_case = next(name for name in tests if name[1] == "first_vocation_vitals")
+        self.assertEqual(check(4, units_separate=True, exact_test=prefix + "::".join(static_case[1:])), "1/4")
+
+    def test_units_separate_requires_a_family_shard(self):
+        with self.assertRaisesRegex(ValueError, "at least two shards"):
+            check(1, units_separate=True)
+
     def test_exact_test_resolver_follows_current_assignment(self):
         name = ("boss_activity", "retained_retry")
         exact = "gameplay_transport::monk_save::postgres_tests::boss_activity::retained_retry"

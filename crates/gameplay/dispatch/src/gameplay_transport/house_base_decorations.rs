@@ -65,43 +65,56 @@ fn source_rule(id: u32, rotate: bool) -> Option<(&'static Pair, bool)> {
 fn timed_keys(
     native: &crate::content::native_gameplay::NativeGameplayState,
 ) -> Option<BTreeSet<String>> {
-    use crate::content::{ReferenceItemField as F, ReferenceMilliseconds, ReferenceTemporalMode};
-    let mut pending: Vec<_> = catalogue()?
+    let mut timed = BTreeSet::new();
+    for id in catalogue()?
         .native_transforms
         .iter()
         .flat_map(|pair| [pair.item_id, pair.target])
-        .map(|id| format!("oteryn:item.tibia.i{id}"))
-        .collect();
-    let mut seen = BTreeSet::new();
-    let mut timed = BTreeSet::new();
-    while let Some(key) = pending.pop() {
-        if !seen.insert(key.clone()) {
-            continue;
+    {
+        // Publish phases only after their complete decay path qualifies.
+        if let Some(chain) =
+            qualified_timed_chain(native, format!("oteryn:item.tibia.i{id}"), &timed)
+        {
+            timed.extend(chain);
         }
-        if seen.len() > 8192 {
-            return None;
+    }
+    Some(timed)
+}
+
+fn qualified_timed_chain(
+    native: &crate::content::native_gameplay::NativeGameplayState,
+    source: String,
+    qualified: &BTreeSet<String>,
+) -> Option<BTreeSet<String>> {
+    use crate::content::{ReferenceItemField as F, ReferenceMilliseconds, ReferenceTemporalMode};
+    let mut chain = BTreeSet::new();
+    let mut next = Some(source);
+    while let Some(key) = next.take() {
+        if qualified.contains(&key) || chain.contains(&key) {
+            break;
         }
         let Some(policy) = native.item_policy(&key, "definition-r1") else {
-            continue;
+            break;
         };
         let F::Known(temporal) = &policy.record().semantics.temporal else {
-            continue;
+            break;
         };
-        if temporal.consumption_mode != F::Known(ReferenceTemporalMode::DurableAbsoluteDeadline)
+        if chain.len() >= 8192
+            || temporal.consumption_mode != F::Known(ReferenceTemporalMode::DurableAbsoluteDeadline)
             || temporal.stop_duration != F::Known(false)
-            || !matches!(temporal.duration,F::Known(ReferenceMilliseconds(duration)) if duration>0)
+            || !matches!(temporal.duration, F::Known(ReferenceMilliseconds(duration)) if duration > 0)
         {
             return None;
         }
-        timed.insert(key);
         if let F::Known(target) = &temporal.decay_target {
             if target.revision != "definition-r1" {
                 return None;
             }
-            pending.push(target.key.clone());
+            next = Some(target.key.clone());
         }
+        chain.insert(key);
     }
-    Some(timed)
+    Some(chain)
 }
 fn item_id(key: &str) -> Option<u32> {
     key.strip_prefix("oteryn:item.tibia.i")?.parse().ok()
@@ -225,7 +238,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             continue;
                         }
                         let definition = super::item_look::typed_definition(index, reference)?;
-                        if timed.contains(&definition.production_key) {
+                        if definition.revision_ref == "definition-r1"
+                            && timed.contains(&definition.production_key)
+                        {
                             initial.push(HouseBaseDecorationSource {
                                 placement_key,
                                 before_key: definition.production_key,

@@ -179,6 +179,11 @@ impl PlayLink {
 }
 
 impl PlayView {
+    #[cfg(feature = "bevy-shell")]
+    pub(crate) fn death_sequence(&self) -> u64 {
+        self.death.deaths
+    }
+
     /// Acknowledge only the displayed death, after the server restored health.
     /// This is local presentation state, never a synthetic respawn request.
     pub fn acknowledge_death(&mut self, link: &PlayLink) -> bool {
