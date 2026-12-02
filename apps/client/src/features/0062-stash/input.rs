@@ -1,6 +1,6 @@
 use crate::combat_input::PlayCommand;
 use crate::play::{
-    PlayLink,
+    PlayLink, ReferencePreferences,
     mailbox::{Mailbox, lock},
 };
 use oteryn_client_ui::stash::{Intent, request};
@@ -12,6 +12,7 @@ impl PlayLink {
         if Self::stash_enqueue_request(&mut mailbox, &self.commands, Intent::Filter) {
             mailbox.stash.reverse = !mailbox.stash.reverse;
             mailbox.stash.last_server_page = None;
+            mailbox.stash.preferences_edit = crate::play::feature_0017_attack::view::next_edit();
         }
     }
     pub fn stash_sort(&self) {
@@ -32,23 +33,55 @@ impl PlayLink {
             Sort::Stock => Sort::Name,
         };
         if Self::stash_enqueue_request(mailbox, commands, Intent::Filter) {
-            mailbox.stash.sort_edit = crate::play::feature_0017_attack::view::next_edit();
+            mailbox.stash.preferences_edit = crate::play::feature_0017_attack::view::next_edit();
         } else {
             mailbox.stash.sort = previous;
         }
     }
 
-    pub fn sync_stash_sort(&self, stock_order: &mut bool, edit: u64) -> Option<u64> {
+    pub(in crate::play) fn sync_stash_preferences(
+        &self,
+        preferences: &mut ReferencePreferences,
+        edit: u64,
+    ) -> Option<u64> {
         use oteryn_client_ui::stash::Sort;
         let mut mailbox = lock(&self.mailbox);
-        if mailbox.stash.sort_edit > edit {
-            *stock_order = mailbox.stash.sort == Sort::Stock;
-            Some(mailbox.stash.sort_edit)
-        } else {
-            mailbox.stash.sort = if *stock_order { Sort::Stock } else { Sort::Name };
-            mailbox.stash.sort_edit = edit;
-            None
+        let panel = &mut mailbox.stash;
+        let saved = &mut preferences.stash_filters;
+        if panel.preferences_edit > edit {
+            preferences.stash_stock_order = panel.sort == Sort::Stock;
+            saved.search.clone_from(&panel.query);
+            saved.category.clone_from(&panel.category);
+            saved.trader.clone_from(&panel.trader);
+            saved.reverse = panel.reverse;
+            return Some(panel.preferences_edit);
         }
+        if panel.pending {
+            return None;
+        }
+        let sort = if preferences.stash_stock_order {
+            Sort::Stock
+        } else {
+            Sort::Name
+        };
+        panel.preferences_edit = edit;
+        if panel.sort != sort
+            || panel.reverse != saved.reverse
+            || panel.query != saved.search
+            || panel.category != saved.category
+            || panel.trader != saved.trader
+        {
+            panel.sort = sort;
+            panel.reverse = saved.reverse;
+            panel.query.clone_from(&saved.search);
+            panel.category.clone_from(&saved.category);
+            panel.trader.clone_from(&saved.trader);
+            panel.last_server_page = None;
+            if panel.open {
+                Self::stash_enqueue_request(&mut mailbox, &self.commands, Intent::Filter);
+            }
+        }
+        None
     }
 
     pub fn stash_stow_selected(
@@ -85,17 +118,19 @@ impl PlayLink {
         category: String,
         trader: String,
     ) {
-        if mailbox.stash.pending {
+        if !mailbox.stash.selected || mailbox.stash.pending {
             return;
         }
-        mailbox.stash.query = search;
-        mailbox.stash.category = category;
-        mailbox.stash.trader = trader;
-        if let Some(command) = request(&mut mailbox.stash, Intent::Filter)
-            && commands.send(PlayCommand::Stash(command)).is_err()
-        {
-            mailbox.stash.pending = false;
-            mailbox.stash.feedback = Some("The session has ended".into());
+        let previous = (
+            std::mem::replace(&mut mailbox.stash.query, search.trim().into()),
+            std::mem::replace(&mut mailbox.stash.category, category.trim().into()),
+            std::mem::replace(&mut mailbox.stash.trader, trader.trim().into()),
+        );
+        if Self::stash_enqueue_request(mailbox, commands, Intent::Filter) {
+            mailbox.stash.last_server_page = None;
+            mailbox.stash.preferences_edit = crate::play::feature_0017_attack::view::next_edit();
+        } else {
+            (mailbox.stash.query, mailbox.stash.category, mailbox.stash.trader) = previous;
         }
     }
     pub fn stash_request(&self, intent: Intent) {
@@ -148,18 +183,17 @@ impl PlayLink {
         shared: &std::sync::Arc<std::sync::Mutex<Mailbox>>,
         commands: &tokio::sync::mpsc::UnboundedSender<PlayCommand>,
     ) {
-        {
-            let mut mailbox = lock(shared);
-            if mailbox.depot_shutdown {
-                return;
-            }
-            if let Some(command) = request(&mut mailbox.stash, Intent::Refresh)
-                && commands.send(PlayCommand::Stash(command)).is_err()
-            {
-                mailbox.stash.pending = false;
-                mailbox.stash.feedback = Some(tr!("The session has ended").into());
-            }
+        Self::stash_open_locked(&mut lock(shared), commands);
+    }
+
+    pub(in crate::play) fn stash_open_locked(
+        mailbox: &mut Mailbox,
+        commands: &tokio::sync::mpsc::UnboundedSender<PlayCommand>,
+    ) {
+        if mailbox.depot_shutdown {
+            return;
         }
-        lock(shared).stash.open = true;
+        Self::stash_enqueue_request(mailbox, commands, Intent::Refresh);
+        mailbox.stash.open = true;
     }
 }

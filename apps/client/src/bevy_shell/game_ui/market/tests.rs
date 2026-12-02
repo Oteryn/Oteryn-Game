@@ -103,6 +103,35 @@ fn sync(app: &mut App) -> TestResult {
     Ok(())
 }
 #[test]
+fn closing_native_market_returns_to_open_stash() -> TestResult {
+    let (mut app, mut commands, outbox, root) = app()?;
+    outbox.bevy_stash_initialize(true);
+    {
+        let mut host = app.world_mut().non_send_mut::<HostOwner>();
+        let play = host.play.as_ref().ok_or("play")?;
+        play.link.market_set_open(false);
+        play.link.open_stash();
+        assert!(play.link.stash_panel().open);
+        open(&mut host);
+        let play = host.play.as_ref().ok_or("play")?;
+        assert!(play.link.market_panel().open);
+        assert!(!play.link.stash_panel().open);
+    }
+    assert!(matches!(commands.try_recv()?, PlayCommand::Stash(_)));
+    sync(&mut app)?;
+    let close = button(&mut app, root, Kind::Close)?;
+    app.world_mut().trigger(Activate { entity: close });
+    let play = app
+        .world()
+        .non_send::<HostOwner>()
+        .play
+        .as_ref()
+        .ok_or("play")?;
+    assert!(!play.link.market_panel().open);
+    assert!(play.link.stash_panel().open);
+    Ok(())
+}
+#[test]
 fn native_catalogue_selection_queries_book_then_statistics_through_retained_owner() -> TestResult {
     let (mut app, mut commands, outbox, root) = app()?;
     let select = button(&mut app, root, Kind::Item(0))?;

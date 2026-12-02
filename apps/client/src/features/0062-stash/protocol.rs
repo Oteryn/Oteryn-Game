@@ -25,8 +25,12 @@ impl Outbox {
 impl Mailbox {
     pub(in crate::play) fn stash_end(&mut self) {
         self.stash = oteryn_client_ui::stash::StashPanel {
+            query: std::mem::take(&mut self.stash.query),
+            category: std::mem::take(&mut self.stash.category),
+            trader: std::mem::take(&mut self.stash.trader),
             sort: self.stash.sort,
-            sort_edit: self.stash.sort_edit,
+            reverse: self.stash.reverse,
+            preferences_edit: self.stash.preferences_edit,
             ..Default::default()
         };
     }

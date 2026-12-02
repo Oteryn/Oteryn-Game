@@ -204,6 +204,18 @@ fn press(app: &mut App, key_code: KeyCode) {
     app.update();
 }
 #[test]
+fn stash_open_market_button_switches_panels() -> TestResult {
+    let (mut app, _, outbox) = fixture()?;
+    outbox.bevy_market_initialize(true);
+    app.update();
+    click(&mut app, Kind::Market)?;
+    let owner = app.world().non_send::<HostOwner>();
+    let play = owner.play.as_ref().ok_or("play")?;
+    assert!(!play.link.stash_panel().open);
+    assert!(play.link.market_panel().open);
+    Ok(())
+}
+#[test]
 fn stash_stale_row_cannot_withdraw() -> TestResult {
     let (mut app, mut commands, outbox) = fixture()?;
     while commands.try_recv().is_ok() {}
