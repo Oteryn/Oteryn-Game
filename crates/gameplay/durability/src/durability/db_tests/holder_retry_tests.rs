@@ -405,13 +405,13 @@ fn background_fairness_window_serves_idle_holder_despite_a_waiting_ticket() -> T
         let (database, url) = migrated_database("holder_background_waiting_ticket").await?;
         let root = ready_root(&url).await?;
         let foreground = root.foreground_demand()?;
-        let until = std::time::Instant::now() + super::ROOT_RECOVERY_WINDOW;
+        let deadline = tokio::time::Instant::now() + super::ROOT_RECOVERY_WINDOW * 2;
         // A different retry owner keeps its ticket while the scheduler asks for a pass.
+        // Its operation budget must outlast the wait for background eligibility.
         let ticket = tokio::spawn({
             let root = root.clone();
-            async move { root.holder_waiter() }
+            async move { root.holder_waiter_by(deadline + super::ROOT_RECOVERY_WINDOW) }
         });
-        let owner = super::holder_queue::OwnerKey::Task(ticket.id());
         let ticket = ticket.await?.ok_or("waiting owner's ticket")?;
         assert!(root.pool.num_idle() > 0);
         assert!(matches!(
@@ -425,21 +425,13 @@ fn background_fairness_window_serves_idle_holder_despite_a_waiting_ticket() -> T
             ),
             "tickets keep priority before the fairness window expires"
         );
-        loop {
-            let now = std::time::Instant::now();
-            root.holder_queue
-                .lock()
-                .map_err(|_| "holder queue poisoned")?
-                .refused(owner, now.into());
-            if now >= until {
-                break;
+        tokio::time::timeout_at(deadline, async {
+            while !root.background_holder_ready() {
+                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
             }
-            // Keep the ticket live through the window, as sustained retries do.
-            tokio::time::sleep_until(tokio::time::Instant::from_std(
-                (now + std::time::Duration::from_millis(100)).min(until),
-            ))
-            .await;
-        }
+        })
+        .await
+        .map_err(|_| "background never became eligible while the FIFO ticket was live")?;
         assert!(matches!(
             root.try_issue_semantic_pass(),
             Err(crate::durability::DurabilityError::RootUnavailable)
