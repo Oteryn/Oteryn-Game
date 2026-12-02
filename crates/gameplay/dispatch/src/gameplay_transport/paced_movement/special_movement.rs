@@ -879,7 +879,7 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
                 matches!(&policy.record().semantics.physical, ReferenceItemField::Known(physical) if physical.movable == ReferenceItemField::Known(true))
             })
         };
-        let Some(ground) = loop_move::loop_ground(self, map.overlay.base(), Some(index)).await
+        let Some(ground) = loop_move::loop_ground_for_door(self, map.overlay.base(), index).await
         else {
             return;
         };
