@@ -50,6 +50,14 @@ fn quick_loot_postgres_click_transfers_only_the_selected_stack() -> TestResult {
 }
 
 #[test]
+fn quick_loot_postgres_handle_click_moves_only_the_selected_stack_and_refuses_unknown() -> TestResult
+{
+    super::kill_reward_e2e_fixtures::scenario_thread::run("quick-loot-handle", || {
+        scenario_with_loot(LootScenario::Handle)
+    })
+}
+
+#[test]
 fn quick_loot_postgres_dispatch_nested_corpse_items_keep_rights_order_and_custody() -> TestResult {
     super::kill_reward_e2e_fixtures::scenario_thread::run("quick-loot-nested", || {
         scenario_with_loot(LootScenario::Nested)
@@ -82,6 +90,7 @@ enum LootScenario {
     Ordinary,
     Pouch,
     Single,
+    Handle,
     Nested,
     NestedDecay,
     Featherweight,
@@ -415,6 +424,21 @@ fn scenario_with_loot(scenario: LootScenario) -> TestResult {
                 corpse_id,
                 &items,
                 cutoff,
+            )
+            .await?;
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            return harness.cleanup().await;
+        }
+        if matches!(scenario, LootScenario::Handle) {
+            quick_loot_handle_click(
+                &owner,
+                &mut admitted,
+                &harness.pool,
+                corpse_id,
+                &items,
+                assign,
             )
             .await?;
             drop(owner);
@@ -828,6 +852,111 @@ fn scenario_with_loot(scenario: LootScenario) -> TestResult {
         drop(seal);
         harness.cleanup().await
     })
+}
+
+async fn quick_loot_handle_click(
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut crate::gameplay_transport::connection::AdmittedSession,
+    pool: &sqlx::PgPool,
+    corpse: [u8; 16],
+    items: &[[u8; 16]],
+    assign: QuickLootRequest,
+) -> TestResult {
+    use crate::gameplay_transport::item_view::{
+        ItemKey, ItemTargetObservation, SessionItemView, UseItemTarget, ViewItem,
+    };
+    use oteryn_protocol_oteryn::{item_view::ItemHandle, world_spatial::ActorPosition};
+
+    let [sibling, selected] = items else {
+        return Err("expected two loot stacks".into());
+    };
+    let near = crate::durability::map_item_mint_audit::map_item_spatial_position(7, 0, 7)
+        .try_into()
+        .map_err(|_| "near cell")?;
+    fixture_corpse(pool, corpse, near, id(41), 0).await?;
+    assert_eq!(
+        wire_requests(owner, admitted, &[(1, assign)]).await?[0].0,
+        CommandStatus::Accepted
+    );
+    let mut view = SessionItemView::resume(admitted.continuity.item_view);
+    let position = ActorPosition {
+        x: 7,
+        y: 0,
+        floor: 7,
+    };
+    let key = ItemKey::Instance(*selected);
+    let entries = [*sibling, *selected]
+        .into_iter()
+        .map(|item| ViewItem {
+            appearance_id: 0,
+            key: ItemKey::Instance(item),
+            item_definition_ref: std::num::NonZeroU32::MIN,
+            count: std::num::NonZeroU32::MIN,
+            sub_type: 0,
+        })
+        .collect();
+    let corpse_key = ItemKey::Instance(corpse);
+    view.open(
+        corpse_key,
+        ItemTargetObservation {
+            actor: position,
+            target: UseItemTarget::Corpse {
+                position,
+                contents: entries,
+            },
+        },
+    )
+    .map_err(debug)?;
+    let handle = view.table().handle(&key).ok_or("selected item handle")?;
+    let root = view.table().handle(&corpse_key).ok_or("corpse handle")?;
+    let unknown = ItemHandle::new(view.table().last_issued() + 1).ok_or("unknown handle")?;
+    // Send the real Click payload through dispatch, independent of the encoder.
+    let click = |handle: ItemHandle| {
+        let mut payload = vec![0x08, QuickLootAction::Click as u8, 0x12, 8];
+        payload.extend(handle.get().to_le_bytes());
+        payload
+    };
+    let remaining = || {
+        sqlx::query_scalar::<_, Vec<u8>>(
+            "SELECT uuid_send(item_instance_id) FROM game_item_corpse_container_entries
+             WHERE parent_item_instance_id=encode($1,'hex')::uuid ORDER BY placement_ordinal",
+        )
+        .bind(corpse.as_slice())
+        .fetch_all(pool)
+    };
+    let before = remaining().await?;
+    assert_eq!(before.len(), 2);
+    for (command, invalid) in [(2, unknown), (3, root)] {
+        assert_eq!(
+            owner
+                .test_dispatch_quick_loot_click(admitted, command, &click(invalid), &view)
+                .await,
+            Some((CommandStatus::Rejected, Vec::new()))
+        );
+        assert_eq!(remaining().await?, before);
+    }
+    let (status, result) = owner
+        .test_dispatch_quick_loot_click(admitted, 4, &click(handle), &view)
+        .await
+        .ok_or("handle Click reply")?;
+    assert_eq!(status, CommandStatus::Accepted);
+    assert_eq!(
+        decode_quick_loot_result(&result).map_err(debug)?.items,
+        vec![QuickLootItemResult {
+            item: *selected,
+            accepted: true
+        }]
+    );
+    assert_eq!(remaining().await?, vec![sibling.to_vec()]);
+    let destination: Vec<u8> = sqlx::query_scalar(
+        "SELECT uuid_send(parent_item_instance_id) FROM game_item_nested_entries
+         WHERE item_instance_id=encode($1,'hex')::uuid",
+    )
+    .bind(selected.as_slice())
+    .fetch_one(pool)
+    .await?;
+    assert_eq!(destination, id(71).to_vec());
+    Ok(())
 }
 
 async fn quick_loot_nested(

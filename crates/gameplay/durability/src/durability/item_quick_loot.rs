@@ -155,6 +155,10 @@ impl DurabilityRoot {
             .record_for(self)
             .map_err(|_| DurabilityError::Unavailable)?;
         let node = node.clone();
+        // Command 114 uses the managed path only for a Click resolved from an item handle.
+        let item_click = matches!(input, QuickLootInput::Managed {
+            command_type: wire::COMMAND_TYPE_QUICK_LOOT, ..
+        });
         let (encoded, request, legacy) = match input {
             QuickLootInput::Legacy(request) => (
                 wire::encode_quick_loot_request(&request).map_err(|_| DurabilityError::InvalidStoredState)?,
@@ -312,6 +316,7 @@ impl DurabilityRoot {
                     }
                 }
                 // A bounded tile query, ordered before LIMIT so distant corpses cannot mask nearby ones.
+                let selected_corpse = if item_click { request.corpse } else { selected_corpse };
                 let x=i32::from_be_bytes(cell[0..4].try_into().map_err(|_| DurabilityError::InvalidStoredState)?);
                 let y=i32::from_be_bytes(cell[4..8].try_into().map_err(|_| DurabilityError::InvalidStoredState)?);
                 let mut cells=Vec::new();
@@ -353,10 +358,10 @@ impl DurabilityRoot {
                       AND i.lifecycle=1 AND r.loot_purpose_key='CORPSE_MATERIALIZATION' AND r.draw_ordinal=0
                       AND ($5::bytea IS NULL OR i.item_instance_id=COALESCE(
                           (SELECT corpse FROM game_corpse_loot_origin(encode($5,'hex')::uuid,encode($1,'hex')::uuid)),
-                          encode($5,'hex')::uuid))
+                          CASE WHEN NOT $10::boolean THEN encode($5,'hex')::uuid END))
                     ORDER BY i.item_instance_id LIMIT $6 FOR UPDATE OF i")
                     .bind(world.as_slice()).bind(channel.as_bytes().as_slice()).bind(cells).bind(fence.scope_ownership_generation.get().to_string())
-                    .bind(selected_corpse.as_ref().map(<[u8;16]>::as_slice)).bind(MAX_NEARBY_CORPSES as i64).bind(fence.character_id.as_bytes().as_slice()).bind(loop_cells).bind(loop_map_revision).fetch_all(&mut *tx).await?;
+                    .bind(selected_corpse.as_ref().map(<[u8;16]>::as_slice)).bind(MAX_NEARBY_CORPSES as i64).bind(fence.character_id.as_bytes().as_slice()).bind(loop_cells).bind(loop_map_revision).bind(item_click).fetch_all(&mut *tx).await?;
                 let mut result=QuickLootResult { items: Vec::new() };
                 for corpse in corpses {
                     let corpse_id=uuid_text(corpse.try_get("item_instance_id")?)?;
@@ -386,6 +391,9 @@ impl DurabilityRoot {
                         result.items.push(QuickLootItemResult { item, accepted: execution.accepted.iter().any(|m| m.item==item) });
                     }
                     if result.items.len()==MAX_TRANSFERS_PER_COMMAND { break; }
+                }
+                if item_click && result.items.is_empty() {
+                    return refuse(LoopMoveRefusal::Stale);
                 }
                 wire::encode_quick_loot_result(&result)
                     .map_err(|_| DurabilityError::InvalidStoredState.into())
