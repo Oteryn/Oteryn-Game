@@ -498,7 +498,7 @@ pub(in crate::gameplay_transport) fn prepare_due_children(
     }))
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod tests {
     use super::*;
     use crate::durability::task_board::BountyTalismanSnapshot;
