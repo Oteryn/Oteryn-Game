@@ -1,6 +1,5 @@
 //! PREY-DIFF permanent Store delivery: current authority, immutable replay and atomic proof.
-//! These cases exercise the trusted delivery/reservation owners while the price remains an
-//! explicitly disabled owner decision; they do not manufacture a production coin quote.
+//! Also exercises the active catalogue and a fresh purchase through the Store wire route.
 use super::*;
 use crate::durability::prey::{PreyExpansionError, PreyStoreDelivery};
 use crate::durability::store::{PurchaseRequest, PurchaseRequestState, StoreDurabilityError};
@@ -17,6 +16,7 @@ enum Case {
     Binding,
     Atomicity,
     Reload,
+    StorePurchase,
 }
 
 fn run_case(case: Case) -> TestResult {
@@ -66,6 +66,11 @@ fn prey_diff_expansion_entitlement_receipts_and_outbox_commit_or_roll_back_toget
 #[test]
 fn prey_diff_expansion_survives_cold_admission_and_only_next_draw_expands() -> TestResult {
     run_case(Case::Reload)
+}
+
+#[test]
+fn prey_diff_active_store_quote_purchases_once_and_grants_entitlement() -> TestResult {
+    run_case(Case::StorePurchase)
 }
 
 fn scenario(case: Case) -> TestResult {
@@ -132,6 +137,9 @@ fn scenario(case: Case) -> TestResult {
             Case::Replay => replay(&owner, &h, admitted, delivery).await?,
             Case::Binding => binding(&owner, &h, admitted, delivery).await?,
             Case::Atomicity => atomicity(&owner, &h, admitted, delivery).await?,
+            Case::StorePurchase => {
+                store_purchase(&mut owner, &h, &mut admitted, account).await?;
+            }
             Case::Reload => {
                 let initial = send(&owner, &mut admitted, &wire::Request::Query).await?;
                 assert_eq!(initial.list_size, 9);
@@ -189,6 +197,99 @@ fn scenario(case: Case) -> TestResult {
         drop(seal);
         h.cleanup().await
     })
+}
+
+async fn store_purchase(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    h: &Harness,
+    admitted: &mut AdmittedSession,
+    account: [u8; 16],
+) -> TestResult {
+    use super::store_fixtures::{FakePlatform, Ledger, purchase, serve, uuid};
+    use crate::native_admission_source::store::StoreClient;
+    use oteryn_protocol_oteryn::store;
+    use std::sync::{Arc, Mutex};
+
+    let world = *admitted.world_id.as_bytes();
+    let ledger = Arc::new(Mutex::new(Ledger {
+        balance: 1_800,
+        world: uuid(&world),
+        enforce_active_import: true,
+        ..Ledger::default()
+    }));
+    owner.store_purchases = crate::gameplay_transport::StorePurchaseMode::Enabled;
+    owner.store = Some(Arc::new(tokio::sync::Mutex::new(StoreClient::new(
+        Box::new(FakePlatform(ledger.clone())),
+        "oteryn-game/store-consumer".into(),
+    ))));
+    admitted.controller.as_mut().ok_or("controller")?.account_id = account;
+    let prior_capabilities = admitted.continuity.selected_capabilities;
+    let offered = [crate::gameplay_transport::capabilities::OfferedCapability {
+        id: store::CAPABILITY_STORE_V1,
+        requires: &[],
+    }];
+    admitted.continuity.selected_capabilities =
+        SelectedCapabilities::select(&offered, &[store::CAPABILITY_STORE_V1])
+            .ok_or("Store capability")?;
+
+    let page = store::encode_catalogue_request(&store::StoreCatalogueRequest {
+        category: "useful-things.prey".into(),
+        page_cursor: String::new(),
+    })
+    .map_err(debug)?;
+    let results = serve(
+        owner,
+        admitted,
+        &[(store::COMMAND_TYPE_STORE_CATALOGUE_PAGE, page)],
+    )
+    .await?;
+    assert_eq!(results[0].0, CommandStatus::Accepted);
+    let page = store::decode_catalogue_page(&results[0].1).map_err(debug)?;
+    let offer = page
+        .offers
+        .into_iter()
+        .find(|offer| offer.offer_key == "store:prey-list-expansion")
+        .ok_or("active Prey expansion offer")?;
+    assert_eq!(offer.price, 900);
+    let mut request = store::StorePurchaseRequest {
+        purchase_request_id: id(230),
+        offer_key: offer.offer_key,
+        catalog_revision: page.catalog_revision,
+        price: offer.price,
+        currency: offer.currency,
+    };
+    let command = |request: &store::StorePurchaseRequest| {
+        store::encode_purchase_request(request)
+            .map(|bytes| (store::COMMAND_TYPE_STORE_PURCHASE, bytes))
+            .map_err(debug)
+    };
+    let bought = purchase(owner, admitted, command(&request)?).await?;
+    assert_eq!(bought.code, store::StorePurchaseCode::Accepted);
+    assert_eq!(purchase(owner, admitted, command(&request)?).await?, bought);
+    request.purchase_request_id = id(231);
+    let duplicate = purchase(owner, admitted, command(&request)?).await?;
+    assert_eq!(duplicate.code, store::StorePurchaseCode::OfferUnavailable);
+    {
+        let ledger = ledger.lock().map_err(|_| "Platform ledger")?;
+        assert_eq!(ledger.purchases, 1);
+        assert_eq!(ledger.debits, [offer.price]);
+        assert_eq!(ledger.receipts, 2);
+    }
+    let operation_id = bought.operation_id.ok_or("Store operation")?;
+    let delivery = PreyStoreDelivery {
+        operation_id,
+        account_id: account,
+        world_id: world,
+        fulfilment_unit_id: uuid(&operation_id),
+    };
+    assert_eq!(proof_counts(h, &delivery).await?, (1, 1, 1, 1, 1));
+    admitted.continuity.selected_capabilities = prior_capabilities;
+    assert!(
+        send(owner, admitted, &wire::Request::Query)
+            .await?
+            .expansion_owned
+    );
+    Ok(())
 }
 
 fn purchase(admitted: AdmittedSession, account: [u8; 16], seed: u8) -> TestResult<PurchaseRequest> {
