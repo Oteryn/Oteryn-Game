@@ -87,6 +87,7 @@ pub(super) async fn execute(
     }
     let operation = request.operation;
     let is_query = operation.is_query();
+    let account_operation = operation.is_account();
     let presence_selected = admitted.continuity.selected_capabilities.contains(
         oteryn_protocol_oteryn::vip_presence::CAPABILITY_VIP_PRESENCE_V1,
     );
@@ -118,6 +119,7 @@ pub(super) async fn execute(
     };
     let relay_unavailable = || {
         !is_query
+            && !account_operation
             && presence_selected
             && !owner
                 .states
@@ -176,7 +178,7 @@ pub(super) async fn execute(
         }
         VipPrepared::Fresh(write) => write.commit(PremiumStatus::NotCurrent, None).await.ok()?,
     };
-    if !is_query && result.get("code").and_then(serde_json::Value::as_u64) == Some(1) {
+    if !is_query && !account_operation && result.get("code").and_then(serde_json::Value::as_u64) == Some(1) {
         owner.states.chat.vip.invalidate();
     }
     wire::encode_result(
