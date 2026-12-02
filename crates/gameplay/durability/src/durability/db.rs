@@ -321,7 +321,7 @@ fn record_checkout(waiter: Site, now: Instant, trace: Option<[u8; 16]>) {
         static REPORTS: OnceLock<Option<SyncSender<HolderWaitReport>>> = OnceLock::new();
         if let Some(sender) = REPORTS.get_or_init(|| {
             let (sender, receiver) = sync_channel::<HolderWaitReport>(32);
-            std::thread::Builder::new().name("holder-diagnostics".into()).spawn(move || {
+            oteryn_task_supervisor::spawn_thread_supervised("holder-diagnostics", 2 << 20, move || {
                 while let Ok((wait, held, trace)) = receiver.recv() {
                     emit_holder_wait(wait, held, trace);
                 }
