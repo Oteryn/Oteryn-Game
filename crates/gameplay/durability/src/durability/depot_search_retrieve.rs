@@ -43,6 +43,16 @@ struct Candidate {
 enum Retrieval {
     Definition { client_id: u32, all: bool },
     StoreItem { item: [u8; 16], delivery: [u8; 16] },
+    MailRoot([u8; 16]),
+}
+
+fn mail_receipt_binding(mut item: [u8; 16]) -> Option<[u8; 16]> {
+    if item[6] >> 4 != 7 {
+        return None;
+    }
+    // Distinguish exact mail UUIDv7 requests from store UUIDs and five-byte depot keys.
+    item[6] &= 0x0f;
+    Some(item)
 }
 
 impl DurabilityRoot {
@@ -64,6 +74,60 @@ impl DurabilityRoot {
     > {
         self.commit_custody_retrieval(permit, recovery, node, fence, command, content,
             Retrieval::Definition { client_id, all }).await.map(|result| result.map(|(retrieval, _)| retrieval))
+    }
+
+    /// Withdraw an exact delivered mail root through the existing fenced item-loop owner.
+    #[allow(clippy::too_many_arguments, reason = "the existing item-loop fence and content proof")]
+    pub async fn withdraw_mail_root<C: ItemLoopContent>(
+        &self,
+        permit: &SpellLanePermit,
+        recovery: &ReconciledCharacterAuthority<'_, '_>,
+        node: &NodeIncarnationProof,
+        fence: CurrentCharacterItemFence,
+        command: CommandRef,
+        content: &C,
+        item: [u8; 16],
+    ) -> Result<Result<DepotSearchRetrieval, LoopMoveRefusal>, DurabilityError> {
+        self.commit_custody_retrieval(permit, recovery, node, fence, command, content,
+            Retrieval::MailRoot(item)).await.map(|result| result.map(|(retrieval, _)| retrieval))
+    }
+
+    /// Recover both successful withdrawals and the persisted no-room outcome.
+    pub async fn read_mail_withdrawal_receipt(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        fence: CurrentCharacterItemFence,
+        command: CommandRef,
+        item: [u8; 16],
+    ) -> Result<Option<DepotSearchRetrieval>, DurabilityError> {
+        if command.game_session_id() != fence.game_session_id {
+            return Err(DurabilityError::InvalidStoredState);
+        }
+        let Some(binding) = mail_receipt_binding(item) else {
+            return Ok(None);
+        };
+        let record = authority.record_for(self).map_err(|_| DurabilityError::Unavailable)?;
+        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
+            let mut tx = super::super::db::begin_semantic_transaction(holder, deadline).await?;
+            assert_recovery_fence(&mut tx, &record).await?;
+            lock_loop_command(&mut tx, command).await?;
+            let row: Option<(bool, i64)> = sqlx::query_as(
+                "SELECT found,retrieved FROM game_depot_search_retrieve_receipts
+                 WHERE game_session_id=encode($1,'hex')::uuid AND command_id=$2::text::numeric
+                   AND character_id=encode($3,'hex')::uuid AND request=$4"
+            ).bind(command.game_session_id().as_bytes().as_slice()).bind(command.command_id().get().to_string())
+                .bind(fence.character_id.as_bytes().as_slice()).bind(binding.as_slice())
+                .fetch_optional(&mut *tx).await?;
+            let outcome = match row {
+                Some((true, retrieved)) => Some(DepotSearchRetrieval::Retrieved(
+                    u32::try_from(retrieved).map_err(|_| DurabilityError::InvalidStoredState)?
+                )),
+                Some((false, _)) => Some(DepotSearchRetrieval::NotFound),
+                None => None,
+            };
+            super::super::db::commit_semantic_read(tx, deadline).await?;
+            Ok(outcome)
+        })).await
     }
 
     /// Claim one exact Store Inbox instance through the native retrieval transaction.
@@ -95,14 +159,20 @@ impl DurabilityRoot {
         retrieval: Retrieval,
     ) -> std::result::Result<CustodyRetrievalResult, DurabilityError> {
         permit.check_scope(fence.runtime_scope)?;
-        let (request, key, all, exact_item, delivery) = match retrieval {
+        let (request, key, all, exact_item, delivery, mail) = match retrieval {
             Retrieval::Definition { client_id: 0, .. } => return Ok(Err(LoopMoveRefusal::Rejected)),
             Retrieval::Definition { client_id, all } => {
                 let mut request = client_id.to_be_bytes().to_vec();
                 request.push(u8::from(all));
-                (request, Some(format!("oteryn:item.tibia.i{client_id}")), all, None, None)
+                (request, Some(format!("oteryn:item.tibia.i{client_id}")), all, None, None, false)
             }
-            Retrieval::StoreItem { item, delivery } => (item.to_vec(), None, false, Some(item), Some(delivery)),
+            Retrieval::StoreItem { item, delivery } => (item.to_vec(), None, false, Some(item), Some(delivery), false),
+            Retrieval::MailRoot(item) => {
+                let Some(binding) = mail_receipt_binding(item) else {
+                    return Ok(Err(LoopMoveRefusal::Rejected));
+                };
+                (binding.to_vec(), None, false, Some(item), None, true)
+            }
         };
         let record = recovery
             .record_for(self)
@@ -114,6 +184,12 @@ impl DurabilityRoot {
             let mut tx = super::super::db::begin_semantic_transaction(holder, deadline).await?;
             assert_recovery_fence(&mut tx, &record).await?;
             lock_loop_command(&mut tx, command).await?;
+            if mail && let Err(error) = assert_current_equipment_in_transaction(
+                &mut tx, &record, &node, &fence, Some(command), content.loop_content_digest(),
+            ).await {
+                tx.rollback().await?;
+                return loop_error(error.into()).map(Err);
+            }
             if let Some(row) = sqlx::query("SELECT character_id::text,request,found,retrieved FROM game_depot_search_retrieve_receipts WHERE game_session_id=encode($1,'hex')::uuid AND command_id=$2::text::numeric")
                 .bind(command.game_session_id().as_bytes().as_slice()).bind(command.command_id().get().to_string()).fetch_optional(&mut *tx).await? {
                 if uuid_text(row.try_get("character_id")?)? != *fence.character_id.as_bytes() || row.try_get::<Vec<u8>,_>("request")? != request {
@@ -125,11 +201,26 @@ impl DurabilityRoot {
                 return finish_retrieval(tx, deadline, found, retrieved, delivery).await.map(Ok);
             }
             let attempt: LoopResult<(bool, u32)> = async {
-                assert_current_equipment_in_transaction(&mut tx, &record, &node, &fence, Some(command), content.loop_content_digest()).await?;
+                if !mail {
+                    assert_current_equipment_in_transaction(&mut tx, &record, &node, &fence, Some(command), content.loop_content_digest()).await?;
+                }
                 let (world, _) = scope_of(&fence).map_err(|_| LoopError::Refused(LoopMoveRefusal::Rejected))?;
                 // Roots in fixed order, then their nested entries; each row carries its ancestry,
                 // so an entry inside an already moved match travels with it, never twice.
-                let rows = if let Some(item) = exact_item {
+                let rows = if let Some(item) = exact_item.filter(|_| mail) {
+                    sqlx::query("SELECT x.item_instance_id::text,0::int depth,NULL::int town_id,
+                           NULL::smallint box_number,ARRAY[x.item_instance_id::text] path,i.quantity
+                         FROM game_item_character_inbox_locations x
+                         JOIN game_item_instances i USING(item_instance_id,world_id)
+                         WHERE x.item_instance_id=encode($1,'hex')::uuid
+                           AND x.character_id=encode($2,'hex')::uuid AND x.world_id=encode($3,'hex')::uuid
+                           AND i.lifecycle=1
+                           AND i.definition_family='Item' AND i.definition_production_key IN ($4,$5)").bind(item.as_slice())
+                        .bind(fence.character_id.as_bytes().as_slice()).bind(world.as_bytes().as_slice())
+                        .bind(oteryn_gameplay_items::mail::STAMPED_PARCEL_KEY)
+                        .bind(oteryn_gameplay_items::mail::STAMPED_LETTER_KEY)
+                        .fetch_all(&mut *tx).await?
+                } else if let Some(item) = exact_item {
                     sqlx::query("SELECT x.item_instance_id::text,0::int depth,NULL::int town_id,
                         NULL::smallint box_number,ARRAY[x.item_instance_id::text] path,i.quantity
                         FROM game_item_character_inbox_locations x
@@ -224,6 +315,10 @@ impl DurabilityRoot {
                 Ok((true, retrieved))
             }.await;
             match attempt {
+                Ok((false, 0)) if mail => {
+                    tx.rollback().await?;
+                    Ok(Ok((DepotSearchRetrieval::NotFound, None)))
+                }
                 Ok((found, retrieved)) => {
                     sqlx::query("INSERT INTO game_depot_search_retrieve_receipts(game_session_id,command_id,character_id,request,found,retrieved) VALUES(encode($1,'hex')::uuid,$2::text::numeric,encode($3,'hex')::uuid,$4,$5,$6)")
                         .bind(command.game_session_id().as_bytes().as_slice()).bind(command.command_id().get().to_string()).bind(fence.character_id.as_bytes().as_slice())

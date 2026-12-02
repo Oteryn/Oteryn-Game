@@ -9,7 +9,7 @@ use oteryn_protocol_oteryn::boss_rewards as wire;
 
 #[path = "boss_rewards/physical.rs"]
 mod physical;
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "boss_rewards/tests.rs"]
 mod tests;
 

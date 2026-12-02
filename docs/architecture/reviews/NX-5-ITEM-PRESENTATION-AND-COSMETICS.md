@@ -30,6 +30,37 @@ Random addon doll 6579 and random mount item 37746 are explicitly refused by the
 production cosmetic USE route under the owner's no-OT-only decision. Historical
 receipts remain readable. Source-only tests/catalogue entries remain evidence.
 
+## S06 world-population coverage
+
+The [S06 acquisition census](../../reference/content-prep/s06-cosmetic-population.json)
+tracks 138 outfit entries, 276 addon slots and 270 mount entries from the
+TibiaWiki BR category capture and the retained Fandom MediaWiki export.
+`STORE` and `UNAVAILABLE` identify known exclusions. `UNIMPLEMENTED` identifies
+a known source with no verified binding, and `MISSING` identifies an unconfirmed
+source. End-to-end reachability also depends on native placement, item supply,
+and quest or event eligibility.
+
+Chondur's Stampor exchange uses the quest reward receipt to consume 30 Hollow
+Stampor Hooves, 50 Stampor Horns and 100 Stampor Talons and grant the mount
+and Thick-Skinned achievement in the same transaction. The account unlock
+prevents a second charge. The dispatch case covers insufficient payment,
+a successful grant, and a duplicate attempt.
+[Stampor archive page](https://tibia.fandom.com/?curid=50260)
+[Thick-Skinned archive page](https://tibia.fandom.com/?curid=75144)
+[Canary dialogue](https://github.com/opentibiabr/canary/blob/47dfd51f45280a59a1d3e50ba7edd573d7234446/data-otservbr-global/npc/chondur.lua#L153-L179)
+[Crystal dialogue](https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/chondur.lua#L151-L180)
+
+Rift Runner uses the exact carried Mysterious Scroll after completion of
+Ferumbras' Ascension. The command receipt retains the selected scroll and its
+USE intent. The mount and Running the Rift achievement join that transaction.
+Frosty takes one Percht Skull per basic sleigh during the Winterlight reset
+window. The three basic colours share the No Horse Open Sleigh achievement.
+The six upgrade variants still need their year-separated eligibility rules.
+[Mysterious Scroll](https://tibia.fandom.com/?curid=76999)
+[Rift Runner source action](https://github.com/opentibiabr/canary/blob/47dfd51f45280a59a1d3e50ba7edd573d7234446/data-otservbr-global/scripts/quests/ferumbras_ascension/actions_mysterious_scroll.lua)
+[Winterlight Solstice](https://tibia.fandom.com/?curid=87276)
+[Frosty dialogue](https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/frosty.lua#L46-L118)
+
 ## Evidence and admission decisions
 
 Crystal is `zimbadev/crystalserver`, revision

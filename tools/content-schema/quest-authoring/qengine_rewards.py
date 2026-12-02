@@ -26,6 +26,7 @@ import qengine_mounts
 import qmech_m39
 import questl2_ready
 import questpc7_smith_programme
+import shaman_outfits
 import taming_cosmetics
 import token_exchanges
 import wizard_cosmetics
@@ -676,17 +677,7 @@ def build():
     earned_outfit_catalogue.append_consumptive_outfit_grants(item_packet, outfits)
     # Retain every source row, but bind construction costs to the existing atomic
     # pieces owner. The ordinary one-item taming path cannot execute these rows.
-    native_taming = json.loads((ROOT / "content/cosmetics/taming.json").read_bytes())
-    recipes = {
-        f"oteryn:item.tibia.i{r['item_id']}": r
-        for r in item_packet["rules"]
-        if r["mode"] == "pieces"
-    }
-    for rule in native_taming:
-        if recipe := recipes.get(rule["item_key"]):
-            rule["required_items"] = [
-                f"oteryn:item.tibia.i{item}" for item in recipe["required_items"]
-            ]
+    native_taming = taming_cosmetics.native_taming(ROOT, item_packet)
     for outfit in outfits:
         key = outfit["key"]
         for addon in range(outfit["addon_count"] + 1):
@@ -4636,6 +4627,10 @@ def build():
             {"schema": 1, "offers": offers}
         ),
     }
+    for path, document in shaman_outfits.build().items():
+        if "callbacks" in document:
+            validate_callbacks(document)
+        generated[path] = encoded(document)
     generated[token_exchanges.SHARD] = encoded(exchange_document)
     generated[token_exchanges.VAMPIRE_OFFERS] = encoded(token_exchanges.vampire_offers(ROOT))
     generated["content/quests/npc-callbacks/l2-ready-stories.json"] = encoded(

@@ -10,6 +10,93 @@ MAX_ITEM_PROFILES = 20 * 1024 * 1024  # native_gameplay::MAX_ITEM_PROFILES
 LEGACY_ITEM_PROFILE_ENCODING_LIMIT = 16 * 1024 * 1024
 
 
+# Crystal 201189f8 items.xml:7326-7338,7365-7379,7490-7503. The canonical
+# definitions already carry the durations and equip/deequip targets.
+CONDITION_RINGS = {
+    3086: (3049, [("INVISIBILITY", "BOOLEAN", True)]),
+    3089: (3052, [
+        ("HEALTH_GAIN", "SIGNED_POINTS", 2),
+        ("HEALTH_TICKS", "MILLISECONDS", 6000),
+        ("MANA_GAIN", "SIGNED_POINTS", 8),
+        ("MANA_TICKS", "MILLISECONDS", 6000),
+    ]),
+    3100: (3098, [
+        ("HEALTH_GAIN", "SIGNED_POINTS", 6),
+        ("HEALTH_TICKS", "MILLISECONDS", 6000),
+        ("MANA_GAIN", "SIGNED_POINTS", 24),
+        ("MANA_TICKS", "MILLISECONDS", 6000),
+    ]),
+}
+
+
+def condition_ring_updates(root, base):
+    def key(item):
+        return f"oteryn:item.tibia.i{item}"
+
+    def known(value):
+        return {"state": "KNOWN", "value": value}
+
+    active_keys = {key(item) for item in CONDITION_RINGS}
+    definitions = {}
+    for path in (root / "content/items/definitions").glob("items-*.json"):
+        for row in json.loads(path.read_bytes())["records"]:
+            definition = row["definition"]
+            if definition["identity"]["key"] in active_keys:
+                definitions[definition["identity"]["key"]] = definition
+    bindings = json.loads((root / "imports/crystalserver/bindings/items.json").read_bytes())
+    exact = {
+        row["target"]["key"]: row for row in bindings["bindings"]
+        if row["disposition"] == "EXACT" and row["target"]["key"] in active_keys
+    }
+    profiles = {row["production_definition"]["production_key"]: row for row in base["records"]}
+    updates = []
+    for active, (inactive, modifiers) in CONDITION_RINGS.items():
+        carried = profiles[key(inactive)]
+        definition = definitions[key(active)]
+        identity = definition["identity"]
+        if exact[key(active)]["target"] != identity:
+            raise ValueError(f"CONDITION_RING_BINDING:{active}")
+        # Reuse the qualified base slot, eligibility and physical admission.
+        # Preserve any existing worn-form attributes and provenance.
+        source = profiles.get(key(active), carried)
+        row = copy.deepcopy(source)
+        semantics = copy.deepcopy(definition["semantics"])
+        for field in ("equipment", "physical", "container", "stack", "charges"):
+            semantics[field] = copy.deepcopy(carried["semantics"][field])
+        semantics["temporal"]["value"]["decay_target"] = {"state": "NOT_APPLICABLE"}
+        semantics["skill_modifiers"] = known({"modifiers": known([
+            {
+                "kind": kind,
+                "parameter": known({"kind": parameter, "value": value}),
+                "evaluation_phase": {"state": "UNKNOWN"},
+                "priority": {"state": "UNKNOWN"},
+                "target_domain": {"state": "UNKNOWN"},
+            }
+            for kind, parameter, value in modifiers
+        ])})
+        row["authoring"]["item"] = identity
+        row["semantics"] = semantics
+        row["production_definition"] = {
+            "family": identity["family"], "production_key": identity["key"],
+            "revision_ref": identity["revision"],
+        }
+        row["production_binding"] = exact[key(active)]
+        updates.append(compact_item_record(row))
+    return updates
+
+
+def with_condition_ring_updates(root, base, updates, order, house_overlay):
+    from house_decoration_actions import apply_top_order
+
+    ring_updates = condition_ring_updates(root, base)
+    keys = {row["production_definition"]["production_key"] for row in ring_updates}
+    combined = [row for row in updates if row["production_definition"]["production_key"] not in keys]
+    combined.extend(ring_updates)
+    # Timed items and worn rings can still add or replace rows after House admission.
+    apply_top_order(combined, house_overlay)
+    return sorted(combined, key=order)
+
+
 def compact_item_record(row):
     """Omit only facts that the native decoder defaults to the same value."""
     attributes = row["attributes"]
@@ -26,6 +113,13 @@ def compact_item_record(row):
             if fact != {"state": "UNKNOWN"}
         }
     return row
+
+
+def encode_updates(document):
+    return (
+        json.dumps(document, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+        + "\n"
+    ).encode()
 
 
 def compact_item_provider(document, canonical, exact_keys):
@@ -90,6 +184,7 @@ def generate(root, generated, profile_path, manifest_path, order, canonical):
     import house_decoration_actions
     import qengine_reward_item_profiles
     import srx1_potion_variants
+    import timed_item_profiles
     import writing_item_admission
 
     base = generated[profile_path]
@@ -134,11 +229,13 @@ def generate(root, generated, profile_path, manifest_path, order, canonical):
         row["production_definition"]["production_key"]: row
         for row in original_document["records"]
     }
-    updates = [
-        row
-        for row in enriched["records"]
-        if original.get(row["production_definition"]["production_key"]) != row
-    ]
+    projected = timed_item_profiles.equip_expiry_updates(root, enriched["records"])
+    enriched_by_key = {
+        row["production_definition"]["production_key"]: row for row in enriched["records"]
+    }
+    enriched_by_key.update(projected)
+    updates = [row for key, row in enriched_by_key.items() if original.get(key) != row]
+    add_sacred_antler_profile(root, updates, order, house_overlay)
     if not updates or len(updates) > 128:
         raise ValueError("SRX1_ITEM_UPDATE_BOUNDS")
     # Ground-only decoration records can omit unknown field conditions.
@@ -174,19 +271,16 @@ def generate(root, generated, profile_path, manifest_path, order, canonical):
     if len(base) > MAX_ITEM_PROFILES:
         raise ValueError("SRX1_ITEM_PROVIDER_SIZE")
     generated[profile_path] = base
+    updates = with_condition_ring_updates(root, original_document, updates, order, house_overlay)
+    if not updates or len(updates) > 128:
+        raise ValueError("SRX1_ITEM_UPDATE_BOUNDS")
     document = {
         "schema": "OTERYN_NATIVE_ITEM_UPDATES/v1",
         "base_sha256": hashlib.sha256(base).hexdigest(),
-        "records": sorted(updates, key=order),
+        "records": updates,
     }
 
-    def encode_updates():
-        return (
-            json.dumps(document, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
-            + "\n"
-        ).encode()
-
-    data = encode_updates()
+    data = encode_updates(document)
     if len(data) > 200_000:
         # The provider and its supplements use the same native Item decoder.
         # Omit decode-equivalent defaults and keep only rows that still change
@@ -202,7 +296,7 @@ def generate(root, generated, profile_path, manifest_path, order, canonical):
             if predecessor != row:
                 records.append(row)
         document["records"] = records
-        data = encode_updates()
+        data = encode_updates(document)
     if len(data) > 200_000:
         raise ValueError("SRX1_ITEM_UPDATE_SIZE")
     manifest = json.loads(generated[manifest_path])
@@ -213,3 +307,70 @@ def generate(root, generated, profile_path, manifest_path, order, canonical):
     }
     generated[PATH] = data
     generated[manifest_path] = canonical(manifest)
+
+
+def add_sacred_antler_profile(root, records, order, house_overlay):
+    from house_decoration_actions import apply_top_order
+    from qengine_reward_item_profiles import capture
+
+    # Crystal 201189f8 data/items/items.xml:43832–43836 and the pinned client facts.
+    (profile,) = capture(root, {22009})["records"]
+    if profile["admission"]["stack_class"] != "NonStackable":
+        raise ValueError("Sacred Antler Talisman must be nonstackable")
+    omit_unknown_attributes(profile)
+    apply_top_order([profile], house_overlay)
+    key = profile["production_definition"]["production_key"]
+    existing = [row for row in records if row["production_definition"]["production_key"] == key]
+    if existing:
+        if existing != [profile]:
+            raise ValueError("conflicting Sacred Antler Talisman update")
+    else:
+        records.append(profile)
+        records.sort(key=order)
+
+
+if __name__ == "__main__":
+    import argparse
+    from pathlib import Path
+    import sys
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from house_decoration_actions import PROFILES as HOUSE_PROFILES
+    from import_spell_families import canonical_bytes
+    from register_spell_families import NATIVE_MANIFEST, provider_order
+
+    parser = argparse.ArgumentParser(description=__doc__)
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--check", action="store_true")
+    mode.add_argument("--write-rings", action="store_true")
+    mode.add_argument("--check-rings", action="store_true")
+    args = parser.parse_args()
+    root = Path(__file__).resolve().parents[2]
+    update_path = root / PATH
+    manifest_path = root / NATIVE_MANIFEST
+    current = update_path.read_bytes()
+    updates = json.loads(current)
+    manifest = json.loads(manifest_path.read_bytes())
+    house_overlay = json.loads((root / HOUSE_PROFILES).read_bytes())
+    if updates["base_sha256"] != manifest["item_profiles"]["sha256"]:
+        raise ValueError("Item updates do not bind the current provider")
+    if args.write_rings or args.check_rings:
+        base_bytes = (root / "content" / manifest["item_profiles"]["path"]).read_bytes()
+        if hashlib.sha256(base_bytes).hexdigest() != updates["base_sha256"]:
+            raise ValueError("SRX1_ITEM_UPDATE_BASE")
+        if hashlib.sha256(current).hexdigest() != manifest["item_profile_updates"]["sha256"]:
+            raise ValueError("SRX1_ITEM_UPDATE_PIN")
+        updates["records"] = with_condition_ring_updates(
+            root, json.loads(base_bytes), updates["records"], provider_order, house_overlay
+        )
+    else:
+        add_sacred_antler_profile(root, updates["records"], provider_order, house_overlay)
+    data = canonical_bytes(updates)
+    if len(data) > 200_000 or len(updates["records"]) > 128:
+        raise ValueError("SRX1_ITEM_UPDATE_BOUNDS")
+    manifest["item_profile_updates"]["sha256"] = hashlib.sha256(data).hexdigest()
+    for path, expected in ((update_path, data), (manifest_path, canonical_bytes(manifest))):
+        if args.check or args.check_rings:
+            if path.read_bytes() != expected:
+                raise SystemExit(f"stale SRX1 Item updates: {path}")
+        else:
+            path.write_bytes(expected)

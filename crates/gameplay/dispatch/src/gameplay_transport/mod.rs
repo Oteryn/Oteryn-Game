@@ -29,7 +29,7 @@ mod bed_sleep_production;
 mod boss_activity;
 pub mod bulletin;
 mod bundle_chest;
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod bundle_gates_tests;
 mod bundle_ladder;
 mod bundle_map_position;
@@ -41,7 +41,7 @@ mod channel_states;
 mod character_gameplay_fence;
 mod character_home_town;
 mod character_progression_binding;
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod character_progression_binding_tests;
 pub mod charm;
 mod chat_intent;
@@ -61,7 +61,7 @@ mod control_loss_reconciliation;
 mod corpse_decay;
 mod cosmetic_item_use;
 mod creature_field;
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod crystal_map_traversal_tests;
 mod dawnport_departure;
 mod dawnport_trial;
@@ -85,6 +85,7 @@ mod field_removal;
 mod first_vocation_vitals;
 pub mod fresh_evidence;
 mod furniture_catalog;
+mod game_reconnect_key;
 pub mod gameplay_drain;
 mod gameplay_idle_presence;
 mod grizzly_boss;
@@ -120,7 +121,7 @@ mod last_position;
 mod level_up_live;
 mod listener;
 mod logout;
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod logout_tests;
 mod loop_move;
 mod loop_training;
@@ -237,7 +238,7 @@ mod spite_global;
 mod spite_step;
 mod stash;
 mod tcp_tls;
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[allow(clippy::expect_used)]
 mod tests;
 mod tibiadrome;
@@ -250,6 +251,9 @@ mod tutorial_corruptor;
 mod tutorial_movement;
 mod tutorial_session;
 mod use_receipt_recovery;
+#[cfg(test)]
+#[path = "../../tests/support/value_command_guard.rs"]
+mod value_command_inventory;
 mod viola_book;
 mod vip_presence;
 mod vocation_choice;
@@ -273,6 +277,7 @@ pub use coin_market::reconcile_coin_market;
 #[doc(hidden)]
 pub use connection::join_recovery::UnpublishedJoin;
 pub use connection::{GameplayIdlePolicy, IDLE_LIVENESS, quest_log};
+pub use item_move::CorpsePickupError;
 pub use last_position::LastPositionFlush;
 pub use npc_command::validate_quest_reward_offers;
 pub use npc_talk::NpcTalkBook;
@@ -500,6 +505,7 @@ pub enum GameplayServeError {
     InvalidLimits,
     /// The TLS material cannot form a TLS 1.3 server configuration.
     InvalidTls(rustls::Error),
+    InvalidReconnectSigningKey,
     /// Boss activation or an owner timer failed closed; this generation cannot serve.
     OwnerUnavailable,
 }
@@ -509,6 +515,9 @@ impl std::fmt::Display for GameplayServeError {
         match self {
             Self::OwnerUnavailable => formatter.write_str("gameplay owner unavailable"),
             Self::InvalidLimits => formatter.write_str("invalid gameplay listener limits"),
+            Self::InvalidReconnectSigningKey => {
+                formatter.write_str("invalid Game reconnect signing key")
+            }
             Self::InvalidTls(error) => write!(formatter, "invalid gameplay TLS material: {error}"),
         }
     }

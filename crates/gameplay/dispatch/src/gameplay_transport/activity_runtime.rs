@@ -516,10 +516,10 @@ fn move_session_entry<T>(
 
 include!("activity_runtime/refusal_tests.rs");
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "activity_runtime/switch_tests.rs"]
 mod switch_tests;
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "activity_runtime/lineage_tests.rs"]
 mod lineage_tests;

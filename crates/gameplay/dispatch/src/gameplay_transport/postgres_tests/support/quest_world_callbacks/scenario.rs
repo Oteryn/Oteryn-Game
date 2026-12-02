@@ -3468,8 +3468,19 @@ fn scenario_case(
             )
             .await?;
         } else if name == "questpc7-ferumbras" {
-            super::super::questpc7_ferumbras_fixtures::exercise(&mut owner, &mut admitted, &h)
-                .await?;
+            super::super::questpc7_ferumbras_fixtures::exercise(
+                &mut owner,
+                &mut admitted,
+                &h,
+                match variant {
+                    "rift-runner" => Some(super::super::s06_rift_runner_fixtures::ScrollUse::Shortcut),
+                    "rift-runner-inventory" => {
+                        Some(super::super::s06_rift_runner_fixtures::ScrollUse::Inventory)
+                    }
+                    _ => None,
+                },
+            )
+            .await?;
         } else if name == "questpc7-hero" {
             super::super::questpc7_hero_fixtures::exercise(&mut owner, &mut admitted, &h).await?;
         } else if name == "questpc7-hydra" {
@@ -3504,6 +3515,11 @@ fn scenario_case(
                 &mut admitted,
                 &h,
                 variant,
+            ))
+            .await?;
+        } else if name == "token-exchanges" && variant.starts_with("banner-return-") {
+            Box::pin(super::super::banner_return_fixtures::exercise(
+                &mut owner, &mut admitted, &h, variant,
             ))
             .await?;
         } else if name == "token-exchanges" {

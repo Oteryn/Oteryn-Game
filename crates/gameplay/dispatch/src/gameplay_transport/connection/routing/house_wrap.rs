@@ -43,7 +43,7 @@ fn decode_request(selected: bool, payload: &[u8]) -> Option<wire::Request> {
     selected.then(|| wire::Request::decode(payload)).flatten()
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod tests {
     use super::*;
     #[test]

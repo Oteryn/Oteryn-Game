@@ -49,7 +49,8 @@ async fn send(
 }
 
 async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
-    let mut client = connect_world(clients, 0x29).await?;
+    let supported = capture_capabilities();
+    let mut client = connect_character_with_capabilities(clients, 0x29, 1, &supported).await?;
     if !client
         .selected_capabilities()
         .contains(&wheel::CAPABILITY_WHEEL_ALLOCATION_V1)
@@ -117,4 +118,21 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
         )),
         Err(_) => evidence("e2e_all scenario=P07.client status=FAIL evidence=timeout"),
     }
+}
+
+fn capture_capabilities() -> Vec<u32> {
+    // This capture and its replayer consume the v1 Atelier query and receipts.
+    oteryn_dev_client::CLIENT_SUPPORTED_CAPABILITIES
+        .iter()
+        .copied()
+        .filter(|&capability| capability != atelier::v2::CAPABILITY_GEM_ATELIER_V2)
+        .collect()
+}
+
+#[test]
+fn node_boot_codec_atelier_v1_capture_requests_v1_refresh() {
+    let supported = capture_capabilities();
+    assert!(supported.contains(&wheel::CAPABILITY_WHEEL_ALLOCATION_V1));
+    assert!(supported.contains(&atelier::resources::CAPABILITY_ATELIER_RESOURCES_V1));
+    assert!(!supported.contains(&atelier::v2::CAPABILITY_GEM_ATELIER_V2));
 }

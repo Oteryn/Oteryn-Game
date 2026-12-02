@@ -32,6 +32,15 @@ pub(super) fn target(
     command: oteryn_protocol_oteryn::ClientCommandView<'_>,
 ) -> Option<AutoWalkTarget> {
     let items = session.item_view.as_ref();
+    if command.command_type == oteryn_protocol_oteryn::item_rotate::COMMAND_TYPE_ITEM_ROTATE {
+        return match oteryn_protocol_oteryn::item_rotate::decode(command.payload).ok()? {
+            UseTarget::WorldObject(target) => Some(AutoWalkTarget::Object(target)),
+            UseTarget::Item(handle) => Some(AutoWalkTarget::Item(
+                items?.table().resolve_for_rotate(handle)?,
+            )),
+            UseTarget::ItemByDefinition(_) => None,
+        };
+    }
     if command.command_type
         == oteryn_protocol_oteryn::browse_field::COMMAND_TYPE_BROWSE_FIELD_INTENT
     {
@@ -118,6 +127,7 @@ where
     // Crystal 201189f8 game.cpp:4222-4238 (USE) and :5036-5044 (browse) store
     // a 400 ms next-walk-action task. Do not race the initial USE's cooldown.
     let delay_retry = command.command_type == COMMAND_TYPE_USE_INTENT
+        || command.command_type == oteryn_protocol_oteryn::item_rotate::COMMAND_TYPE_ITEM_ROTATE
         || matches!(&target, AutoWalkTarget::AdjacentCell(_));
     let command_id = command.command_id;
     let Some(input) = authority
@@ -410,6 +420,6 @@ async fn ready_input<S: AsyncRead + Unpin>(
     .await
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "autowalk_tests.rs"]
 mod tests;

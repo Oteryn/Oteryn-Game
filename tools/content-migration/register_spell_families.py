@@ -431,6 +431,15 @@ def admit_quest_reward_profiles(root: Path, generated: dict[str, bytes]) -> None
             provider_order,
             spell_import.canonical_bytes,
         )
+    qengine_reward_item_profiles.admit_records(
+        root,
+        generated,
+        spell_import.PROVIDER_DESTINATIONS["item_profiles"],
+        NATIVE_MANIFEST,
+        provider_order,
+        spell_import.canonical_bytes,
+        qengine_reward_item_profiles.capture_taming_custody(root),
+    )
 
 
 def admit_portable_quest_items(root: Path, items: dict) -> None:
@@ -2152,6 +2161,7 @@ def _outputs(
     # the starter fragment. SRX-1 updates then inherit the same base allowances.
     starter_items = json.loads(generated[starting_loadout_profiles.FRAGMENT])
     crystal_equipment_slice_4.complete_monk_bonds(root, items, starter_items)
+    forge_item_profiles.apply_corrections(root, items, starter_items)
     imbuement_item_profiles.apply_crystal_audit(root, items, starter_items)
     native_manifest = json.loads(generated[NATIVE_MANIFEST])
     starting_loadout_profiles.write_fragment(

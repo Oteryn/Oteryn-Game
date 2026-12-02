@@ -860,7 +860,7 @@ pub(super) async fn settle(
     ordinary.await
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "grizzly_kills/tests.rs"]
 mod tests;
 
@@ -1041,7 +1041,7 @@ pub(super) fn replace_encounter_native_credit(
     Arc::make_mut(frozen).native = recipients;
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod encounter_credit_tests {
     use super::*;
     use crate::foundation::*;

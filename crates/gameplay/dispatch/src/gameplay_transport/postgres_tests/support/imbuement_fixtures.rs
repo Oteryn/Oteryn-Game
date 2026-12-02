@@ -44,10 +44,15 @@ pub(super) mod elapsed;
 /// The test map holds the sword's bag at x 6, where the actor stands, and at x 7 either a
 /// loose gold coin or an imbuing shrine.
 pub(super) fn details_scenario() -> TestResult {
-    scenario(false, false, true, false)
+    scenario(false, None, true, false)
 }
 
-pub(super) fn scenario(shrine: bool, elapsed: bool, details: bool, catalogue: bool) -> TestResult {
+pub(super) fn scenario(
+    shrine: bool,
+    elapsed: Option<elapsed::Case>,
+    details: bool,
+    catalogue: bool,
+) -> TestResult {
     run(async move |admin| {
         let name = if details {
             "imbuement_details"
@@ -224,7 +229,7 @@ pub(super) fn scenario(shrine: bool, elapsed: bool, details: bool, catalogue: bo
             .await?;
         } else if details {
             super::item_look_fixtures::seed_main_backpack(&harness, &[(SWORD, 1), (CRYSTAL, 1)]).await?;
-        } else if elapsed {
+        } else if elapsed.is_some() {
             super::item_look_fixtures::seed_main_backpack(
                 &harness,
                 &[(SWORD, 1), (GOLD_INGOT, 1), (GOLD_INGOT, 1)],
@@ -250,7 +255,7 @@ pub(super) fn scenario(shrine: bool, elapsed: bool, details: bool, catalogue: bo
         if catalogue {
             capabilities.push(CAPABILITY_IMBUEMENT_SCROLL_CATALOGUE_V1);
         }
-        if elapsed {
+        if elapsed.is_some() {
             capabilities.push(oteryn_protocol_oteryn::inventory_capacity::CAPABILITY_INVENTORY_CAPACITY_V1);
         }
         if details {
@@ -264,8 +269,8 @@ pub(super) fn scenario(shrine: bool, elapsed: bool, details: bool, catalogue: bo
             catalogue::exercise(&harness, &owner, admitted, index).await?;
         } else if details {
             super::imbuement_details_fixtures::exercise(&harness, &owner, admitted).await?;
-        } else if elapsed {
-            elapsed::exercise(&harness, &mut owner, sword_ref, admitted, deps.actor).await?;
+        } else if let Some(case) = elapsed {
+            elapsed::exercise(&harness, &mut owner, sword_ref, admitted, deps.actor, case).await?;
         } else if shrine {
             at_the_shrine(&harness, &owner, sword_ref, etcher_ref, admitted).await?;
         } else {

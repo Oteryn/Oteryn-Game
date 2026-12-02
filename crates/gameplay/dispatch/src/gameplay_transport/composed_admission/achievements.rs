@@ -135,7 +135,7 @@ fn notice_facts(
     })
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod tests {
     use super::*;
     use crate::durability::account_achievement::EarnedAchievement;

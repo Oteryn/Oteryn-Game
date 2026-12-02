@@ -134,7 +134,7 @@ impl ProficiencyShapingSource for ProductionProficiencyShaping {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[allow(clippy::expect_used)]
 mod tests {
     use super::*;

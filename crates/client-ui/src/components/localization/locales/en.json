@@ -623,5 +623,11 @@
  "That object is not a Forge.": "That object is not a Forge.",
  "The Forge is out of reach.": "The Forge is out of reach.",
  "The Forge is busy. You may try again.": "The Forge is busy. You may try again.",
- "The Forge is unavailable in this session.": "The Forge is unavailable in this session."
+ "The Forge is unavailable in this session.": "The Forge is unavailable in this session.",
+ "No items lost": "No items lost",
+ "Items lost": "Items lost",
+ "{} × {} (equipped backpack)": "{} × {} (equipped backpack)",
+ "{} × {}": "{} × {}",
+ "Skills lost": "Skills lost",
+ "{} · Levels lost {} · Progress lost {}": "{} · Levels lost {} · Progress lost {}"
 }

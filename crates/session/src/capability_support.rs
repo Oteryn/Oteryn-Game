@@ -81,6 +81,7 @@ pub const CLIENT_SUPPORTED_CAPABILITIES: &[u32] = &[
     property_services::character_info::CAPABILITY_CHARACTER_INFO_V1,
     oteryn_protocol_oteryn::quick_loot::CAPABILITY_QUICK_LOOT_V1,
     oteryn_protocol_oteryn::house::CAPABILITY_GUILDHALL_V1,
+    property_services::guild_war::CAPABILITY_GUILD_WAR_V1,
     oteryn_protocol_oteryn::appearance::CAPABILITY_FORGE_CREATURE_V1,
     property_services::mail::CAPABILITY_MAIL_V1 as u32,
     oteryn_protocol_oteryn::boss_encounter::CAPABILITY_BOSS_ENCOUNTER_V1,
@@ -98,6 +99,7 @@ pub const CLIENT_SUPPORTED_CAPABILITIES: &[u32] = &[
     oteryn_protocol_oteryn::store::CAPABILITY_STORE_V1,
     hireling::CAPABILITY_HIRELING_V1,
     animus_mastery::CAPABILITY_ANIMUS_MASTERY_V1,
+    arena::CAPABILITY_ARENA_V1,
     // CL26s3: native daily reward wall, query, and claim controls.
     oteryn_protocol_oteryn::hotkey_equip::CAPABILITY_HOTKEY_EQUIP_V1,
     oteryn_protocol_oteryn::hotkey_equip::CAPABILITY_HOTKEY_EQUIP_CARRIED_V1,
@@ -150,6 +152,7 @@ pub const CLIENT_SUPPORTED_CAPABILITIES: &[u32] = &[
     oteryn_protocol_oteryn::weapon_proficiency_state::CAPABILITY_WEAPON_PROFICIENCY_STATE_V1,
     spell_catalog::spellbook_details::CAPABILITY_SPELLBOOK_DETAILS_V1,
     oteryn_protocol_oteryn::server_modal::CAPABILITY_SERVER_MODAL_V1,
+    oteryn_protocol_oteryn::personal_map_marks::CAPABILITY_PERSONAL_MAP_MARKS_V1,
     party::CAPABILITY_PARTY_LIST_V1,
     oteryn_protocol_oteryn::support_intake::CAPABILITY_SUPPORT_INTAKE_V1,
     oteryn_protocol_oteryn::action_bar_cooldowns::CAPABILITY_ACTION_BAR_COOLDOWNS_V1,
@@ -236,6 +239,7 @@ pub const CLIENT_SUPPORTED_CAPABILITIES: &[u32] = &[
     npc_service::CAPABILITY_NPC_PURCHASE_ATTRIBUTION_V1,
     property_services::timed_item::CAPABILITY_TIMED_ITEM_REFUSAL_REVISION_V1,
     oteryn_protocol_oteryn::forge_world_open::CAPABILITY_FORGE_WORLD_OPEN_V1,
+    death_protection::CAPABILITY_DEATH_OUTCOME_V1,
 ];
 
 /// Capabilities supported by the raw command/snapshot/delta routes, including opt-in
@@ -290,6 +294,7 @@ const CLIENT_GATED_CAPABILITIES: &[u32] = &[
     property_services::pvp_expert::CAPABILITY_PVP_EXPERT_V1,
     oteryn_protocol_oteryn::zones_nologout::CAPABILITY_ZONES_NOLOGOUT_V1,
     oteryn_protocol_oteryn::house::CAPABILITY_GUILDHALL_V1,
+    property_services::guild_war::CAPABILITY_GUILD_WAR_V1,
     property_services::mail::CAPABILITY_MAIL_V1 as u32,
     oteryn_protocol_oteryn::boss_encounter::CAPABILITY_BOSS_ENCOUNTER_V1,
     property_services::character_info::CAPABILITY_CHARACTER_INFO_V1,
@@ -312,6 +317,7 @@ const CLIENT_GATED_CAPABILITIES: &[u32] = &[
     oteryn_protocol_oteryn::store::CAPABILITY_STORE_V1,
     hireling::CAPABILITY_HIRELING_V1,
     animus_mastery::CAPABILITY_ANIMUS_MASTERY_V1,
+    arena::CAPABILITY_ARENA_V1,
     oteryn_protocol_oteryn::hotkey_equip::CAPABILITY_HOTKEY_EQUIP_V1,
     oteryn_protocol_oteryn::hotkey_equip::CAPABILITY_HOTKEY_EQUIP_CARRIED_V1,
     oteryn_protocol_oteryn::weapon_proficiency::CAPABILITY_WEAPON_PROFICIENCY_V1,
@@ -320,6 +326,7 @@ const CLIENT_GATED_CAPABILITIES: &[u32] = &[
     boss_rewards::CAPABILITY_BOSS_REWARDS_V1,
     oteryn_protocol_oteryn::boss_difficulty::CAPABILITY_BOSS_DIFFICULTY_V1,
     oteryn_protocol_oteryn::team_finder::CAPABILITY_TEAM_FINDER_LEADER_V1,
+    boss_rewards::CAPABILITY_BOSS_REWARDS_V1,
     oteryn_protocol_oteryn::browse_field::CAPABILITY_BROWSE_FIELD_V1,
     oteryn_protocol_oteryn::team_finder_members::CAPABILITY_TEAM_FINDER_MEMBERS_V1,
     player_typing::CAPABILITY_PLAYER_TYPING_V1,
@@ -349,6 +356,7 @@ const CLIENT_GATED_CAPABILITIES: &[u32] = &[
     oteryn_protocol_oteryn::weapon_proficiency_state::CAPABILITY_WEAPON_PROFICIENCY_STATE_V1,
     spell_catalog::spellbook_details::CAPABILITY_SPELLBOOK_DETAILS_V1,
     oteryn_protocol_oteryn::server_modal::CAPABILITY_SERVER_MODAL_V1,
+    oteryn_protocol_oteryn::personal_map_marks::CAPABILITY_PERSONAL_MAP_MARKS_V1,
     oteryn_protocol_oteryn::store::cosmetic_tokens::CAPABILITY,
     oteryn_protocol_oteryn::action_bar_cooldowns::CAPABILITY_ACTION_BAR_COOLDOWNS_V1,
     party::CAPABILITY_PARTY_LIST_V1,
@@ -474,88 +482,8 @@ mod hotkey_equip_tests {
 }
 
 #[cfg(test)]
-mod native_advertisement_tests {
-    use super::CLIENT_SUPPORTED_CAPABILITIES;
-    use oteryn_protocol_oteryn::{
-        ChannelId, CharacterId, ClientBootstrapValue, FoundationProtocolError, GameSessionId,
-        ServerAcceptedValue, WorldId, decode_wire_envelope, encode_client_bootstrap,
-        encode_server_accepted,
-    };
-
-    #[test]
-    fn native_advertisement_is_bootstrap_encodable_and_dependency_closed()
-    -> Result<(), FoundationProtocolError> {
-        assert!(
-            CLIENT_SUPPORTED_CAPABILITIES
-                .windows(2)
-                .all(|pair| pair[0] < pair[1]),
-            "native capabilities must be strictly ascending without duplicates"
-        );
-        let id = |last: u8| {
-            let mut bytes = [1; 16];
-            bytes[6] = 0x70;
-            bytes[8] = 0x80;
-            bytes[15] = last;
-            bytes
-        };
-        let bootstrap = encode_client_bootstrap(&ClientBootstrapValue {
-            schema_revision: 1,
-            character_id: CharacterId::decode(&id(1))?,
-            admission_material: b"native-advertisement-regression",
-            client_build_id: "native-advertisement-regression",
-            supported_capabilities: CLIENT_SUPPORTED_CAPABILITIES,
-        })?;
-        assert_eq!(
-            decode_wire_envelope(&bootstrap)?
-                .client_bootstrap()?
-                .supported_capabilities,
-            CLIENT_SUPPORTED_CAPABILITIES
-        );
-        // The real acceptance encoder additionally checks registration and every
-        // transitive registry prerequisite when the full advertisement is selected.
-        encode_server_accepted(&ServerAcceptedValue {
-            game_session_id: GameSessionId::decode(&id(2))?,
-            world_id: WorldId::decode(&id(3))?,
-            channel_id: ChannelId::decode(&id(4))?,
-            connection_generation: 1,
-            current_server_sequence: 0,
-            next_command_id: 1,
-            schema_revision: 1,
-            selected_capabilities: CLIENT_SUPPORTED_CAPABILITIES,
-        })?;
-        Ok(())
-    }
-
-    #[test]
-    fn srvcat_bootstrap_advertises_extensions_and_gates_world_queries()
-    -> Result<(), FoundationProtocolError> {
-        let mut id = [1u8; 16];
-        id[6] = 0x70;
-        id[8] = 0x80;
-        let bootstrap = encode_client_bootstrap(&ClientBootstrapValue {
-            schema_revision: 1,
-            character_id: CharacterId::decode(&id)?,
-            admission_material: b"srvcat-bootstrap-regression",
-            client_build_id: "srvcat-bootstrap-regression",
-            supported_capabilities: CLIENT_SUPPORTED_CAPABILITIES,
-        })?;
-        let envelope = decode_wire_envelope(&bootstrap)?;
-        let supported = envelope.client_bootstrap()?.supported_capabilities;
-        for capability in [505, 506, 507] {
-            assert!(
-                supported.contains(&capability),
-                "native bootstrap omitted {capability}"
-            );
-        }
-        assert_eq!(
-            super::gated_routes()
-                .find(|(capability, _, _)| *capability == 507)
-                .map(|(_, commands, _)| commands),
-            Some(&[6244, 6245][..])
-        );
-        Ok(())
-    }
-}
+#[path = "capability_support_native_advertisement_tests.rs"]
+mod native_advertisement_tests;
 
 #[cfg(test)]
 mod house_furniture_tests {

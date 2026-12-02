@@ -396,7 +396,7 @@ fn project_player_source_icons(
         .collect()
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod source_icon_tests {
     use super::project_player_source_icons;
     #[test]

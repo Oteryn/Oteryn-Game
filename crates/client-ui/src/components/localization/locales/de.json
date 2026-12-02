@@ -623,5 +623,11 @@
  "That object is not a Forge.": "Dieses Objekt ist keine Schmiede.",
  "The Forge is out of reach.": "Die Schmiede ist außer Reichweite.",
  "The Forge is busy. You may try again.": "Die Schmiede ist gerade belegt. Du kannst es erneut versuchen.",
- "The Forge is unavailable in this session.": "Die Schmiede ist in dieser Sitzung nicht verfügbar."
+ "The Forge is unavailable in this session.": "Die Schmiede ist in dieser Sitzung nicht verfügbar.",
+ "No items lost": "Keine Gegenstände verloren",
+ "Items lost": "Verlorene Gegenstände",
+ "{} × {} (equipped backpack)": "{} × {} (ausgerüsteter Rucksack)",
+ "{} × {}": "{} × {}",
+ "Skills lost": "Verlorene Fertigkeiten",
+ "{} · Levels lost {} · Progress lost {}": "{} · Verlorene Stufen {} · Verlorener Fortschritt {}"
 }

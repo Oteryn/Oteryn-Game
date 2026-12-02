@@ -260,7 +260,7 @@ pub(super) fn run_source_promotion_scenario(npc_stem: &'static str) -> TestResul
             Some(h.root.clone()),
         );
         owner.premium_coordinator = Some(&current);
-        owner.admit_promotion(session).await;
+        owner.admit_promotion(session).await.map_err(debug)?;
         assert_eq!(
             owner
                 .states
@@ -283,7 +283,7 @@ pub(super) fn run_source_promotion_scenario(npc_stem: &'static str) -> TestResul
             Some(&true)
         );
         // Re-admission projects the current entitlement rather than retaining the old display.
-        owner.admit_promotion(session).await;
+        owner.admit_promotion(session).await.map_err(debug)?;
         assert_eq!(
             owner
                 .states.premium_sessions
@@ -301,7 +301,7 @@ pub(super) fn run_source_promotion_scenario(npc_stem: &'static str) -> TestResul
                 .map_err(debug)?
         );
         consumer.prove_for_test(proof.clone());
-        owner.admit_promotion(session).await;
+        owner.admit_promotion(session).await.map_err(debug)?;
         assert_eq!(
             owner
                 .states.premium_sessions

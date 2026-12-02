@@ -14,7 +14,8 @@ class CraftAuthoringTests(unittest.TestCase):
         first = craft.outputs()
         self.assertEqual(craft.canonical_bytes(first), craft.canonical_bytes(craft.outputs()))
         self.assertEqual(craft.content_command(check=True), 0)
-        self.assertEqual(len(first[craft.CATALOGUE]["records"]), 130)
+        # The Sacred Antler Talisman consecration adds one recipe to the previous 130.
+        self.assertEqual(len(first[craft.CATALOGUE]["records"]), 131)
 
     def test_m22_talisman_captures_whole_target_and_only_one_used_unit(self):
         row = next(r['recipe'] for r in craft.build()

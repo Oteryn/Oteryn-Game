@@ -19,6 +19,13 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
     container_views: &mut Option<ContainerViewState>,
     selected_capabilities: SelectedCapabilities,
 ) -> Option<Dispatch> {
+    if let Some(ledger) = authority.session_commands() {
+        let reference = crate::foundation::CommandRef::new(
+            admitted.game_session_id,
+            crate::foundation::CommandId::new(command.command_id).ok()?,
+        );
+        ledger.remember_use_wire(reference, command.payload)?;
+    }
     Some({
         // ITEM-MOVE-1 (WIRE-0 §5): replay first, then an entry of the open corpse into the
         // main backpack. An unknown outcome ends the connection before the CommandId is

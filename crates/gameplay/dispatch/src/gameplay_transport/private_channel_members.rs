@@ -149,7 +149,7 @@ pub(super) fn notices(
     out
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[allow(clippy::expect_used, reason = "test fixtures")]
 mod tests {
     use super::*;

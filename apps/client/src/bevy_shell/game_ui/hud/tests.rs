@@ -56,6 +56,11 @@ fn app_with_vitals(vitals: Option<ActorVitals>) -> AppResult {
     app_with(true, vitals)
 }
 fn app_with(overlay: bool, vitals: Option<ActorVitals>) -> AppResult {
+    let (mut app, commands, outbox) = unstarted_app(overlay, vitals)?;
+    app.update();
+    Ok((app, commands, outbox))
+}
+fn unstarted_app(overlay: bool, vitals: Option<ActorVitals>) -> AppResult {
     let mut app = App::new();
     app.insert_resource(DevOverlay(overlay));
     app.add_plugins((MinimalPlugins, AssetPlugin::default()))
@@ -103,7 +108,6 @@ fn app_with(overlay: bool, vitals: Option<ActorVitals>) -> AppResult {
     app.insert_resource(super::super::StatusBar(status_bar));
     app.add_systems(Startup, crate::bevy_shell::ui::setup);
     install(&mut app);
-    app.update();
     Ok((app, commands, outbox))
 }
 #[test]
@@ -333,13 +337,20 @@ fn secondary_battle_click_opens_retained_creature_context() -> TestResult {
 }
 
 #[test]
-fn shift_battle_click_looks_without_attacking() -> TestResult {
+fn follow_from_battle_row_while_look_is_pending() -> TestResult {
     use bevy::picking::{
         backend::HitData,
         events::Pointer,
         pointer::{Location, PointerButton, PointerId},
     };
-    let (mut app, mut commands, outbox) = app()?;
+    use oteryn_session::target_move::{
+        CAPABILITY_TARGET_MOVE_V1, COMMAND_TYPE_TARGET_MOVE_INTENT, TargetMoveIntent,
+        decode_target_move_intent,
+    };
+
+    let (mut app, mut commands, outbox) = unstarted_app(true, None)?;
+    crate::bevy_shell::gameplay_dialogs::install(&mut app);
+    outbox.bevy_target_walk_selected();
     crate::play::PlayLink::bevy_items_fixture(&outbox, None, None, false, false);
     app.world_mut()
         .non_send_mut::<HostOwner>()
@@ -349,6 +360,7 @@ fn shift_battle_click_looks_without_attacking() -> TestResult {
         .view = PlayView::new(oteryn_renderer::TileCoord::new(100, 100), 7, &[])?
         .with_entities(vec![row(7)])?;
     app.init_resource::<ButtonInput<KeyCode>>();
+    app.update();
     app.world_mut()
         .resource_mut::<ButtonInput<KeyCode>>()
         .press(KeyCode::ShiftLeft);
@@ -358,7 +370,7 @@ fn shift_battle_click_looks_without_attacking() -> TestResult {
         .iter(app.world())
         .find_map(|(entity, action)| matches!(action.command, Command::Attack(_)).then_some(entity))
         .ok_or("battle row")?;
-    app.world_mut().trigger(PointerClick {
+    let click = |button| PointerClick {
         entity,
         pointer: Pointer::new(
             PointerId::Mouse,
@@ -370,14 +382,39 @@ fn shift_battle_click_looks_without_attacking() -> TestResult {
                 position: Vec2::ZERO,
             },
         ),
-        button: PointerButton::Primary,
+        button,
         hit: HitData::new(Entity::PLACEHOLDER, 0., None, None),
         duration: std::time::Duration::ZERO,
         count: 1,
-    });
+    };
+    app.world_mut().trigger(click(PointerButton::Primary));
     assert!(
         matches!(commands.try_recv()?, PlayCommand::WorldContext(command)
         if command.action == oteryn_client_ui::world_interaction::menu::Action::Look)
+    );
+    assert!(commands.try_recv().is_err());
+
+    // The command has left the client queue, and its Look reply is still pending.
+    app.world_mut()
+        .resource_mut::<ButtonInput<KeyCode>>()
+        .release(KeyCode::ShiftLeft);
+    app.world_mut().trigger(click(PointerButton::Secondary));
+    app.update();
+    let follow = app
+        .world_mut()
+        .query::<(&Text, &ChildOf)>()
+        .iter(app.world())
+        .find_map(|(text, parent)| (text.0 == "Follow").then_some(parent.parent()))
+        .ok_or("missing Follow row with Look pending")?;
+    app.world_mut().trigger(Activate { entity: follow });
+    let PlayCommand::ServerMechanic(command) = commands.try_recv()? else {
+        return Err("expected follow command".into());
+    };
+    assert_eq!(command.capability, CAPABILITY_TARGET_MOVE_V1);
+    assert_eq!(command.command_type, COMMAND_TYPE_TARGET_MOVE_INTENT);
+    assert_eq!(
+        decode_target_move_intent(&command.payload).map_err(|error| format!("{error:?}"))?,
+        TargetMoveIntent::Follow(row(7).entity)
     );
     assert!(commands.try_recv().is_err());
     Ok(())

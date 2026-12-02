@@ -1,0 +1,20 @@
+[
+  {
+    "mechanic": "0693-generic-item-rotate",
+    "kind": "handlers",
+    "id": "0693-generic-item-rotate-command",
+    "status": "unsupported",
+    "commands": [
+      6466
+    ],
+    "direction": "client_to_server",
+    "reason": "The generic Rotate action is assigned to the client lane.",
+    "not_applicable": {
+      "state": "Existing inventory, container and map state carry the changed item.",
+      "protocol": "The native client has no sender for command 6466.",
+      "view": "The existing item views render the rotated definition.",
+      "input": "The generic Rotate action belongs to the client lane.",
+      "settings": "Rotation has no client setting."
+    }
+  }
+]

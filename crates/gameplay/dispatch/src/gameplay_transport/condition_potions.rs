@@ -486,6 +486,6 @@ fn take_fault(point: u8) -> bool {
         .is_ok()
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "condition_potions_tests.rs"]
 mod tests;

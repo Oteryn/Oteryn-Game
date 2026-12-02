@@ -493,6 +493,7 @@ pub(super) async fn control_loss_lifecycle<A: FreshAdmissionAuthority>(
 ) {
     // Cancellation may fall between durable handoff and barrier publication.
     // Resolve retained owner work before losing control of an exact successor.
+    let mut lost = lost;
     let settle = async {
         let mut backoff = RECONCILE_BACKOFF;
         loop {
@@ -500,7 +501,7 @@ pub(super) async fn control_loss_lifecycle<A: FreshAdmissionAuthority>(
             let settled = connection::join_stage(
                 Some(deadline),
                 Box::pin(async {
-                    let session = match lost.pending_join.as_deref() {
+                    let session = match lost.pending_join.as_deref_mut() {
                         Some(pending) => {
                             authority
                                 .settle_unpublished_join(pending, lost.session)
@@ -616,7 +617,7 @@ pub(super) async fn control_loss_lifecycle<A: FreshAdmissionAuthority>(
     let _ = first(lifecycle, shutdown.cancelled()).await;
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod logging_tests {
     use super::*;
 

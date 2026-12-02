@@ -257,3 +257,27 @@ fn m20_cursed_crystal_beeswax_requires_exact_world_oven() {
         assert_eq!(outputs(state, 5902, station), None);
     }
 }
+
+#[test]
+fn q7_holy_water_consecrates_the_exact_carried_talisman() {
+    let controller = native();
+    let state = controller
+        .active()
+        .and_then(|active| active.native_gameplay())
+        .expect("native gameplay");
+    assert_eq!(carried_outputs(state, 133, 22008), out(&[(22009, 1)]));
+    assert_eq!(carried_outputs(state, 22008, 133), None);
+    assert_eq!(carried_outputs(state, 133, 22009), None);
+    let flask = typed(state, 133).expect("Holy Water");
+    let antler = typed(state, 22008).expect("Antler Talisman");
+    let sacred = typed(state, 22009).expect("Sacred Antler Talisman");
+    assert_eq!(
+        super::sacred_antler_feedback(state, &flask, &antler),
+        Some((
+            "You besprinkle the antler talisman with holy water. It glitters faintly.",
+            15,
+        ))
+    );
+    assert_eq!(super::sacred_antler_feedback(state, &antler, &flask), None);
+    assert_eq!(super::sacred_antler_feedback(state, &flask, &sacred), None);
+}

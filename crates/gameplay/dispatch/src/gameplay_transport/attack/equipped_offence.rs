@@ -157,7 +157,7 @@ pub(super) fn cleave_targets(
     targets
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod global_leech_tests {
     use super::*;
     use crate::gameplay_transport::actor_spell::tests::{FACTS, runtime_with_player};
@@ -171,7 +171,7 @@ mod global_leech_tests {
             weapon_tier: 1,
             ..EquippedOffence::default()
         };
-        for (command, roll, damage) in [(24_632, 49, 160), (4_120, 50, 100)] {
+        for (command, roll, damage) in [(7_637, 49, 160), (23_914, 50, 100), (6_868, 10_000, 100)] {
             let lineage =
                 CommandRef::new(session, CommandId::new(command).map_err(|e| e.to_string())?);
             assert_eq!(
@@ -183,7 +183,7 @@ mod global_leech_tests {
                     b"fatal-hit",
                     "attack.fatal-hit",
                     0,
-                    9_999
+                    10_000
                 ),
                 Some(roll)
             );

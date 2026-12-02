@@ -26,7 +26,7 @@ pub(super) fn request_binding(base:[u8;32],action:Option<&HirelingStoreAction>)-
     Some(bytes)
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod tests {
     use super::*;
     #[test]

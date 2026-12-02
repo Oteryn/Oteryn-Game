@@ -7,7 +7,7 @@ mod replay;
 #[path = "rune_use_bridge/revision.rs"]
 mod revision;
 pub(super) use replay::bind_batch;
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "rune_use_bridge/source_positions_tests.rs"]
 mod source_positions_tests;
 
@@ -569,6 +569,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     if crate::domain::currency::Coin::from_production_key(&entry.production_key)
                         .is_some()
                         && let Some(outcome) = self.use_coin(actor, command, item, false).await
+                    {
+                        return outcome;
+                    }
+                    if oteryn_gameplay_items::reward_bag::is_reward_bag(&entry.production_key)
+                        && let Some(outcome) = tokio::time::timeout(
+                            std::time::Duration::from_secs(10),
+                            self.use_reward_bag(actor, command, item),
+                        )
+                        .await
+                        .ok()?
                     {
                         return outcome;
                     }

@@ -26,7 +26,7 @@ use std::{
 
 #[derive(Default)]
 pub(super) struct TimedRuntime {
-    imbuements: std::sync::Mutex<HashMap<GameSessionId, super::imbuement_clock::ImbuementClock>>,
+    imbuements: super::imbuement_clock::ImbuementClocks,
     imbuement_revision: std::sync::atomic::AtomicU64,
     pub(super) magic_converters: tokio::sync::Mutex<HashMap<GameSessionId, MagicConverterClock>>,
     pub(super) sessions: tokio::sync::Mutex<HashMap<GameSessionId, SessionClock>>,
@@ -127,6 +127,23 @@ impl TimedRowEligibility {
 }
 
 impl TimedRuntime {
+    /// The caller holds the same lane and runtime guard as the custody commit
+    /// and has already acquired the equipment clocks without waiting on SQL.
+    pub(super) fn transfer_house_clocks(
+        &self,
+        equipment: &mut HashMap<GameSessionId, SessionClock>,
+        source: GameSessionId,
+        destination: GameSessionId,
+    ) {
+        if let Some(clock) = equipment.remove(&source) {
+            equipment.insert(destination, clock);
+        }
+        let mut imbuements = self.imbuement_clocks();
+        if let Some(clock) = imbuements.remove(&source) {
+            imbuements.insert(destination, clock);
+        }
+    }
+
     pub(super) fn imbuement_clocks(
         &self,
     ) -> std::sync::MutexGuard<'_, HashMap<GameSessionId, super::imbuement_clock::ImbuementClock>>
@@ -136,13 +153,13 @@ impl TimedRuntime {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
-    pub(super) fn suspended_imbuements(&self) -> Vec<String> {
-        self.imbuement_clocks()
-            .values()
-            .filter_map(|clock| clock.pending.as_ref())
-            .flat_map(|checkpoint| &checkpoint.changes)
-            .map(|change| change.occurrence.clone())
-            .collect()
+    pub(super) fn imbuement_clock_handle(&self) -> super::imbuement_clock::ImbuementClocks {
+        self.imbuements.clone()
+    }
+
+    #[cfg(test)]
+    pub(super) fn imbuement_clocks_available(&self) -> bool {
+        self.imbuements.try_lock().is_ok()
     }
 
     pub(super) fn next_imbuement_revision(&self) -> u64 {
@@ -586,6 +603,6 @@ fn inspect_refusal_returns_stored_revision_and_rejects_read_errors() -> Result<(
     Ok(())
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "timed_item_command_tests.rs"]
 mod command_tests;

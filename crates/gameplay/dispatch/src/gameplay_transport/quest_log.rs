@@ -469,10 +469,10 @@ impl QuestLogState {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "quest_log_counter_notice_tests.rs"]
 mod counter_notice_tests;
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "quest_log_tests.rs"]
 mod tests;

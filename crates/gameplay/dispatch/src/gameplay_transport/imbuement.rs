@@ -192,6 +192,11 @@ pub fn decide_imbuement_item_use(
     let Some(scroll) = imbuement_scroll(source_item_id) else {
         return ImbuementItemDecision::NotAnImbuementItem;
     };
+    // These newly registered Basic scrolls have no equipped effect reader.
+    // Keep the scroll and slot intact until the corresponding effect is wired.
+    if scroll.tier == 1 && matches!(scroll.family, 9 | 10 | 14..=20) {
+        return ImbuementItemDecision::Refused(ImbuementResult::NotAllowed);
+    }
     if !allowance
         .offers
         .iter()
@@ -212,6 +217,28 @@ pub fn decide_imbuement_item_use(
                 tier: scroll.tier,
             },
         )
+}
+
+fn imbuement_item_write(
+    source_item_id: u32,
+    allowance: Option<&Allowance>,
+    applied: &[StoredImbuement],
+) -> Result<Option<ImbuementItemWrite>, UseDisposition> {
+    match decide_imbuement_item_use(source_item_id, allowance, applied) {
+        ImbuementItemDecision::NotAnImbuementItem => Ok(None),
+        ImbuementItemDecision::Refused(_) => Err(UseDisposition::NothingToUse),
+        ImbuementItemDecision::Etch { slots } => Ok(Some(ImbuementItemWrite::Etch { slots })),
+        ImbuementItemDecision::ApplyScroll { slot, family, tier } => {
+            let recipe = imbuement_recipe(family, tier).ok_or(UseDisposition::NothingToUse)?;
+            Ok(Some(ImbuementItemWrite::ApplyScroll {
+                slot,
+                category: family - 1,
+                imbuement_key: recipe.key.into(),
+                imbuement_revision: IMBUEMENT_CATALOGUE_REVISION.into(),
+                tier,
+            }))
+        }
+    }
 }
 
 fn reply(result: ImbuementResult) -> wire::ImbuementReply {
@@ -382,24 +409,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .flatten()
             });
         let write =
-            match decide_imbuement_item_use(source_id, allowance.as_ref(), &target_facts.applied) {
-                ImbuementItemDecision::NotAnImbuementItem => return None,
-                ImbuementItemDecision::Refused(_) => {
-                    return Some(outcome(UseDisposition::NothingToUse));
-                }
-                ImbuementItemDecision::Etch { slots } => ImbuementItemWrite::Etch { slots },
-                ImbuementItemDecision::ApplyScroll { slot, family, tier } => {
-                    let Some(recipe) = imbuement_recipe(family, tier) else {
-                        return Some(outcome(UseDisposition::NothingToUse));
-                    };
-                    ImbuementItemWrite::ApplyScroll {
-                        slot,
-                        category: family - 1,
-                        imbuement_key: recipe.key.into(),
-                        imbuement_revision: IMBUEMENT_CATALOGUE_REVISION.into(),
-                        tier,
-                    }
-                }
+            match imbuement_item_write(source_id, allowance.as_ref(), &target_facts.applied) {
+                Ok(None) => return None,
+                Ok(Some(write)) => write,
+                Err(disposition) => return Some(outcome(disposition)),
             };
         {
             let runtime = self.runtime.lock().await;
@@ -845,11 +858,11 @@ macro_rules! composed_methods {
 }
 pub(super) use composed_methods;
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "imbuement_tests.rs"]
 mod tests;
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod knowledge_gate_tests {
     use super::*;
     use crate::domain::{CharacterId, CharacterRevision};
