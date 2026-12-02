@@ -209,7 +209,8 @@ CREATE OR REPLACE FUNCTION game_guild_bank_release_ready(g UUID,w UUID) RETURNS 
   WHERE c.relnamespace=(SELECT relnamespace FROM pg_class WHERE oid='game_guilds'::regclass)
    AND c.relkind IN('r','p') AND (c.relname LIKE 'game_guildhall_%' OR c.relname LIKE 'game_house_guild_%'))
  AND NOT EXISTS(SELECT 1 FROM game_guild_wars
-  WHERE state<3 AND stake_gold IS NOT NULL AND g IN (declaring_guild,opposing_guild))
+  WHERE stake_gold IS NOT NULL AND (state=1 OR (state=2 AND stake_gold>0))
+    AND g IN (declaring_guild,opposing_guild))
 $$;
 
 DO $$ DECLARE sig regprocedure; BEGIN
