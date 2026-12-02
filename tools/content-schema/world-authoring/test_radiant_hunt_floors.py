@@ -17,19 +17,23 @@ from world_region_codec import decode_region, region_name
 WORLD = Path(__file__).resolve().parents[3] / "content/world"
 FLOORS = {
     2: (
-        "Radiant Ascendancy", 93,
+        "Radiant Ascendancy",
+        93,
         "69281bafa16e2fcce9f64a512dc8c98393ac5c0a5424886d8f3dd63dce7786c9",
     ),
     3: (
-        "Radiant Ascendancy", 92,
+        "Radiant Ascendancy",
+        92,
         "0b417c98ae733c261cb5a048d0e5c9142932aaf67fcbf4aa1ab3b2cd5eddcb98",
     ),
     4: (
-        "Radiant Skyhold", 139,
+        "Radiant Skyhold",
+        139,
         "d541ca452ba8ffc042561e29c6ca84a848ebcabf3240f055fde5673e807b49b2",
     ),
     5: (
-        "Radiant Skyhold", 74,
+        "Radiant Skyhold",
+        74,
         "e37ef1d387d277b33a9fcee7444029066169da8e0981e624b0fa02bc3f280bcb",
     ),
 }
@@ -52,10 +56,14 @@ class RadiantHuntFloors(unittest.TestCase):
                     cell = point["cell"]
                     key = point["creature"]
                     region = (cell["x"] // 256, cell["y"] // 256)
-                    if region != (132, 127) or not key.startswith("oteryn:creature.radiant_"):
+                    if region != (132, 127) or not key.startswith(
+                        "oteryn:creature.radiant_"
+                    ):
                         continue
                     name = key.removeprefix("oteryn:creature.").replace("_", " ")
-                    floors[cell["floor"]].append((cell["x"], cell["y"], cell["floor"], name))
+                    floors[cell["floor"]].append(
+                        (cell["x"], cell["y"], cell["floor"], name)
+                    )
 
         self.assertEqual(set(floors), set(FLOORS))
         for z, (area, count, digest) in FLOORS.items():
