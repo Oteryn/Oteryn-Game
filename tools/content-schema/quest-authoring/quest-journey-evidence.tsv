@@ -90,6 +90,6 @@ treasure_island_quest	Journey	questpc8_remaining_routes::questpc8_remaining_trea
 twenty_miles_beneath_the_sea_quest	Journey	qc_twenty_miles::qc_twenty_miles_live_chain	Native main chain through completed durable state.
 vampire_hunter_quest	Slice	source_quest_parity::vampire_hunter_storkus_requires_inquisition_and_grants_six_ranks	Storkus gate and ranks. Separate death test checks one boss token.
 vampire_shield_quest	Journey	vampire_shield_journey::vampire_shield_from_hero_cave_through_all_three_rewards	Two Hero deaths, an expertise door and all three source rewards. Transfers between guardian floors use fixture relocation.
-waterfall_quest	Journey	waterfall_journey::waterfall_from_cliff_through_pirate_chest_and_exit	Cliff jump, splash, cave entry, pirate chest contents and exit. Transfer to the lower water uses fixture relocation.
+waterfall_quest	Slice	waterfall_journey::waterfall_pool_and_pirate_cave_use_pinned_tiles	Pinned descent to the splash, then a separate cave segment through the complete pirate chest and exit. The pinned cliff and cave-entry triggers are blocked.
 winterlight_solstice	Slice	questpc8_winterlight::questpc8_winterlight_native_disguise_four_fires_queen_and_base_outfit	Native disguise, fires, Queen and the base outfit.
 wrath_of_the_emperor_quest	Slice	questpc8_wrath_hunt::questpc8_wrath_imperial_hunt_native_exact_quotas_and_replay	Imperial hunt slice. Separate tests prove the opening and crystals.

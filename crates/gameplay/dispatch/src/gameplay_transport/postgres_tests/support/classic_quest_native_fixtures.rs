@@ -47,7 +47,7 @@ const VAMPIRE_GATE: Position = p(33190, 31684, 14);
 const SKJAAR: Position = p(32450, 32039, 8);
 const NOBLE_ARMOR_GATE: Position = p(32448, 32042, 8);
 const NOBLE_ARMOR_CRYPT: Position = p(32450, 32044, 8);
-const WATERFALL_APPROACH: Position = p(32965, 32626, 5);
+const WATERFALL_UPPER_POOL: Position = p(32968, 32626, 5);
 const ORC_FORTRESS_GATE: Position = p(32981, 31760, 9);
 
 fn start(route: &str) -> TestResult<Position> {
@@ -59,7 +59,7 @@ fn start(route: &str) -> TestResult<Position> {
         "noble-armor-journey" => p(32449, 32039, 8),
         "orc-fortress-journey" => p(32981, 31761, 9),
         "vampire-shield-journey" => p(33115, 31674, 13),
-        "waterfall-journey" => WATERFALL_APPROACH,
+        "waterfall-pool" => WATERFALL_UPPER_POOL,
         "portals" => p(32670, 31653, 10),
         "keys" => p(32793, 31572, 7),
         "puzzle" => p(32804, 31587, 1),
@@ -205,7 +205,7 @@ pub(super) fn world(
         "noble-armor-journey" => &[(SKJAAR.x, SKJAAR.y)],
         "orc-fortress-journey" => &[(ORC_FORTRESS_GATE.x, ORC_FORTRESS_GATE.y)],
         "vampire-shield-journey" => &[(33114, 31674), (VAMPIRE_GATE.x, VAMPIRE_GATE.y)],
-        "waterfall-journey" => &[(WATERFALL_APPROACH.x, WATERFALL_APPROACH.y)],
+        "waterfall-pool" => &[(WATERFALL_UPPER_POOL.x, WATERFALL_UPPER_POOL.y)],
         _ => &[],
     };
     if !sites.is_empty() {
@@ -321,6 +321,15 @@ async fn step(
     admitted: &mut AdmittedSession,
     direction: StepDirection,
 ) -> TestResult {
+    expect_step(owner, admitted, direction, StepDisposition::Moved).await
+}
+
+async fn expect_step(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    direction: StepDirection,
+    expected: StepDisposition,
+) -> TestResult {
     owner.clock_origin -= std::time::Duration::from_secs(2);
     let before = at(owner, admitted).await?;
     let reply = wire(
@@ -335,7 +344,7 @@ async fn step(
         decode_step_result_profile(&reply, true, true)
             .map_err(debug)?
             .disposition,
-        StepDisposition::Moved,
+        expected,
         "STEP {direction:?} from {before:?}"
     );
     Ok(())
@@ -795,7 +804,7 @@ pub(super) async fn exercise(
         "noble-armor-journey" => noble_armor(owner, admitted, h).await?,
         "orc-fortress-journey" => orc_fortress(owner, admitted, h).await?,
         "vampire-shield-journey" => vampire_shield(owner, admitted, h).await?,
-        "waterfall-journey" => waterfall(owner, admitted, h).await?,
+        "waterfall-pool" => waterfall_pool(owner, admitted, h).await?,
         "portals" => {
             for (from, direction, destination) in PORTALS {
                 relocate(owner, admitted, from).await?;
@@ -1177,21 +1186,55 @@ async fn vampire_shield(
     .await
 }
 
-async fn waterfall(
+async fn waterfall_pool(
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
     admitted: &mut AdmittedSession,
     h: &Harness,
 ) -> TestResult {
-    step(owner, admitted, StepDirection::East).await?;
-    assert_eq!(at(owner, admitted).await?, p(32968, 32626, 5));
+    use crate::content::{CollisionClass, LogicalCell};
 
-    // The mountain and lower water are separate approaches in this fixture.
-    // Enter the splash tile and the cave using the source STEP callbacks.
-    relocate(owner, admitted, p(32967, 32630, 7)).await?;
-    step(owner, admitted, StepDirection::East).await?;
-    assert_eq!(at(owner, admitted).await?, p(32968, 32630, 7));
-    step(owner, admitted, StepDirection::North).await?;
-    assert_eq!(at(owner, admitted).await?, p(32968, 32631, 8));
+    for cell in [
+        LogicalCell {
+            x: 32966,
+            y: 32626,
+            z: 5,
+        }, // Cliff trigger under border 4634.
+        LogicalCell {
+            x: 32967,
+            y: 32630,
+            z: 7,
+        }, // Lower-water bank on ground 4597.
+    ] {
+        assert_eq!(
+            owner
+                .movement_cells
+                .index()
+                .lookup(owner.movement_cells.scope(), cell),
+            Ok(CollisionClass::Blocked),
+            "pinned Waterfall collision at {cell:?}"
+        );
+    }
+    assert_eq!(at(owner, admitted).await?, WATERFALL_UPPER_POOL);
+
+    // The floor-down tiles at z=5 and z=6 land on the splash tile at z=7.
+    walk_to(owner, admitted, p(32968, 32629, 5), 0).await?;
+    step(owner, admitted, StepDirection::South).await?;
+    let splash = p(32968, 32630, 7);
+    assert_eq!(at(owner, admitted).await?, splash);
+    expect_step(
+        owner,
+        admitted,
+        StepDirection::North,
+        StepDisposition::Blocked,
+    )
+    .await?;
+    assert_eq!(at(owner, admitted).await?, splash);
+
+    // The separate waterfall_access case exercises the cave-entry callback.
+    // Its source trigger is blocked here, so start the cave segment at its landing.
+    let cave_landing = p(32968, 32631, 8);
+    relocate(owner, admitted, cave_landing).await?;
+    assert_eq!(at(owner, admitted).await?, cave_landing);
 
     let chest = p(32970, 32646, 8);
     walk_to(owner, admitted, chest, 1).await?;

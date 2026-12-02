@@ -6,7 +6,7 @@ The 261 JSON documents under `content/quests` include 352
 indexed Quest definitions. The other documents include mission, reward,
 placement and callback inputs. Rows follow the canonical Quest keys.
 
-Server evidence covers 51 selected journeys, 36
+Server evidence covers 50 selected journeys, 37
 slices and 2 quests assigned to other lanes.
 The remaining 263 definitions have no mapped journey.
 A source hold describes definition data and may coexist with an admitted
@@ -365,7 +365,7 @@ the indexed Quest definitions.
 | `oteryn:quest.vampire_hunter_quest` | Vampire Hunter Quest | Slice | [`source_quest_parity::vampire_hunter_storkus_requires_inquisition_and_grants_six_ranks`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/source_quest_parity.rs) | Storkus gate and ranks. Separate death test checks one boss token. |
 | `oteryn:quest.vampire_shield_quest` | Vampire Shield Quest | Journey | [`vampire_shield_journey::vampire_shield_from_hero_cave_through_all_three_rewards`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/vampire_shield_journey.rs) | Two Hero deaths, an expertise door and all three source rewards. Transfers between guardian floors use fixture relocation. |
 | `oteryn:quest.warmaster_outfits_quest` | Warmaster Outfits Quest | Unmapped |  | Definition carries source data holds and has no catalogued journey case. |
-| `oteryn:quest.waterfall_quest` | Waterfall Quest | Journey | [`waterfall_journey::waterfall_from_cliff_through_pirate_chest_and_exit`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/waterfall_journey.rs) | Cliff jump, splash, cave entry, pirate chest contents and exit. Transfer to the lower water uses fixture relocation. |
+| `oteryn:quest.waterfall_quest` | Waterfall Quest | Slice | [`waterfall_journey::waterfall_pool_and_pirate_cave_use_pinned_tiles`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/waterfall_journey.rs) | Pinned descent to the splash, then a separate cave segment through the complete pirate chest and exit. The pinned cliff and cave-entry triggers are blocked. |
 | `oteryn:quest.wayfarer_outfits_quest` | Wayfarer Outfits Quest | Unmapped |  | Definition carries source data holds and has no catalogued journey case. |
 | `oteryn:quest.wedding_ring_quest` | Wedding Ring Quest | Unmapped |  | Definition carries source data holds and has no catalogued journey case. |
 | `oteryn:quest.what_a_foolish_quest` | What a Foolish Quest | Unmapped |  | Definition carries source data holds and has no catalogued journey case. |
