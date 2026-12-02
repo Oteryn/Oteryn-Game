@@ -53,6 +53,10 @@ pub struct Reentry {
     pending: Option<Receiver<Result<AdmittedSession, GameplayEntryError>>>,
     revocations: Vec<device::Revocation>,
     training_completion: Option<Box<dyn Fn() -> bool + Send>>,
+    #[cfg(bevy_shell)]
+    training_roster: Vec<crate::character_selection::CharacterRow>,
+    #[cfg(bevy_shell)]
+    training_preselect: String,
 }
 
 impl Reentry {
@@ -76,6 +80,10 @@ impl Reentry {
             last_wait_text: None,
             pending: None,
             training_completion: None,
+            #[cfg(bevy_shell)]
+            training_roster: Vec::new(),
+            #[cfg(bevy_shell)]
+            training_preselect: String::new(),
             revocations: Vec::new(),
         }
     }
@@ -266,6 +274,11 @@ impl Reentry {
         self.last_wait_text = None;
         let result = result.and_then(|admitted| {
             let bulletin = admitted.bulletin().map(str::to_owned);
+            #[cfg(bevy_shell)]
+            {
+                self.training_preselect = admitted.character_id().to_owned();
+                self.training_roster = admitted.roster.clone();
+            }
             let play = self.client.start_play(admitted)?;
             self.bulletin = bulletin;
             Ok(play)
@@ -287,6 +300,25 @@ impl Reentry {
         }
         self.state.finish(result.is_ok());
         Some(result)
+    }
+
+    #[cfg(bevy_shell)]
+    pub(crate) fn training_roster(&self) -> (&[crate::character_selection::CharacterRow], &str) {
+        (&self.training_roster, &self.training_preselect)
+    }
+
+    #[cfg(bevy_shell)]
+    pub(crate) fn start_statue_batch(
+        &mut self,
+        batch: Vec<crate::character_selection::TrainingSelection>,
+    ) -> bool {
+        self.state == EntryState::Offline
+            && self
+                .client
+                .native_login
+                .as_ref()
+                .is_some_and(|config| config.training_queue.enqueue(&self.training_roster, batch))
+            && self.request()
     }
 
     pub fn leave_play(&mut self) {

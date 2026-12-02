@@ -10,6 +10,8 @@ pub struct AdmittedSession {
     pub(super) preference_character_id: oteryn_session::CharacterId,
     pub(super) character_name: String,
     pub(super) training_requested: bool,
+    #[cfg(bevy_shell)]
+    pub(crate) roster: Vec<crate::character_selection::CharacterRow>,
     pub(super) session: Session<Counting<TcpTlsStream>>,
     pub(super) traffic: Arc<Traffic>,
     pub(super) world_id: String,

@@ -712,6 +712,14 @@ pub trait FreshAdmissionAuthority {
 
     /// A live map handle can reach a specific world owner without being treated as carried.
     /// Unknown map uses retain the ordinary fail-closed container/item path.
+    fn use_multi_training_statue(
+        &self,
+        _admitted: AdmittedSession,
+        _target: &oteryn_protocol_oteryn::world_object::WorldObjectTarget,
+    ) -> impl Future<Output = Option<UseOutcome>> + Send {
+        async { None }
+    }
+
     fn use_map_item(
         &self,
         _actor: ExactActorRef,

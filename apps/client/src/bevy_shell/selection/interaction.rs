@@ -187,7 +187,7 @@ pub(super) fn row_click(
         request == target.request && previous == index && now.duration_since(at) <= interval
     });
     state.last_click = Some((target.request, index, now));
-    if double || event.count >= 2 {
+    if !request.training_only() && (double || event.count >= 2) {
         let action = SelectionAction::Play {
             character_id: row.character.character_id.clone(),
             channel_id: state
