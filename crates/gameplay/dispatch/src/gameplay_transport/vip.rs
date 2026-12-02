@@ -131,7 +131,7 @@ pub(super) async fn execute(
         VipPrepared::Replayed(result) => result,
         // Immutable replay above remains available while the relay is down. A new write
         // cannot grant visibility until this node can observe the World relay again.
-        VipPrepared::Fresh(write) if !friend_invite && relay_unavailable() => {
+        VipPrepared::Fresh(write) if relay_unavailable() => {
             write.refuse_unavailable().await.ok()?
         }
         VipPrepared::Fresh(write) if growth => {

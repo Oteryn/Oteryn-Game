@@ -26,13 +26,26 @@ pub enum Intent {
     FriendRevoke(u64),
     FriendsQuery(u64),
     FriendReject(u64),
+    FriendDisclosure {
+        public: bool,
+        groups: Vec<u8>,
+    },
+    FriendGroup {
+        handle: u64,
+        group: u8,
+    },
+    FriendInvitationBlock {
+        name: String,
+        blocked: bool,
+    },
+    FriendPublicMain(String),
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct VipPanel {
     pub account_view: Option<String>,
     pub account_open: bool,
-    pub account_fields: [String; 2],
+    pub account_fields: [String; 3],
     pub friends_filter: FriendsFilter,
     pub selected: bool,
     pub open: bool,
@@ -113,6 +126,33 @@ pub fn request(panel: &mut VipPanel, intent: Intent) -> Option<VipCommand> {
             false,
             vec![],
         ),
+        Intent::FriendDisclosure { public, groups } => (
+            vip::Operation::FriendDisclosure,
+            u64::from(public),
+            String::new(),
+            0,
+            false,
+            groups,
+        ),
+        Intent::FriendGroup { handle, group } => (
+            vip::Operation::FriendGroup,
+            handle,
+            String::new(),
+            0,
+            false,
+            vec![group],
+        ),
+        Intent::FriendInvitationBlock { name, blocked } => (
+            vip::Operation::FriendInvitationBlock,
+            u64::from(blocked),
+            name,
+            0,
+            false,
+            vec![],
+        ),
+        Intent::FriendPublicMain(name) => {
+            (vip::Operation::FriendPublicMain, 0, name, 0, false, vec![])
+        }
     };
     let command = VipCommand::new(&vip::Request {
         operation,
@@ -135,10 +175,18 @@ pub fn apply_result(panel: &mut VipPanel, response: &VipResponse) {
     panel.pending = false;
     panel.revision = response.result.revision;
     if !response.result.view.is_empty() {
-        if serde_json::from_str::<serde_json::Value>(&response.result.view)
-            .ok()
-            .is_some_and(|value| value.get("account_friends").is_some())
+        let view = serde_json::from_str::<serde_json::Value>(&response.result.view).ok();
+        if let Some(main) = view
+            .as_ref()
+            .and_then(|value| value.get("public_main_character"))
         {
+            panel.feedback = Some(match main.as_str() {
+                Some(name) => lfmt!("Public main character: {name}", name = name),
+                None => tr!("No public main character").into(),
+            });
+            return;
+        }
+        if view.is_some_and(|value| value.get("account_friends").is_some()) {
             panel.account_view = Some(response.result.view.clone());
         } else {
             panel.view = Some(response.result.view.clone());
