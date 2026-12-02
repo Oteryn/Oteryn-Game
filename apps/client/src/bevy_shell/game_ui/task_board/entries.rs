@@ -1,3 +1,14 @@
+fn can_toggle_elite(panel: &TaskBoardPanel) -> bool {
+    panel.open
+        && panel.selected
+        && panel.weekly_results_selected
+        && !panel.pending
+        && panel.weekly.as_ref().is_some_and(|reply| {
+            let bounty = &reply.bounty;
+            bounty.state < 2 && bounty.selected == 0 && bounty.active.is_none()
+        })
+}
+
 fn entries(panel: &TaskBoardPanel, tab: Tab, confirm: bool) -> Vec<Entry> {
     if matches!(tab, Tab::Preferences | Tab::Soulseals) { return extras::entries(panel, tab); }
     let mut rows = Vec::new();
@@ -23,6 +34,14 @@ fn entries(panel: &TaskBoardPanel, tab: Tab, confirm: bool) -> Vec<Entry> {
                 claim_daily(&mut rows);
             } else {
                 entry(&mut rows, "Daily tokens: claim at the Daily Reward Wall", None);
+            }
+            if panel.weekly_results_selected {
+                let enabled = b.active.as_ref().map_or(b.elite, |offer| offer.elite);
+                entry(
+                    &mut rows,
+                    if enabled { "Elite: On" } else { "Elite: Off" },
+                    can_toggle_elite(panel).then_some(Kind::Elite(!enabled)),
+                );
             }
             if unopened(b) {
                 entry(&mut rows, "Open bounty", Some(Kind::OpenBounty));
