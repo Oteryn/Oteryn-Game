@@ -215,12 +215,12 @@ def header_holds(root, ground_carriers):
     return holds
 
 
-def sources(root):
+def sources(root, *, preview_native_weights=False):
     # The standalone authoring command uses the same capture reader as both generators.
     migration = str(ROOT / "tools/content-migration")
     if migration not in sys.path:
         sys.path.append(migration)
-    from import_cyclopedia_global import load_weights
+    from import_cyclopedia_global import apply_profile_weights, load_weights
 
     content = root / "content"
     manifest = read(content / "spells.manifest.json")
@@ -229,6 +229,9 @@ def sources(root):
     for provider in NATIVE_PROVIDERS:
         pin = manifest[provider]
         rows = json.loads(checked(content / pin["path"], pin["sha256"]))["records"]
+        if preview_native_weights and provider != "starting_loadout_item_profiles":
+            # The registrar applies these weights to the base before SRX inherits them.
+            apply_profile_weights(rows, root)
         for row in rows:
             identity = row["production_definition"]
             key = identity["production_key"]
@@ -286,10 +289,12 @@ def plan(definitions, source_facts):
     return admissions, holds
 
 
-def apply_admissions(definitions, root):
+def apply_admissions(definitions, root, *, preview_native_weights=False):
     """Apply an already-qualified admission at the canonical Item writer's replay seam."""
     definitions = list(definitions)
-    admissions, holds = plan(definitions, sources(root))
+    admissions, holds = plan(
+        definitions, sources(root, preview_native_weights=preview_native_weights)
+    )
     for definition in definitions:
         if lowered := admissions.get(definition["identity"]["key"]):
             definition.update(lowered)

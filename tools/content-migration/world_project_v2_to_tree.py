@@ -392,7 +392,9 @@ def item_projection_tables(item_records, authoring):
     }
 
 
-def materialize_item_tree(reference, declarations, editor, sources):
+def materialize_item_tree(
+    reference, declarations, editor, sources, *, unlowered_candidates=None
+):
     """Write the complete Item cohort through the normal admission owners."""
     authoring_by_target = {
         target_id(row["item"]): row for row in declarations.get("item_authoring", [])
@@ -493,7 +495,16 @@ def materialize_item_tree(reference, declarations, editor, sources):
     extend_third_quarter_references(item_records, ROOT)
     from lower_global_item_admissions import apply_admissions as apply_global_admissions
 
-    apply_global_admissions(item_records, ROOT)
+    if unlowered_candidates is not None:
+        # Native registration consumes these shards. Use the registrar's weight
+        # replay for the preliminary tree and retain the unlowered candidates
+        # so the published provider can independently qualify the same result.
+        unlowered_candidates.extend(
+            dict(row) for row in item_records if not row["materializable"]
+        )
+    apply_global_admissions(
+        item_records, ROOT, preview_native_weights=unlowered_candidates is not None
+    )
     item_shards: list[str] = []
     for start in range(0, len(item_records), ITEM_SHARD_SIZE):
         rows = []
@@ -628,8 +639,12 @@ def main(*, items_only: bool = False) -> int:
 
     wave1 = load(WAVE1_STAGED)
     item_aliases = item_alias_targets()
+    unlowered_candidates = []
     item_records, item_shards, authoring_by_target, editors, bindings, tables = (
-        materialize_item_tree(reference, declarations, editor, sources)
+        materialize_item_tree(
+            reference, declarations, editor, sources,
+            unlowered_candidates=unlowered_candidates,
+        )
     )
     replay_world_loot(
         reference["records"],
@@ -1530,6 +1545,14 @@ def main(*, items_only: bool = False) -> int:
         destination = ROOT / relative
         destination.parent.mkdir(parents=True, exist_ok=True)
         destination.write_bytes(data)
+    from lower_global_item_admissions import apply_admissions as apply_global_admissions
+
+    apply_global_admissions(unlowered_candidates, ROOT)
+    published_items = {row["identity"]["key"]: row for row in item_records}
+    for row in unlowered_candidates:
+        key = row["identity"]["key"]
+        if row != published_items[key]:
+            raise RuntimeError(f"GLOBAL_ITEM_ADMISSION_REPLAY_DRIFT:{key}")
     print(
         f"PASS items={len(item_records)} creatures={creature_counts['Creature']} creature_records={sum(creature_counts.values())} creature_profiles={len(profiles)} item_shards={len(item_shards)} mounts={len(mount_rows)} authoring={len(authoring_by_target)} taxonomy={len(taxonomy_rows)} relation_sources={len(relation_rows)} relations={sum(len(row['relations']) for row in relation_rows)} npcs={len(npc_rows)} encounters={len(encounter_rows)} npc_bindings={len(npc_bindings)} dialogues={len(dialogue_rows)} service_trade={service_counts['Service.Trade']} service_travel={service_counts['Service.Travel']}"
     )
