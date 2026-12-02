@@ -15,7 +15,7 @@ pub(crate) async fn lock_account_grants(
     Ok(())
 }
 
-/// Read creation sex through the appearance owner after the caller's Character fence.
+/// Read current sex through the appearance owner after the caller's Character fence.
 pub(crate) async fn item_action_sex(
     tx: &mut PgConnection,
     character: crate::domain::CharacterId,

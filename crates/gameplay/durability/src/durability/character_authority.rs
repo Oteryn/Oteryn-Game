@@ -248,7 +248,7 @@ impl DurabilityRoot {
         })).await?
     }
 
-    /// Immutable creation sex, read beneath the reconciled Character authority.
+    /// Current sex, read beneath the reconciled Character authority.
     pub async fn read_character_sex(
         &self,
         authority: &ReconciledCharacterAuthority<'_, '_>,

@@ -1241,6 +1241,7 @@ async fn store_blessing_holdings(
         catalog_revision: page.catalog_revision,
         price: offer.price,
         currency: offer.currency.clone(),
+        requested_name: None,
     }).map_err(debug)?;
     for _ in 0..2 {
         let result = purchase(owner, admitted, (wire::COMMAND_TYPE_STORE_PURCHASE, purchase_wire.clone())).await?;
@@ -1354,6 +1355,7 @@ async fn retained_purchase(
         catalog_revision: revision.clone(),
         price,
         currency: "TIBIA_COIN".into(),
+        requested_name: None,
     };
     if matches!(saved, RetainedAnswer::Unsent) {
         return Ok(request);
@@ -1464,6 +1466,7 @@ async fn verify_crystal_charge_purchases(
                 catalog_revision: page.catalog_revision.clone(),
                 price,
                 currency: card.currency.clone(),
+                requested_name: None,
             };
             seed += 1;
             let result = purchase(

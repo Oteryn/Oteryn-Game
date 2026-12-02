@@ -68,8 +68,11 @@ selected. Production clock assurance remains a deployment prerequisite.
 Refusals use the closed §5 codes. A same-comparison-key rename uses
 `CHAR_CMD_NAME_UNAVAILABLE`: the closed vocabulary has no separate no-op code.
 A mismatched deletion generation uses `CHAR_CMD_STALE_PRECONDITION`. A second
-schedule uses `CHAR_CMD_LIFECYCLE_CONFLICT`. Reserved sex/world commands are
-`CHAR_CMD_UNSUPPORTED` and cannot mutate state. Definite refusals store only
+schedule uses `CHAR_CMD_LIFECYCLE_CONFLICT`. A sex change requires a known, different current sex. Same-sex requests and
+legacy roots with no authenticated sex use `CHAR_CMD_SEX_CHANGE_NOT_ALLOWED`.
+The change preserves outfit selections and grants by key. Appearance resolves
+the selected outfit's look for the new sex when the character next logs in.
+World transfer remains `CHAR_CMD_UNSUPPORTED`. Definite refusals store only
 REJECTED facts; dependencies and ambiguous database outcomes store no refusal.
 Exact replay publishes the original bytes; contradictory binding cannot overwrite it.
 
