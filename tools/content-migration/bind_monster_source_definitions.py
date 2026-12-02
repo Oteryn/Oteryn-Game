@@ -1,7 +1,8 @@
 """Bind the canonical monster definition closure into the existing pinned native input.
 
-The adopted overlay stays immutable. This derived successor carries official
-balance overrides from the canonical definitions; its SHA is independently retained in the loader-decoded artifact.
+The adopted overlay stays immutable. This derived successor carries display
+names and official balance overrides from the canonical definitions; its SHA
+is independently retained in the loader-decoded artifact.
 World/channel authority is still checked separately at runtime.
 """
 from __future__ import annotations
@@ -79,6 +80,9 @@ def bind_attack_definitions(root: Path, creatures):
             continue
         if key not in records or key not in profiles:
             raise ValueError("incomplete canonical monster Creature root")
+        canonical_name = profiles[key]["data"]["profile"]["details"].get("display_name")
+        if canonical_name is not None:
+            profile["data"]["profile"]["details"]["display_name"] = canonical_name
         if not behavior:
             continue
         behavior_key = identity(behavior["target"])

@@ -128,6 +128,25 @@ class DefinitionBindingTests(unittest.TestCase):
                 bind_attack_definitions(root, native)
             self.assertEqual(native, before)
 
+    def test_canonical_display_name_reaches_native_profile_and_closure(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            native = self.typed_attack_fixture(root)
+            profile = native["records"][0]["profile"]
+            details = profile["data"]["profile"]["details"]
+            details["display_name"] = "Armenius (Creature)"
+            path = root / "content/world/definitions/declarations.json"
+            declarations = json.loads(path.read_bytes())
+            declarations["authoring_profiles"][0]["data"]["profile"]["details"]["display_name"] = "Armenius"
+            path.write_bytes(canonical(declarations))
+            target = profile["target"].copy()
+
+            bind_attack_definitions(root, native)
+
+            self.assertEqual(details["display_name"], "Armenius")
+            self.assertEqual(profile["target"], target)
+            self.assertIn(profile, native["records"][0]["attack_definitions"]["profiles"])
+
     def test_duplicate_and_incomplete_canonical_roots_are_refused(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

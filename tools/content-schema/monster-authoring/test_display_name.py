@@ -4,7 +4,6 @@ import os
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
 
 import canary_batch as cb
 
@@ -13,6 +12,12 @@ class DisplayName(unittest.TestCase):
     def convert(self, registration_name, fields):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
+            constants = root / cb.EFFECT_CONSTANTS
+            constants.parent.mkdir(parents=True)
+            constants.write_text(
+                'enum MagicEffectClasses {};\nenum ShootType_t {};\nenum ItemID_t {};\n',
+                encoding='utf-8',
+            )
             path = root / cb.MONSTER_DIR / 'example.lua'
             path.parent.mkdir(parents=True)
             assignments = '\n'.join('monster.' + key + ' = ' + json.dumps(value)
@@ -20,8 +25,7 @@ class DisplayName(unittest.TestCase):
             path.write_text('local mType = Game.createMonsterType(' + json.dumps(registration_name) + ')\n'
                             'local monster = {race="none", outfit={lookType=42}}\n' + assignments
                             + '\nmType:register(monster)\n', encoding='utf-8')
-            with patch.object(cb, 'load_effect_constants', return_value=({}, {})):
-                converter = cb.Converter(root, {}, {}, {}, {})
+            converter = cb.Converter(root, {}, {}, {}, {})
             converter.pending_definitions = set()
             return converter.convert('example')
 
