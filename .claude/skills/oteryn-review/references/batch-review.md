@@ -7,7 +7,7 @@ instead of 10 findings, then 5, then 3 over several rounds.
 Why rounds shrink: one reviewer with one prompt stops after its first strong
 findings, and a line cap cuts the rest. Each fix also adds new code that the
 next round reviews. The rules below remove those causes. They do not change
-the limits in `SKILL.md` §5: at most 2 reviews per PR, the review never edits code, and
+the limits in `SKILL.md` §5: delta rounds until clean, the review never edits code, and
 the fix runs at effort `high` for a P0/P1 in a risk class and `medium` for any
 other fix (owner decision 2026-11-25).
 
@@ -45,8 +45,8 @@ filters, registrations, files shared by the units, migration order
 (calibration 2026-11-25: sol alone missed exactly such a seam on a large
 diff, astra caught it). Every run of the round starts on ONE frozen head in
 one burst (at most 10 tasks); a writer loop on the branch pauses until the
-merged packet is ready. Chunk runs alone are not a covered review. The
-second review (delta only) is one holistic run over the fix commits and the
+merged packet is ready. Chunk runs alone are not a covered review. Each
+delta review is one holistic run over the fix commits and the
 code they touch, plus the astra run when the repair is in a risk class.
 
 Model and effort (owner decision 2026-11-25, calibration): every review run
@@ -63,7 +63,8 @@ task `review-<tag>` (`review-<tag>-astra` for the second run). The review
 owner of `SKILL.md` §5 starts it from its own chat session with
 `scripts/codex-cloud.mjs` (`oteryn-waves` `references/delegation.md`), never
 `codex exec` on the PC and never through the PC as a launch relay. The
-native `@codex review` comment route is one run.
+native `@codex review` comment route is not used for a candidate: it needs
+a PR, which would start CI before approval (`SKILL.md` §5).
 
 ### Choosing the runs (owner decision 2026-11-25, calibration)
 
@@ -82,7 +83,7 @@ holistic runs per model and one plain-prompt sol run); "default" rows are not me
 | Code diff above about 1500 lines | sol high per area + one astra high whole-diff integration run | default (by analogy with the content row) |
 | Docs, rules, skills, workflows or agent definitions | sol high + astra high | measured: on a rules PR astra found real P1s (an agent file that does not parse, a gate that passed unreviewed PRs) |
 | Small data-only PR | sol high | default |
-| Delta review (second round) | sol high over the fix commits; + astra when the repair is in a risk class | default |
+| Delta review (each repair round) | sol high over the fix commits; + astra when the repair is in a risk class | default |
 | CI-failure fix | sol high with the failing log lines in the prompt | default |
 
 When rows overlap (a workflow fix for red CI, a content-train delta), run the
@@ -154,7 +155,7 @@ Use this text in the Codex Cloud review packet or a subagent prompt:
    per round.
 4. P2/P3 go to the grouped list (`SKILL.md` §4). They do not start a fix now.
 
-## 4. One batch fix, one delta review, one CI cycle
+## 4. One batch fix, delta review until clean, then one CI cycle
 
 1. Write all confirmed P0/P1 findings, sweep instances included, to one file
    and run one fix, at effort `high` for a P0/P1 in a risk class and `medium`
@@ -164,17 +165,20 @@ Use this text in the Codex Cloud review packet or a subagent prompt:
    items with a status each, sweep list, red test through the real caller,
    class guard, forbidden paths).
 2. Review the fix diff yourself (§2-§3) and run the local checks.
-3. Push once. One CI cycle covers the whole batch.
-4. The second review allowed by `SKILL.md` §5 covers only the fix diff (the delta), as one holistic run (plus astra for a risk-class repair), under the same
-   rules.
+3. Push the fix to the `-rv` branch once. The delta review under `SKILL.md` §5
+   covers only the fix diff, as one holistic run (plus astra for a risk-class
+   repair), under the same rules. A delta review with a P0/P1 starts the next
+   batch fix (step 1) on `-rv`.
+4. Only the SHA a delta review approves goes to the PR. One CI cycle covers
+   the whole batch.
 
 ## 5. When to stop
 
 The diff is done when every run of the last round finished and no
-confirmed P0/P1 is open. A failed or empty run means "not reviewed". If
-the second review still finds a
-P0/P1, `SKILL.md` §5 applies: the design is wrong; stop and report to the owner. Never
-start a third round.
+confirmed P0/P1 is open. A failed or empty run means "not reviewed". A delta review that
+still finds a P0/P1 starts another repair and delta round (`SKILL.md` §5,
+owner 2026-12-02); a defect class that keeps coming back is fixed at its root
+cause.
 
 ## 6. For subagents and child sessions
 
