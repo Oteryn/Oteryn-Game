@@ -4,7 +4,7 @@ use atelier::v2;
 /// Gem Vessel facts of one v2 reply, kept next to the domain-free gem list.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct VesselBoard {
-    /// All twelve slots in slot order; empty when the server reports none.
+    /// All selectable slots in slot order; empty when the server reports none.
     pub slots: Vec<v2::VesselSlotView>,
     /// Wheel slots (1..=36) of the vocation's Gem Vessel nodes.
     pub nodes: Vec<u8>,
@@ -28,6 +28,16 @@ pub struct Projection {
 
 #[must_use]
 pub fn project(reply: &v2::AtelierReply) -> Projection {
+    // The WU26 reply keeps the original fixed-width envelope. Slot five is Greater
+    // in the new order and Regular in the previous one; old-server boards remain usable.
+    let mut slots = reply.vessels.clone();
+    if slots.get(4).is_some_and(|s| s.quality == 2)
+        && slots
+            .get(8..)
+            .is_some_and(|tail| tail.iter().all(|s| !s.open && s.gem.is_none()))
+    {
+        slots.truncate(8);
+    }
     Projection {
         atelier: atelier::AtelierReply {
             refused: reply.refused,
@@ -60,7 +70,7 @@ pub fn project(reply: &v2::AtelierReply) -> Projection {
             grade_quotes: reply.grade_quotes.clone(),
         },
         board: VesselBoard {
-            slots: reply.vessels.clone(),
+            slots,
             nodes: reply.vessel_nodes.clone(),
             node_bonus: reply.vessel_node_bonus,
             resistance_capped: reply.resistance_capped,
