@@ -517,18 +517,28 @@ impl ChannelSpellStates {
         let before = self.get(runtime, target, session)?;
         let mut next = before.clone();
         let mut primary = None;
+        let mut dodged = false;
         if let Some(amount) = magnitude {
             let amount = runtime
                 .soul_war_hatred_player_primary(source, amount)
                 .ok()?;
-            let (successor, damage) = crate::spell::actor_conditions::stage_typed_hit_in_world(
-                runtime, target, &next, amount, kind, facts.now,
-            )
-            .ok()?;
+            dodged = amount > 0
+                && crate::spell::actor_conditions::ruse_dodges(
+                    runtime,
+                    target,
+                    &next,
+                    occurrence.as_bytes(),
+                    0,
+                );
+            let (successor, damage, _) =
+                crate::spell::actor_conditions::stage_typed_hit_after_ruse(
+                    runtime, target, &next, amount, kind, facts.now, dodged,
+                )
+                .ok()?;
             next = successor;
             primary = Some(damage);
         }
-        if next.vitals().health > 0 {
+        if !dodged && next.vitals().health > 0 {
             let label = format!("creature:{}", super::hex(&source.placement_identity()));
             let historical = super::native_public_death_cause(runtime, source)
                 .and_then(|cause| cause.historical_source());
