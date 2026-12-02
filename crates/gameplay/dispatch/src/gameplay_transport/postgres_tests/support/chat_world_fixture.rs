@@ -1,4 +1,4 @@
-//! Two independently assigned Channel runtimes in one World, using the existing admission owner.
+//! Two independently assigned Channel runtimes, using the existing admission owner.
 
 use super::fixture::{Harness, debug, id};
 
@@ -53,33 +53,41 @@ pub(super) async fn clock(h: &Harness) -> TestResult<i64> {
 pub(super) async fn admit_second_node(
     h: &Harness,
 ) -> TestResult<(NodeIncarnationProof, Dependencies)> {
-    admit_second_node_inner(h, false, id(RECIPIENT_ACCOUNT)).await
+    admit_second_node_on_world(h, id(42)).await
+}
+
+pub(super) async fn admit_second_node_on_world(
+    h: &Harness,
+    world_id: [u8; 16],
+) -> TestResult<(NodeIncarnationProof, Dependencies)> {
+    admit_second_node_inner(h, false, id(RECIPIENT_ACCOUNT), world_id).await
 }
 
 pub(super) async fn admit_existing_second_node(
     h: &Harness,
 ) -> TestResult<(NodeIncarnationProof, Dependencies)> {
-    admit_second_node_inner(h, true, id(RECIPIENT_ACCOUNT)).await
+    admit_second_node_inner(h, true, id(RECIPIENT_ACCOUNT), id(42)).await
 }
 
 pub(super) async fn admit_second_node_for_account(
     h: &Harness,
     account: [u8; 16],
 ) -> TestResult<(NodeIncarnationProof, Dependencies)> {
-    admit_second_node_inner(h, false, account).await
+    admit_second_node_inner(h, false, account, id(42)).await
 }
 
 async fn admit_second_node_inner(
     h: &Harness,
     existing_character: bool,
     account_id: [u8; 16],
+    world_id: [u8; 16],
 ) -> TestResult<(NodeIncarnationProof, Dependencies)> {
     let node = super::fixture::registered_node(&h.root, 2).await?;
-    let world = crate::foundation::WorldId::decode(&id(42)).map_err(debug)?;
+    let world = crate::foundation::WorldId::decode(&world_id).map_err(debug)?;
     let channel = ChannelId::decode(&id(RECIPIENT_CHANNEL)).map_err(debug)?;
     let scope = RuntimeScopeRefV1::channel(world, channel);
     sqlx::query("INSERT INTO game_control_scope_grants(control_role,world_id,channel_id,operation) VALUES(session_user,encode($1,'hex')::uuid,encode($2,'hex')::uuid,1)")
-        .bind(id(42).as_slice()).bind(id(RECIPIENT_CHANNEL).as_slice()).execute(&h.pool).await?;
+        .bind(world_id.as_slice()).bind(id(RECIPIENT_CHANNEL).as_slice()).execute(&h.pool).await?;
     let writer = RuntimeScopeAssignmentWriter::open(h.root.clone(), "sequencer-writer")
         .await
         .map_err(debug)?;
@@ -102,7 +110,7 @@ async fn admit_second_node_inner(
             "SELECT uuid_send(account_id),uuid_send(world_id),name FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid",
         ).bind(id(RECIPIENT).as_slice()).fetch_one(&h.pool).await?;
         assert_eq!(account, account_id);
-        assert_eq!(world, id(42));
+        assert_eq!(world, world_id);
         assert_eq!(name, RECIPIENT_NAME);
     } else {
         historical_character(
@@ -110,7 +118,7 @@ async fn admit_second_node_inner(
         501,
         crate::domain::CharacterId::from_bytes(id(RECIPIENT)).map_err(debug)?,
         account_id,
-        id(42),
+        world_id,
         RECIPIENT_NAME,
     )
         .await?;
@@ -119,6 +127,7 @@ async fn admit_second_node_inner(
     let mut current = Source::new(now)?.current;
     current.account_id = uuid(account_id);
     current.character_id = crate::foundation::CharacterId::decode(&id(RECIPIENT)).map_err(debug)?;
+    current.world_id = world;
     current.channel_id = channel;
     current.scope_ownership_generation = receipt.assignment.ownership_generation;
     let mut runtime_source = Source::with_current(now, current.clone())?;
@@ -266,6 +275,7 @@ async fn admit_second_node_inner(
     dependencies.actor = actor;
     dependencies.admitted.first_entry = crate::gameplay_transport::connection::FirstEntryOutcome::Positioned;
     dependencies.admitted.game_session_id = session;
+    dependencies.admitted.world_id = world;
     dependencies.admitted.channel_id = channel;
     dependencies.admitted.runtime_actor = Some(actor);
     dependencies.admitted.controller = Some(ControllerBinding {
