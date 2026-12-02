@@ -67,6 +67,18 @@ class PortalTests(unittest.TestCase):
         self.assertEqual(json.loads(result), {"purpose": "fresh_admission"})
         self.assertEqual(self.launches.read_text().splitlines(), [f"seed signing-custody {custody}", "serve"])
 
+    def test_account_login_is_enabled_only_for_serve(self):
+        self.binary.write_text(
+            '#!/bin/sh\nprintf "%s\\n" "${OTERYN_ACCOUNT_LOGIN-unset}"\n'
+        )
+        launcher = self.work / "portal-exec"
+        for role, expected in (("serve", "true"), ("worker", "unset"), ("gateway", "unset")):
+            with self.subTest(role=role):
+                actual = subprocess.check_output(
+                    [launcher, role], env={"PATH": os.environ["PATH"]}, text=True
+                )
+                self.assertEqual(actual.strip(), expected)
+
     def test_report_requires_distinct_identity_files_and_sans(self):
         self.assertIn("runtime-status", portal.validate_report(self.report, self.work))
         runtime = self.report["clients"]["runtime-status"]

@@ -60,9 +60,10 @@ def prepare(work, binary, account, email, world, channel, port, client, operatio
     launcher.write_text(f'''#!/usr/bin/env bash
 set -euo pipefail
 set +x
-export OTERYN_ACCOUNT_LOGIN=true
 export PORTAL_OAUTH_CONFIG={q(json.dumps(oauth))}
 if [[ "${{1:-}}" == serve ]]; then
+  # Browser login is served here. Enabling it for Worker requires SMTP.
+  export OTERYN_ACCOUNT_LOGIN=true
   {q(str(binary))} seed signing-custody {q(json.dumps(custody_args, separators=(",", ":")))} > {q(str(work / "custody-result.json"))}
   export PORTAL_NATIVE_ADMISSION_GRANTS_ENABLED=true
   export PORTAL_NATIVE_ADMISSION_KEY_CUSTODY_FILE={q(str(custody / "admission-custody.bin"))}
