@@ -632,7 +632,7 @@
  "The Forge is unavailable in this session.": "Die Schmiede ist in dieser Sitzung nicht verfügbar.",
  "No items lost": "Keine Gegenstände verloren",
  "Items lost": "Verlorene Gegenstände",
- "{} × {} (from main backpack)": "{} × {} (aus dem Hauptrucksack)",
+ "{} × {} (equipped backpack)": "{} × {} (ausgerüsteter Rucksack)",
  "{} × {}": "{} × {}",
  "Skills lost": "Verlorene Fertigkeiten",
  "{} · Levels lost {} · Progress lost {}": "{} · Verlorene Stufen {} · Verlorener Fortschritt {}"

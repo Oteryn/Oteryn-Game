@@ -69,8 +69,13 @@ a launch relay (owner rule 2026-11-25). This
 replaces the 2026-10-29 trial and its "at most 5 a day" limit. These reviews
 are owner-authorized, not optional extras:
 
-- the first review runs once, after the PR's first push, over the whole diff
-  against `main`, in parallel with CI;
+- the first review runs once, over the whole diff against the PR's base, on the
+  candidate head before CI: the head is pushed to its review branch
+  `<branch>-rv`, which has no PR, and only the reviewed SHA then goes to the PR
+  (owner 2026-12-02, "review first, CI last"). A repair that the second-review
+  rule below exempts (cosmetic or metadata-only) goes to the PR without another
+  review. The `@codex review` comment fallback needs a PR, so a session without
+  Codex Cloud opens the PR and its CI runs in parallel, as before;
 - a second review is authorized only when a substantial logic change (server
   code, persistence, session fencing, protocol, durable value) lands after the
   first one, and covers only the new diff. At most 2 reviews per PR; a third is

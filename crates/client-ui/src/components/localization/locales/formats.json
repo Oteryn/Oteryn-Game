@@ -239,7 +239,7 @@
  "Additional tracked drops: {count}",
  "Tracked drop: {item} from {creature}",
  "Item #{item}",
- "{} × {} (from main backpack)",
+ "{} × {} (equipped backpack)",
  "{} × {}",
  "{} · Levels lost {} · Progress lost {}"
 ]
