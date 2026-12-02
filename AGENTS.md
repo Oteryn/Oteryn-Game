@@ -43,6 +43,10 @@ Run the checks selected by changed paths and preserve `game-gate` and repository
 
 `docs/agents/CONTEXT_ROUTING.md` is a cost boundary as well as a correctness router: read the smallest authoritative slice for the current decision, never a recursive or full-history fetch (whole Issue/PR timelines, all open PRs, the full prompt lifecycle registry). Its live-state read budget, large-document rules and subagent routing apply to every session.
 
+## Codex Cloud runs light checks only
+
+Owner rule (2026-11-30, repeated 2026-12-01 and 2026-12-02); it binds every Codex Cloud task and every packet sent to one. Codex Cloud runs only `cargo fmt`, `cargo check` and Clippy of the changed crate, the named unit tests of that crate, and focused non-Cargo validators for the touched paths. It never runs PostgreSQL tests, a full workspace build or `build --locked`, full nextest, a full World regen or verify, flake loops, node boot, browser suites or any other heavy suite. Those run on the lane's PC checkout or in GitHub CI. A Codex Cloud task told to run one skips it and reports it as not run. Every packet repeats this rule verbatim, and every READY report says which checks ran where.
+
 ## Work in batches
 
 - **Defect finding and audits:** one sweep per lane or module produces one findings list (one Issue or one comment), not an Issue or PR per finding.
