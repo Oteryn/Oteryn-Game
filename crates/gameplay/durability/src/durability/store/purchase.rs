@@ -331,6 +331,10 @@ impl DurabilityRoot {
                     }
                     if let Err(error) = super::hireling_reservation::release_refused(&mut tx, &request, &answer).await { return Ok(Err(error)); }
                     if refused(&answer) {
+                        sqlx::query(
+                            "UPDATE game_store_character_service_reservations SET state=3
+                             WHERE purchase_request_id=encode($1,'hex')::uuid AND state=1",
+                        ).bind(request.purchase_request_id.as_slice()).execute(&mut *tx).await?;
                         for sql in [
                             "DELETE FROM game_store_item_reservations WHERE purchase_request_id=encode($1,'hex')::uuid",
                             "DELETE FROM game_character_store_cosmetics WHERE purchase_id=encode($1,'hex')::uuid AND operation_id IS NULL",
