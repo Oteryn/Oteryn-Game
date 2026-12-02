@@ -794,10 +794,41 @@ impl ChannelSpellStates {
     }
 }
 
+#[cfg(test)]
+tokio::task_local! {
+    pub(in crate::gameplay_transport) static DIRECT_DOOR_GROUND_BARRIER:
+        std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>;
+}
+
+pub(in crate::gameplay_transport) struct DoorHolderBusy;
+
 impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
-    /// M06-CLOSE: run while the successful step still owns the Channel lane. The runtime
-    /// census is taken after leaving; durable item moves finish before the door transition.
+    /// M06-CLOSE: finish durable item moves before toggling the vacated door.
+    /// The caller owns the lane. A staged STEP can retry after releasing it,
+    /// and a direct USE can keep the committed movement and decline cleanup.
     pub(in crate::gameplay_transport) async fn close_departed_door(
+        &self,
+        permit: &crate::durability::spell_owner_commit::SpellLanePermit,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        origin: MovementLocalPosition,
+        movement_revision: u64,
+    ) -> Result<(), DoorHolderBusy> {
+        use crate::gameplay_transport::NO_HOLDER_WAIT;
+        NO_HOLDER_WAIT
+            .scope(std::cell::Cell::new(false), async {
+                self.close_departed_door_once(permit, actor, session, origin, movement_revision)
+                    .await;
+                if NO_HOLDER_WAIT.with(std::cell::Cell::get) {
+                    Err(DoorHolderBusy)
+                } else {
+                    Ok(())
+                }
+            })
+            .await
+    }
+
+    async fn close_departed_door_once(
         &self,
         permit: &crate::durability::spell_owner_commit::SpellLanePermit,
         actor: ExactActorRef,
@@ -879,7 +910,13 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
                 matches!(&policy.record().semantics.physical, ReferenceItemField::Known(physical) if physical.movable == ReferenceItemField::Known(true))
             })
         };
-        let Some(ground) = loop_move::loop_ground_for_door(self, map.overlay.base(), index).await
+        #[cfg(test)]
+        if let Ok(barrier) = DIRECT_DOOR_GROUND_BARRIER.try_with(std::sync::Arc::clone) {
+            barrier.0.notify_one();
+            barrier.1.notified().await;
+        }
+        let Some(ground) =
+            loop_move::loop_ground_in_lane(self, permit, map.overlay.base(), index).await
         else {
             return;
         };
@@ -984,8 +1021,14 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
                     to,
                 )
                 .await;
-                if result != crate::gameplay_transport::item_move::LoopMoveResult::Committed {
-                    return;
+                use crate::gameplay_transport::item_move::LoopMoveResult;
+                match result {
+                    LoopMoveResult::Committed => {}
+                    LoopMoveResult::Retry | LoopMoveResult::Busy => {
+                        crate::gameplay_transport::NO_HOLDER_WAIT.with(|blocked| blocked.set(true));
+                        return;
+                    }
+                    _ => return,
                 }
             }
             let runtime = self.runtime.lock().await;

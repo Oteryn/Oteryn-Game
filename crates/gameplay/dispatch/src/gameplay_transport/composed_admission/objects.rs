@@ -328,14 +328,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             );
             self.states.chat.close_out_of_range(&runtime, session);
             drop((spell_states, runtime));
-            self.close_departed_door(
-                permit,
-                actor,
-                session,
-                expected.position(),
-                snapshot.revision(),
-            )
-            .await;
+            let _ = self
+                .close_departed_door(
+                    permit,
+                    actor,
+                    session,
+                    expected.position(),
+                    snapshot.revision(),
+                )
+                .await;
             return outcome(UseDisposition::Committed);
         }
         map_door::use_door(

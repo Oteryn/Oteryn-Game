@@ -105,13 +105,7 @@ pub(super) async fn move_map_item(
         Ok(prepared) => prepared,
         Err(result) => return result,
     };
-    let door_relocation = matches!(source_origin, Some(SourceItemOrigin::Door { .. }));
-    let ground = if door_relocation {
-        loop_ground_for_door(admission, base, index).await
-    } else {
-        loop_ground(admission, base, Some(index)).await
-    };
-    let Some(ground) = ground else {
+    let Some(ground) = loop_ground_in_lane(admission, permit, base, index).await else {
         return LoopMoveResult::Retry;
     };
     if let Some(node) = &nested {
@@ -293,7 +287,7 @@ pub(super) async fn move_map_item(
                     .await
                     .forget_weapon(actor, command.game_session_id);
                 #[cfg(test)]
-                if door_relocation
+                if matches!(source_origin, Some(SourceItemOrigin::Door { .. }))
                     && let Ok(Some(barrier)) =
                         STEP_DOOR_ITEM_MOVED.try_with(std::cell::RefCell::take)
                 {
@@ -379,7 +373,7 @@ pub(super) async fn move_map_item(
         }
     };
     // The invalidated read proves this exact instance is still on its own tile, even on retry.
-    let Some(ground) = loop_ground(admission, base, Some(index)).await else {
+    let Some(ground) = loop_ground_in_lane(admission, permit, base, index).await else {
         return LoopMoveResult::Unknown;
     };
     if ground

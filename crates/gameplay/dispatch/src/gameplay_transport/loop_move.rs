@@ -866,8 +866,10 @@ pub async fn loop_ground(
     loop_ground_with_policy(admission, base, index, false).await
 }
 
-pub(super) async fn loop_ground_for_door(
+/// A writer that owns the Channel lane must decline or retry outside the lane.
+pub(super) async fn loop_ground_in_lane(
     admission: &ComposedFreshAdmission<'_, '_, '_>,
+    _permit: &crate::durability::spell_owner_commit::SpellLanePermit,
     base: &Arc<WorldBase>,
     index: &ItemDefinitionIndex,
 ) -> Option<Arc<LoopGroundOverlay>> {
@@ -878,7 +880,7 @@ async fn loop_ground_with_policy(
     admission: &ComposedFreshAdmission<'_, '_, '_>,
     base: &Arc<WorldBase>,
     index: Option<&ItemDefinitionIndex>,
-    door_callback: bool,
+    lane_held: bool,
 ) -> Option<Arc<LoopGroundOverlay>> {
     let (scope, field_pin) = {
         let runtime = admission.runtime.lock().await;
@@ -900,13 +902,13 @@ async fn loop_ground_with_policy(
         return Some(cached);
     }
     let index = index?;
-    // The staged door callback owns the lane. Report a busy projection to
-    // its drain so it can release the lane before waiting in the holder FIFO.
     let retry_busy = |busy| {
-        busy && (!door_callback
-            || super::NO_HOLDER_WAIT
-                .try_with(|blocked| blocked.set(true))
-                .is_err())
+        if busy && lane_held {
+            let _ = super::NO_HOLDER_WAIT.try_with(|blocked| blocked.set(true));
+            false
+        } else {
+            busy
+        }
     };
     let items = projection_read(
         || async {
@@ -2059,30 +2061,20 @@ pub(super) async fn relocate_source_item(
         floor: i16::from(to.floor),
     };
     if matches!(item, ItemKey::MapBase { .. }) {
-        let retry = super::AdmissionRetryBudget::for_command(admission.root);
-        loop {
-            let result = map_pickup::move_map_item(
-                admission,
-                actor,
-                command,
-                LoopMove {
-                    item,
-                    count: None,
-                    target: LoopTarget::Ground(destination),
-                    slot: None,
-                },
-                permit,
-                Some(origin),
-            )
-            .await;
-            if result != LoopMoveResult::Retry
-                || !retry
-                    .retries_unavailable(super::AdmissionRefusal::Unavailable)
-                    .await
-            {
-                return result;
-            }
-        }
+        return map_pickup::move_map_item(
+            admission,
+            actor,
+            command,
+            LoopMove {
+                item,
+                count: None,
+                target: LoopTarget::Ground(destination),
+                slot: None,
+            },
+            permit,
+            Some(origin),
+        )
+        .await;
     }
     let ItemKey::Instance(item) = item else {
         return LoopMoveResult::Refused(LoopMoveRefusal::NotSupported);
@@ -2151,31 +2143,21 @@ pub(super) async fn relocate_source_item(
         )),
         destination: LoopDestination::Ground(ground),
     };
-    let retry = super::AdmissionRetryBudget::for_command(admission.root);
-    let result = loop {
-        let result = admission
-            .root
-            .commit_item_loop_teleport(
-                permit,
-                admission.character,
-                admission.holder,
-                &fence,
-                CommandRef::new(command.game_session_id, command_id),
-                &NativeItemWeights(native).for_admission(admission),
-                request.clone(),
-                None,
-                &[],
-                &|| proof.current(admission),
-            )
-            .await;
-        if !matches!(&result, Err(error) if retryable_move_error(error))
-            || !retry
-                .retries_unavailable(super::AdmissionRefusal::Unavailable)
-                .await
-        {
-            break result;
-        }
-    };
+    let result = admission
+        .root
+        .commit_item_loop_teleport(
+            permit,
+            admission.character,
+            admission.holder,
+            &fence,
+            CommandRef::new(command.game_session_id, command_id),
+            &NativeItemWeights(native).for_admission(admission),
+            request,
+            None,
+            &[],
+            &|| proof.current(admission),
+        )
+        .await;
     if !matches!(result, Ok(Err(_))) {
         admission.states.loop_ground.invalidate();
     }
@@ -2188,6 +2170,7 @@ pub(super) async fn relocate_source_item(
             LoopMoveResult::Committed
         }
         Ok(Err(reason)) => LoopMoveResult::Refused(reason),
+        Err(error) if retryable_move_error(&error) => LoopMoveResult::Retry,
         Err(_) => LoopMoveResult::Unknown,
     }
 }
@@ -2270,7 +2253,7 @@ async fn observe_container_with_house_capacity_inner(
     let fence = fence?;
     // Retain the Channel lane across current position and durable custody reads.
     // The resulting view is historical data, never permission for a later write.
-    let _permit = admission.spell_lane_permit().await?;
+    let permit = admission.spell_lane_permit().await?;
     if admission
         .runtime
         .lock()
@@ -2321,7 +2304,7 @@ async fn observe_container_with_house_capacity_inner(
                 placement_context,
             )
         };
-        let overlay = loop_ground(admission, &base, Some(index)).await?;
+        let overlay = loop_ground_in_lane(admission, &permit, &base, index).await?;
         let Some(root) = admission
             .root
             .read_item_loop_ground_container_root(admission.character, fence, container)

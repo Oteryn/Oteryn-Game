@@ -93,13 +93,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         deadline: tokio::time::Instant,
     ) -> Option<CommandOutcome> {
         let (permit, runtime) = loop {
-            let (permit, runtime) = self
-                .root
-                .without_holder_reservation(async {
-                    let permit = self.spell_lane_permit().await?;
-                    Some((permit, self.runtime.lock().await))
-                })
-                .await?;
+            let permit = match self.try_spell_lane_permit().await {
+                Ok(permit) => permit,
+                Err(crate::durability::DurabilityError::RootUnavailable) => {
+                    return Some(CommandOutcome::budget_exhausted());
+                }
+                Err(_) => return None,
+            };
+            let runtime = self.runtime.lock().await;
             let staged = self
                 .states
                 .player_trades
@@ -691,6 +692,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return Err(DurabilityError::Unavailable);
         };
         let _runtime = self.runtime.lock().await;
+        #[cfg(test)]
+        if self.root.has_holder_waiter()
+            && let Ok(barrier) = super::super::paced_movement::STEP_TRADE_CHECKOUT_BARRIER
+                .try_with(std::sync::Arc::clone)
+        {
+            barrier.0.notify_one();
+            barrier.1.notified().await;
+        }
         let verdict = match self
             .root
             .reconcile_player_trade(self.character, request.clone())

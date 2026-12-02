@@ -48,23 +48,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Some(permit) = self.spell_lane_permit().await else {
             return Err(RopeUseError::Preflight);
         };
-        let retry = AdmissionRetryBudget::for_command(self.root);
-        let inventory = loop {
-            match self
-                .root
-                .read_item_use_inventory(self.character, self.holder, fence)
-                .await
-            {
-                Ok(inventory) => break inventory,
-                Err(ItemUseError::Unavailable(error))
-                    if super::super::loop_move::retryable_move_error(&error)
-                        && retry
-                            .retries_unavailable(AdmissionRefusal::Unavailable)
-                            .await => {}
-                Err(_) => return Err(RopeUseError::Preflight),
-            }
-        };
-        drop(retry);
+        let inventory = self
+            .root
+            .read_item_use_inventory(self.character, self.holder, fence)
+            .await
+            .map_err(|_| RopeUseError::Preflight)?;
         let index = {
             let runtime = self.runtime.lock().await;
             pinned_index(&runtime, self.active_generation).ok_or(RopeUseError::Preflight)?
@@ -85,16 +73,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return Ok(Some(UseOutcome::rejected()));
         }
-        let ground = tokio::time::timeout(
-            std::time::Duration::from_secs(10),
-            crate::gameplay_transport::loop_move::loop_ground(
-                self,
-                map.overlay.base(),
-                Some(index),
-            ),
+        let ground = crate::gameplay_transport::loop_move::loop_ground_in_lane(
+            self,
+            &permit,
+            map.overlay.base(),
+            index,
         )
         .await
-        .map_err(|_| RopeUseError::Preflight)?
         .ok_or(RopeUseError::Preflight)?;
         if let Some(ItemKey::Instance(item)) = target {
             let facts = map.facts.pinned();
@@ -108,7 +93,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         if !tokio::time::timeout(
             std::time::Duration::from_secs(10),
-            self.refresh_pvp_locks(actor, command.game_session_id),
+            super::super::NO_HOLDER_WAIT.scope(
+                std::cell::Cell::new(false),
+                self.refresh_pvp_locks(actor, command.game_session_id),
+            ),
         )
         .await
         .map_err(|_| RopeUseError::Preflight)?
@@ -171,7 +159,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     }) => {
                         self.states.chat.close_out_of_range(&runtime, session);
                         drop((states, runtime));
-                        self.close_departed_door(&permit, actor, session, origin, revision)
+                        let _ = self
+                            .close_departed_door(&permit, actor, session, origin, revision)
                             .await;
                         UseDisposition::Committed
                     }
@@ -225,7 +214,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .chat
                     .close_out_of_range(&runtime, command.game_session_id);
                 drop((states, runtime));
-                self.close_departed_door(&permit, actor, command.game_session_id, origin, revision)
+                let _ = self
+                    .close_departed_door(&permit, actor, command.game_session_id, origin, revision)
                     .await;
                 UseDisposition::Committed
             }

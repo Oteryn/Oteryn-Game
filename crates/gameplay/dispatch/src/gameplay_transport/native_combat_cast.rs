@@ -330,6 +330,7 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
         Box<dyn std::future::Future<Output = Result<SpellLanePermit, DurabilityError>> + Send + '_>,
     > {
         Box::pin(async move {
+            // Yield the FIFO reservation only while acquiring the physical lane.
             let permit = match self
                 .root
                 .without_holder_reservation(self.spell_lane.acquire())
@@ -341,7 +342,13 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
             if permit.has_unresolved() {
                 return Err(DurabilityError::Unavailable);
             }
-            self.resolve_player_trades(&permit).await?;
+            self.resolve_player_trades(&permit)
+                .await
+                .inspect_err(|error| {
+                    if matches!(error, DurabilityError::RootUnavailable) {
+                        let _ = super::super::NO_HOLDER_WAIT.try_with(|blocked| blocked.set(true));
+                    }
+                })?;
             if !self.resolve_primal_pod_steps(&permit).await
                 || !self.resolve_cloak_blood_steps(&permit).await
                 || !self.resolve_spite_steps(&permit).await

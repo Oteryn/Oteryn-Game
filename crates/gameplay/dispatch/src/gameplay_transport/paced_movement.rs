@@ -13,7 +13,9 @@ pub(super) mod underwater_drown;
 #[cfg(test)]
 tokio::task_local! {
     pub(in crate::gameplay_transport) static FIELD_STEP_DOOR_WAIT: std::sync::Arc<tokio::sync::Notify>;
-    pub(in crate::gameplay_transport) static STEP_DOOR_CALLBACK_BARRIER:
+    pub(in crate::gameplay_transport) static STEP_CALLBACK_BARRIER:
+        (StepCallback, std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>);
+    pub(in crate::gameplay_transport) static STEP_TRADE_CHECKOUT_BARRIER:
         std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>;
     pub(in crate::gameplay_transport) static STEP_SPITE_RESOLUTION_FAULT:
         (ExactActorRef, GameSessionId, std::cell::Cell<bool>);
@@ -116,7 +118,7 @@ struct PendingStepPublication {
 }
 
 #[derive(Clone, Copy, Eq, PartialEq)]
-enum StepCallback {
+pub(super) enum StepCallback {
     Local,
     RottenMovement,
     SourceWorld,
@@ -138,7 +140,7 @@ enum StepCallback {
 
 enum StepDrainResult {
     Complete(Option<MovementPositionSnapshot>),
-    DoorHolderBusy,
+    HolderBusy,
     DoorDrainActive,
 }
 
@@ -347,7 +349,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         self.root.without_holder_reservation(finished).await;
                         continue;
                     }
-                    Some(StepDrainResult::DoorHolderBusy) => {
+                    Some(StepDrainResult::HolderBusy) => {
                         let budget = retry
                             .get_or_insert_with(|| AdmissionRetryBudget::for_command(self.root));
                         // The attempt released the drain, lane and Channel locks.
@@ -543,7 +545,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 refusal = Some(Unavailable);
             }
         };
-        drop(budget);
         // A periodic condition turn may finish while this step waits for the
         // lane or Channel locks. Sample time only after acquiring its owners;
         // field entry must not predate the condition predecessor it observes.
@@ -896,6 +897,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return movement_failure(error);
         }
         drop(turn);
+        drop(budget);
         if let Some(Some(at)) = self.drain_step_publication(actor, session).await {
             let runtime = self.runtime.lock().await;
             if runtime.read_actor_position(actor) == Ok(at)
@@ -919,7 +921,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     ) -> Option<Option<MovementPositionSnapshot>> {
         match self.try_drain_step_publication(actor, session).await? {
             StepDrainResult::Complete(at) => Some(at),
-            StepDrainResult::DoorHolderBusy | StepDrainResult::DoorDrainActive => None,
+            StepDrainResult::HolderBusy | StepDrainResult::DoorDrainActive => None,
         }
     }
 
@@ -953,27 +955,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         // Normal lane entry resolves the field/spite/cloak receipts first.
         {
-            let _permit = match self
-                .root
-                .without_holder_reservation(self.try_spell_lane_permit())
-                .await
-            {
+            let _permit = match self.try_spell_lane_permit().await {
                 Ok(permit) => permit,
-                Err(crate::durability::DurabilityError::RootUnavailable)
-                    if step.phase == StepCallback::Door =>
-                {
-                    return Some(StepDrainResult::DoorHolderBusy);
+                Err(crate::durability::DurabilityError::RootUnavailable) => {
+                    return Some(StepDrainResult::HolderBusy);
                 }
                 Err(_) => return None,
             };
-            let (mut runtime, mut states) = self
-                .root
-                .without_holder_reservation(async {
-                    let runtime = self.runtime.lock().await;
-                    let states = self.states.spell_states.lock().await;
-                    (runtime, states)
-                })
-                .await;
+            let mut runtime = self.runtime.lock().await;
+            let mut states = self.states.spell_states.lock().await;
             let mut pending = self.states.step_publications.pending.lock().ok()?;
             let Some(current) = pending.iter_mut().find(|current| current.same_step(&step)) else {
                 return Some(StepDrainResult::Complete(None));
@@ -1030,6 +1020,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 return Some(StepDrainResult::Complete(Some(step.at)));
             }
             let callback = Box::pin(async {
+                #[cfg(test)]
+                if let Ok(Some(barrier)) = STEP_CALLBACK_BARRIER.try_with(|(phase, barrier)| {
+                    (*phase == step.phase).then(|| std::sync::Arc::clone(barrier))
+                }) {
+                    barrier.0.notify_one();
+                    barrier.1.notified().await;
+                }
                 let phase = match step.phase {
                     StepCallback::Local | StepCallback::Done => return None,
                     StepCallback::RottenMovement => {
@@ -1083,30 +1080,21 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         StepCallback::Door
                     }
                     StepCallback::Door => {
-                        #[cfg(test)]
-                        if let Ok(barrier) =
-                            STEP_DOOR_CALLBACK_BARRIER.try_with(std::sync::Arc::clone)
+                        let permit = self.spell_lane_permit().await?;
+                        if let Some(origin) = step.origin
+                            && self
+                                .close_departed_door(
+                                    &permit,
+                                    actor,
+                                    session,
+                                    origin.position(),
+                                    step.translated.revision(),
+                                )
+                                .await
+                                .is_err()
                         {
-                            barrier.0.notify_one();
-                            barrier.1.notified().await;
-                        }
-                        let permit = match self.try_spell_lane_permit().await {
-                            Ok(permit) => permit,
-                            Err(crate::durability::DurabilityError::RootUnavailable) => {
-                                super::NO_HOLDER_WAIT.with(|blocked| blocked.set(true));
-                                return None;
-                            }
-                            Err(_) => return None,
-                        };
-                        if let Some(origin) = step.origin {
-                            self.close_departed_door(
-                                &permit,
-                                actor,
-                                session,
-                                origin.position(),
-                                step.translated.revision(),
-                            )
-                            .await;
+                            super::NO_HOLDER_WAIT.with(|blocked| blocked.set(true));
+                            return None;
                         }
                         StepCallback::Citizen
                     }
@@ -1171,20 +1159,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 Some(phase)
             });
             let next = if guarded {
-                let attempt = super::NO_HOLDER_WAIT.scope(std::cell::Cell::new(false), async {
-                    let phase = callback.await;
-                    (phase, super::NO_HOLDER_WAIT.with(std::cell::Cell::get))
-                });
-                let door = step.phase == StepCallback::Door;
-                let (phase, blocked) = if door {
-                    // Lane acquisition already suspends the reservation. Keep
-                    // the ticket for the door's actual durable reads and move.
-                    attempt.await
-                } else {
-                    self.root.without_holder_reservation(attempt).await
-                };
+                let (phase, blocked) = super::NO_HOLDER_WAIT
+                    .scope(std::cell::Cell::new(false), async {
+                        let phase = callback.await;
+                        (phase, super::NO_HOLDER_WAIT.with(std::cell::Cell::get))
+                    })
+                    .await;
                 if blocked {
-                    return door.then_some(StepDrainResult::DoorHolderBusy);
+                    return Some(StepDrainResult::HolderBusy);
                 }
                 phase
             } else {
