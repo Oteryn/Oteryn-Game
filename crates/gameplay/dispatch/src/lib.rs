@@ -7,5 +7,6 @@
 // Keep these declarations in sync with ci_unit_archive.rs; including them through a macro changes name lookup.
 pub mod gameplay_transport;
 pub mod observability;
+mod r4_entries;
 
 include!("dispatch.rs");
