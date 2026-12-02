@@ -102,7 +102,7 @@ fn scenario() -> TestResult {
 
 #[path = "loop_training/exercise.rs"]
 mod exercise;
-#[path = "loop_training/world.rs"]
+#[path = "support/training_world_fixture.rs"]
 mod world;
 
 #[test]

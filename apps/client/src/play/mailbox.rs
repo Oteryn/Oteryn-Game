@@ -212,6 +212,10 @@ pub(super) struct Mailbox {
     pub(super) discovery: oteryn_client_ui::quick_loot::Discovery,
     pub(super) properties: super::feature_0115_mail::protocol::Panels,
     pub(super) containers: oteryn_client_ui::container_tree::ContainerPanel,
+    #[cfg(any(bevy_shell, test))]
+    pub(super) multi_training_offered: bool,
+    #[cfg(bevy_shell)]
+    training_logout_batch: Vec<crate::character_selection::TrainingSelection>,
     pub(super) world_context: oteryn_client_ui::world_interaction::menu::State,
     pub(super) use_with_pending: bool,
     pub(super) inventory: oteryn_client_ui::inventory::InventoryPanel,

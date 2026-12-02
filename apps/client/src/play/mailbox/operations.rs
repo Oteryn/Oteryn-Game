@@ -206,6 +206,8 @@ impl Outbox {
     pub(in crate::play) fn logout_refused(&self, result: Option<LogoutResult>) {
         let mut mailbox = lock(&self.0);
         mailbox.logout_requested = None;
+        #[cfg(bevy_shell)]
+        mailbox.training_logout_batch.clear();
         mailbox.logout_refused = Some(result);
     }
 
@@ -279,11 +281,23 @@ impl Outbox {
     }
 
     pub(in crate::play) fn logged_out(&self) {
+        self.finish_logout(false);
+    }
+
+    pub(in crate::play) fn accepted_logout_request(&self) {
+        self.finish_logout(true);
+    }
+
+    fn finish_logout(&self, _requested: bool) {
         self.market_details_end();
         self.performance_reset();
         self.inventory_end();
         self.container_end();
         let mut mailbox = lock(&self.0);
+        #[cfg(bevy_shell)]
+        if !_requested {
+            mailbox.training_logout_batch.clear();
+        }
         mailbox.end_custom_hotkeys();
         if let Some(launcher) = &mailbox.connection.coin_shop {
             launcher.end();
@@ -400,14 +414,53 @@ impl PlayLink {
     }
 
     pub fn request_logout(&self) {
+        self.send_logout_with(
+            #[cfg(bevy_shell)]
+            Vec::new(),
+        );
+    }
+
+    fn send_logout_with(
+        &self,
+        #[cfg(bevy_shell)] batch: Vec<crate::character_selection::TrainingSelection>,
+    ) {
         let mut mailbox = lock(&self.mailbox);
         oteryn_client_ui::target_move::cancel(&mut mailbox.target_walk);
+        #[cfg(bevy_shell)]
+        if !batch.is_empty() && mailbox.world_input_blocked() {
+            return;
+        }
         if !mailbox.scope_pending
             && mailbox.logout_requested.is_none()
             && self.commands.send(PlayCommand::Logout).is_ok()
         {
             mailbox.logout_requested = Some(std::time::Instant::now());
+            #[cfg(bevy_shell)]
+            {
+                mailbox.training_logout_batch = batch;
+            }
         }
+    }
+
+    #[cfg(bevy_shell)]
+    pub(crate) fn request_training_logout(
+        &self,
+        batch: Vec<crate::character_selection::TrainingSelection>,
+    ) {
+        self.send_logout_with(batch);
+    }
+
+    #[cfg(bevy_shell)]
+    pub(crate) fn take_training_logout_batch(
+        &self,
+    ) -> Vec<crate::character_selection::TrainingSelection> {
+        std::mem::take(&mut lock(&self.mailbox).training_logout_batch)
+    }
+
+    #[cfg(any(bevy_shell, test))]
+    pub(crate) fn take_multi_training_offer(&self) -> bool {
+        let mut mailbox = lock(&self.mailbox);
+        std::mem::take(&mut mailbox.multi_training_offered) && !mailbox.world_input_blocked()
     }
 
     #[cfg(bevy_shell)]

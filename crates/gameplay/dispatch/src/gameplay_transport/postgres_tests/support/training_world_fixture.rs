@@ -5,18 +5,18 @@ use crate::map::facts::ItemDefinition;
 use crate::map::overlay::TilePos;
 use oteryn_world_bundle::writer::*;
 
-pub(super) const STATUE_KEY: &str = "oteryn:item.tibia.i16198";
 
 pub(super) fn training_world(
     index: &ItemDefinitionIndex,
     admitted: crate::gameplay_transport::connection::AdmittedSession,
     flags: [u32; 2],
     house: u32,
+    statue_key: &str,
 ) -> TestResult<BundleWorld> {
     use oteryn_world_bundle::sector::{Attrs, Item, Tile};
     let keys = [
         "oteryn:item.tibia.i100",
-        STATUE_KEY,
+        statue_key,
         "oteryn:item.tibia.i28558",
     ];
     let manifest = Manifest {
