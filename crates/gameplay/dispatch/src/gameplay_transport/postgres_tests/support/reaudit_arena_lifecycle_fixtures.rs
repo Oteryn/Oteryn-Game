@@ -352,20 +352,20 @@ pub(super) fn physical_context(
         }
         let mechanics_test_context = mechanics_test_context && !matches!(case, Physical::Source);
         if mechanics_test_context {
-        owner
-            .states
-            .tibiadrome
-            .mechanics_test_context
-            .store(mechanics_test_context, std::sync::atomic::Ordering::Release);
-        owner
-            .states
-            .tibiadrome
-            .mechanics_test_hazards
-            .store(large_hazards, std::sync::atomic::Ordering::Release);
-        owner.states.tibiadrome.mechanics_test_native_pool.store(
-            matches!(case, Physical::NativeWave),
-            std::sync::atomic::Ordering::Release,
-        );
+            owner
+                .states
+                .tibiadrome
+                .mechanics_test_context
+                .store(mechanics_test_context, std::sync::atomic::Ordering::Release);
+            owner
+                .states
+                .tibiadrome
+                .mechanics_test_hazards
+                .store(large_hazards, std::sync::atomic::Ordering::Release);
+            owner.states.tibiadrome.mechanics_test_native_pool.store(
+                matches!(case, Physical::NativeWave),
+                std::sync::atomic::Ordering::Release,
+            );
         }
         let refusal_before = if !mechanics_test_context && !public_native {
             let physical = {
@@ -479,65 +479,7 @@ pub(super) fn physical_context(
             assert_eq!(updated.rows_affected(), 1);
         }
         if public_native {
-            use crate::durability::tibiadrome::{PREPARATION_SECONDS, ROTATION_SECONDS, monster_count};
-            use oteryn_gameplay_entities::runtime_actor_carrier::tibiadrome_modifiers::{
-                DromeModifier, drome_rotation_modifiers,
-            };
-            use oteryn_protocol_oteryn::arena as wire;
-
-            let rotation = entered.rotation_ends / ROTATION_SECONDS - 1;
-            let selection = drome_rotation_modifiers(rotation);
-            let expected = selection.map(|modifier| match modifier {
-                DromeModifier::Somersault => 1,
-                DromeModifier::GoingDownWithMe => 2,
-                DromeModifier::ExplodingCorpses => 3,
-                DromeModifier::ThatEscalatedQuickly => 4,
-                DromeModifier::TheFloorIsLava => 5,
-                DromeModifier::BeamMeUp => 6,
-                DromeModifier::TankedUp => 7,
-                DromeModifier::SownSorrow => 8,
-                DromeModifier::BadRoots => 9,
-            });
-            let payload = wire::encode_match_request(wire::ArenaAction::Drome(
-                wire::DromeAction::Status,
-            ))
-            .map_err(debug)?;
-            let deadline = std::time::Instant::now()
-                + std::time::Duration::from_secs(u64::from(PREPARATION_SECONDS) + 10);
-            loop {
-                let id = admitted.continuity.next_command_id;
-                let (_, reply) = super::guild_wire_fixtures::exchange(
-                    &owner,
-                    &mut admitted,
-                    id,
-                    wire::COMMAND_TYPE_ARENA_MATCH,
-                    &payload,
-                )
-                .await?;
-                let result = wire::DromeResult::decode(&reply).map_err(debug)?;
-                assert_eq!(result.disposition, 1);
-                assert_eq!(result.wave, entered.wave);
-                assert_eq!(wire::decode_drome_hazards(&reply).map_err(debug)?.selected, expected);
-                if result.phase == 2 {
-                    break;
-                }
-                assert_eq!(result.phase, 1);
-                assert!(std::time::Instant::now() < deadline, "Drome wave did not start");
-                tokio::time::sleep(std::time::Duration::from_millis(250)).await;
-            }
-            let record = persisted_drome_record(&harness).await?;
-            assert!(record.active && !record.preparing);
-            assert_eq!(record.progress.rotation, rotation);
-            let runtime = deps.runtime.lock().await;
-            let targets: Vec<_> = runtime
-                .visible_entities()
-                .creatures
-                .iter()
-                .filter(|creature| runtime.is_tibiadrome(creature.actor))
-                .map(|creature| creature.actor)
-                .collect();
-            assert_eq!(Some(targets.len()), monster_count(1));
-            return native_wave::assert_wave(&runtime, &targets, entered.wave);
+            return assert_public_native_wave(&owner, &mut admitted, &harness, entered).await;
         }
         {
             let mut runtime = deps.runtime.lock().await;
@@ -1328,6 +1270,79 @@ pub(super) fn physical_context(
         }
         Ok(())
     })
+}
+
+async fn assert_public_native_wave(
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut crate::gameplay_transport::connection::AdmittedSession,
+    harness: &Harness,
+    entered: oteryn_protocol_oteryn::arena::DromeResult,
+) -> TestResult {
+    use crate::durability::tibiadrome::{PREPARATION_SECONDS, ROTATION_SECONDS, monster_count};
+    use oteryn_gameplay_entities::runtime_actor_carrier::tibiadrome_modifiers::{
+        DromeModifier, drome_rotation_modifiers,
+    };
+    use oteryn_protocol_oteryn::arena as wire;
+
+    let rotation = (entered.rotation_ends / ROTATION_SECONDS)
+        .checked_sub(1)
+        .ok_or("active rotation boundary")?;
+    let selection = drome_rotation_modifiers(rotation);
+    let expected = selection.map(|modifier| match modifier {
+        DromeModifier::Somersault => 1,
+        DromeModifier::GoingDownWithMe => 2,
+        DromeModifier::ExplodingCorpses => 3,
+        DromeModifier::ThatEscalatedQuickly => 4,
+        DromeModifier::TheFloorIsLava => 5,
+        DromeModifier::BeamMeUp => 6,
+        DromeModifier::TankedUp => 7,
+        DromeModifier::SownSorrow => 8,
+        DromeModifier::BadRoots => 9,
+    });
+    let payload = wire::encode_match_request(wire::ArenaAction::Drome(wire::DromeAction::Status))
+        .map_err(debug)?;
+    let deadline = std::time::Instant::now()
+        + std::time::Duration::from_secs(u64::from(PREPARATION_SECONDS) + 10);
+    loop {
+        let id = admitted.continuity.next_command_id;
+        let (_, reply) = super::guild_wire_fixtures::exchange(
+            owner,
+            admitted,
+            id,
+            wire::COMMAND_TYPE_ARENA_MATCH,
+            &payload,
+        )
+        .await?;
+        let result = wire::DromeResult::decode(&reply).map_err(debug)?;
+        assert_eq!(result.disposition, 1);
+        assert_eq!(result.wave, entered.wave);
+        assert_eq!(
+            wire::decode_drome_hazards(&reply).map_err(debug)?.selected,
+            expected
+        );
+        if result.phase == 2 {
+            break;
+        }
+        assert_eq!(result.phase, 1);
+        assert!(
+            std::time::Instant::now() < deadline,
+            "Drome wave did not start"
+        );
+        tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+    }
+    let record = persisted_drome_record(harness).await?;
+    assert!(record.active && !record.preparing);
+    assert_eq!(record.progress.rotation, rotation);
+    let runtime = owner.runtime.lock().await;
+    let targets: Vec<_> = runtime
+        .visible_entities()
+        .creatures
+        .iter()
+        .filter(|creature| runtime.is_tibiadrome(creature.actor))
+        .map(|creature| creature.actor)
+        .collect();
+    assert_eq!(Some(targets.len()), monster_count(1));
+    native_wave::assert_wave(&runtime, &targets, entered.wave)
 }
 
 async fn drome_exchange(
