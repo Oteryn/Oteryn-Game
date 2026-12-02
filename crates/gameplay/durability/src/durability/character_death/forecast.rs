@@ -2,7 +2,8 @@
 use super::{adventurer, promotion};
 use crate::domain::death::{
     AMULET_OF_LOSS_BLESSINGS_EXCLUSIVE, CONTAINER_LOSS_PER_MILLE, EQUIPMENT_LOSS_PER_MILLE,
-    ITEM_LOSS_EXEMPT_MAX_LEVEL, death_experience_loss,
+    DeathExperienceRule, ITEM_LOSS_EXEMPT_MAX_LEVEL, death_experience_loss,
+    death_experience_loss_with_world_rule,
 };
 use crate::durability::{
     DurabilityError, DurabilityRoot,
@@ -18,6 +19,7 @@ use oteryn_gameplay_combat_rules::pvp::death::{
     BlessingDisposition, TWIST_OF_FATE_KEY, blessing_disposition,
 };
 use oteryn_protocol_oteryn::cyclopedia_character::protection::{Consumption, Forecast, Scenario};
+use oteryn_simulation_determinism::ExactI64;
 use sqlx::Row;
 #[derive(Clone, Copy)]
 struct Facts {
@@ -31,20 +33,31 @@ struct Facts {
     has_vocation: bool,
     amulet: bool,
     adventurer: bool,
-    pvp_available: bool,
+    world: Option<FieldWorldType>,
 }
 fn project(f: Facts) -> Result<Forecast, DurabilityError> {
-    let raw = death_experience_loss(f.level, f.regular, f.promoted)
-        .map_err(|_| DurabilityError::InvalidStoredState)?;
-    let loss = raw.min(u128::from(f.experience)) as u64;
-    let scenario = |pvp: bool| {
+    let experience = ExactI64::new(
+        i64::try_from(f.experience).map_err(|_| DurabilityError::InvalidStoredState)?,
+    );
+    let scenario = |pvp: bool| -> Result<Scenario, DurabilityError> {
+        let rule = if pvp {
+            f.world.map_or(DeathExperienceRule::Standard, FieldWorldType::death_experience_rule)
+        } else {
+            DeathExperienceRule::Standard
+        };
+        let raw = death_experience_loss_with_world_rule(
+            f.level, experience, f.regular, f.promoted, 0, rule,
+        ).map_err(|_| DurabilityError::InvalidStoredState)?;
+        let loss = raw.min(u128::from(f.experience)) as u64;
+        let retro = f.world.map(FieldWorldType::combat_type).filter(|world| world.is_retro());
+        let skulled = f.skulled && !(pvp && retro.is_some_and(|world| world.is_hardcore()));
         let protected = pvp && f.adventurer;
         let exempt = f.level <= ITEM_LOSS_EXEMPT_MAX_LEVEL || !f.has_vocation || protected;
         let amulet =
-            !exempt && !f.skulled && f.amulet && f.regular < AMULET_OF_LOSS_BLESSINGS_EXCLUSIVE;
+            !exempt && !skulled && f.amulet && f.regular < AMULET_OF_LOSS_BLESSINGS_EXCLUSIVE;
         let (gear, bag) = if exempt || amulet {
             (0, 0)
-        } else if f.skulled {
+        } else if skulled {
             (1000, 1000)
         } else {
             let step = usize::from(f.regular.min(5));
@@ -55,22 +68,22 @@ fn project(f: Facts) -> Result<Forecast, DurabilityError> {
         };
         let consumption = match blessing_disposition(
             pvp,
-            f.skulled,
+            skulled,
             protected,
             usize::from(f.regular),
-            f.twist,
+            f.twist && retro.is_none(),
         ) {
             BlessingDisposition::KeepAll => Consumption::Keep,
             BlessingDisposition::ConsumeRegular => Consumption::Regular,
             BlessingDisposition::ConsumeTwist => Consumption::Twist,
         };
-        Scenario {
+        Ok(Scenario {
             experience_lost: if protected { 0 } else { loss },
             equipment_per_mille: gear,
             container_per_mille: bag,
             consumption,
             amulet_consumed: amulet,
-        }
+        })
     };
     Ok(Forecast {
         observed_at_unix_ms: f.observed,
@@ -81,8 +94,8 @@ fn project(f: Facts) -> Result<Forecast, DurabilityError> {
         promotion_benefit: f.promoted,
         red_or_black: f.skulled,
         adventurer: f.adventurer,
-        pve: scenario(false),
-        pvp: f.pvp_available.then(|| scenario(true)),
+        pve: scenario(false)?,
+        pvp: f.world.filter(|world| *world != FieldWorldType::NoPvp).map(|_| scenario(true)).transpose()?,
     })
 }
 impl DurabilityRoot {
@@ -179,17 +192,17 @@ impl DurabilityRoot {
             let regular=u8::try_from(held.len()-usize::from(twist)).map_err(|_|narrow())?;
             let promoted=promotion::benefit(&mut tx,fence.character_id,premium).await?;
             let channel=matches!(fence.runtime_scope,crate::foundation::RuntimeScopeRefV1::Channel{..});
-            let pvp_available = if channel {
+            let world = if channel {
                 // An unavailable policy cannot assert a player-death protection benefit.
                 match read_world_field_policy_in_transaction(&mut tx, &root, fence.runtime_scope, fence.scope_ownership_generation.get()).await {
-                    Ok(policy) => policy.is_some_and(|p| p.bind(&tx).mode() != FieldWorldType::NoPvp),
-                    Err(DurabilityError::Unavailable) => false,
+                    Ok(policy) => policy.map(|p| p.bind(&tx).mode()),
+                    Err(DurabilityError::Unavailable) => None,
                     Err(error) => return Err(error),
                 }
-            } else { false };
-            let protected=if pvp_available {adventurer::applies(&mut tx,&root,fence,level,true).await?}else{false};
+            } else { None };
+            let protected=if world==Some(FieldWorldType::Pvp) {adventurer::applies(&mut tx,&root,fence,level,true).await?}else{false};
             let vocation:Option<String>=row.try_get("vocation")?;
-            let value=project(Facts {observed:u64::try_from(row.try_get::<i64,_>("observed")?).map_err(|_|narrow())?,level,experience:u64::try_from(row.try_get::<i64,_>("total_experience")?).map_err(|_|narrow())?,regular,twist,promoted,skulled:row.try_get("skulled")?,has_vocation:vocation.as_deref().is_some_and(|v|v!=crate::durability::character_build::NO_VOCATION),amulet:row.try_get("amulet")?,adventurer:protected,pvp_available})?;
+            let value=project(Facts {observed:u64::try_from(row.try_get::<i64,_>("observed")?).map_err(|_|narrow())?,level,experience:u64::try_from(row.try_get::<i64,_>("total_experience")?).map_err(|_|narrow())?,regular,twist,promoted,skulled:row.try_get("skulled")?,has_vocation:vocation.as_deref().is_some_and(|v|v!=crate::durability::character_build::NO_VOCATION),amulet:row.try_get("amulet")?,adventurer:protected,world})?;
             use oteryn_protocol_oteryn::cyclopedia_character::blessings_dialog::{HistoryEntry, Snapshot};
             let mut history = Vec::new();
             if history_requested {

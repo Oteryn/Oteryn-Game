@@ -14,7 +14,7 @@ use crate::foundation::GameSessionId;
 use crate::foundation::{ChannelRuntimeV1, CommandRef, ExactActorRef, StagedSpellBatch};
 use crate::spell::combat_batch::OwnerCombatBatch;
 use crate::world_runtime::LocalObjectRuntime;
-use oteryn_gameplay_combat_rules::pvp::{PvpActor, PvpTarget, check_pvp_legality};
+use oteryn_gameplay_combat_rules::pvp::{PvpActor, PvpTarget, WorldPvpType, check_pvp_legality};
 use oteryn_protocol_oteryn::actor_spell::SpellCastDisposition;
 use sha2::{Digest, Sha256};
 use sqlx::{Postgres, Transaction};
@@ -630,9 +630,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         (
                             source,
                             source_session,
-                            !facts.relation.target_aggressor_of_actor,
+                            facts.world == WorldPvpType::RetroOpen
+                                || !facts.relation.target_aggressor_of_actor,
                         ),
-                        (target, target_session, false),
+                        (
+                            target,
+                            target_session,
+                            facts.world == WorldPvpType::RetroOpen,
+                        ),
                     ];
                     let hit = window.attempt();
                     check_owner_batch(runtime, states, &hit.physical, Some(&hit.player))
@@ -895,9 +900,13 @@ pub(super) async fn record_spell_harm(
         pvp_locks.push((
             batch.caster,
             batch.command.game_session_id(),
-            !facts.relation.target_aggressor_of_actor,
+            facts.world == WorldPvpType::RetroOpen || !facts.relation.target_aggressor_of_actor,
         ));
-        pvp_locks.push((effect.target, target_session, false));
+        pvp_locks.push((
+            effect.target,
+            target_session,
+            facts.world == WorldPvpType::RetroOpen,
+        ));
     }
     player.pvp_locks = pvp_locks;
     Ok(())
