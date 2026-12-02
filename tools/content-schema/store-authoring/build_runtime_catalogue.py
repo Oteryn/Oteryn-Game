@@ -80,6 +80,31 @@ def with_expansion(catalogue: dict) -> dict:
     return catalogue | {"offers": offers}
 
 
+# Canary 52550d5e, data/modules/scripts/gamestore/catalog/extras_extras_services.lua.
+CHARACTER_SERVICES = (
+    ("store:character-sex-change", "Character Sex Change", 120, 733, 16),
+    ("store:character-name-change", "Character Name Change", 250, 740, 8),
+)
+
+
+def with_character_services(catalogue: dict) -> dict:
+    services = [
+        {
+            "key": key,
+            "category": "extras.extra-services",
+            "title": title,
+            "price": price,
+            "currency": "TIBIA_COIN",
+            "offer_order": order,
+            "source_line": line,
+        }
+        for key, title, price, order, line in CHARACTER_SERVICES
+    ]
+    keys = {row["key"] for row in services}
+    offers = [row for row in catalogue["offers"] if row["key"] not in keys]
+    return catalogue | {"offers": sorted(offers + services, key=lambda row: row["key"])}
+
+
 def crystal_converter_ids(extract: dict) -> set[str]:
     return CONVERTER_VARIANTS | {
         row["item_key"].rsplit(".i", 1)[1]
@@ -257,7 +282,7 @@ def build(lua: str) -> dict:
                 "source_line": offer["line"],
             }
         )
-    return with_expansion(catalogue)
+    return with_character_services(with_expansion(catalogue))
 
 
 def platform_catalogue(catalogue: dict, platform_base: dict | None = None) -> bytes:
@@ -367,6 +392,8 @@ def check(platform_base: dict | None = None) -> list[str]:
     expected = with_expansion(catalogue)
     if catalogue != expected:
         errors.append("Prey expansion offer needs regeneration")
+    if catalogue != with_character_services(catalogue):
+        errors.append("Character service offers need regeneration")
     if catalogue != with_crystal_charged(catalogue, items):
         errors.append("Crystal charged offers need regeneration")
     extract = json.loads(CRYSTAL_CHARGED.read_bytes())
@@ -383,7 +410,10 @@ def check(platform_base: dict | None = None) -> list[str]:
             "value": weights[item_id],
         }:
             errors.append(f"{item_id}: native converter weight differs from Crystal")
+    service_keys = {key for key, *_ in CHARACTER_SERVICES}
     for offer in catalogue["offers"]:
+        if offer["key"] in service_keys:
+            continue  # Exact positive prices and coin class were checked against source above.
         if offer.get("unlock_key") == "prey-list-expansion":
             continue
         if offer.get("unlock_key") == "charm-expansion":
@@ -424,7 +454,9 @@ def main() -> int:
         OUT.write_text(json.dumps(build(lua), indent=2) + "\n", encoding="utf-8")
     if args.refresh_owner_offers:
         catalogue = json.loads(OUT.read_text(encoding="utf-8"))
-        catalogue = with_crystal_charged(with_expansion(catalogue), admitted_items())
+        catalogue = with_crystal_charged(
+            with_character_services(with_expansion(catalogue)), admitted_items()
+        )
         OUT.write_text(json.dumps(catalogue, indent=2) + "\n", encoding="utf-8")
     platform_base = (
         json.loads(args.platform_base.read_bytes()) if args.platform_base else None

@@ -155,14 +155,14 @@ impl DurabilityRoot {
             if closing || in_session(&mut tx, &character, &account).await? { return Ok(false); }
             sqlx::query("UPDATE game_character_service_deletions SET finalized_at=$2 WHERE character_id=$1::uuid")
                 .bind(&character).bind(now).execute(&mut *tx).await?;
-            change(&mut tx, Change { character: &character, operation: None, purpose: "FINALIZE", sex_change: None, revision: &root.try_get::<String,_>("character_revision")?, old_name: &root.try_get::<String,_>("name")?, new_name: &root.try_get::<String,_>("name")?, old_lifecycle: 3, new_lifecycle: 4, now }).await?;
+            change(&mut tx, Change { character: &character, operation: None, purpose: "FINALIZE", store_purchase: None, sex_change: None, revision: &root.try_get::<String,_>("character_revision")?, old_name: &root.try_get::<String,_>("name")?, new_name: &root.try_get::<String,_>("name")?, old_lifecycle: 3, new_lifecycle: 4, now }).await?;
             commit_semantic_transaction(tx, deadline).await?;
             Ok(true)
         })).await
     }
 }
 
-async fn trusted_now(tx: &mut Tx<'_>, account: Option<&str>) -> Result<i64, DurabilityError> {
+pub(super) async fn trusted_now(tx: &mut Tx<'_>, account: Option<&str>) -> Result<i64, DurabilityError> {
     let now: Option<i64> = sqlx::query_scalar("SELECT game_character_service_now()")
         .fetch_one(&mut **tx)
         .await?;
@@ -360,38 +360,23 @@ async fn execute(
     if in_session(tx, character, account).await? {
         return Ok("CHAR_CMD_CHARACTER_IN_SESSION");
     }
+    let store_pending: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM game_store_character_service_reservations
+                       WHERE character_id=$1::uuid AND state=1)",
+    ).bind(character).fetch_one(&mut **tx).await?;
+    if store_pending {
+        return Ok("CHAR_CMD_LIFECYCLE_CONFLICT");
+    }
     let mut new_name = name.clone();
     let mut sex_change = None;
     let mut extra = Vec::new();
     let (purpose, new_lifecycle) = match command {
         "RenameCharacter" => {
-            let Ok(parsed) = CharacterName::parse(text(intent, "requested_name")?) else {
-                return Ok("CHAR_CMD_NAME_INVALID");
-            };
-            let key = parsed.comparison_key();
-            if key == root.try_get::<String, _>("name_key")? {
-                return Ok("CHAR_CMD_NAME_UNAVAILABLE");
+            let requested = text(intent, "requested_name")?;
+            if let Err(code) = check_rename(tx, root, requested, None).await? {
+                return Ok(code);
             }
-            sqlx::query(
-                "SELECT pg_advisory_xact_lock(hashtextextended('oteryn:character-name:'||$1,0))",
-            )
-            .bind(&key)
-            .execute(&mut **tx)
-            .await?;
-            sqlx::query("SELECT game_character_service_release_name($1)")
-                .bind(&key)
-                .execute(&mut **tx)
-                .await?;
-            let taken: bool = sqlx::query_scalar(
-                "SELECT EXISTS(SELECT 1 FROM game_character_name_reservations WHERE name_key=$1)",
-            )
-            .bind(&key)
-            .fetch_one(&mut **tx)
-            .await?;
-            if taken {
-                return Ok("CHAR_CMD_NAME_UNAVAILABLE");
-            }
-            new_name = text(intent, "requested_name")?.to_owned();
+            new_name = requested.to_owned();
             extra.extend([
                 ("previous_name".into(), json!(name)),
                 ("name".into(), json!(new_name)),
@@ -404,12 +389,9 @@ async fn execute(
                 Some(2) => 2,
                 _ => return Err(DurabilityError::Unavailable),
             };
-            let Some(previous) = root.try_get::<Option<i16>, _>("sex")? else {
+            let Some((previous, requested)) = sex_transition(root, Some(requested))? else {
                 return Ok("CHAR_CMD_SEX_CHANGE_NOT_ALLOWED");
             };
-            if requested == previous {
-                return Ok("CHAR_CMD_SEX_CHANGE_NOT_ALLOWED");
-            }
             // The persisted outfit and grants use shared keys. Appearance resolves
             // the sex-specific look from the same key when the character returns.
             sex_change = Some((previous, requested));
@@ -465,6 +447,7 @@ async fn execute(
             character,
             operation: Some(operation),
             purpose,
+            store_purchase: None,
             sex_change,
             revision: &revision,
             old_name: &name,
@@ -498,22 +481,63 @@ async fn execute(
     facts.extend(extra);
     Ok("CHAR_CMD_OK")
 }
-struct Change<'a> {
-    character: &'a str,
-    operation: Option<&'a str>,
-    purpose: &'a str,
-    sex_change: Option<(i16, i16)>,
-    revision: &'a str,
-    old_name: &'a str,
-    new_name: &'a str,
-    old_lifecycle: i16,
-    new_lifecycle: i16,
-    now: i64,
+pub(super) async fn check_rename(
+    tx: &mut Tx<'_>,
+    root: &sqlx::postgres::PgRow,
+    requested: &str,
+    store_purchase: Option<sqlx::types::Uuid>,
+) -> Result<Result<String, &'static str>, DurabilityError> {
+    let Ok(parsed) = CharacterName::parse(requested) else {
+        return Ok(Err("CHAR_CMD_NAME_INVALID"));
+    };
+    let key = parsed.comparison_key();
+    if key == root.try_get::<String, _>("name_key")? {
+        return Ok(Err("CHAR_CMD_NAME_UNAVAILABLE"));
+    }
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('oteryn:character-name:'||$1,0))")
+        .bind(&key).execute(&mut **tx).await?;
+    sqlx::query("SELECT game_character_service_release_name($1)")
+        .bind(&key).execute(&mut **tx).await?;
+    let taken: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM game_character_name_reservations WHERE name_key=$1
+                       UNION ALL
+                       SELECT 1 FROM game_store_character_service_reservations
+                       WHERE name_key=$1 AND state=1 AND purchase_request_id IS DISTINCT FROM $2)",
+    ).bind(&key).bind(store_purchase).fetch_one(&mut **tx).await?;
+    if taken {
+        Ok(Err("CHAR_CMD_NAME_UNAVAILABLE"))
+    } else {
+        Ok(Ok(key))
+    }
 }
-async fn change(tx: &mut Tx<'_>, c: Change<'_>) -> Result<(), DurabilityError> {
+
+pub(super) fn sex_transition(
+    root: &sqlx::postgres::PgRow,
+    requested: Option<i16>,
+) -> Result<Option<(i16, i16)>, DurabilityError> {
+    Ok(root.try_get::<Option<i16>, _>("sex")?.and_then(|previous| {
+        let requested = requested.unwrap_or(3 - previous);
+        (requested != previous).then_some((previous, requested))
+    }))
+}
+
+pub(super) struct Change<'a> {
+    pub(super) character: &'a str,
+    pub(super) operation: Option<&'a str>,
+    pub(super) store_purchase: Option<sqlx::types::Uuid>,
+    pub(super) purpose: &'a str,
+    pub(super) sex_change: Option<(i16, i16)>,
+    pub(super) revision: &'a str,
+    pub(super) old_name: &'a str,
+    pub(super) new_name: &'a str,
+    pub(super) old_lifecycle: i16,
+    pub(super) new_lifecycle: i16,
+    pub(super) now: i64,
+}
+pub(super) async fn change(tx: &mut Tx<'_>, c: Change<'_>) -> Result<(), DurabilityError> {
     let (old_sex, new_sex) = c.sex_change.unzip();
-    sqlx::query("INSERT INTO game_character_service_changes(character_id,operation_id,purpose,old_revision,new_revision,old_name,new_name,old_lifecycle,new_lifecycle,occurred_at,old_sex,new_sex) VALUES($1::uuid,$2::uuid,$3,$4::numeric,$4::numeric+1,$5,$6,$7,$8,$9,$10,$11)")
-        .bind(c.character).bind(c.operation).bind(c.purpose).bind(c.revision).bind(c.old_name).bind(c.new_name).bind(c.old_lifecycle).bind(c.new_lifecycle).bind(c.now).bind(old_sex).bind(new_sex).execute(&mut **tx).await?;
+    sqlx::query("INSERT INTO game_character_service_changes(character_id,operation_id,purpose,old_revision,new_revision,old_name,new_name,old_lifecycle,new_lifecycle,occurred_at,old_sex,new_sex,store_purchase_request_id) VALUES($1::uuid,$2::uuid,$3,$4::numeric,$4::numeric+1,$5,$6,$7,$8,$9,$10,$11,$12)")
+        .bind(c.character).bind(c.operation).bind(c.purpose).bind(c.revision).bind(c.old_name).bind(c.new_name).bind(c.old_lifecycle).bind(c.new_lifecycle).bind(c.now).bind(old_sex).bind(new_sex).bind(c.store_purchase).execute(&mut **tx).await?;
     let result = if let Some(sex) = new_sex {
         sqlx::query("UPDATE game_character_roots SET sex=$2,character_revision=character_revision+1 WHERE character_id=$1::uuid AND character_revision=$3::numeric")
             .bind(c.character).bind(sex).bind(c.revision).execute(&mut **tx).await?

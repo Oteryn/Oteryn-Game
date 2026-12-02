@@ -188,6 +188,12 @@ where
         Dispatch::Reply(status, payload)
             if routing::store::is_committed_claim(command.command_type, *status, payload)
     );
+    let committed_character_service = match &dispatch {
+        Dispatch::Reply(status, payload) => {
+            routing::store::committed_character_service(command, *status, payload)
+        }
+        _ => None,
+    };
     let committed_arena_entry = matches!(
         &dispatch,
         Dispatch::Reply(CommandStatus::Accepted, payload)
@@ -537,6 +543,24 @@ where
         | Dispatch::Logout(LogoutResult::Accepted | LogoutResult::Busy)
         | Dispatch::House(_)
         | Dispatch::Unregistered => {}
+    }
+    match committed_character_service {
+        Some(crate::durability::store::CHARACTER_SEX_CHANGE_OFFER)
+            if session.visibility.is_some() =>
+        {
+            refresh::visibility(stream, authority, session).await?;
+        }
+        Some(oteryn_protocol_oteryn::store::CHARACTER_NAME_CHANGE_OFFER) => {
+            zones_nologout_transport::emit(
+                stream,
+                &mut session.admitted,
+                &mut session.sequence,
+                "Your character name has changed. Log in again to display the new name.",
+            )
+            .await
+            .ok_or(ServeEnd::Disconnected)?;
+        }
+        _ => {}
     }
     refresh::sounds(stream, authority, session).await?;
     player_trade::refresh(stream, authority, session).await?;
