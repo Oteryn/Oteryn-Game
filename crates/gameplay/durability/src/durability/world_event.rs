@@ -51,6 +51,26 @@ async fn seasonal_for_epoch(
     )
 }
 
+/// Winterlight is active from the December 22 reset up to the January 10 reset.
+pub(super) async fn winterlight_active(
+    tx: &mut Transaction<'_, Postgres>,
+    world: WorldId,
+) -> Result<bool, DurabilityError> {
+    Ok(sqlx::query_scalar::<_, bool>(
+        "SELECT COALESCE(day >= '12-22' OR day < '01-10', FALSE)
+         FROM game_world_reset_active a
+         CROSS JOIN LATERAL (
+             SELECT to_char(game_task_board_reset_day(a.world_id), 'MM-DD') AS day
+         ) reset
+         WHERE a.world_id=encode($1,'hex')::uuid
+         FOR SHARE OF a",
+    )
+    .bind(world.as_bytes().as_slice())
+    .fetch_optional(&mut **tx)
+    .await?
+    .unwrap_or(false))
+}
+
 fn announcement(base: String, seasonal: &[String]) -> String {
     let mut parts = Vec::new();
     if !base.is_empty() {

@@ -609,6 +609,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .await;
             UseDisposition::Committed
         } else {
+            if callback.mount.is_some() {
+                for line in &callback.failure_reply {
+                    self.states
+                        .chat
+                        .push_quest_feedback(command.game_session_id, line);
+                }
+            }
             UseDisposition::Rejected
         };
         Ok(Some(outcome(disposition)))

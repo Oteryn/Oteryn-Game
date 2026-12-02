@@ -236,6 +236,7 @@ pub const CLIENT_SUPPORTED_CAPABILITIES: &[u32] = &[
     npc_service::CAPABILITY_NPC_PURCHASE_ATTRIBUTION_V1,
     property_services::timed_item::CAPABILITY_TIMED_ITEM_REFUSAL_REVISION_V1,
     oteryn_protocol_oteryn::forge_world_open::CAPABILITY_FORGE_WORLD_OPEN_V1,
+    death_protection::CAPABILITY_DEATH_OUTCOME_V1,
     world_object::CAPABILITY_MULTI_OFFLINE_TRAINING_V1,
 ];
 

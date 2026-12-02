@@ -623,5 +623,11 @@
  "That object is not a Forge.": "Ese objeto no es una forja.",
  "The Forge is out of reach.": "La forja está fuera de alcance.",
  "The Forge is busy. You may try again.": "La forja está ocupada. Puedes intentarlo de nuevo.",
- "The Forge is unavailable in this session.": "La forja no está disponible en esta sesión."
+ "The Forge is unavailable in this session.": "La forja no está disponible en esta sesión.",
+ "No items lost": "No se perdieron objetos",
+ "Items lost": "Objetos perdidos",
+ "{} × {} (from main backpack)": "{} × {} (de la mochila principal)",
+ "{} × {}": "{} × {}",
+ "Skills lost": "Habilidades perdidas",
+ "{} · Levels lost {} · Progress lost {}": "{} · Niveles perdidos {} · Progreso perdido {}"
 }

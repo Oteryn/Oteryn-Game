@@ -671,7 +671,9 @@ mod main_native_contract {
         let before = baseline.catalogue();
         let after = explicit.catalogue();
         // The complete lowered source includes both trains before explicit admission.
-        assert_eq!(before.tracks.len(), 2_417);
+        // S06 adds one track each for Stampor, Rift Runner, and Frosty's Bright
+        // Percht Sleigh, Cold Percht Sleigh, and Dark Percht Sleigh.
+        assert_eq!(before.tracks.len(), 2_422);
         for (name, max) in [("rank", 6), ("door", 1)] {
             let key = format!("oteryn:quest-progress/quest/u8_2/vampire_hunter_quest/{name}");
             assert_eq!(

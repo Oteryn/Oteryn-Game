@@ -39,12 +39,6 @@ on:
         value: ${{ jobs.durability_postgres.outputs.lib_2_sha256 }}
       lib_3_sha256:
         value: ${{ jobs.durability_postgres.outputs.lib_3_sha256 }}
-      lib_4_sha256:
-        value: ${{ jobs.durability_postgres.outputs.lib_4_sha256 }}
-      lib_5_sha256:
-        value: ${{ jobs.durability_postgres.outputs.lib_5_sha256 }}
-      lib_6_sha256:
-        value: ${{ jobs.durability_postgres.outputs.lib_6_sha256 }}
 
 permissions:
   contents: read
@@ -71,9 +65,6 @@ jobs:
       lib_1_sha256: ${{ steps.digest.outputs.lib_1_sha256 }}
       lib_2_sha256: ${{ steps.digest.outputs.lib_2_sha256 }}
       lib_3_sha256: ${{ steps.digest.outputs.lib_3_sha256 }}
-      lib_4_sha256: ${{ steps.digest.outputs.lib_4_sha256 }}
-      lib_5_sha256: ${{ steps.digest.outputs.lib_5_sha256 }}
-      lib_6_sha256: ${{ steps.digest.outputs.lib_6_sha256 }}
       workspace: ${{ steps.workspace.outputs.path }}
     steps:
       - name: Check out exact pull request head
@@ -364,7 +355,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/pg-archives"
-          if [[ "$ARCHIVE" =~ ^lib-[1-6]$ && -f tools/ci/shared_dispatch_archive.py ]]; then
+          if [[ "$ARCHIVE" =~ ^lib-[123]$ && -f tools/ci/shared_dispatch_archive.py ]]; then
             role="dispatch-${ARCHIVE#lib-}"
             directory="$RUNNER_TEMP/shared-dispatch-local/$role"
             # A healthy local build takes 10-17 min (max seen 30 min); one stalled the runner
@@ -396,8 +387,7 @@ jobs:
               --config profile.dev.package.oteryn-gameplay-dispatch.debug=0 \
               --archive-file "$RUNNER_TEMP/pg-archives/pg-lib.tar.zst"
           else
-            # Without the canonical helper, prepare selects the legacy three-shard layout.
-            [[ "$ARCHIVE" =~ ^lib-[1-3]$ ]]
+            [[ "$ARCHIVE" =~ ^lib-[123]$ ]]
             OTERYN_DISPATCH_PG_SHARD="${ARCHIVE#lib-}/3" cargo +1.100.0 nextest archive --locked \
               --config profile.dev.package.oteryn-gameplay-dispatch.debug=0 \
               -p oteryn-gameplay-dispatch --lib --archive-file "$RUNNER_TEMP/pg-archives/pg-$ARCHIVE.tar.zst"
@@ -480,9 +470,6 @@ jobs:
       lib_1_sha256: ${{ steps.receipt.outputs.lib_1_sha256 }}
       lib_2_sha256: ${{ steps.receipt.outputs.lib_2_sha256 }}
       lib_3_sha256: ${{ steps.receipt.outputs.lib_3_sha256 }}
-      lib_4_sha256: ${{ steps.receipt.outputs.lib_4_sha256 }}
-      lib_5_sha256: ${{ steps.receipt.outputs.lib_5_sha256 }}
-      lib_6_sha256: ${{ steps.receipt.outputs.lib_6_sha256 }}
     # Each partition runs a disjoint share; together they run every test once.
     # These jobs install no toolchain and restore no cache: they cannot compile.
     strategy:
@@ -700,19 +687,12 @@ jobs:
           LIB_1_SHA256: ${{ needs.build.outputs.lib_1_sha256 }}
           LIB_2_SHA256: ${{ needs.build.outputs.lib_2_sha256 }}
           LIB_3_SHA256: ${{ needs.build.outputs.lib_3_sha256 }}
-          LIB_4_SHA256: ${{ needs.build.outputs.lib_4_sha256 }}
-          LIB_5_SHA256: ${{ needs.build.outputs.lib_5_sha256 }}
-          LIB_6_SHA256: ${{ needs.build.outputs.lib_6_sha256 }}
         run: |
           set -euo pipefail
           test "$PG_WORKSPACE" = "$BUILD_WORKSPACE"
           planner="$RUNNER_TEMP/pg-planner/plan_pg_partitions.py"
-          if [[ "$(sha256sum "$planner" | cut -d' ' -f1)" != 0e3cdf32579feec5d270659382d23bbe9de29b9d10d59ce994b34bcb1d4f8188 ]]; then
-            printf '%s  %s\n' '1a1cfbfecffa7f36d48fb5d37ac4d2b1667a3f2d7d8f1a4425600b27e6a9dafd' "$planner" | sha256sum -c -
-          fi
-          if [[ "$(sha256sum "$RUNNER_TEMP/pg-planner/pg_archive_affinity.py" | cut -d' ' -f1)" != 84a076b61932722644423a5fa05e3e68edeb210b1480fb8076dc9a2d39404a8c ]]; then
-            printf '%s  %s\n' 'c6bc327d686be96ff365378a599a315e3454d4ddc20232d91c8709c0e8b4a01b' "$RUNNER_TEMP/pg-planner/pg_archive_affinity.py" | sha256sum -c -
-          fi
+          printf '%s  %s\n' '0e3cdf32579feec5d270659382d23bbe9de29b9d10d59ce994b34bcb1d4f8188' "$planner" | sha256sum -c -
+          printf '%s  %s\n' '84a076b61932722644423a5fa05e3e68edeb210b1480fb8076dc9a2d39404a8c' "$RUNNER_TEMP/pg-planner/pg_archive_affinity.py" | sha256sum -c -
           python3 "$RUNNER_TEMP/pg-planner/pg_archive_affinity.py" verify "$RUNNER_TEMP" pr \
             "$EXPECTED_ARCHIVES" "$SELECTED_ARCHIVE" "$EXPECTED_SHA" "$BUILD_WORKSPACE" "$planner"
           test "$(git -C "$GITHUB_WORKSPACE" rev-parse HEAD)" = "$EXPECTED_SHA"
@@ -743,9 +723,6 @@ jobs:
           LIB_1_SHA256: ${{ needs.build.outputs.lib_1_sha256 }}
           LIB_2_SHA256: ${{ needs.build.outputs.lib_2_sha256 }}
           LIB_3_SHA256: ${{ needs.build.outputs.lib_3_sha256 }}
-          LIB_4_SHA256: ${{ needs.build.outputs.lib_4_sha256 }}
-          LIB_5_SHA256: ${{ needs.build.outputs.lib_5_sha256 }}
-          LIB_6_SHA256: ${{ needs.build.outputs.lib_6_sha256 }}
         run: |
           set -euo pipefail
           test "$PG_WORKSPACE" = "$BUILD_WORKSPACE"
@@ -759,9 +736,6 @@ jobs:
               lib-1) digest="$LIB_1_SHA256" ;;
               lib-2) digest="$LIB_2_SHA256" ;;
               lib-3) digest="$LIB_3_SHA256" ;;
-              lib-4) digest="$LIB_4_SHA256" ;;
-              lib-5) digest="$LIB_5_SHA256" ;;
-              lib-6) digest="$LIB_6_SHA256" ;;
               *) echo "Unexpected PostgreSQL archive: $archive" >&2; exit 1 ;;
             esac
             [[ "$digest" =~ ^[0-9a-f]{64}$ ]]
@@ -807,9 +781,7 @@ jobs:
             test "$LABEL" = "$((JOB_INDEX + 1))"
           fi
           # Verify the reviewed planner before it chooses which tests to run.
-          if [[ "$(sha256sum "$RUNNER_TEMP/pg-planner/plan_pg_partitions.py" | cut -d' ' -f1)" != 0e3cdf32579feec5d270659382d23bbe9de29b9d10d59ce994b34bcb1d4f8188 ]]; then
-            printf '%s  %s\n' '1a1cfbfecffa7f36d48fb5d37ac4d2b1667a3f2d7d8f1a4425600b27e6a9dafd' "$RUNNER_TEMP/pg-planner/plan_pg_partitions.py" | sha256sum -c -
-          fi
+          printf '%s  %s\n' '0e3cdf32579feec5d270659382d23bbe9de29b9d10d59ce994b34bcb1d4f8188' "$RUNNER_TEMP/pg-planner/plan_pg_partitions.py" | sha256sum -c -
           python3 "$RUNNER_TEMP/pg-planner/plan_pg_partitions.py" "$plan" "$JOB_INDEX" "$JOB_TOTAL" \
             tools/ci/pg_test_durations.json --optional-archives
 
@@ -826,24 +798,17 @@ jobs:
 
       - name: Run PostgreSQL-backed library tests
         if: ${{ !cancelled() && steps.partition.outcome == 'success' }}
-        env:
-          EXPECTED_ARCHIVES: ${{ inputs.archives }}
         run: |
           set -euo pipefail
           # Copy the run output to a log so a failure step can list every failed test of this partition.
           exec > >(tee -a "$RUNNER_TEMP/pg-nextest.log") 2>&1
           status=0
-          expected=$(jq -er '.[]' <<< "$EXPECTED_ARCHIVES")
-          mapfile -t archives <<< "$expected"
-          for role in "${archives[@]}"; do
-            if [[ "$role" == e2e ]]; then continue; fi
-            [[ "$role" =~ ^lib(-[1-6])?$ ]]
-            archive="pg-$role"
+          for archive in pg-lib pg-lib-1 pg-lib-2 pg-lib-3; do
             mapfile -t filters < "$RUNNER_TEMP/pg-plan/$archive.filters"
             if (( ${#filters[@]} == 0 )); then continue; fi
             "$PG_RUN" cargo-nextest nextest run --archive-file "$RUNNER_TEMP/pg-archives/$archive.tar.zst" \
               --workspace-remap "$PG_WORKSPACE" --tool-config-file "oteryn-pg-plan:$RUNNER_TEMP/pg-plan/priority.toml" \
-              --no-tests=fail --no-fail-fast "${filters[@]}" || status=1
+              --no-fail-fast "${filters[@]}" || status=1
           done
           exit "$status"
 
@@ -893,7 +858,7 @@ jobs:
         run: |
           set -euo pipefail
           case "$SELECTED_ARCHIVE" in
-            e2e|lib|lib-1|lib-2|lib-3|lib-4|lib-5|lib-6) ;;
+            e2e|lib|lib-1|lib-2|lib-3) ;;
             *) echo 'unexpected PostgreSQL receipt archive' >&2; exit 1 ;;
           esac
           [[ "$ARCHIVE_DIGEST" =~ ^[0-9a-f]{64}$ ]] || { echo 'missing verified archive digest' >&2; exit 1; }
