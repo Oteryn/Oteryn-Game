@@ -43,6 +43,13 @@ fn scenario() -> TestResult {
 }
 
 #[test]
+fn quick_loot_postgres_click_transfers_only_the_selected_stack() -> TestResult {
+    super::kill_reward_e2e_fixtures::scenario_thread::run("quick-loot-single", || {
+        scenario_with_loot(LootScenario::Single)
+    })
+}
+
+#[test]
 fn quick_loot_postgres_dispatch_nested_corpse_items_keep_rights_order_and_custody() -> TestResult {
     super::kill_reward_e2e_fixtures::scenario_thread::run("quick-loot-nested", || {
         scenario_with_loot(LootScenario::Nested)
@@ -74,6 +81,7 @@ fn quick_loot_postgres_excludes_featherweight_after_waiting_for_capacity() -> Te
 enum LootScenario {
     Ordinary,
     Pouch,
+    Single,
     Nested,
     NestedDecay,
     Featherweight,
@@ -409,6 +417,74 @@ fn scenario_with_loot(scenario: LootScenario) -> TestResult {
                 cutoff,
             )
             .await?;
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            return harness.cleanup().await;
+        }
+        if matches!(scenario, LootScenario::Single) {
+            let [sibling, selected] = items.as_slice() else {
+                return Err("expected two loot stacks".into());
+            };
+            let near = crate::durability::map_item_mint_audit::map_item_spatial_position(7, 0, 7)
+                .try_into()
+                .map_err(|_| "near cell")?;
+            let click = QuickLootRequest {
+                corpse: Some(*selected),
+                ..request(QuickLootAction::Click)
+            };
+            assert_eq!(
+                wire_requests(&owner, &mut admitted, &[(1, assign)]).await?[0].0,
+                CommandStatus::Accepted
+            );
+            fixture_corpse(&harness.pool, corpse_id, near, id(99), 0).await?;
+            let refused = wire_requests(&owner, &mut admitted, &[(2, click)]).await?;
+            assert_eq!(
+                refused[0],
+                (
+                    CommandStatus::Accepted,
+                    QuickLootResult {
+                        items: vec![QuickLootItemResult {
+                            item: *selected,
+                            accepted: false,
+                        }],
+                    },
+                )
+            );
+            fixture_corpse(&harness.pool, corpse_id, near, id(41), 0).await?;
+            let accepted = wire_requests(&owner, &mut admitted, &[(3, click)]).await?;
+            assert_eq!(
+                accepted[0],
+                (
+                    CommandStatus::Accepted,
+                    QuickLootResult {
+                        items: vec![QuickLootItemResult {
+                            item: *selected,
+                            accepted: true,
+                        }],
+                    },
+                )
+            );
+            let replay = owner
+                .quick_loot(
+                    admitted,
+                    UseCommand {
+                        game_session_id: admitted.game_session_id,
+                        command_id: 3,
+                        item_fence: admitted.item_fence,
+                    },
+                    click,
+                )
+                .await;
+            assert_eq!(replay, Some(accepted[0].clone()));
+            let remaining: Vec<Vec<u8>> = sqlx::query_scalar(
+                "SELECT uuid_send(item_instance_id) FROM game_item_corpse_container_entries
+                 WHERE parent_item_instance_id=encode($1,'hex')::uuid",
+            )
+            .bind(corpse_id.as_slice())
+            .fetch_all(&harness.pool)
+            .await?;
+            assert_eq!(remaining, vec![sibling.to_vec()]);
             drop(owner);
             drop(authority);
             drop(seal);
