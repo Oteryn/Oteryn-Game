@@ -2435,9 +2435,13 @@ impl IssuedSemanticPass {
         let release_deadline =
             Instant::now() + self.deadline.saturating_duration_since(TokioInstant::now());
         let cleanup = self.holder.return_to_pool_observed_until(release_deadline);
-        let returned = match self.runtime.handle() {
-            Some(handle) => handle.spawn(cleanup),
-            None => tokio::spawn(cleanup),
+        let returned = {
+            let _runtime_guard = self.runtime.handle().map(tokio::runtime::Handle::enter);
+            oteryn_task_supervisor::spawn_lifecycle_supervised(
+                "durability-holder-return",
+                None,
+                cleanup,
+            )
         };
         match returned
             .await
