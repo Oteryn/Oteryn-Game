@@ -2503,6 +2503,7 @@ fn creature_policies(
 pub mod test_support {
     #![allow(clippy::expect_used, clippy::unwrap_used, clippy::panic)]
     pub mod cosmetics_fixture;
+    pub mod drome_wave;
     use super::*;
     use crate::content::production::test_source;
     use crate::content::{
