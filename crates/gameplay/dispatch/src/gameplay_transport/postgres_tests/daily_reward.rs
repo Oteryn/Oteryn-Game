@@ -17,6 +17,7 @@ use crate::gameplay_transport::connection::{
     AdmittedSession, FirstEntryOutcome, FreshAdmissionAuthority,
 };
 use oteryn_protocol_oteryn::daily_reward as wire;
+use sha2::{Digest, Sha256};
 
 /// A rebuilt owner has a fresh SessionCommands directory, so the session starts again at
 /// CommandId 1. Command 4's original claim bytes then reach DAILY itself, whose durable
@@ -136,6 +137,20 @@ async fn remote_case(
     assert_eq!(values[1].2.get(1), Some(&1));
     assert_eq!(values[2].2, [8, 2]);
     assert!(values[3].2.ends_with(&[56, 0, 64, 1]));
+    let binding: Vec<u8> =
+        sqlx::query_scalar("SELECT request_binding FROM game_character_daily_reward_claims")
+            .fetch_one(&harness.pool)
+            .await?;
+    let legacy_remote_binding: [u8; 32] =
+        Sha256::digest(b"oteryn:daily-reward:v2\0oteryn:daily-rewards.r3\0remote").into();
+    assert_eq!(binding, legacy_remote_binding);
+    let (_, output) = serve(
+        owner,
+        admitted,
+        &[(wire::COMMAND_TYPE_DAILY_REWARD_CLAIM, &[])],
+    )
+    .await?;
+    assert_eq!(results(&output)?[0].2, [8, 6]);
 
     let tokens: i64 = sqlx::query_scalar("SELECT tokens FROM game_character_daily_reward_access WHERE character_id=encode($1,'hex')::uuid")
         .bind(id(41).as_slice()).fetch_one(&harness.pool).await?;
@@ -412,6 +427,13 @@ fn scenario_mode(premium: bool, mode: u8) -> TestResult {
         assert_eq!(values[5].2, [8, 2]);
         let receipt: (i64,i64,i64,i64)=sqlx::query_as("SELECT (SELECT count(*) FROM game_character_daily_reward_claims),(SELECT count(*) FROM game_character_daily_reward_lines),(SELECT count(*) FROM game_item_bindings),(SELECT count(*) FROM game_item_character_inbox_locations)").fetch_one(&harness.pool).await?;
         assert_eq!(receipt, (1, 1, 0, 0));
+        let binding: Vec<u8> =
+            sqlx::query_scalar("SELECT request_binding FROM game_character_daily_reward_claims")
+                .fetch_one(&harness.pool)
+                .await?;
+        let legacy_shrine_binding: [u8; 32] =
+            Sha256::digest(b"oteryn:daily-reward:v2\0oteryn:daily-rewards.r3").into();
+        assert_eq!(binding, legacy_shrine_binding);
         // Adding a line later still has to match the frozen zero-token specification.
         let mut tx = harness.pool.begin().await?;
         let line = sqlx::query(
@@ -428,9 +450,14 @@ fn scenario_mode(premium: bool, mode: u8) -> TestResult {
             .await
             .err()
             .ok_or("a zero-token receipt must reject a later bounty token line")?;
-        let error = error.as_database_error().ok_or("expected line guard error")?;
+        let error = error
+            .as_database_error()
+            .ok_or("expected line guard error")?;
         assert_eq!(error.code().as_deref(), Some("23514"));
-        assert_eq!(error.message(), "daily bounty token line differs from frozen claim");
+        assert_eq!(
+            error.message(),
+            "daily bounty token line differs from frozen claim"
+        );
         // Recreate the pre-0913 pending scroll shape inside a rollback-only transaction and
         // exercise the migration backfill before restoring its CHECKs.
         let mut legacy = harness.pool.begin().await?;
