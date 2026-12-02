@@ -934,21 +934,32 @@ pub(super) fn scenario(mode: i16) -> TestResult {
                         1,
                     );
                 }
-                melee_fault(
+                let result = command(
                     &mut client,
-                    &owner,
                     swing,
+                    attack::COMMAND_TYPE_ATTACK_TARGET_INTENT,
                     &payload,
-                    crate::gameplay_transport::pvp_live::faults::Point::AfterCommit,
                 )
                 .await?;
-                let death = {
-                    let runtime = owner.runtime.lock().await;
-                    let states = owner.states.spell_states.lock().await;
-                    states
-                        .player_death(&runtime, target, target_session)
-                        .ok_or("lethal Retro swing")?
-                };
+                assert_eq!(
+                    attack::decode_attack_intent_result(&result).map_err(debug)?,
+                    attack::AttackIntentDisposition::Ok
+                );
+                let death = tokio::time::timeout(Duration::from_secs(10), async {
+                    loop {
+                        let death = {
+                            let runtime = owner.runtime.lock().await;
+                            let states = owner.states.spell_states.lock().await;
+                            states.player_death(&runtime, target, target_session)
+                        };
+                        if let Some(death) = death {
+                            return Ok::<_, Box<dyn std::error::Error>>(death);
+                        }
+                        wait_live(&mut client, Duration::from_millis(25)).await?;
+                    }
+                })
+                .await
+                .map_err(|_| "live Retro melee did not kill the wounded target")??;
                 assert_eq!(
                     settle_death_when_ready(&owner, target, target_session, death).await?,
                     crate::gameplay_transport::SessionDeath::Durable
@@ -1257,9 +1268,9 @@ pub(super) fn scenario(mode: i16) -> TestResult {
             assert!(receipt_count > 0);
             let points: Vec<i32> = sqlx::query_scalar("SELECT points_milli FROM game_character_unjustified_points WHERE character_id=encode($1,'hex')::uuid")
                 .bind(id(41).as_slice()).fetch_all(&h.pool).await?;
-            let white: bool = sqlx::query_scalar("SELECT white_skull_until > clock_timestamp() FROM game_character_pvp_state WHERE character_id=encode($1,'hex')::uuid")
+            let white: bool = sqlx::query_scalar("SELECT COALESCE(white_skull_until > clock_timestamp(), false) FROM game_character_pvp_state WHERE character_id=encode($1,'hex')::uuid")
                 .bind(id(41).as_slice()).fetch_one(&h.pool).await?;
-            let victim_pz_locked: bool = sqlx::query_scalar("SELECT pz_block_until > clock_timestamp() FROM game_character_pvp_state WHERE character_id=encode($1,'hex')::uuid")
+            let victim_pz_locked: bool = sqlx::query_scalar("SELECT COALESCE(pz_block_until > clock_timestamp(), false) FROM game_character_pvp_state WHERE character_id=encode($1,'hex')::uuid")
                 .bind(id(101).as_slice()).fetch_one(&h.pool).await?;
             assert_eq!(victim_pz_locked, mode == RETRO_OPEN_CASE);
             if mode == RETRO_OPEN_CASE {
