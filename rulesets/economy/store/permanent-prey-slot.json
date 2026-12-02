@@ -1,0 +1,12 @@
+{
+  "schema": "OTERYN_PERMANENT_PREY_SLOT_OFFER/v1",
+  "owner_decision": "Global + donor, 2026-12-02",
+  "key": "store:permanent-prey-slot",
+  "category": "useful-things.prey",
+  "title": "Permanent Prey Slot",
+  "price": 900,
+  "enabled": true,
+  "currency": "TIBIA_COIN",
+  "unlock_key": "permanent-prey-slot",
+  "price_status": "OWNER_APPROVED"
+}

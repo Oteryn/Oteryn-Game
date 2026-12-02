@@ -8,6 +8,7 @@ mod cosmetic_tokens;
 mod claim;
 #[path = "store/coin_history.rs"]
 mod coin_history;
+use crate::durability::store::PreyStoreProduct;
 use super::connection::AdmittedSession;
 use super::item_ref_admission::{generation_item_facts,generation_inbox_item_facts};
 use super::{ComposedFreshAdmission, FreshAdmissionStore};
@@ -706,11 +707,18 @@ async fn purchase_retained_or_new(
     };
     // A retained Prey purchase may already have debited Platform under an older quote.
     // Resolve only that exact binding before applying today's catalogue to fresh requests.
-    if request.offer_key == prey_retry::OFFER_KEY
-        && let prey_retry::Resume::Completed(result) =
-            prey_retry::resume(owner, &platform, admitted, request).await?
-    {
-        return Some(result);
+    let prey_product = prey_retry::product(&request.offer_key);
+    if let Some(product) = prey_product {
+        if let prey_retry::Resume::Completed(result) =
+            prey_retry::resume(owner, &platform, admitted, request, product).await?
+        {
+            return Some(result);
+        }
+        if catalogue.rules.offer(&request.offer_key).is_none()
+            || (product == PreyStoreProduct::PermanentSlot && owner.prey_catalogue().is_none())
+        {
+            return Some(refusal(wire::StorePurchaseCode::OfferUnavailable));
+        }
     }
     let stale_quote = catalogue.rules.revision() != request.catalog_revision;
     let removed_offer = stale_quote && catalogue.rules.offer(&request.offer_key).is_none();
@@ -834,10 +842,11 @@ async fn purchase_retained_or_new(
         binding: hireling::request_binding(binding.binding_digest(),hireling_action.as_ref())?,
     };
     let delivery = &catalogue.rules.offer(&binding.offer_key)?.delivery;
-    let prey_expansion = matches!(
-        &catalogue.rules.offer(&binding.offer_key)?.delivery,
-        rules::DeliveryKind::Unlock { unlock_key } if unlock_key == catalogue::PREY_EXPANSION_UNLOCK
-    );
+    if let Some(product) = prey_product
+        && !matches!(delivery, rules::DeliveryKind::Unlock { unlock_key } if unlock_key == product.entitlement())
+    {
+        return Some(refusal(wire::StorePurchaseCode::OfferUnavailable));
+    }
     let charm_expansion = matches!(
         &catalogue.rules.offer(&binding.offer_key)?.delivery,
         rules::DeliveryKind::Unlock { unlock_key } if unlock_key == catalogue::CHARM_EXPANSION_UNLOCK
@@ -884,10 +893,10 @@ async fn purchase_retained_or_new(
                 pending.is_some() || owner.root.reserve_store_cosmetic(
                     owner.character, owner.holder, fence, journal.clone(), request.offer_key.clone(), content,
                 ).await.ok()?
-            } else if prey_expansion {
+            } else if let Some(product) = prey_product {
                 let fence = gameplay_fence(owner, admitted).await?;
-                owner.root.reserve_prey_expansion_purchase(
-                    owner.character, owner.holder, fence, journal.clone()
+                owner.root.reserve_prey_store_purchase(
+                    owner.character, owner.holder, fence, journal.clone(), product,
                 ).await.ok()?
             } else if charm_expansion {
                 let fence = gameplay_fence(owner, admitted).await?;
@@ -910,23 +919,7 @@ async fn purchase_retained_or_new(
             } else {
                 PurchaseResult::OfferUnavailable
             };
-            let history = match &answer {
-                PurchaseResult::Accepted { order_id, .. } => {
-                    uuid_bytes(order_id).map(|order_id| StorePurchaseHistoryEntry {
-                        order_id,
-                        offer_key: binding.offer_key.clone(),
-                        catalog_revision: binding.catalog_revision.clone(),
-                        price: binding.price,
-                        currency: currency_text(binding.currency).into(),
-                    })
-                }
-                _ => None,
-            };
-            let bytes = serde_json::to_vec(&RetainedAnswer::of(&answer)).ok()?;
-            owner.root
-                .record_store_answer_with_history(journal.clone(), bytes, history)
-                .await
-                .ok()?
+            record_purchase_answer(owner, journal.clone(), &binding, &answer).await?
         }
     };
     let answer: RetainedAnswer = serde_json::from_slice(&saved).ok()?;
@@ -934,14 +927,14 @@ async fn purchase_retained_or_new(
     if code != wire::StorePurchaseCode::Accepted {
         if cosmetic.is_some() {
             owner.root.release_store_cosmetic(journal).await.ok()?;
-        } else if prey_expansion {
-            owner.root.release_refused_prey_expansion_purchase(owner.character, journal).await.ok()?;
+        } else if let Some(product) = prey_product {
+            owner.root.release_refused_prey_store_purchase(owner.character, journal, product).await.ok()?;
         } else if charm_expansion {
             owner.root.release_refused_charm_expansion_purchase(owner.character, journal).await.ok()?;
         }
         return Some(refusal(code));
     }
-    if prey_expansion || charm_expansion || binding.offer_key.starts_with(catalogue::BLESSING_OFFER_PREFIX) {
+    if prey_product.is_some() || charm_expansion || binding.offer_key.starts_with(catalogue::BLESSING_OFFER_PREFIX) {
         // Each of these offers has exactly one effect, so validate the retained order
         // before committing its entitlement.
         prey_retry::delivery_ids(&answer)?;
@@ -949,13 +942,39 @@ async fn purchase_retained_or_new(
     let command = CommandRef::new(admitted.game_session_id, CommandId::new(command_id).ok()?);
     if hireling_purchase.is_some() && answer.operation_ids.len()!=1 {return None}
     for operation in &answer.operation_ids {
-        deliver(owner, &platform, admitted, catalogue, &binding, command, operation, hireling_purchase.as_ref(), purchase_world).await?;
+        if let Some(product) = prey_product {
+            prey_retry::deliver(owner, &platform, admitted, &binding, operation, product).await?;
+        } else {
+            deliver(owner, &platform, admitted, catalogue, &binding, command, operation, hireling_purchase.as_ref(), purchase_world).await?;
+        }
     }
     Some(wire::StorePurchaseResult {
         code,
         order_id: Some(uuid_bytes(answer.order_id.as_deref()?)?),
         operation_id: Some(uuid_bytes(answer.operation_ids.first()?)?),
     })
+}
+
+async fn record_purchase_answer(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    journal: PurchaseRequest,
+    binding: &rules::PurchaseStoreOffer,
+    answer: &PurchaseResult,
+) -> Option<Vec<u8>> {
+    let history = match answer {
+        PurchaseResult::Accepted { order_id, .. } => {
+            uuid_bytes(order_id).map(|order_id| StorePurchaseHistoryEntry {
+                order_id,
+                offer_key: binding.offer_key.clone(),
+                catalog_revision: binding.catalog_revision.clone(),
+                price: binding.price,
+                currency: currency_text(binding.currency).into(),
+            })
+        }
+        _ => None,
+    };
+    let bytes = serde_json::to_vec(&RetainedAnswer::of(answer)).ok()?;
+    owner.root.record_store_answer_with_history(journal, bytes, history).await.ok()
 }
 
 /// Read the Platform intent and apply its effect under the current gameplay fence.
@@ -1009,12 +1028,7 @@ async fn deliver(
     )
     .ok()?;
     if let [rules::DeliveryEffect::GrantUnlock { unlock_key }] = effects.as_slice() {
-        let receipt = if unlock_key == catalogue::PREY_EXPANSION_UNLOCK {
-            owner.deliver_prey_expansion(admitted, crate::durability::prey::PreyStoreDelivery {
-                operation_id, account_id: account, world_id,
-                fulfilment_unit_id: intent.entitlement_id.clone(),
-            }).await?
-        } else if unlock_key == catalogue::CHARM_EXPANSION_UNLOCK {
+        let receipt = if unlock_key == catalogue::CHARM_EXPANSION_UNLOCK {
             let fence = gameplay_fence(owner, admitted).await?;
             owner.root.grant_charm_expansion(owner.character, owner.holder, fence, operation_id,
                 DeliveryIdentity { account_id: account, character_id, world_id, fulfilment_unit_id: intent.entitlement_id.clone() }).await.ok()?
