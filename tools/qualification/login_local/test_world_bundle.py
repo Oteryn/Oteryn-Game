@@ -37,7 +37,8 @@ WORLD_ID=world
 CHANNEL_ID=channel
 PG_PORT=15433
 ROUTE_REVISION=route-1
-WP5_PORT=18463
+PLATFORM_ENDPOINT=127.0.0.1:18543
+PLATFORM_PEER=localhost
 DESCRIPTOR_INSTALLED_AT=1
 PROJECTION_AUTHORITY=platform
 WB_DIGEST=bundle-digest
@@ -56,8 +57,7 @@ sudo() { return 0; }
                                  interpretation.split("(", 1)[1].rstrip(")").split()[2])
 
     def test_activation_and_readiness_have_separate_node_boot_budgets(self):
-        setup = section('GAME_SOURCE="$(git rev-parse --show-toplevel)"', 'PLATFORM_SOURCE=')
-        setup = setup.replace('GAME_SOURCE="$(git rev-parse --show-toplevel)"', '')
+        setup = section('source "$GAME_SOURCE/tools/qualification/node_boot/activation_wait.sh"', 'PLATFORM_SHA=')
         waits = section("grep -q 'report=ReportScopeAssignmentV1'",
                         'evidence "node assigned=operator')
         for mode, budget in (("0", 60), ("1", 180)):
@@ -94,7 +94,7 @@ await_log() { printf '%s|%s\n' "$1" "$2"; }
             # Run only the bundle block, with no compiler, privilege or service access.
             interpretation = re.search(r"(?m)^readonly INTERPRETATION=.*$", RUN).group(0)
             script = interpretation + "\n" + r'''set -Eeuo pipefail
-cargo() { return 0; }
+run_stage() { return 0; }
 sudo() {
   local args=()
   while (( $# )); do

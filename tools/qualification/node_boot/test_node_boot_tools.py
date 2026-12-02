@@ -137,8 +137,9 @@ class KnobTests(unittest.TestCase):
     def preflight_bin(self, temporary):
         bin_dir = Path(temporary, 'bin')
         bin_dir.mkdir()
-        for program in ('docker', 'python3', 'node', 'openssl', 'cargo', 'psql', 'setsid', 'timeout'):
+        for program in ('docker', 'node', 'openssl', 'cargo', 'psql', 'setsid', 'timeout'):
             (bin_dir / program).symlink_to('/bin/true')
+        (bin_dir / 'python3').symlink_to(sys.executable)
         for program in ('bash', 'dirname', 'realpath'):
             (bin_dir / program).symlink_to(f'/bin/{program}')
         git = bin_dir / 'git'
@@ -176,8 +177,10 @@ class KnobTests(unittest.TestCase):
 
     def test_unprivileged_runner_refuses_foreign_work_ancestor_before_spell_build(self):
         lifecycle = HERE.parent / 'game_platform' / 'lifecycle.sh'
-        pin = re.search(r'^readonly GAME_PLATFORM_SHA=([a-f0-9]{40})$', lifecycle.read_text(), re.M)
-        self.assertIsNotNone(pin)
+        pin = subprocess.check_output(
+            ["bash", "-ec", 'source "$1"; printf "%s" "$GAME_PLATFORM_SHA"', "bash", str(lifecycle)],
+            text=True,
+        )
         with tempfile.TemporaryDirectory() as temporary:
             bin_dir = self.preflight_bin(temporary)
             parent = Path(temporary, 'foreign')
@@ -194,7 +197,7 @@ class KnobTests(unittest.TestCase):
             env = {'PATH': str(bin_dir), 'NODE_BOOT_UNPRIVILEGED': '1',
                    'NODE_BOOT_SPELLS': '1', 'NODE_BOOT_WORLD': '0',
                    'RUNNER_TEMP': str(work), 'FOREIGN_WORK_ANCESTOR': str(parent),
-                   'PREFLIGHT_PLATFORM_PIN': pin[1]}
+                   'PREFLIGHT_PLATFORM_PIN': pin}
             result = bash(f'exec /bin/bash "{RUN_SH}"', env, HERE.parents[2])
             self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
             self.assertEqual(result.stdout.strip(),

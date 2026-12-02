@@ -1,0 +1,70 @@
+name: Local login smoke
+
+on:
+  schedule:
+    - cron: '23 4 * * *'
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  bootstrap:
+    if: github.event_name != 'pull_request' || github.head_ref == 'staging'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      LOGIN_LOCAL_RUST: host
+      PLATFORM_SOURCE: ${{ github.workspace }}/_platform
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Read Platform checkout pin
+        id: platform
+        run: |
+          pin="$(python3 tools/qualification/node_boot/platform_pin.py)"
+          printf 'sha=%s\n' "$pin" >> "$GITHUB_OUTPUT"
+          {
+            printf 'LOGIN_LOCAL_STATE_DIR=%s/login-local-state\n' "$RUNNER_TEMP"
+            printf 'LOGIN_LOCAL_DIAGNOSTICS=%s/login-local-diagnostics\n' "$RUNNER_TEMP"
+          } >> "$GITHUB_ENV"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: Oteryn/Oteryn-Platform
+          ref: ${{ steps.platform.outputs.sha }}
+          path: _platform
+          persist-credentials: false
+      - name: Start local login and verify the bootstrap receipt
+        shell: bash
+        run: |
+          node -e 'if (+process.versions.node.split(".")[0] < 22) process.exit(1)'
+          # The harness starts the two PostgreSQL 18.6 service containers. The Game
+          # container needs its run-specific TLS certificate before it can start.
+          log="$RUNNER_TEMP/login-local-run.log"
+          tools/qualification/login_local/run.sh up > "$log" 2>&1 &
+          supervisor=$!
+          until grep -Fxq 'LOGIN_LOCAL_UP=READY' "$log"; do
+            kill -0 "$supervisor" 2>/dev/null || exit 1
+            sleep 2
+          done
+          grep -Eq '^LOGIN_LOCAL_EVIDENCE character=1 source=platform_intent character_id=[a-f0-9-]{36}$' "$log"
+          grep -Fxq 'LOGIN_LOCAL_EVIDENCE projection snapshot=accepted watermark=accepted' "$log"
+          grep -Eq '^OTERYN_CHARACTER_ID=[a-f0-9-]{36}$' "$log"
+      - name: Stop the local stack
+        if: always()
+        run: tools/qualification/login_local/run.sh down
+      - name: Prepare failure diagnostics
+        if: failure()
+        run: |
+          python3 tools/qualification/login_local/diagnostics.py \
+            "$RUNNER_TEMP" "$LOGIN_LOCAL_DIAGNOSTICS" "$RUNNER_TEMP/login-local-run.log"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: failure()
+        with:
+          name: login-local-diagnostics
+          path: ${{ env.LOGIN_LOCAL_DIAGNOSTICS }}
+          if-no-files-found: ignore
+          retention-days: 7

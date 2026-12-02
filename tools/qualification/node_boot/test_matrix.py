@@ -2,6 +2,7 @@
 """Coverage, knob and summary tests for the node boot shard planner."""
 from pathlib import Path
 import json
+import subprocess
 import re
 import tempfile
 import unittest
@@ -116,9 +117,13 @@ class KnobTests(unittest.TestCase):
                 matrix.export_env({**good, "name": name})
 
     def test_pins_match_the_lanes_that_check_them(self):
-        lifecycle = (ROOT / "tools/qualification/game_platform/lifecycle.sh").read_text()
         portal = [s for s in matrix.plan("full") if s["entry"] == "game_platform"][0]
-        self.assertIn(f"readonly GAME_PLATFORM_SHA={portal['platform_ref']}\n", lifecycle)
+        lifecycle = ROOT / "tools/qualification/game_platform/lifecycle.sh"
+        pin = subprocess.check_output(
+            ["bash", "-ec", 'source "$1"; printf "%s" "$GAME_PLATFORM_SHA"', "bash", str(lifecycle)],
+            text=True,
+        )
+        self.assertEqual(pin, portal["platform_ref"])
 
     def test_export_env_writes_only_validated_lines(self):
         text = matrix.export_env(matrix.plan("pr")[4])

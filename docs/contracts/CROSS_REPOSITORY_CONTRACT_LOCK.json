@@ -17,6 +17,9 @@
       "rollout_order"
     ]
   },
+  "qualification": {
+    "platform_commit": "90681496a9bfcb11bb735a629a16267b20abc528"
+  },
   "contracts": [
     {
       "coordination_id": "OTS-20260804-native-protocol-selection",

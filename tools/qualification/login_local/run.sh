@@ -1,62 +1,56 @@
 #!/usr/bin/env bash
-# RUNBOOK-1 (CP D825, packet §2.7): one local native login, Platform -> Gateway -> game node.
-#
-# Extends tools/qualification/node_boot: the real Platform producer in preproduction with the
-# native admission issuer (mode 33a ownership, mode 34a route record), the Go gateway, one game
-# node reporting runtime status, `ops assignment assign` reporting to Platform, one test account
-# with one Character, and the client's native-login environment. Secrets are generated per run
-# and live only in a 0700 work directory removed on exit (unless LOGIN_LOCAL_KEEP=1).
-#
-# Result lines: LOGIN_LOCAL_RESULT=BLOCKED|FAIL|READY|ADMITTED|WALKED.
-#   READY    every service is up and the client environment is written.
-#   ADMITTED the client binary printed "admitted to World ..." (non-Windows: stops there).
-#   WALKED   only with operator attestation of the server step result seen in the Windows client:
-#            while LOGIN_LOCAL_HOLD=1 the operator writes text containing this run's id to the
-#            attestation file after the step (the walk has no machine-readable signal; see README).
-# A requested client run (LOGIN_LOCAL_RUN_CLIENT=1) that does not admit ends FAIL with exit 1.
-# LOGIN_LOCAL_HOST (default 127.0.0.1) is the address the client reaches the services at. A private LAN IPv4
-# (NAS server + PC client) publishes the Platform and gateway over TLS (per-run LAN test CA) and binds the game node
-# there; PostgreSQL and the Platform mTLS port stay on 127.0.0.1. Any other value is BLOCKED.
-# Proxy mode (LOGIN_LOCAL_PUBLIC_PLATFORM_URL + LOGIN_LOCAL_PUBLIC_GATEWAY_URL, both https://host[:port], LOGIN_LOCAL_HOST
-# required): an existing TLS reverse proxy (Synology DSM) fronts Platform 127.0.0.1:18564 and gateway 127.0.0.1:18565;
-# no LAN listener or CA is created, the Platform's external URL is the public one, only the game node is reached directly.
-# Rust stages (LOGIN_LOCAL_RUST=auto|host|container, default auto): on the host with cargo, cc and useradd; where any is
-# missing (Synology DSM) the server binaries are built and run inside a pinned rust:bookworm container on the host network,
-# as a numeric non-root uid (LOGIN_LOCAL_SERVICE_UID, default 64990) without a host user. Container mode has no client run.
-# PHP snippets are deliberately single-quoted for the container shell; the identities are JSON text.
-# shellcheck disable=SC2016,SC2089,SC2090
+# Local native login qualification using the pinned portal-rs E2E producer.
 set -Eeuo pipefail
+set +x
 umask 077
 
-# Platform main carrying U1 (>= 71bbe6c) and the native-only gateway config (Oteryn-Platform #1472).
-readonly PLATFORM_SHA=90681496a9bfcb11bb735a629a16267b20abc528
-readonly TOPOLOGY_REVISION=login-local-v1
-readonly ACCOUNT_ID=01934f10-7c00-7000-8000-0000000000a1
+GAME_SOURCE="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../../.." && pwd)"
+LL_DIR="$GAME_SOURCE/tools/qualification/login_local"
+state="${LOGIN_LOCAL_STATE_DIR:-${XDG_RUNTIME_DIR:-${TMPDIR:-/tmp}}/oteryn-login-local-$UID}"
+blocked() { echo "LOGIN_LOCAL_RESULT=BLOCKED reason=$1"; exit 2; }
+case "${1:-}" in
+  ''|up|down) [[ $# -le 1 ]] || blocked invalid_arguments ;;
+  *) blocked invalid_arguments ;;
+esac
+mode="${1:-qualify}"
+mkdir -p -- "$state"
+[[ -O "$state" && ! -L "$state" && "$(stat -c %a "$state")" == 700 ]] || blocked invalid_state_directory
+if [[ "$mode" == down ]]; then
+  # The supervising run owns teardown even if bootstrap is still in progress.
+  : > "$state/stop"
+  exec 9< "$state"
+  flock --timeout 90 9 || blocked teardown_timeout
+  if [[ -f "$state/retained" ]]; then
+    # The record is written by this harness in its owner-only state directory.
+    # shellcheck disable=SC1091
+    source "$state/retained"
+    bash "$LL_DIR/teardown.sh" "$WORK" "$BASE" "$PG_CONTAINER" "$PORTAL_PG_CONTAINER" "$RUST_CONTAINER" "$PORTAL_PID" "$NODE_PID"
+    rm -f -- "$state/retained"
+  fi
+  rm -f -- "$state/stop"
+  exit
+fi
+exec 9< "$state"
+flock -n 9 || blocked stack_running
+[[ ! -e "$state/retained" ]] || blocked retained_stack_requires_down
+rm -f -- "$state/stop"
+
+readonly TOPOLOGY_REVISION=login-local-portal-rs-v1
 readonly ACCOUNT_EMAIL=login-local@example.invalid
-readonly ADMISSION_KEY_ID=login-local-admission-key-1
-readonly INTENT_OPERATION=01934f10-7c04-7001-805b-3b1122334499
 readonly INTENT_NAME="Local Walker"
 readonly INTERPRETATION=(ll-profile-1 ll-ruleset-1 ll-content-1 ll-starter-1)
-readonly CHANNEL_KEY=main
-readonly COMPOSE_FILE=tools/qualification/wp5_s3a/compose.yml
-readonly COMPOSE_S3B=tools/qualification/wp5_s3b/compose.override.yml
-readonly COMPOSE_NODE_BOOT=tools/qualification/node_boot/compose.override.yml
-readonly COMPOSE_LOCAL=tools/qualification/login_local/compose.override.yml
-readonly COMPOSE_LAN=tools/qualification/login_local/compose.lan.yml
-readonly COMPOSE_PROXY=tools/qualification/login_local/compose.proxy.yml
 readonly RUST_IMAGE=rust:1.100.0-bookworm@sha256:ade39a710ef85f3506cffcfec3e8a24ba090badef1dff2fb798f71d878833fea
 readonly PG_IMAGE=postgres:18.6-bookworm@sha256:bbf83594798e144bff365a9c191c5d779f181fb3135902064ab8ff11918020fc
 readonly SERVICE_USER=oteryn-login-local
-readonly BASE=/srv/oteryn-login-local
-readonly RUNTIME_IDENTITY=node.runtime-status.login-local.test
-readonly OPS_IDENTITY=oteryn-game-ops
-readonly PROJECTION_IDENTITY=oteryn-game-character-projection
-readonly PROJECTION_AUTHORITY=oteryn:character-authority:login-local
+readonly PROJECTION_AUTHORITY=oteryn-game-e2e
 
-blocked() { echo "LOGIN_LOCAL_RESULT=BLOCKED reason=$1"; [[ -z "${WORK:-}" || "${LOGIN_LOCAL_KEEP:-0}" == 1 ]] || rm -rf "$WORK"; exit 2; }
 command -v docker >/dev/null 2>&1 || blocked docker_missing
 docker info >/dev/null 2>&1 || blocked docker_daemon_unreachable
-for tool in openssl sudo git; do command -v "$tool" >/dev/null 2>&1 || blocked "${tool}_missing"; done
+for tool in openssl sudo git cargo python3 node npm setsid; do
+  command -v "$tool" >/dev/null 2>&1 || blocked "${tool}_missing"
+done
+RUN_CLIENT="${LOGIN_LOCAL_RUN_CLIENT:-1}"
+[[ "$mode" != up ]] || RUN_CLIENT=0
 # useradd lives in sbin, which is often not on a non-root PATH.
 have() { command -v "$1" >/dev/null 2>&1 || [[ -x "/usr/sbin/$1" || -x "/sbin/$1" ]]; }
 LL_RUST="${LOGIN_LOCAL_RUST:-auto}"
@@ -71,209 +65,100 @@ case "$LL_RUST" in
 esac
 if [[ "$LL_RUST" == container ]]; then
   # The client run needs a host client binary and a browser.
-  [[ "${LOGIN_LOCAL_RUN_CLIENT:-1}" != 1 ]] || blocked client_run_needs_host_rust
+  [[ "$RUN_CLIENT" != 1 ]] || blocked client_run_needs_host_rust
   SERVICE_UID="${LOGIN_LOCAL_SERVICE_UID:-64990}"
   if ! [[ "$SERVICE_UID" =~ ^[1-9][0-9]{0,9}$ ]] || (( SERVICE_UID >= 4294967295 )); then blocked service_uid_invalid; fi
 fi
 
-# Client-facing host: loopback (default, unchanged) or one private IPv4 (10/8, 172.16/12, 192.168/16).
-LL_HOST="${LOGIN_LOCAL_HOST:-127.0.0.1}"
-LL_LAN=0
-if [[ "$LL_HOST" != 127.0.0.1 ]]; then
-  octet='(0|[1-9][0-9]{0,2})'
-  [[ "$LL_HOST" =~ ^$octet\.$octet\.$octet\.$octet$ ]] || blocked host_not_ipv4
-  IFS=. read -r h1 h2 h3 h4 <<< "$LL_HOST"
-  (( h1 < 256 && h2 < 256 && h3 < 256 && h4 < 256 )) || blocked host_not_ipv4
-  if (( h1 == 10 )) || (( h1 == 172 && h2 >= 16 && h2 <= 31 )) || (( h1 == 192 && h2 == 168 )); then
-    LL_LAN=1
-  else
-    blocked host_not_private_ipv4
-  fi
-fi
-
-GAME_SOURCE="$(git rev-parse --show-toplevel)"
+# shellcheck source=tools/qualification/node_boot/activation_wait.sh
 source "$GAME_SOURCE/tools/qualification/node_boot/activation_wait.sh"
 NODE_ACTIVATION_WAIT_SECONDS="$(node_activation_wait_seconds "${LOGIN_LOCAL_WORLD_BUNDLE:-0}" 0)"
-PLATFORM_SOURCE="${PLATFORM_SOURCE:-$GAME_SOURCE/_platform}"
+PLATFORM_SHA="$(python3 "$GAME_SOURCE/tools/qualification/node_boot/platform_pin.py")"
+readonly PLATFORM_SHA
+PLATFORM_SOURCE="$(realpath "${PLATFORM_SOURCE:-$GAME_SOURCE/_platform}" 2>/dev/null)" || blocked exact_platform_checkout_missing
 [[ "$(git -C "$PLATFORM_SOURCE" rev-parse HEAD 2>/dev/null)" == "$PLATFORM_SHA" ]] || blocked exact_platform_checkout_missing
 
-WORK="$(mktemp -d "${RUNNER_TEMP:-/tmp}/login-local.XXXXXX")"
-WP5_PKI="$WORK/pki"
-WP5_SCRATCH="$WORK/scratch"
-mkdir -p "$WP5_PKI" "$WP5_SCRATCH"
-# F7: Platform's isolatedConnection() refuses MySQL outside APP_ENV=testing, so preproduction topology
-# issuance runs against a retained per-run SQLite fixture. The Platform guard requires the file to be a
-# regular file at <tmp>/oteryn-native-topology-<hex>/oteryn-native-topology.sqlite inside the container;
-# the host side lives in the 0700 work directory and is bind-mounted there (www-data uid 33 needs write
-# access to the directory; the 0700 parent keeps other host users out).
-LL_TOPOLOGY_HEX="$(openssl rand -hex 8)"
-LL_TOPOLOGY_DIR="$WORK/topology-db"
-mkdir -p "$LL_TOPOLOGY_DIR"
-: > "$LL_TOPOLOGY_DIR/oteryn-native-topology.sqlite"
-chmod 0777 "$LL_TOPOLOGY_DIR"
-chmod 0666 "$LL_TOPOLOGY_DIR/oteryn-native-topology.sqlite"
-LL_TOPOLOGY_SQLITE="/tmp/oteryn-native-topology-$LL_TOPOLOGY_HEX/oteryn-native-topology.sqlite"
-WP5_PORT="${LOGIN_LOCAL_PLATFORM_MTLS_PORT:-18563}"
-LL_PLATFORM_HTTP_PORT="${LOGIN_LOCAL_PLATFORM_HTTP_PORT:-18564}"
-LL_GATEWAY_PORT="${LOGIN_LOCAL_GATEWAY_PORT:-18565}"
+LL_HOST=127.0.0.1
 GAME_PORT="${LOGIN_LOCAL_GAME_PORT:-17281}"
-# Compose publish specs: loopback plain HTTP by default; in LAN mode nginx publishes TLS on the LAN IP instead.
-LL_PLATFORM_PUBLISH="127.0.0.1:$LL_PLATFORM_HTTP_PORT:8080"
-LL_GATEWAY_PUBLISH="127.0.0.1:$LL_GATEWAY_PORT:8080"
-if [[ "$LL_LAN" == 1 ]]; then
-  LL_PLATFORM_PUBLISH="127.0.0.1::8080"
-  LL_GATEWAY_PUBLISH="127.0.0.1::8080"
-fi
-LL_PLATFORM_SCHEME=http
-LL_GATEWAY_SCHEME=http
-LL_TLS=$LL_LAN
-LL_PROXY=0
-LL_PUBLIC_PLATFORM_URL="${LOGIN_LOCAL_PUBLIC_PLATFORM_URL:-}"
-LL_PUBLIC_GATEWAY_URL="${LOGIN_LOCAL_PUBLIC_GATEWAY_URL:-}"
-if [[ -n "$LL_PUBLIC_PLATFORM_URL$LL_PUBLIC_GATEWAY_URL" ]]; then
-  [[ -n "$LL_PUBLIC_PLATFORM_URL" && -n "$LL_PUBLIC_GATEWAY_URL" ]] || blocked public_url_pair_required
-  [[ "$LL_LAN" == 1 ]] || blocked host_required_for_public_urls
-  for public_url in "$LL_PUBLIC_PLATFORM_URL" "$LL_PUBLIC_GATEWAY_URL"; do
-    [[ "$public_url" =~ ^https://[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?(:[0-9]{1,5})?$ ]] || blocked public_url_not_https
-    # The client's Url::parse rejects ports outside 1..65535; refuse them before any service starts.
-    public_port="${public_url#https://}"
-    if [[ "$public_port" == *:* ]]; then
-      public_port="${public_port##*:}"
-      if ! [[ "$public_port" =~ ^[1-9][0-9]*$ ]] || (( public_port > 65535 )); then blocked public_url_port_out_of_range; fi
-    fi
-  done
-  LL_PROXY=1
-  LL_TLS=0
-  LL_PLATFORM_PUBLISH="127.0.0.1:$LL_PLATFORM_HTTP_PORT:8447"
-  LL_GATEWAY_PUBLISH="127.0.0.1:$LL_GATEWAY_PORT:8080"
-  LL_PUBLIC_AUTHORITY="${LL_PUBLIC_PLATFORM_URL#https://}"
-  LL_PUBLIC_PORT=443
-  [[ "$LL_PUBLIC_AUTHORITY" != *:* ]] || LL_PUBLIC_PORT="${LL_PUBLIC_AUTHORITY##*:}"
-  # Platform behind the reverse proxy: a loopback listener that presents the public authority over https to PHP, so
-  # Laravel generates the public https URLs (issuer, authorize, redirect) without trusting any forwarded header.
-  LL_PROXY_CONF="$WORK/nginx-proxy"
-  mkdir -m 0755 "$LL_PROXY_CONF"
-  cat > "$LL_PROXY_CONF/proxy.conf" <<NGINX
-server {
-    listen 8447;
-    client_max_body_size 16k;
-    location ^~ /internal/ { return 404; }
-    location / {
-        include /etc/nginx/fastcgi_params;
-        fastcgi_pass platform:9000;
-        fastcgi_param SCRIPT_FILENAME /var/www/platform/public/index.php;
-        fastcgi_param SCRIPT_NAME /index.php;
-        fastcgi_param HTTPS on;
-        fastcgi_param HTTP_HOST "$LL_PUBLIC_AUTHORITY";
-        fastcgi_param SERVER_NAME "${LL_PUBLIC_AUTHORITY%%:*}";
-        fastcgi_param SERVER_PORT $LL_PUBLIC_PORT;
-        fastcgi_param HTTP_X_FORWARDED_PROTO "";
-        fastcgi_param HTTP_X_FORWARDED_HOST "";
-        fastcgi_param HTTP_X_FORWARDED_PORT "";
-        fastcgi_param HTTP_X_FORWARDED_FOR "";
-        fastcgi_param HTTP_FORWARDED "";
-        fastcgi_read_timeout 10s;
-    }
-}
-NGINX
-  export LL_PROXY_CONF LL_PUBLIC_PLATFORM_URL LL_PUBLIC_AUTHORITY
-fi
-LL_PLATFORM_URL="http://$LL_HOST:$LL_PLATFORM_HTTP_PORT"
-LL_GATEWAY_URL="http://$LL_HOST:$LL_GATEWAY_PORT"
-if [[ "$LL_TLS" == 1 ]]; then
-  LL_PLATFORM_URL="https://$LL_HOST:$LL_PLATFORM_HTTP_PORT"
-  LL_GATEWAY_URL="https://$LL_HOST:$LL_GATEWAY_PORT"
-elif [[ "$LL_PROXY" == 1 ]]; then
-  LL_PLATFORM_URL="$LL_PUBLIC_PLATFORM_URL"
-  LL_GATEWAY_URL="$LL_PUBLIC_GATEWAY_URL"
-fi
 PG_PORT="${LOGIN_LOCAL_PG_PORT:-15533}"
-WP5_PROJECT="loginlocal${GITHUB_RUN_ID:-local}${GITHUB_RUN_ATTEMPT:-1}"
-WP5_DB_PASSWORD="$(openssl rand -hex 24)"
-WP5_DB_ROOT_PASSWORD="$(openssl rand -hex 24)"
-WP5_APP_KEY="base64:$(openssl rand -base64 32 | tr -d '\n')"
-WP5_TOPOLOGY_REVISION="$TOPOLOGY_REVISION"
-WP5_FSYNC_FAULT=none
-PG_CONTAINER="${WP5_PROJECT}-postgres"
-RUST_CONTAINER="${WP5_PROJECT}-rust"
-PG_ADMIN_PASSWORD="$(openssl rand -hex 24)"
-CONTROL_PASSWORD="$(openssl rand -hex 24)"
-RUNTIME_PASSWORD="$(openssl rand -hex 24)"
-ACCOUNT_PASSWORD="$(openssl rand -hex 16)"
-LL_SERVICE_TOKEN="$(openssl rand -hex 32)"
-LL_SERVICE_TOKEN_SHA256="$(printf '%s' "$LL_SERVICE_TOKEN" | openssl dgst -sha256 -r | cut -d ' ' -f 1)"
-LL_ADMISSION_KEY_ID="$ADMISSION_KEY_ID"
-# Placeholders until the Registry issues the topology; the Platform is recreated with the real scope.
-LL_RUNTIME_STATUS_IDENTITIES='{}'
-LL_SCOPE_ASSIGNMENT_IDENTITIES='{}'
-LL_ACCOUNT_CHARACTERS_IDENTITIES="[\"CN=$PROJECTION_IDENTITY\"]"
-LL_ACCOUNT_CHARACTERS_SOURCE_AUTHORITY="$PROJECTION_AUTHORITY"
-export GAME_SOURCE PLATFORM_SOURCE WP5_PKI WP5_SCRATCH WP5_PORT WP5_PROJECT WP5_DB_PASSWORD WP5_DB_ROOT_PASSWORD
-export LL_TOPOLOGY_HEX LL_TOPOLOGY_DIR
-export WP5_APP_KEY WP5_TOPOLOGY_REVISION WP5_FSYNC_FAULT LL_PLATFORM_HTTP_PORT LL_GATEWAY_PORT LL_PLATFORM_PUBLISH LL_GATEWAY_PUBLISH
-export LL_HOST LL_PROXY
-export LL_SERVICE_TOKEN LL_SERVICE_TOKEN_SHA256 LL_ADMISSION_KEY_ID LL_RUNTIME_STATUS_IDENTITIES LL_SCOPE_ASSIGNMENT_IDENTITIES
-export LL_ACCOUNT_CHARACTERS_IDENTITIES LL_ACCOUNT_CHARACTERS_SOURCE_AUTHORITY
-NODE_PID=""
+for port in "$GAME_PORT" "$PG_PORT"; do
+  [[ "$port" =~ ^[1-9][0-9]{3,4}$ && "$port" -le 65535 ]] || blocked invalid_game_or_db_port
+done
+WORK="$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/login-local.XXXXXX")"
+RUN_ID="$(openssl rand -hex 8)"
+BASE="/srv/oteryn-login-local-$RUN_ID"
+WP5_PKI="$WORK/pki"
+PG_CONTAINER="loginlocal-$RUN_ID-game"
+RUST_CONTAINER="loginlocal-$RUN_ID-rust"
+PORTAL_PG_CONTAINER="loginlocal-$RUN_ID-portal"
+PORTAL_PID=''
+NODE_PID=''
+STOP_PID=''
+STAGE_PID=''
+runner_pid=$BASHPID
 result=FAIL
-
-compose() {
-  local lan=()
-  [[ "$LL_TLS" != 1 ]] || lan=(--file "$GAME_SOURCE/$COMPOSE_LAN")
-  [[ "$LL_PROXY" != 1 ]] || lan=(--file "$GAME_SOURCE/$COMPOSE_PROXY")
-  docker compose --project-name "$WP5_PROJECT" --file "$GAME_SOURCE/$COMPOSE_FILE" --file "$GAME_SOURCE/$COMPOSE_S3B" \
-    --file "$GAME_SOURCE/$COMPOSE_NODE_BOOT" --file "$GAME_SOURCE/$COMPOSE_LOCAL" "${lan[@]}" "$@"
+run_stage() {
+  local code=0
+  setsid "$@" 9<&- &
+  STAGE_PID=$!
+  wait "$STAGE_PID" || code=$?
+  STAGE_PID=''
+  return "$code"
+}
+remember_stack() {
+  for name in WORK BASE PG_CONTAINER PORTAL_PG_CONTAINER RUST_CONTAINER PORTAL_PID NODE_PID; do
+    printf '%s=%q\n' "$name" "${!name}"
+  done > "$state/retained"
 }
 evidence() { printf 'LOGIN_LOCAL_EVIDENCE %s\n' "$*"; }
-# Writes a command's output to $1 only when it succeeds, and never replaces an earlier successful capture.
-capture() {
-  local out=$1
-  shift
-  [[ ! -s "$out" ]] || return 0
-  if "$@" > "$out.partial" 2>&1; then mv "$out.partial" "$out"; else rm -f "$out.partial"; fi
-}
-# Failure evidence for KEEP=1, taken before anything is torn down: per-service logs and state.
-capture_failure_evidence() {
-  local dir="$WORK/evidence" service id
-  mkdir -p "$dir"
-  capture "$dir/compose-ps.txt" compose ps --all
-  for service in $(compose ps --all --services 2>/dev/null); do
-    capture "$dir/compose-$service.log" compose logs --no-color --timestamps "$service"
-    id="$(compose ps --all --quiet "$service" 2>/dev/null | head -n 1)"
-    [[ -z "$id" ]] || capture "$dir/compose-$service.state.json" docker inspect --format '{{json .State}}' "$id"
-  done
-  capture "$dir/postgres.log" docker logs --timestamps "$PG_CONTAINER"
-  capture "$dir/postgres.state.json" docker inspect --format '{{json .State}}' "$PG_CONTAINER"
-  evidence "failure_logs=$dir"
-}
 cleanup() {
-  local rc=$?
-  # A signal exits non-zero even if the interrupted command had succeeded.
-  [[ -z "${1:-}" ]] || rc=$1
-  # One teardown and one result line, also when a signal is followed by the EXIT trap.
-  trap - EXIT INT TERM
-  if [[ "${LOGIN_LOCAL_KEEP:-0}" == 1 && "$rc" != 0 && -n "${WORK:-}" ]]; then
-    capture_failure_evidence || true
-  fi
-  if [[ "${LOGIN_LOCAL_KEEP:-0}" != 1 ]]; then
-    [[ -z "$NODE_PID" ]] || sudo kill -TERM "$NODE_PID" 2>/dev/null || true
-    [[ "$LL_RUST" != host ]] || sudo pkill -TERM -u "$SERVICE_USER" 2>/dev/null || true
-    docker rm --force "$RUST_CONTAINER" >/dev/null 2>&1 || true
-    compose down --volumes --remove-orphans --timeout 15 >/dev/null 2>&1 || true
-    docker rm --force --volumes "$PG_CONTAINER" >/dev/null 2>&1 || true
-    sudo rm -rf "$BASE" || true
-    rm -rf "$WORK"
-    evidence "cleanup=complete"
+  local rc=${1:-$?}
+  trap - EXIT
+  trap '' INT TERM
+  [[ -z "$STOP_PID" ]] || kill "$STOP_PID" 2>/dev/null || true
+  [[ -z "$STAGE_PID" ]] || kill -TERM -- "-$STAGE_PID" 2>/dev/null || true
+  if [[ "$mode" == qualify && "${LOGIN_LOCAL_KEEP:-0}" == 1 && ! -f "$state/stop" ]]; then
+    remember_stack
+    evidence "cleanup=deferred work=$WORK"
   else
-    evidence "cleanup=skipped work=$WORK (contains per-run secrets; remove it yourself)"
+    if [[ -n "${LOGIN_LOCAL_DIAGNOSTICS:-}" ]]; then
+      python3 "$LL_DIR/diagnostics.py" "$WORK" "$LOGIN_LOCAL_DIAGNOSTICS" || rc=1
+    fi
+    if ! bash "$LL_DIR/teardown.sh" "$WORK" "$BASE" "$PG_CONTAINER" "$PORTAL_PG_CONTAINER" "$RUST_CONTAINER" "$PORTAL_PID" "$NODE_PID"; then
+      remember_stack
+      rc=1
+      result=FAIL
+    fi
   fi
   echo "LOGIN_LOCAL_RESULT=$result"
   exit "$rc"
 }
 trap cleanup EXIT
 trap 'cleanup 130' INT
-trap 'cleanup 143' TERM
-
+trap 'if [[ -f "$state/stop" ]]; then cleanup 0; else cleanup 143; fi' TERM
+(
+  exec 9<&-
+  while kill -0 "$runner_pid" 2>/dev/null; do
+    if [[ -f "$state/stop" ]]; then
+      kill -TERM "$runner_pid"
+      exit
+    fi
+    sleep 1
+  done
+) &
+STOP_PID=$!
+mkdir "$WP5_PKI"
+PG_ADMIN_PASSWORD="$(openssl rand -hex 24)"
+CONTROL_PASSWORD="$(openssl rand -hex 24)"
+RUNTIME_PASSWORD="$(openssl rand -hex 24)"
+ACCOUNT_PASSWORD="$(openssl rand -hex 16)"
+readarray -t ids < <(python3 "$LL_DIR/portal.py" ids)
+ACCOUNT_ID=${ids[0]}
+WORLD_ID=${ids[1]}
+CHANNEL_ID=${ids[2]}
+INTENT_OPERATION=${ids[3]}
+OAUTH_CLIENT_ID=${ids[4]}
+evidence "pins platform=$PLATFORM_SHA topology=$TOPOLOGY_REVISION game=$(git -C "$GAME_SOURCE" rev-parse HEAD)"
 make_ca() { openssl req -x509 -newkey rsa:2048 -sha256 -nodes -days 1 -subj "/CN=$2" -keyout "$WP5_PKI/$1.key" -out "$WP5_PKI/$1.crt" >/dev/null 2>&1; }
 make_leaf() {
   local prefix=$1 subject=$2 ca=$3 usage=$4 san=${5:-}
@@ -283,60 +168,14 @@ make_leaf() {
   openssl x509 -req -sha256 -days 1 -in "$WP5_PKI/$prefix.csr" -CA "$WP5_PKI/$ca.crt" -CAkey "$WP5_PKI/$ca.key" \
     -CAcreateserial -extfile "$WP5_PKI/$prefix.ext" -out "$WP5_PKI/$prefix.crt" >/dev/null 2>&1
 }
-make_ca server-ca login-local-server-ca
-make_ca client-ca login-local-client-ca
 make_ca db-ca login-local-db-ca
-make_leaf server source.test server-ca serverAuth DNS:source.test
 make_leaf db db.login-local.test db-ca serverAuth DNS:db.login-local.test
-# Four distinct mTLS identities with distinct keys: evidence (also the Character intent),
-# node-host runtime status, ownership authority (ops), Character projection -- never shared
-# (runtime-status contract §3, projection contract §3).
-make_leaf client oteryn-game-native-evidence client-ca clientAuth
-cp "$WP5_PKI/client.crt" "$WP5_PKI/intent-client.crt"
-cp "$WP5_PKI/client.key" "$WP5_PKI/intent-client.key"
-make_leaf runtime-status "$RUNTIME_IDENTITY" client-ca clientAuth "DNS:$RUNTIME_IDENTITY"
-python3 "$GAME_SOURCE/tools/qualification/login_local/runtime_identity.py" \
-  "$WP5_PKI/runtime-status.crt" "$RUNTIME_IDENTITY" "$WP5_PKI/runtime-status-map.conf"
-make_leaf ops-authority "$OPS_IDENTITY" client-ca clientAuth
-make_leaf projection "$PROJECTION_IDENTITY" client-ca clientAuth
-# Gateway -> Platform upstream: nginx serves TLS (SAN nginx) from a test CA the gateway trusts via SSL_CERT_FILE.
-make_ca platform-upstream-ca login-local-platform-upstream-ca
-make_leaf platform-upstream nginx platform-upstream-ca serverAuth DNS:nginx
-chmod 644 "$WP5_PKI/platform-upstream-ca.crt"
-LL_NO_SYSTEM_ROOTS="$WORK/no-system-roots"
-mkdir -m 0755 "$LL_NO_SYSTEM_ROOTS"
-export LL_NO_SYSTEM_ROOTS
-# LAN mode: nginx terminates TLS for the Platform and gateway on the LAN IP (the client refuses plain http for
-# non-loopback hosts, crates/platform-client). A per-run LAN test CA signs it; the PC imports only that CA.
-GAMEPLAY_SAN=DNS:localhost
-LL_LAN_PKI="$WORK/lan-pki"
-if [[ "$LL_LAN" == 1 ]]; then
-  GAMEPLAY_SAN="DNS:localhost,IP:$LL_HOST"
-fi
-if [[ "$LL_TLS" == 1 ]]; then
-  make_ca lan-ca login-local-lan-ca
-  make_leaf lan "$LL_HOST" lan-ca serverAuth "IP:$LL_HOST"
-  mkdir -m 0755 "$LL_LAN_PKI"
-  cp "$WP5_PKI/lan.crt" "$WP5_PKI/lan-ca.crt" "$LL_LAN_PKI/"
-  install -m 0644 "$WP5_PKI/lan.key" "$LL_LAN_PKI/lan.key"
-  chmod 644 "$WP5_PKI/lan-ca.crt"
-  export LL_LAN_PKI
-fi
+GAMEPLAY_SAN=DNS:localhost,IP:127.0.0.1
 # Gameplay listener leaf: the dev root the client trusts is this self-signed end-entity certificate.
 openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 1 -subj "/CN=localhost" \
   -addext "subjectAltName=$GAMEPLAY_SAN" -addext "basicConstraints=critical,CA:FALSE" \
   -addext "keyUsage=critical,digitalSignature" -addext "extendedKeyUsage=serverAuth" \
   -keyout "$WP5_PKI/gameplay.key" -out "$WP5_PKI/gameplay.crt" >/dev/null 2>&1
-# Native admission issuer key: base64url Ed25519 seed file (Platform side) + public key published to Registry trust.
-openssl genpkey -algorithm ed25519 -out "$WP5_PKI/admission-signing.pem" >/dev/null 2>&1
-raw_hex() { tail -c 32 | od -An -v -tx1 | tr -d ' \n'; }
-ADMISSION_PUBLIC_HEX="$(openssl pkey -in "$WP5_PKI/admission-signing.pem" -pubout -outform DER | raw_hex)"
-ADMISSION_SEED_HEX="$(openssl pkey -in "$WP5_PKI/admission-signing.pem" -outform DER | raw_hex)"
-[[ ${#ADMISSION_PUBLIC_HEX} == 64 && ${#ADMISSION_SEED_HEX} == 64 ]]
-printf '%b' "$(printf '%s' "$ADMISSION_SEED_HEX" | sed 's/\(..\)/\\x\1/g')" | openssl base64 -A | tr '+/' '-_' | tr -d '=' > "$WP5_SCRATCH/signing.seed"
-unset ADMISSION_SEED_HEX
-evidence "pins platform=$PLATFORM_SHA topology=$TOPOLOGY_REVISION game=$(git rev-parse HEAD) app_env=preproduction"
-
 # TLS-verified PostgreSQL 18.6 for the Game durability root.
 chmod 644 "$WP5_PKI/db.crt" "$WP5_PKI/db.key"
 docker run --detach --name "$PG_CONTAINER" --publish "127.0.0.1:$PG_PORT:5432" \
@@ -359,73 +198,24 @@ done
 [[ "$pg_ready" == 1 ]] || { echo "postgres did not accept a TCP query"; docker logs --tail 40 "$PG_CONTAINER" 2>&1; exit 1; }
 psql_admin() { docker exec -i "$PG_CONTAINER" psql -v ON_ERROR_STOP=1 -qAt -U oteryn_login_local_admin -d "$1"; }
 echo "CREATE DATABASE oteryn_login_local" | psql_admin postgres
-[[ "$(echo 'SHOW server_version_num' | psql_admin oteryn_login_local)" == 180006 ]] || blocked postgres_version
+[[ "$(echo 'SHOW server_version_num' | psql_admin oteryn_login_local)" == 180006 ]] || { evidence "postgres_version_mismatch"; exit 1; }
 ADMIN_URL="postgresql://oteryn_login_local_admin:$PG_ADMIN_PASSWORD@127.0.0.1:$PG_PORT/oteryn_login_local"
-
-# Platform (preproduction) + nginx; the first start has no scope identities yet.
-compose config --quiet
-compose build --pull platform gateway
-compose up --detach --wait db platform nginx
-php_exec() { local code=$1; shift; compose exec --no-TTY --user www-data "$@" platform php -r 'require "vendor/autoload.php"; $app=require "bootstrap/app.php"; $app->make(Illuminate\Contracts\Console\Kernel::class)->bootstrap(); '"$code"; }
-
-# Registry topology: one world row, one issued WorldId/ChannelId (uuid7, read back, never invented).
-# F7: issue on the retained SQLite fixture (migrated, one world row), then mirror the issued ids and
-# route columns into the Platform database, whose Registry reads the same rows.
-sqlite_exec() {
-  compose exec --no-TTY --user www-data -e DB_CONNECTION=sqlite -e DB_DATABASE="$LL_TOPOLOGY_SQLITE" platform php -r \
-    'require "vendor/autoload.php"; $app=require "bootstrap/app.php"; $app->make(Illuminate\Contracts\Console\Kernel::class)->bootstrap(); '"$1"
-}
-ENSURE_WORLD='Illuminate\Support\Facades\Artisan::call("game-auth:world:ensure",["--id"=>"1","--slug"=>"login-local","--name"=>"Login Local","--region"=>"local","--host"=>"'"$LL_HOST"'","--port"=>"'"$GAME_PORT"'"]);'
-php_exec "$ENSURE_WORLD"
-sqlite_exec 'Illuminate\Support\Facades\Artisan::call("migrate",["--force"=>true,"--no-interaction"=>true]); '"$ENSURE_WORLD"' $r=app(App\GameAuth\Worlds\NativeTopologyRegistry::class)->issueForPreproduction(1,"'"$CHANNEL_KEY"'"); echo $r->worldId," ",$r->channelId,"\n";' | tail -n 1 > "$WORK/topology"
-read -r WORLD_ID CHANNEL_ID < "$WORK/topology"
-[[ "$WORLD_ID" =~ ^[0-9a-f-]{36}$ && "$CHANNEL_ID" =~ ^[0-9a-f-]{36}$ ]] || { echo "registry topology issuance failed"; exit 1; }
-# Mode 34a: route record (tls_server_name must be in the gameplay certificate SAN) with native login enabled.
-ROUTE_REVISION="$(sqlite_exec 'echo app(App\GameAuth\Worlds\NativeTopologyRegistry::class)->publishRouteForPreproduction(1,"'"$CHANNEL_KEY"'","'"$LL_HOST"'",'"$GAME_PORT"',"localhost",true)->routeRevision;' | tail -n 1)"
-TOPOLOGY_MIRROR="$(sqlite_exec 'echo base64_encode(json_encode(["world_id"=>Illuminate\Support\Facades\DB::table("game_worlds")->where("id",1)->value("world_id"),"channel"=>(array) Illuminate\Support\Facades\DB::table("game_channels")->where("game_world_id",1)->where("channel_key","'"$CHANNEL_KEY"'")->first()]));' | tail -n 1)"
-php_exec '$d=json_decode(base64_decode("'"$TOPOLOGY_MIRROR"'"),true); $c=$d["channel"]; unset($c["id"]); Illuminate\Support\Facades\DB::table("game_worlds")->where("id",1)->update(["world_id"=>$d["world_id"]]); Illuminate\Support\Facades\DB::table("game_channels")->updateOrInsert(["game_world_id"=>1,"channel_key"=>"'"$CHANNEL_KEY"'"],$c);'
-unset TOPOLOGY_MIRROR
-[[ "$ROUTE_REVISION" =~ ^rt\.[0-9]+\.[0-9a-f]+$ ]] || { echo "route publication failed"; exit 1; }
-evidence "registry world_id=$WORLD_ID channel_id=$CHANNEL_ID route_revision=$ROUTE_REVISION native_login_enabled=true"
-
-# Real scope identities and the Character projection feed (mode 33a off); recreate Platform with them,
-# then install the issuer seed (0600, www-data).
-LL_RUNTIME_STATUS_IDENTITIES="{\"$RUNTIME_IDENTITY\":[\"$WORLD_ID/$CHANNEL_ID\"]}"
-LL_SCOPE_ASSIGNMENT_IDENTITIES="{\"CN=$OPS_IDENTITY\":[\"$WORLD_ID/$CHANNEL_ID\"]}"
-export LL_RUNTIME_STATUS_IDENTITIES LL_SCOPE_ASSIGNMENT_IDENTITIES
-compose up --detach --wait --force-recreate platform
-# Generate Passport keys in the final container before OAuth use; safe to repeat.
-compose exec --no-TTY --user root platform php artisan passport:keys --force
-compose exec --no-TTY --user root platform chown www-data:www-data storage/oauth-private.key storage/oauth-public.key
-compose exec --no-TTY --user root platform chmod 600 storage/oauth-private.key
-compose exec --no-TTY --user root platform chmod 600 storage/oauth-public.key
-compose exec --no-TTY --user www-data platform php artisan config:clear
-# The gateway trusts exactly the per-run CA: one certificate in SSL_CERT_FILE, an empty SSL_CERT_DIR.
-[[ "$(grep -c 'BEGIN CERTIFICATE' "$WP5_PKI/platform-upstream-ca.crt")" == 1 && -z "$(ls -A "$LL_NO_SYSTEM_ROOTS")" ]] \
-  || { echo "gateway trust roots are not exactly the per-run CA"; exit 1; }
-compose config gateway | grep -q 'SSL_CERT_DIR: /run/login-local/no-system-roots' \
-  || { echo "gateway SSL_CERT_DIR is not the empty roots directory"; exit 1; }
-compose up --detach --wait nginx gateway
-compose exec --no-TTY --user root platform install -o www-data -g www-data -m 0600 /run/wp5/signing.seed /run/oteryn-admission/signing.seed
-php_exec 'app(App\GameAuth\NativeEvidence\NativeSigningTrustRegistry::class)->publishTrustedKey(App\GameAuth\NativeEvidence\NativeEvidenceContract::FRESH_ISSUER,App\GameAuth\NativeEvidence\NativeEvidenceContract::FRESH_PROFILE,"fresh_admission","'"$ADMISSION_KEY_ID"'",hex2bin("'"$ADMISSION_PUBLIC_HEX"'"));'
-ACCOUNT_PASSWORD="$ACCOUNT_PASSWORD" php_exec 'Illuminate\Support\Facades\DB::table("identities")->insert(["email"=>"'"$ACCOUNT_EMAIL"'","password"=>Illuminate\Support\Facades\Hash::make(getenv("ACCOUNT_PASSWORD")),"account_id"=>"'"$ACCOUNT_ID"'","native_security_generation"=>1,"created_at"=>now(),"updated_at"=>now()]);' --env ACCOUNT_PASSWORD
-OAUTH_CLIENT_ID="$(php_exec 'Illuminate\Support\Facades\Artisan::call("game-auth:oauth-client:ensure",["--rust"=>true]); echo Illuminate\Support\Facades\Artisan::output();' | sed -n 's/.*client id: \([0-9a-f-]\{36\}\)\.[[:space:]]*$/\1/p')"
-[[ "$OAUTH_CLIENT_ID" =~ ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$ ]] \
-  || { echo "oauth client id missing or invalid UUID" >&2; exit 1; }
-evidence "platform_seed=account=1 admission_trust=published_public_key_only oauth_client=ensured mode=account_characters_feed"
 
 # Shipped binaries, service user, roles, migration (as node_boot).
 if [[ "$LL_RUST" == host ]]; then
   # Release: a debug node spends ~800 ms per connection poll on the full World Bundle, so
   # durability passes miss their 2 s deadline and the live session is closed.
-  cargo +1.100.0 build --locked --release -p oteryn-game-server -p oteryn-client --bins
+  packages=(-p oteryn-game-server)
+  [[ "$RUN_CLIENT" != 1 ]] || packages+=(-p oteryn-client)
+  cd "$GAME_SOURCE"
+  CARGO_TARGET_DIR="$GAME_SOURCE/target" run_stage cargo +1.100.0 build --locked --release "${packages[@]}" --bins
   TARGET="$GAME_SOURCE/target/release"
   sudo useradd --system --no-create-home --shell /usr/sbin/nologin "$SERVICE_USER" 2>/dev/null || true
   SERVICE_UID="$(id -u "$SERVICE_USER")"
 else
   # Own target and cargo home under the ignored target/, owned by the invoking user; the binaries run in the same image.
   mkdir -p "$GAME_SOURCE/target/login-local-container/cargo-home"
-  docker run --rm --user "$(id -u):$(id -g)" --volume "$GAME_SOURCE:/src" --workdir /src \
+  run_stage docker run --rm --name "$RUST_CONTAINER" --user "$(id -u):$(id -g)" --volume "$GAME_SOURCE:/src" --workdir /src \
     --env CARGO_HOME=/src/target/login-local-container/cargo-home --env CARGO_TARGET_DIR=/src/target/login-local-container \
     --env RUSTUP_TOOLCHAIN=1.100.0 "$RUST_IMAGE" cargo build --locked --release -p oteryn-game-server --bins
   TARGET="$GAME_SOURCE/target/login-local-container/release"
@@ -503,7 +293,7 @@ PY_STAGE
   # BUNDLE-BUILD-1: the node boots the pinned World Bundle (content/world/pins) instead of the fixture room.
   PIN="$GAME_SOURCE/content/world/pins/oteryn.json"
   WB_DIGEST="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["digest"])' "$PIN")"
-  (cd "$GAME_SOURCE" && cargo +1.100.0 run --locked --release -p oteryn-world-bundle-compiler -- pin-check . "$WORK/world-bundle" > /dev/null)
+  run_stage cargo +1.100.0 run --manifest-path "$GAME_SOURCE/Cargo.toml" --locked --release -p oteryn-world-bundle-compiler -- pin-check "$GAME_SOURCE" "$WORK/world-bundle" >/dev/null
   sudo install -d -o root -g root -m 0755 "$BASE/world"
   sudo install -o root -g root -m 0644 "$WORK/world-bundle/oteryn-$WB_DIGEST.otwb" "$BASE/world/world.otbundle"
 fi
@@ -512,7 +302,7 @@ if [[ "$LL_RUST" == host ]]; then
   OTERYN_GAME_MIGRATION_DATABASE_URL="$ADMIN_URL" "$BASE/bin/oteryn-game-migrate"
 else
   # Host network: PostgreSQL, the Platform mTLS port and the LAN listener are the same addresses as on the host.
-  docker run --detach --name "$RUST_CONTAINER" --network host --volume "$BASE:$BASE" --entrypoint sleep "$RUST_IMAGE" infinity >/dev/null
+  docker run --detach --name "$RUST_CONTAINER" --network host --volume "$BASE:$BASE" --entrypoint sleep "$RUST_IMAGE" infinity 9<&- >/dev/null
   # --env NAME passes the value from this environment, not on the command line.
   OTERYN_GAME_MIGRATION_DATABASE_URL="$ADMIN_URL" docker exec --env OTERYN_GAME_MIGRATION_DATABASE_URL "$RUST_CONTAINER" "$BASE/bin/oteryn-game-migrate"
 fi
@@ -539,19 +329,51 @@ secret_to root "$WORK/control-password" "$BASE/ops/pg-password"
 printf '%s\n' "$PG_ADMIN_PASSWORD" > "$WORK/admin-password"
 secret_to root "$WORK/admin-password" "$BASE/ops/pg-admin-password"
 secret_to root "$WP5_PKI/db-ca.crt" "$BASE/ops/db-ca.pem"
-secret_to root "$WP5_PKI/server-ca.crt" "$BASE/ops/platform-roots.pem"
-secret_to root "$WP5_PKI/ops-authority.crt" "$BASE/ops/authority.crt"
-secret_to root "$WP5_PKI/ops-authority.key" "$BASE/ops/authority.key"
-secret_to root "$WP5_PKI/runtime-status.crt" "$BASE/ops/node-runtime-status.crt"
+
+# Build before the seed plan runs so the bootstrap intent stays fresh through activation.
+cd "$PLATFORM_SOURCE/portal-rs"
+run_stage cargo build --locked -p oteryn-portal
+cargo metadata --format-version 1 --no-deps > "$WORK/portal-build.json"
+cd "$GAME_SOURCE"
+PORTAL_BINARY="$(python3 "$LL_DIR/portal.py" binary "$WORK/portal-build.json")"
+if [[ -z "${PORTAL_E2E_ADMIN_DATABASE_URL:-}" ]]; then
+  portal_password="$(openssl rand -hex 24)"
+  POSTGRES_PASSWORD="$portal_password" docker run --detach --name "$PORTAL_PG_CONTAINER"     --publish '127.0.0.1::5432' --env POSTGRES_USER=login_local --env POSTGRES_PASSWORD postgres:18.6 >/dev/null
+  portal_pg_port="$(docker port "$PORTAL_PG_CONTAINER" 5432/tcp)"
+  portal_pg_port="${portal_pg_port##*:}"
+  for _ in $(seq 1 "${LOGIN_LOCAL_PG_READY_SECONDS:-300}"); do
+    if docker exec "$PORTAL_PG_CONTAINER" pg_isready -h 127.0.0.1 -U login_local >/dev/null 2>&1; then
+      break
+    fi
+    sleep 1
+  done
+  docker exec "$PORTAL_PG_CONTAINER" pg_isready -h 127.0.0.1 -U login_local >/dev/null 2>&1 || { evidence "portal_postgres_not_ready"; exit 1; }
+  export PORTAL_E2E_ADMIN_DATABASE_URL="postgresql://login_local:$portal_password@127.0.0.1:$portal_pg_port/postgres"
+fi
+export PORTAL_E2E_HTTP_PORT="${PORTAL_E2E_HTTP_PORT:-18080}"
+export PORTAL_E2E_GATEWAY_PORT="${PORTAL_E2E_GATEWAY_PORT:-18090}"
+export PORTAL_E2E_INTERNAL_PORT="${PORTAL_E2E_INTERNAL_PORT:-18543}"
+export PORTAL_E2E_OUT="$WORK/portal"
+export PORTAL_E2E_NATIVE_SCOPES="[\"$WORLD_ID/$CHANNEL_ID\"]"
+export OTERYN_PUBLIC_ORIGIN="http://127.0.0.1:$PORTAL_E2E_HTTP_PORT"
+# The pinned portal cannot enable Store delivery and restore notices together.
+export PORTAL_GAME_RESTORE_NOTICE_ENABLED=false
+ACCOUNT_PASSWORD="$ACCOUNT_PASSWORD" python3 "$LL_DIR/portal.py" prepare "$WORK" "$PORTAL_BINARY" \
+  "$ACCOUNT_ID" "$ACCOUNT_EMAIL" "$WORLD_ID" "$CHANNEL_ID" "$GAME_PORT" "$OAUTH_CLIENT_ID" \
+  "$INTENT_OPERATION" "$INTENT_NAME" "${INTERPRETATION[@]}"
+PORTAL_E2E_BINARY="$WORK/portal-exec" setsid bash "$PLATFORM_SOURCE/portal-rs/e2e/start.sh" \
+  --seed-plan "$WORK/seed-plan.json" 9<&- > "$WORK/portal-report.json" 2> "$WORK/portal-harness.log" &
+PORTAL_PID=$!
+for _ in $(seq 1 180); do
+  [[ ! -s "$WORK/portal/report.json" ]] || break
+  kill -0 "$PORTAL_PID" 2>/dev/null || { evidence "portal_exited"; exit 1; }
+  sleep 1
+done
+python3 "$LL_DIR/portal.py" report "$WORK" "$BASE" "$SERVICE_UID"
+# shellcheck disable=SC1091
+source "$WORK/portal.vars"
 secret_to "$SERVICE_UID" "$WORK/runtime-password" "$BASE/node/secrets/pg-password"
 secret_to "$SERVICE_UID" "$WP5_PKI/db-ca.crt" "$BASE/node/secrets/db-ca.pem"
-secret_to "$SERVICE_UID" "$WP5_PKI/server-ca.crt" "$BASE/node/secrets/platform-roots.pem"
-secret_to "$SERVICE_UID" "$WP5_PKI/client.crt" "$BASE/node/secrets/platform-client.crt"
-secret_to "$SERVICE_UID" "$WP5_PKI/client.key" "$BASE/node/secrets/platform-client.key"
-secret_to "$SERVICE_UID" "$WP5_PKI/runtime-status.crt" "$BASE/node/secrets/runtime-status.crt"
-secret_to "$SERVICE_UID" "$WP5_PKI/runtime-status.key" "$BASE/node/secrets/runtime-status.key"
-secret_to "$SERVICE_UID" "$WP5_PKI/projection.crt" "$BASE/node/secrets/projection.crt"
-secret_to "$SERVICE_UID" "$WP5_PKI/projection.key" "$BASE/node/secrets/projection.key"
 secret_to "$SERVICE_UID" "$WP5_PKI/gameplay.crt" "$BASE/node/secrets/gameplay.crt"
 secret_to "$SERVICE_UID" "$WP5_PKI/gameplay.key" "$BASE/node/secrets/gameplay.key"
 
@@ -583,22 +405,6 @@ password_file = "$BASE/ops/pg-admin-password"
 root_ca_file = "$BASE/ops/db-ca.pem"
 TOML
 sudo install -o root -m 0600 "$WORK/ops.toml" "$BASE/ops/ops.toml"
-# assignment_epoch is declared (positive) and never raised by ops; node and report config must agree.
-cat > "$WORK/report.toml" <<TOML
-endpoint = "127.0.0.1:$WP5_PORT"
-peer_name = "source.test"
-trust_roots_file = "$BASE/ops/platform-roots.pem"
-client_certificate_file = "$BASE/ops/authority.crt"
-client_key_file = "$BASE/ops/authority.key"
-assignment_epoch = 1
-[node_certificate_files]
-"$RUNTIME_IDENTITY" = "$BASE/ops/node-runtime-status.crt"
-[[scope]]
-world_id = "$WORLD_ID"
-channel_id = "$CHANNEL_ID"
-node_identities = ["$RUNTIME_IDENTITY"]
-TOML
-sudo install -o root -m 0600 "$WORK/report.toml" "$BASE/ops/report.toml"
 DESCRIPTOR_INSTALLED_AT="$(date +%s)"
 write_node_config() {
   MAP_REVISION=map-ll-1
@@ -647,21 +453,24 @@ world_policy_revision = "policy-ll-1"
 required_gameplay_capabilities = $required_gameplay_capabilities
 offer_revision = "offer-ll-1"
 [platform]
-source_authority = "platform"
-endpoint = "127.0.0.1:$WP5_PORT"
-peer_name = "source.test"
+source_authority = "oteryn-platform-e2e"
+endpoint = "$PLATFORM_ENDPOINT"
+peer_name = "$PLATFORM_PEER"
 trust_roots_file = "$BASE/node/secrets/platform-roots.pem"
-client_certificate_file = "$BASE/node/secrets/platform-client.crt"
-client_key_file = "$BASE/node/secrets/platform-client.key"
+client_certificate_file = "$BASE/node/secrets/native-evidence.crt"
+client_key_file = "$BASE/node/secrets/native-evidence.key"
 descriptor_revision = 1
 installed_at = $DESCRIPTOR_INSTALLED_AT
+[platform.bootstrap_intents]
+client_certificate_file = "$BASE/node/secrets/bootstrap-intents.crt"
+client_key_file = "$BASE/node/secrets/bootstrap-intents.key"
 [platform.runtime_status]
 client_certificate_file = "$BASE/node/secrets/runtime-status.crt"
 client_key_file = "$BASE/node/secrets/runtime-status.key"
 assignment_epoch = 1
 [platform.account_characters]
-client_certificate_file = "$BASE/node/secrets/projection.crt"
-client_key_file = "$BASE/node/secrets/projection.key"
+client_certificate_file = "$BASE/node/secrets/lcfa.crt"
+client_key_file = "$BASE/node/secrets/lcfa.key"
 source_authority = "$PROJECTION_AUTHORITY"
 epoch_fence_file = "$BASE/projection/epoch-fence"
 [launch]
@@ -695,7 +504,7 @@ ops() {
   fi
 }
 node_log="$WORK/node.log"
-await_log() { for _ in $(seq 1 "$2"); do grep -q "$1" "$node_log" && return 0; sleep 1; done; echo "missing node event: $1"; tail -n 40 "$node_log"; exit 1; }
+await_log() { for _ in $(seq 1 "$2"); do grep -q "$1" "$node_log" && return 0; sleep 1; done; echo "missing node event: $1"; exit 1; }
 
 ops authorization issue --file launch-a.json --binding login-local-a
 write_node_config
@@ -709,10 +518,10 @@ PROJECTION_EPOCH="$(ops projection resync --raise-epoch true)"
 evidence "projection resync=raised epoch=$PROJECTION_EPOCH fence=persisted"
 
 if [[ "$LL_RUST" == host ]]; then
-  sudo -u "$SERVICE_USER" env "${LL_GAMEPLAY_ENV[@]}" "$BASE/bin/oteryn-game-server" serve --config "$BASE/node/node.toml" < /dev/null > /dev/null 2> "$node_log" &
+  sudo -u "$SERVICE_USER" env "${LL_GAMEPLAY_ENV[@]}" "$BASE/bin/oteryn-game-server" serve --config "$BASE/node/node.toml" < /dev/null > /dev/null 2> "$node_log" 9<&- &
 else
   docker exec --user "$SERVICE_UID:$SERVICE_UID" "$RUST_CONTAINER" env "${LL_GAMEPLAY_ENV[@]}" "$BASE/bin/oteryn-game-server" serve --config "$BASE/node/node.toml" \
-    < /dev/null > /dev/null 2> "$node_log" &
+    < /dev/null > /dev/null 2> "$node_log" 9<&- &
 fi
 NODE_PID=$!
 await_log awaiting_assignment 120
@@ -741,10 +550,9 @@ fi
 await_log "event=readiness .*ready=true" 60
 evidence "node assigned=operator report=ReportScopeAssignmentV1 assignment_epoch=1 readiness=true runtime_status=configured"
 
-# Character from a real Platform intent; Platform verifies ownership from the projection feed (mode 33a off).
-php_exec '$id=Illuminate\Support\Facades\DB::table("identities")->where("account_id","'"$ACCOUNT_ID"'")->value("id"); $code=Illuminate\Support\Facades\Artisan::call("game-auth:character-bootstrap-intent:issue",["--identity-id"=>(string)$id,"--operation-id"=>"'"$INTENT_OPERATION"'","--target-world-id"=>"'"$WORLD_ID"'","--requested-name"=>"'"$INTENT_NAME"'","--requested-sex"=>"Female","--profile-revision"=>"'"${INTERPRETATION[0]}"'","--ruleset-revision"=>"'"${INTERPRETATION[1]}"'","--content-revision"=>"'"${INTERPRETATION[2]}"'","--starter-template-revision"=>"'"${INTERPRETATION[3]}"'"]); fwrite(STDERR, Illuminate\Support\Facades\Artisan::output()); exit($code);'
+# Character from a real Platform intent; verify the exact bootstrap receipt.
 ops character bootstrap --socket "$BASE/run/control.sock" --operation-id "$INTENT_OPERATION"
-CHARACTER_ID="$(echo 'SELECT character_id FROM game_character_roots LIMIT 1' | psql_admin oteryn_login_local)"
+CHARACTER_ID="$(echo "SELECT character_id FROM game_character_operation_receipts WHERE operation_id='$INTENT_OPERATION' AND account_id='$ACCOUNT_ID'" | psql_admin oteryn_login_local)"
 [[ "$CHARACTER_ID" =~ ^[0-9a-f-]{36}$ ]] || { echo "character not created"; exit 1; }
 evidence "character=1 source=platform_intent character_id=$CHARACTER_ID"
 # The node publishes the account's snapshot and a watermark before the client asks Platform for a ticket.
@@ -752,72 +560,70 @@ await_log "operation=PublishAccountCharactersV1 result=accepted" 60
 await_log "operation=PublishProjectionWatermarkV1 result=accepted" 60
 evidence "projection snapshot=accepted watermark=accepted"
 
-# Client environment (public values plus the per-run test password, in a 0600 file, never in the log).
+
 CLIENT_ENV="${LOGIN_LOCAL_CLIENT_ENV:-$WORK/client.env}"
 ATTEST_FILE="${LOGIN_LOCAL_WALKED_ATTEST_FILE:-$WORK/walked.attest}"
-RUN_ID="$(openssl rand -hex 8)"
-# A stale attestation from an earlier run must never count: clear it before READY.
-rm -f "$ATTEST_FILE"
-# A Windows client cannot resolve a POSIX path: emit the Windows-readable path of the dev root.
 DEV_ROOT="$WP5_PKI/gameplay.crt"
-if [[ "${LOGIN_LOCAL_RUN_CLIENT:-1}" != 1 ]]; then
-  chmod 644 "$DEV_ROOT"
-  if [[ "$LL_LAN" == 1 ]]; then
-    : # the PC gets a copy next to client.env and sets OTERYN_DEV_ROOT itself (README, NAS server + PC client)
-  elif [[ -n "${LOGIN_LOCAL_DEV_ROOT_WINDOWS:-}" ]]; then
-    cp "$DEV_ROOT" "$LOGIN_LOCAL_DEV_ROOT_WINDOWS" 2>/dev/null || blocked dev_root_windows_path_unwritable
-    DEV_ROOT="${LOGIN_LOCAL_DEV_ROOT_WINDOWS_AS_SEEN:-$LOGIN_LOCAL_DEV_ROOT_WINDOWS}"
-  elif command -v wslpath >/dev/null 2>&1; then
-    DEV_ROOT="$(wslpath -w "$DEV_ROOT")"
-  else
-    blocked dev_root_windows_path_missing
-  fi
+if [[ -n "${LOGIN_LOCAL_DEV_ROOT_WINDOWS:-}" ]]; then
+  cp "$DEV_ROOT" "$LOGIN_LOCAL_DEV_ROOT_WINDOWS"
+  DEV_ROOT="${LOGIN_LOCAL_DEV_ROOT_WINDOWS_AS_SEEN:-$LOGIN_LOCAL_DEV_ROOT_WINDOWS}"
+elif [[ "$RUN_CLIENT" == 0 ]] && command -v wslpath >/dev/null 2>&1; then
+  DEV_ROOT="$(wslpath -w "$DEV_ROOT")"
 fi
 {
-  echo "OTERYN_PLATFORM_URL=$LL_PLATFORM_URL"
-  echo "OTERYN_GATEWAY_URL=$LL_GATEWAY_URL"
-  echo "OTERYN_OAUTH_CLIENT_ID=$OAUTH_CLIENT_ID"
-  echo "OTERYN_WORLD=$WORLD_ID"
-  echo "OTERYN_CHARACTER_ID=$CHARACTER_ID"
-  echo "OTERYN_DEV_ROOT=$DEV_ROOT"
-  echo "# browser sign-in at /login: $ACCOUNT_EMAIL / $ACCOUNT_PASSWORD"
-} > "$CLIENT_ENV"
-if [[ "$LL_LAN" == 1 ]]; then
-  # The gameplay dev root is copied next to client.env; the PC sets OTERYN_DEV_ROOT to it.
-  cp "$WP5_PKI/gameplay.crt" "$(dirname "$CLIENT_ENV")/login-local-gameplay.crt"
-  evidence "lan host=$LL_HOST gameplay_root=$(dirname "$CLIENT_ENV")/login-local-gameplay.crt"
-fi
-if [[ "$LL_TLS" == 1 ]]; then
-  # The PC imports this CA into the Windows trust store (README).
-  LAN_CA_OUT="$(dirname "$CLIENT_ENV")/login-local-lan-ca.crt"
-  install -m 0644 "$WP5_PKI/lan-ca.crt" "$LAN_CA_OUT"
-  evidence "lan ca=$LAN_CA_OUT"
+  printf 'OTERYN_PLATFORM_URL=%s\n' "$LL_PLATFORM_URL"
+  printf 'OTERYN_GATEWAY_URL=%s\n' "$LL_GATEWAY_URL"
+  printf 'OTERYN_OAUTH_CLIENT_ID=%s\n' "$OAUTH_CLIENT_ID"
+  printf 'OTERYN_WORLD=%s\n' "$WORLD_ID"
+  printf 'OTERYN_CHARACTER_ID=%s\n' "$CHARACTER_ID"
+  printf 'OTERYN_DEV_ROOT=%s\n' "$DEV_ROOT"
+  printf '# browser sign-in at /login: %s / %s\n' "$ACCOUNT_EMAIL" "$ACCOUNT_PASSWORD"
+} > "$WORK/client.env"
+if [[ "$CLIENT_ENV" != "$WORK/client.env" ]]; then
+  install -m 0600 "$WORK/client.env" "$CLIENT_ENV"
 fi
 result=READY
 evidence "ready client_env=$CLIENT_ENV platform=$LL_PLATFORM_URL gateway=$LL_GATEWAY_URL"
+if [[ "$mode" == up ]]; then
+  grep '^OTERYN_' "$WORK/client.env"
+  echo 'LOGIN_LOCAL_UP=READY'
+  wait -n "$NODE_PID" "$PORTAL_PID" || true
+  result=FAIL
+  exit 1
+fi
 
-if [[ "${LOGIN_LOCAL_RUN_CLIENT:-1}" == 1 ]]; then
-  # The client opens the system browser for the OAuth sign-in; this needs an operator and a display.
-  grep -v '^#' "$CLIENT_ENV" > "$WORK/client.vars"
-  set -a
-  # shellcheck disable=SC1091
-  source "$WORK/client.vars"
-  set +a
+admission_committed() {
+  local joined
+  joined="$(psql_admin oteryn_login_local <<SQL
+SELECT count(*) FROM game_durability_fresh_admission_receipts
+WHERE account_id='$ACCOUNT_ID' AND character_id='$CHARACTER_ID'
+AND world_id='$WORLD_ID' AND channel_id='$CHANNEL_ID';
+SQL
+)"
+  [[ "$joined" =~ ^[1-9][0-9]*$ ]]
+}
+
+if [[ "$RUN_CLIENT" == 1 ]]; then
+  export OTERYN_PLATFORM_URL="$LL_PLATFORM_URL" OTERYN_GATEWAY_URL="$LL_GATEWAY_URL"
+  export OTERYN_OAUTH_CLIENT_ID="$OAUTH_CLIENT_ID" OTERYN_WORLD="$WORLD_ID"
+  export OTERYN_CHARACTER_ID="$CHARACTER_ID" OTERYN_DEV_ROOT="$DEV_ROOT"
   client_rc=0
   timeout "${LOGIN_LOCAL_CLIENT_TIMEOUT:-300}" "$TARGET/oteryn-client" | tee "$WORK/client.out" || client_rc=$?
-  # A requested client run that does not admit is a failed qualification, never READY.
-  if ! grep -q '^Oteryn: admitted to World ' "$WORK/client.out"; then
+  if ! admission_committed; then
     result=FAIL
-    evidence "client did not admit (status=$client_rc); see the client output above"
+    evidence "client did not admit (status=$client_rc)"
     exit 1
   fi
+  evidence "admission=committed character_id=$CHARACTER_ID"
   result=ADMITTED
 fi
 if [[ "${LOGIN_LOCAL_HOLD:-0}" == 1 ]]; then
-  # Windows walk: after the step result is seen in the Windows client, the operator writes text containing this
-  # run's id into the file below; the run then ends with WALKED. Ctrl-C without it ends with the current result.
-  evidence "holding services for a Windows client; after the step result is seen write text containing run id $RUN_ID to $ATTEST_FILE (or press Ctrl-C to tear down)"
-  until grep -qF "$RUN_ID" "$ATTEST_FILE" 2>/dev/null; do sleep 2; done
-  result=WALKED
+  evidence "holding services for walk evidence; write run id $RUN_ID to $ATTEST_FILE after the joined character takes a step"
+  until grep -qF "$RUN_ID" "$ATTEST_FILE" 2>/dev/null; do
+    kill -0 "$PORTAL_PID" "$NODE_PID" 2>/dev/null || exit 1
+    sleep 2
+  done
+  admission_committed || { result=FAIL; exit 1; }
   evidence "walked attested_by_operator=1"
+  result=PASS
 fi

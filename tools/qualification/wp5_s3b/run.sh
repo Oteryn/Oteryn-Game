@@ -11,7 +11,6 @@
 set -Eeuo pipefail
 umask 077
 
-readonly PLATFORM_SHA=90681496a9bfcb11bb735a629a16267b20abc528
 readonly TOPOLOGY_REVISION=portal-rs-game-platform-v1
 readonly ACCOUNT_ID=01934f10-7c00-7000-8000-000000000001
 readonly SECOND_ACCOUNT_ID=01934f10-7c00-7000-8000-000000000002
@@ -50,6 +49,8 @@ case "${WP5_QUALIFICATION:-s3b}" in
 esac
 
 GAME_SOURCE="$(git rev-parse --show-toplevel)"
+PLATFORM_SHA="$(python3 "$GAME_SOURCE/tools/qualification/node_boot/platform_pin.py")"
+readonly PLATFORM_SHA
 if [[ "${WP5_QUALIFICATION:-s3b}" == spell-seam ]]; then
   OTERYN_SEAM_SPELL_MANIFEST="${OTERYN_SEAM_SPELL_MANIFEST:-$GAME_SOURCE/docs/reference/spells/r21-local-candidate/active-artifact/manifest.json}"
   OTERYN_SEAM_SPELL_MANIFEST="$(realpath -e -- "$OTERYN_SEAM_SPELL_MANIFEST" 2>/dev/null)" || { echo 'S3B_RESULT=BLOCKED reason=spell_manifest_missing'; exit 2; }

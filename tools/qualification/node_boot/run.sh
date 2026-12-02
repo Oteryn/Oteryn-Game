@@ -11,7 +11,6 @@
 set -Eeuo pipefail
 umask 077
 
-readonly PLATFORM_SHA=90681496a9bfcb11bb735a629a16267b20abc528
 readonly TOPOLOGY_REVISION=wp5-node-boot-v1
 readonly ACCOUNT_ID=01934f10-7c00-7000-8000-000000000001
 readonly SECOND_ACCOUNT_ID=01934f10-7c00-7000-8000-000000000002
@@ -105,6 +104,8 @@ if [[ "$NODE_BOOT_UNPRIVILEGED" == 1 && "$NODE_BOOT_KEEP_STACK/$NODE_BOOT_REUSE_
 fi
 
 GAME_SOURCE="$(git rev-parse --show-toplevel)"
+PLATFORM_SHA="$(python3 "$GAME_SOURCE/tools/qualification/node_boot/platform_pin.py")"
+readonly PLATFORM_SHA
 # The separately pinned portal-rs lane owns only Platform lifecycle and its stages.
 # A fixed repository path prevents an environment variable from sourcing arbitrary code.
 case "${NODE_BOOT_LIFECYCLE:-}" in

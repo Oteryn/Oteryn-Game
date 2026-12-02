@@ -33,6 +33,8 @@ from pathlib import Path
 import re
 import sys
 
+from platform_pin import platform_pin
+
 ROOT = Path(__file__).resolve().parents[3]
 NODE_BOOT_RUN = Path("tools/qualification/node_boot/run.sh")
 GAME_PLATFORM_RUN = Path("tools/qualification/game_platform/run.sh")
@@ -92,10 +94,17 @@ def row_indices(root: Path = ROOT) -> list[int]:
 
 
 def pinned_sha(root: Path, relative: Path, variable: str) -> str:
-    match = re.search(rf"^readonly {variable}=([0-9a-f]{{40}})$", read(root, relative), re.MULTILINE)
-    if match is None:
-        raise PlanError(f"{variable} pin not found in {relative}")
-    return match[1]
+    # The reusable workflow and prebuilt verifier call this interface directly.
+    if (relative, variable) not in {
+        (NODE_BOOT_RUN, "PLATFORM_SHA"),
+        (GAME_PLATFORM_RUN, "GAME_PLATFORM_SHA"),
+        (Path("tools/qualification/game_platform/lifecycle.sh"), "GAME_PLATFORM_SHA"),
+    }:
+        raise PlanError(f"unknown Platform pin consumer: {relative} {variable}")
+    try:
+        return platform_pin(root)
+    except (OSError, ValueError, KeyError, TypeError) as error:
+        raise PlanError("invalid qualification Platform pin") from error
 
 
 def group_partition(groups: list[str]) -> list[list[str]]:
