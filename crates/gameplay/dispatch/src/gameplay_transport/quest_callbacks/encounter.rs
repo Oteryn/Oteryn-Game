@@ -9,6 +9,8 @@ use oteryn_gameplay_entities::carrier::encounter_access::{
 use oteryn_gameplay_quests::quest::koshei_amulet::TOMB_ENTRY;
 use std::sync::Arc;
 
+const CRADLE_BATTLE_LEVER: &str = "oteryn:quest-callback/cradle-of-monsters-battle-lever";
+
 pub(super) struct PreparedPhase {
     phase: Option<super::super::encounter_phases::ActivePhase>,
     actors: Vec<ExactActorRef>,
@@ -84,17 +86,20 @@ tokio::task_local! {
     pub(super) static STEP_ORIGIN: Option<MovementLocalPosition>;
 }
 
+type EncounterScope = (
+    crate::foundation::RuntimeScopeRefV1,
+    crate::foundation::ScopeOwnershipGeneration,
+);
+
 struct RoomReturn {
     due: u64,
     exit: MovementLocalPosition,
-    scope: (
-        crate::foundation::RuntimeScopeRefV1,
-        crate::foundation::ScopeOwnershipGeneration,
-    ),
+    scope: EncounterScope,
 }
 
 pub(super) struct EncounterVisit {
     room_return: Option<RoomReturn>,
+    abandonment_scope: Option<EncounterScope>,
     room: oteryn_gameplay_quests::quest::world_callbacks::Encounter,
     participants: Vec<(ExactActorRef, GameSessionId)>,
     creatures: Vec<ExactActorRef>,
@@ -110,6 +115,33 @@ impl EncounterVisit {
                 .creatures
                 .iter()
                 .any(|actor| runtime.contains_live_creature(*actor))
+    }
+
+    fn remove_live_defenders(&mut self, runtime: &mut ChannelRuntimeV1) {
+        self.creatures.retain(|actor| {
+            runtime.contains_live_creature(*actor)
+                && runtime.remove_encounter_actor(*actor).is_err()
+        });
+    }
+
+    fn retain_after_departure(&mut self, runtime: &mut ChannelRuntimeV1) -> bool {
+        let Some(scope) = self.abandonment_scope else {
+            return true;
+        };
+        let current_scope = runtime.encounter_owner_scope();
+        if scope != current_scope {
+            return scope.0 != current_scope.0;
+        }
+        // The exact positioned actor keeps the visit during reconnect grace.
+        if self.participants.iter().any(|(actor, _)| {
+            runtime
+                .read_actor_position(*actor)
+                .is_ok_and(|at| room_contains(&self.room, at.position()))
+        }) {
+            return true;
+        }
+        self.remove_live_defenders(runtime);
+        !self.creatures.is_empty()
     }
 }
 
@@ -579,6 +611,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 projection,
             );
         }
+        if preflight && callback.key == CRADLE_BATTLE_LEVER {
+            let Ok(mut visits) = self.states.quest_callbacks.encounters.lock() else {
+                return UseDisposition::Rejected;
+            };
+            // The next entrant can arrive before the periodic encounter sweep.
+            visits.retain_mut(|visit| visit.retain_after_departure(runtime));
+        }
         let Ok(census) = runtime.positioned_melee_census() else {
             return UseDisposition::Rejected;
         };
@@ -1015,6 +1054,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
             visits.push(EncounterVisit {
                 room_return,
+                abandonment_scope: (callback.key == CRADLE_BATTLE_LEVER)
+                    .then(|| runtime.encounter_owner_scope()),
                 room: encounter.clone(),
                 participants: party,
                 creatures: actors.clone(),
@@ -1049,7 +1090,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let now = self.owner_now().get();
         visits.retain_mut(|visit| {
             let Some(timer) = &visit.room_return else {
-                return true;
+                return visit.retain_after_departure(runtime);
             };
             let scope = runtime.encounter_owner_scope();
             if timer.scope != scope {
@@ -1058,10 +1099,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             if now < timer.due {
                 return true;
             }
-            visit.creatures.retain(|actor| {
-                runtime.contains_live_creature(*actor)
-                    && runtime.remove_encounter_actor(*actor).is_err()
-            });
+            let exit = timer.exit;
+            visit.remove_live_defenders(runtime);
             let [(actor, _)] = visit.participants.as_slice() else {
                 return !visit.creatures.is_empty();
             };
@@ -1076,7 +1115,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     *actor,
                     session,
                     before,
-                    timer.exit,
+                    exit,
                     &doors,
                 ) else {
                     return true;
