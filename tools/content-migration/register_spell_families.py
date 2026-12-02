@@ -706,7 +706,10 @@ def project_spell_catalog(root: Path, generated: dict[str, bytes]) -> None:
 
 
 def outputs(
-    root: Path = ROOT, *, include_prey: bool = True, hand_kind_capture_only: bool = False,
+    root: Path = ROOT,
+    *,
+    include_prey: bool = True,
+    hand_kind_capture_only: bool = False,
     finalise_items=None,
 ) -> dict[str, bytes]:
     from native_profile_composition import compact_native_profile_scope
@@ -714,7 +717,9 @@ def outputs(
 
     with appearance_input_scope(), compact_native_profile_scope():
         return _outputs(
-            root, include_prey=include_prey, hand_kind_capture_only=hand_kind_capture_only,
+            root,
+            include_prey=include_prey,
+            hand_kind_capture_only=hand_kind_capture_only,
             finalise_items=finalise_items,
         )
 
@@ -723,18 +728,30 @@ def crystal_area_rune_bounds(generated):
     # Crystal 201189f8 data/scripts/runes/{avalanche,great_fireball}.lua:7-9
     # invoke the same register_spells.lua:636-644 helper as Light Stone Shower.
     catalog = json.loads(generated[spell_import.CATALOG])
-    formulas = [row for entry in catalog["bundles"] for row in entry["dependencies"]["formulas"]]
-    donor, = (row for row in formulas if row["identity"]["key"] ==
-              "candidate:formula/spell/rune/light_stone_shower_rune/combat-1")
+    formulas = [
+        row for entry in catalog["bundles"] for row in entry["dependencies"]["formulas"]
+    ]
+    (donor,) = (
+        row
+        for row in formulas
+        if row["identity"]["key"]
+        == "candidate:formula/spell/rune/light_stone_shower_rune/combat-1"
+    )
     for rune in ("avalanche_rune", "great_fireball_rune"):
-        formula, = (row for row in formulas if row["identity"]["key"] ==
-                    f"candidate:formula/spell/rune/{rune}/combat-1")
+        (formula,) = (
+            row
+            for row in formulas
+            if row["identity"]["key"] == f"candidate:formula/spell/rune/{rune}/combat-1"
+        )
         formula.update(minimum=donor["minimum"], maximum=donor["maximum"])
     return current_sources.with_catalog(generated, catalog)
 
 
 def _outputs(
-    root: Path = ROOT, *, include_prey: bool = True, hand_kind_capture_only: bool = False,
+    root: Path = ROOT,
+    *,
+    include_prey: bool = True,
+    hand_kind_capture_only: bool = False,
     finalise_items=None,
 ) -> dict[str, bytes]:
     """Prepare the entire registration before writing any file.
@@ -1390,8 +1407,6 @@ def _outputs(
         spell_import.canonical_bytes,
         extra_keys=qready2_native_profiles.keys(root),
     )
-    import qengine_reward_item_profiles
-
     quest_batch3_item_profiles.admit_recipes(
         root,
         generated,
@@ -1915,17 +1930,24 @@ def _outputs(
         spell_import.canonical_bytes,
     )
     import ordinary_corpse_profiles
+
     corpse_capacity_projections = quest_corpse_qualification.projected_source_capacities
     ordinary_corpse_profiles.admit(
-        root, generated, spell_import.PROVIDER_DESTINATIONS["item_profiles"],
-        NATIVE_MANIFEST, provider_order, spell_import.canonical_bytes,
-        corpse_capacity_projections)
+        root,
+        generated,
+        spell_import.PROVIDER_DESTINATIONS["item_profiles"],
+        NATIVE_MANIFEST,
+        provider_order,
+        spell_import.canonical_bytes,
+        corpse_capacity_projections,
+    )
     corpse_creatures = spell_import.PROVIDER_DESTINATIONS["creature_profiles"]
     corpse_document = json.loads(generated[corpse_creatures])
     ordinary_corpse_profiles.bind_creatures(root, corpse_document)
     generated[corpse_creatures] = spell_import.canonical_bytes(corpse_document)
     del corpse_document
     import ordinary_corpse_cohort
+
     creature_path = spell_import.PROVIDER_DESTINATIONS["creature_profiles"]
     item_path = spell_import.PROVIDER_DESTINATIONS["item_profiles"]
     creatures = json.loads(generated[creature_path])
@@ -1938,6 +1960,7 @@ def _outputs(
     import fourth_quarter_corpses
     import ordinary_corpse_slice2
     from bind_monster_source_definitions import bind_definitions
+
     creature_path = spell_import.PROVIDER_DESTINATIONS["creature_profiles"]
     creatures = json.loads(generated[creature_path])
     ordinary_corpse_slice2.bind_creatures(root, creatures)
@@ -2085,12 +2108,17 @@ def _outputs(
     # Loot admissions complete shared rows after the exact equipment sources.
     import loot_slice_one
 
-    ordinary_ids = set(ordinary_corpse_profiles.read(root, 'item-ids'))
-    ordinary_ids.update(map(int, ordinary_corpse_cohort.packet(root)['items']))
+    ordinary_ids = set(ordinary_corpse_profiles.read(root, "item-ids"))
+    ordinary_ids.update(map(int, ordinary_corpse_cohort.packet(root)["items"]))
     generated[item_path] = spell_import.canonical_bytes(items)
     loot_admissions = loot_slice_one.admit_native(
-        root, generated, item_path, starting_loadout_profiles.FRAGMENT,
-        provider_order, spell_import.canonical_bytes, ordinary_ids,
+        root,
+        generated,
+        item_path,
+        starting_loadout_profiles.FRAGMENT,
+        provider_order,
+        spell_import.canonical_bytes,
+        ordinary_ids,
     )
     items = json.loads(generated[item_path])
     import cloot2_item_admissions
@@ -2125,15 +2153,26 @@ def _outputs(
     # Share only native Items admitted by the pinned corpse and source
     # capture owners. Each ordinary overlay still checks the exact record.
     ordinary_ids.update(int(key.rsplit(".i", 1)[1]) for key in native_goal_corpse_keys)
-    ordinary_ids.update(int(key.rsplit(".i", 1)[1]) for key in quest_corpse_qualification.records)
-    qengine_packet = json.loads(generated[qengine_reward_item_profiles.PROOF])
-    ordinary_ids.update(int(row["production_binding"]["external_id"])
-                        for row in qengine_packet["records"])
-    ordinary_corpse_slice2.admit_items(
-        root, items, provider_order, ordinary_ids, corpse_capacity_projections, loot_admissions
+    ordinary_ids.update(
+        int(key.rsplit(".i", 1)[1]) for key in quest_corpse_qualification.records
     )
-    ordinary_ids.update(int(record['production_binding']['external_id'])
-                        for record in ordinary_corpse_slice2.capture(root)['records'])
+    qengine_packet = json.loads(generated[qengine_reward_item_profiles.PROOF])
+    ordinary_ids.update(
+        int(row["production_binding"]["external_id"])
+        for row in qengine_packet["records"]
+    )
+    ordinary_corpse_slice2.admit_items(
+        root,
+        items,
+        provider_order,
+        ordinary_ids,
+        corpse_capacity_projections,
+        loot_admissions,
+    )
+    ordinary_ids.update(
+        int(record["production_binding"]["external_id"])
+        for record in ordinary_corpse_slice2.capture(root)["records"]
+    )
     fourth_quarter_corpses.apply_items(
         root, items, provider_order, ordinary_ids, corpse_capacity_projections
     )
@@ -2175,6 +2214,7 @@ def _outputs(
     import native_item_consumer_facts
 
     native_item_consumer_facts.apply(root, items, loot_admissions)
+    item_detail_source_facts.apply_global_shield_defence(items, capture)
     # Source owners qualify their donor weights before Global client weights
     # take precedence in the published provider and its SRX-1 overlay.
     apply_profile_weights(items["records"], root)
@@ -2246,7 +2286,9 @@ def _outputs(
     shared_corpse_keys = quest_corpse_profiles.shared_ordinary_stages(root)
     if shared_corpse_keys:
         quest_corpse_profiles.validate_shared_stages(
-            json.loads(generated[item_path])["records"], quest_corpse_qualification, shared_corpse_keys
+            json.loads(generated[item_path])["records"],
+            quest_corpse_qualification,
+            shared_corpse_keys,
         )
 
     # The model bootstraps from this same fresh provider without recursively

@@ -7,6 +7,7 @@ use oteryn_simulation_determinism::SemanticTimeMicros;
 
 #[path = "rope_pull.rs"]
 mod pull;
+pub(in crate::gameplay_transport) use pull::is_hole;
 
 pub(in crate::gameplay_transport) enum RopeUseError {
     Preflight,
@@ -47,14 +48,23 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Some(permit) = self.spell_lane_permit().await else {
             return Err(RopeUseError::Preflight);
         };
-        let inventory = tokio::time::timeout(
-            std::time::Duration::from_secs(10),
-            self.root
-                .read_item_use_inventory(self.character, self.holder, fence),
-        )
-        .await
-        .map_err(|_| RopeUseError::Preflight)?
-        .map_err(|_| RopeUseError::Preflight)?;
+        let retry = AdmissionRetryBudget::for_command(self.root);
+        let inventory = loop {
+            match self
+                .root
+                .read_item_use_inventory(self.character, self.holder, fence)
+                .await
+            {
+                Ok(inventory) => break inventory,
+                Err(ItemUseError::Unavailable(error))
+                    if super::super::loop_move::retryable_move_error(&error)
+                        && retry
+                            .retries_unavailable(AdmissionRefusal::Unavailable)
+                            .await => {}
+                Err(_) => return Err(RopeUseError::Preflight),
+            }
+        };
+        drop(retry);
         let index = {
             let runtime = self.runtime.lock().await;
             pinned_index(&runtime, self.active_generation).ok_or(RopeUseError::Preflight)?
@@ -138,7 +148,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .map(Some)
                     .map_err(|_| RopeUseError::OutcomeUnknown);
             }
-            RopeTurn::Hole(spot) => {
+            RopeTurn::Hole { spot, placement } => {
                 match pull::pull(
                     &mut runtime,
                     &mut states,
@@ -185,7 +195,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                                 actor,
                                 command,
                                 item,
-                                SourceItemOrigin::Rope(from),
+                                SourceItemOrigin::Rope {
+                                    tile: from,
+                                    hole: placement,
+                                },
                                 to,
                             )
                             .await
@@ -197,7 +210,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                                     return Err(RopeUseError::OutcomeUnknown);
                                 }
                                 LoopMoveResult::Refused(LoopMoveRefusal::NoRoom) => continue,
-                                LoopMoveResult::TooFar | LoopMoveResult::Refused(_) => break,
+                                LoopMoveResult::Retry
+                                | LoopMoveResult::Busy
+                                | LoopMoveResult::TooFar
+                                | LoopMoveResult::Refused(_) => break,
                             }
                         }
                         UseDisposition::NotPossible
@@ -331,7 +347,10 @@ fn is_rope_spot(
 enum RopeTurn {
     Refused(UseDisposition),
     Jam,
-    Hole(crate::map::overlay::TilePos),
+    Hole {
+        spot: crate::map::overlay::TilePos,
+        placement: u64,
+    },
     Moved {
         origin: MovementLocalPosition,
         revision: u64,
@@ -395,11 +414,11 @@ fn rope_in_channel(
         if jam() {
             return RopeTurn::Jam;
         }
-    } else if placement.is_some_and(|placement| pull::is_hole(&map, placement)) {
+    } else if let Some(placement) = placement.filter(|&placement| pull::is_hole(&map, placement)) {
         return if jam() {
             RopeTurn::Jam
         } else {
-            RopeTurn::Hole(spot)
+            RopeTurn::Hole { spot, placement }
         };
     }
     let spot = LogicalCell {
@@ -459,6 +478,6 @@ fn rope_in_channel(
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "rope_tests.rs"]
 mod tests;

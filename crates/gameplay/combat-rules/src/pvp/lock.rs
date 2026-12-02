@@ -79,6 +79,11 @@ impl CombatLock {
         running(self.kill_until, now)
     }
 
+    /// The deadline of the union of the live PvP logout holds.
+    pub fn logout_deadline(&self) -> Option<SemanticTimeMicros> {
+        self.logout_until.max(self.pz_until).max(self.kill_until)
+    }
+
     /// Logout: any PvP block, the PZ block, the kill block or the PvE in-fight deadline.
     pub fn blocks_logout(
         &self,

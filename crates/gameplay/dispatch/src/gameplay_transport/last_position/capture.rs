@@ -413,15 +413,19 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         // tile either.
         let stored = matches!(decided, AdmissionPosition::Stored(_));
         let door = self.door.lock().await;
-        initialize_first_entry_at(runtime, actor, session, input, |cell| {
-            respawn_cell_admissible(
-                self.movement_cells().index(),
-                self.movement_cells().scope(),
-                self.world_id,
-                pinned_digest,
-                door.blocking_cells(),
-                cell,
-            ) && !(stored && house_cell(self.movement_cells(), cell))
+        let reserved = |cell| self.states.quest_callbacks.source_boss_reserves_position(cell);
+        let entry_start_allowed = !reserved(runtime.respawn_position());
+        initialize_first_entry_at(runtime, actor, session, input, entry_start_allowed, |cell| {
+            !reserved(cell)
+                && respawn_cell_admissible(
+                    self.movement_cells().index(),
+                    self.movement_cells().scope(),
+                    self.world_id,
+                    pinned_digest,
+                    door.blocking_cells(),
+                    cell,
+                )
+                && !(stored && house_cell(self.movement_cells(), cell))
         })
     }
 

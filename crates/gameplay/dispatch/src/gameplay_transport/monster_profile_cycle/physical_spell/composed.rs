@@ -494,7 +494,7 @@ fn source_top_creature(runtime: &ChannelRuntimeV1, target: ExactActorRef) -> Opt
     runtime.is_current_top_actor(target).ok()
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod source_top_tests {
     use super::*;
     #[test]

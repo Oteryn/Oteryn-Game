@@ -291,7 +291,7 @@ fn relative_media(mut media: PublicMedia, viewport: Viewport) -> Option<PublicMe
     Some(media)
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod tests {
     use super::*;
     #[test]

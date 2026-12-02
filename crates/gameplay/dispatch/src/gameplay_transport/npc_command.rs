@@ -14,6 +14,7 @@
 use std::collections::{HashMap, VecDeque};
 use std::sync::Mutex;
 
+use oteryn_gameplay_entities::rashid_schedule::RASHID_NPC_KEY;
 use oteryn_gameplay_npc::npc_talk::asks_to_trade_for;
 use oteryn_protocol_oteryn::npc_service::{
     NpcConversation, NpcConversationState, NpcIntentDisposition, NpcTalkIntent, NpcTradeIntent,
@@ -36,6 +37,8 @@ pub use oteryn_gameplay_npc::npc_command::{NpcContinuity, NpcTalkOutcome, NpcUpd
 
 /// The instants of the talk intents of the last second of one session.
 type RecentIntents = VecDeque<u64>;
+mod bank_balance;
+mod bank_dialogue;
 mod bank_robbery;
 #[path = "benevola.rs"]
 mod benevola;
@@ -87,6 +90,19 @@ enum TradeWindowSelection {
     Mordecai(&'static mordecai_shop::Category),
 }
 
+fn shop_opening_reply(npc: &str, line: &str, player_name: &str) -> Option<String> {
+    const CATEGORIES: &str = "<GetFormattedShopCategoryNames()>";
+    let expanded = if line.contains(CATEGORIES) {
+        Some(line.replace(CATEGORIES, &mordecai_shop::formatted_category_names(npc)?))
+    } else {
+        None
+    };
+    let line = expanded.as_deref().unwrap_or(line);
+    // Source records can retain Lua expressions with no native dialogue binding.
+    (!line.contains("<Get"))
+        .then(|| oteryn_gameplay_npc::quest_greetings::render_player_name(line, player_name))
+}
+
 /// What the server holds of one session's NPC state.
 #[derive(Default)]
 struct SessionNpc {
@@ -107,6 +123,7 @@ struct SessionNpc {
     // D1103: confirmation and retained receipt intent use this existing session owner.
     vocation: Option<super::vocation_choice::NpcVocationConversation>,
     bank: Option<PendingBank>,
+    bank_amount: Option<bank_dialogue::AmountPrompt>,
     robbery: Option<crate::durability::world_event::bank_robbery::RecognizedBag>,
     #[cfg(test)]
     interrupt_robbery_after_commit: Option<u64>,
@@ -252,6 +269,7 @@ impl NpcConversations {
             && let Some(state) = sessions.get_mut(&session)
         {
             state.bank = None;
+            state.bank_amount = None;
             state.exchange = None;
         }
     }
@@ -414,9 +432,13 @@ impl NpcConversations {
         if let Some(refusal) = self.rate_refusal(chat, session, now) {
             return refusal;
         }
-        self.talk_admitted(chat, runtime, actor, session, intent, items)
+        self.talk_admitted(chat, runtime, actor, session, intent, items, || false)
     }
 
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "the shop entitlement is checked while qualifying the focused NPC request"
+    )]
     fn talk_admitted(
         &self,
         chat: &ChatRuntime,
@@ -425,6 +447,7 @@ impl NpcConversations {
         session: GameSessionId,
         intent: &NpcTalkIntent,
         items: Option<&ItemDefinitionIndex>,
+        rashid_trade_allowed: impl FnOnce() -> bool,
     ) -> NpcTalkOutcome {
         let prior_focus = chat.engaged(session);
         let mut outcome = self.converse(chat, runtime, actor, session, intent);
@@ -450,16 +473,21 @@ impl NpcConversations {
             if category.is_none() && !silver_trade && !asks_to_trade_for(&npc.key, text.as_str()) {
                 return None;
             }
+            let entry = chat.npc_talk().and_then(|book| book.get(&npc.key));
             if focused
                 && !silver_trade
-                && chat
-                    .npc_talk()
-                    .and_then(|book| book.get(&npc.key))
-                    .is_some_and(|entry| {
-                        entry.dialogue_keyword_preempts_trade(&npc.key, text.as_str())
-                    })
+                && entry.is_some_and(|entry| {
+                    entry.dialogue_keyword_preempts_trade(&npc.key, text.as_str())
+                })
             {
                 return None;
+            }
+            if npc.key == RASHID_NPC_KEY && !rashid_trade_allowed() {
+                outcome = Self::bank_reply(
+                    intent,
+                    "Sorry, but you do not belong to my exclusive customers. I have to make sure that I can trust in the quality of your wares.".into(),
+                );
+                return self.close_window(session, None);
             }
             let selection = if let Some(category) = category {
                 outcome.conversation = Some(NpcConversation {
@@ -470,7 +498,37 @@ impl NpcConversations {
             } else {
                 TradeWindowSelection::Ordinary
             };
-            self.open_window(chat, runtime, session, intent.npc_actor, items, selection)
+            let window =
+                self.open_window(chat, runtime, session, intent.npc_actor, items, selection)?;
+            // A donor category callback sends its own reply and opens the window directly.
+            if window.open.is_some()
+                && matches!(selection, TradeWindowSelection::Ordinary)
+                && let Some(entry) = entry
+                && !entry.send_trade().is_empty()
+                && let Some(name) = chat.speaker_name(session)
+            {
+                let used_lines = outcome
+                    .conversation
+                    .as_ref()
+                    .map_or(0, |reply| reply.lines.len());
+                let remaining =
+                    oteryn_protocol_oteryn::npc_service::MAX_REPLY_LINES.saturating_sub(used_lines);
+                let mut lines = entry
+                    .send_trade()
+                    .iter()
+                    .filter_map(|line| shop_opening_reply(&npc.key, line, &name))
+                    .take(remaining);
+                if let Some(first) = lines.next() {
+                    let conversation =
+                        outcome.conversation.get_or_insert_with(|| NpcConversation {
+                            open: Some((intent.npc_actor, NpcConversationState::Open)),
+                            lines: Vec::new(),
+                        });
+                    conversation.lines.push(first);
+                    conversation.lines.extend(lines);
+                }
+            }
+            Some(window)
         })
         .flatten();
         outcome.window = match opened {
@@ -831,9 +889,10 @@ pub(super) async fn npc_bank_talk(
     intent: NpcTalkIntent,
     received_at: SemanticTimeMicros,
 ) -> NpcTalkOutcome {
-    use super::bank_npc::{self, BankNpcIntent};
+    use super::bank_npc::{self, BankNpcError, BankNpcIntent};
     use crate::durability::bank::{BankError, BankNpcSource};
     use crate::foundation::{CommandId, CommandRef};
+    use oteryn_gameplay_npc::bank_npc::BankAmountKind;
     if let Some(outcome) = marriage::replay(admission, command, Some(&intent)).await {
         return outcome;
     }
@@ -862,6 +921,7 @@ pub(super) async fn npc_bank_talk(
         bank_robbery::clear(admission, session);
         return refusal;
     }
+    let amount_prompt = conversations.take_bank_amount(session);
     let yes = intent.text.trim_matches(' ').eq_ignore_ascii_case("yes");
     let unknown = || NpcTalkOutcome {
         unknown: true,
@@ -893,6 +953,7 @@ pub(super) async fn npc_bank_talk(
     let source_inventory = catalogue::inventory(admission, actor, command, &intent).await;
     let blank_scroll_available =
         quest_shop::blank_scroll_available(admission, actor, command, &intent).await;
+    let hive_scent_open = hive_shared::scent_offer_open(admission, actor, command, &intent).await;
     let mut runtime = admission.runtime.lock().await;
     let points = admission
         .states
@@ -967,6 +1028,31 @@ pub(super) async fn npc_bank_talk(
         session,
         &intent,
         super::item_ref_admission::pinned_index(&runtime, admission.active_generation),
+        || {
+            let Ok(Some(rule)) = crate::content::npc_catalogue::quest_access::rule(RASHID_NPC_KEY)
+            else {
+                return false;
+            };
+            admission
+                .states
+                .quest_sessions
+                .lock()
+                .ok()
+                .is_some_and(|sessions| {
+                    sessions
+                        .get(&session)
+                        .and_then(|state| state.copy.as_ref())
+                        .is_some_and(|copy| {
+                            copy.tracks()
+                                .get(&rule.track)
+                                .is_some_and(|value| (rule.minimum..=rule.maximum).contains(value))
+                                && copy
+                                    .states()
+                                    .get(&rule.quest)
+                                    .is_some_and(|state| state.completed)
+                        })
+                })
+        },
     );
     if ordinary.disposition != NpcIntentDisposition::Ok {
         admission.states.npc_conversations.cancel_bank(session);
@@ -1257,7 +1343,14 @@ pub(super) async fn npc_bank_talk(
         drop(_trade_permit);
         return quest_dialogue::apply(admission, actor, command, intent, step).await;
     }
-    if let Some(step) = hive_shared::prepare(admission, actor, command, &intent, &runtime) {
+    if let Some(step) = hive_shared::prepare(
+        admission,
+        actor,
+        command,
+        &intent,
+        &runtime,
+        hive_scent_open,
+    ) {
         drop(runtime);
         drop(_trade_permit);
         return quest_dialogue::apply(admission, actor, command, intent, step).await;
@@ -1444,9 +1537,9 @@ pub(super) async fn npc_bank_talk(
             prompt_generation: conversation_generation,
             recipient_name,
         };
-        // The Channel owner retains its runtime lock across native enqueue acceptance: the NPC,
-        // range and Content facts above cannot change before the Bank owner accepts this work.
-        // No std::sync conversation/session mutex is held across this await.
+        // Consuming the matched confirmation reserves this command under the current NPC,
+        // catalogue and session fence. Enqueue owns those facts and rechecks durable authority.
+        drop(runtime);
         match admission
             .root
             .enqueue_npc_bank(
@@ -1460,10 +1553,22 @@ pub(super) async fn npc_bank_talk(
         {
             Ok(()) => {}
             Err(BankError::Unavailable(_)) => return unknown(),
-            Err(BankError::Suspended) => return reply(bank_robbery::clue(&npc_key).into()),
+            Err(BankError::Suspended) => {
+                let runtime = admission.runtime.lock().await;
+                if conversations.current_bank(
+                    &admission.states.chat,
+                    &runtime,
+                    actor,
+                    session,
+                    &intent,
+                ) != Some((catalogue_revision, conversation_generation, npc_key.clone()))
+                {
+                    return rejected();
+                }
+                return reply(bank_robbery::clue(&npc_key).into());
+            }
             Err(_) => return rejected(),
         }
-        drop(runtime);
         return match admission
             .root
             .resume_npc_bank(admission.character, admission.holder, fence, reference)
@@ -1489,8 +1594,36 @@ pub(super) async fn npc_bank_talk(
     }
     // Any other response cancels the one pending invocation. A new valid operation can open
     // the next prompt, but can never confirm the old one.
-    let Ok(parsed) = bank_npc::parse(&intent.text) else {
-        return ordinary;
+    let parsed = match bank_dialogue::input(
+        &intent,
+        &context,
+        catalogue_revision,
+        admission.owner_now().get() / 1000,
+        amount_prompt,
+    ) {
+        Ok(parsed) => parsed,
+        Err((BankNpcError::AmountOutOfRange, amount_prompt)) => {
+            let Some(kind) = amount_prompt
+                .as_ref()
+                .map(|prompt| prompt.kind)
+                .or_else(|| bank_dialogue::inline_coin_amount_kind(&intent.text))
+            else {
+                return ordinary;
+            };
+            // Keep a still-current amount prompt available for a corrected amount.
+            if let Some(prompt) = amount_prompt
+                && let Ok(mut sessions) = conversations.sessions.lock()
+                && let Some(state) = sessions.get_mut(&session)
+                && state.bank_amount.is_none()
+            {
+                state.bank_amount = Some(prompt);
+            }
+            return reply(match kind {
+                BankAmountKind::Deposit => "You do not have enough gold.".into(),
+                BankAmountKind::Withdraw => "There is not enough gold on your account.".into(),
+            });
+        }
+        Err(_) => return ordinary,
     };
     // Only deposit and withdraw move item custody; balance and transfer never read backpack facts.
     let coins = if parsed.uses_coin_custody() {
@@ -1579,7 +1712,7 @@ pub(super) async fn npc_bank_talk(
         return rejected();
     }
     if matches!(parsed, BankNpcIntent::Balance) {
-        return reply(format!("Your account balance is {} gold.", preview.balance));
+        return bank_balance::reply(&intent, preview.balance, preview.house_reserved);
     }
     if preview.junior {
         return reply("You can use the bank once you have left the island.".into());
@@ -1594,6 +1727,17 @@ pub(super) async fn npc_bank_talk(
     }
     let operation = match parsed {
         BankNpcIntent::Balance => return rejected(),
+        BankNpcIntent::AskAmount(kind) => {
+            return conversations.ask_bank_amount(
+                &intent,
+                bank_dialogue::AmountPrompt {
+                    kind,
+                    context,
+                    catalogue_revision,
+                    opened_ms: admission.owner_now().get() / 1000,
+                },
+            );
+        }
         BankNpcIntent::Deposit(amount) => BankNpcOperation::Deposit(amount),
         BankNpcIntent::DepositAll if preview.eligible_coins > 0 => {
             BankNpcOperation::Deposit(preview.eligible_coins)
@@ -1906,7 +2050,7 @@ use oteryn_protocol_oteryn::npc_service::{NpcOffer, NpcTradeSide};
 #[path = "npc_command_tests.rs"]
 mod tests;
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[allow(clippy::expect_used)]
 mod bank_context_tests {
     use super::*;

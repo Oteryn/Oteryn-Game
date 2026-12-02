@@ -672,7 +672,9 @@ mod main_native_contract {
         let after = explicit.catalogue();
         // Lowering includes the new Feaster of Souls kill flags (Dread Maiden, Fear Feaster,
         // Pale Worm, Unwelcome) and Liquid Black kill flags (Jaul, Obujos, Tanjis).
-        assert_eq!(before.tracks.len(), 2_424);
+        // S06 adds one track each for Stampor, Rift Runner, and Frosty's Bright
+        // Percht Sleigh, Cold Percht Sleigh, and Dark Percht Sleigh.
+        assert_eq!(before.tracks.len(), 2_429);
         for (name, max) in [("rank", 6), ("door", 1)] {
             let key = format!("oteryn:quest-progress/quest/u8_2/vampire_hunter_quest/{name}");
             assert_eq!(

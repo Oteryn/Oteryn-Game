@@ -14,13 +14,22 @@ rectangles use the operator-supplied `--ui-assets` sheet
 No reference artwork is copied into this change. Other groups and spells keep
 complete server/catalogue labels rather than inventing an image mapping.
 
-Remaining work / NEEDS-CONTRACT: `SpellCatalogEntry` provides cast indices, names,
-words and recovery groups but no verified icon binding. Missing message: `SpellIconBindingV1 { cast_index, asset_id, source_rect }`.
-Object artwork needs `ItemAppearanceBindingV1 { definition, subtype, appearance_id }`
-binding definition + subtype to a verified appearance;
-a definition index is not a sprite id. Action-slot spell/item icons remain pending
-those bindings. Docking, context menus, Multi-Action editing and presets are later
-batches.
+Action slots reuse inventory artwork for carried objects, including the projected
+stack count and subtype. Spell slots draw from the bundled 32×32 sheet using
+the generated [spell cells](../../../spell/icon_cells.rs). Spoken spells match
+name and incantation in the live catalogue. Catalogue rune casts match item ID
+through OTClient's explicit rune index. Spell captions remain visible until the
+sheet loads and the verified cell fits.
+
+The [OTClient parity audit](../../../../../../docs/architecture/reviews/OTCLIENT-PARITY-2026-11-08.md)
+pins `opentibiabr/otclient@245549611949c294a6b307604dfb69ffa9037936`.
+Its `data/images/game/spells/spell-icons-32x32.png` is identical to the bundled PNG.
+Its `modules/gamelib/spells.lua` defines the zero-based `clientId` used in the
+same sheet. The October 9 reference catalogue supplies corroborating spell
+identities for renamed spells and shared cells. Its capture coordinates use a
+different atlas. Regenerate with
+`python3 apps/client/build_support/generate_spell_icons.py /path/to/spells.lua`.
+The generator verifies both the source index and the sheet digests.
 
 Transport limitation: accepted `ActorCooldownsV1` is domain 20 of capability 23.
 The capability remains unoffered and the candidate cooldown publisher has no

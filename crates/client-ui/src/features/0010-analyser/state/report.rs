@@ -7,6 +7,8 @@ pub struct Report {
     pub xp_chart: Series,
     pub raw_xp_chart: Series,
     pub gold_chart: Series,
+    pub loot_gold_window: measurements::LootWindow,
+    pub omitted_loot_window: measurements::LootWindow,
     pub damage_chart: Series,
     pub healing_chart: Series,
     pub received_chart: Series,
@@ -14,7 +16,7 @@ pub struct Report {
     pub input_sources: std::collections::BTreeMap<(u8, u32), u64>,
     pub impact_types: std::collections::BTreeMap<u32, u64>,
     pub loot: std::collections::BTreeMap<u32, ItemStats>,
-    pub loot_drops: std::collections::VecDeque<super::super::tracking::Drop>,
+    pub loot_drops: std::sync::Arc<std::collections::VecDeque<super::super::tracking::Drop>>,
     pub omitted_drops: u64,
     pub supply: std::collections::BTreeMap<u32, ItemStats>,
     pub omitted_supplies: u64,
@@ -38,6 +40,11 @@ impl Report {
         std::mem::swap(&mut self.xp_chart, &mut panel.xp_chart);
         std::mem::swap(&mut self.raw_xp_chart, &mut panel.raw_xp_chart);
         std::mem::swap(&mut self.gold_chart, &mut panel.gold_chart);
+        std::mem::swap(&mut self.loot_gold_window, &mut panel.loot_gold_window);
+        std::mem::swap(
+            &mut self.omitted_loot_window,
+            &mut panel.omitted_loot_window,
+        );
         std::mem::swap(&mut self.damage_chart, &mut panel.damage_chart);
         std::mem::swap(&mut self.healing_chart, &mut panel.healing_chart);
         std::mem::swap(&mut self.received_chart, &mut panel.received_chart);

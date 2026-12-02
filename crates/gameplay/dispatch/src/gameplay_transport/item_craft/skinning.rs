@@ -70,7 +70,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             actor_position: [0; 3],
             actor_map_revision_digest: [0; 32],
         };
-        let weights = NativeItemWeights(native).with_wheel(self.premium_coordinator);
+        let weights = NativeItemWeights(native).for_admission(self);
         if let Some(result) = self
             .root
             .skin_corpse(

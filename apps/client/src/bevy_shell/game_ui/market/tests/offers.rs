@@ -44,7 +44,12 @@ fn row() -> market::MarketRow {
     }
 }
 fn setup() -> Result<Fixture, Box<dyn std::error::Error>> {
-    let (mut app, commands, outbox, root) = app()?;
+    setup_with_catalogue(&catalogue())
+}
+fn setup_with_catalogue(
+    initial_catalogue: &wire::Reply,
+) -> Result<Fixture, Box<dyn std::error::Error>> {
+    let (mut app, commands, outbox, root) = app_with_catalogue(initial_catalogue)?;
     app.world_mut().non_send_mut::<HostOwner>().phase = crate::bevy_shell::owner::Phase::Playing;
     app.init_resource::<InputFocus>()
         .insert_resource(Skins {
@@ -118,6 +123,7 @@ fn market_history_tab() -> TestResult {
     assert!(find(&mut app, "market.offer.accept").is_err());
     Ok(())
 }
+
 #[test]
 fn market_cancel_own_offer_sends_intent() -> TestResult {
     let (mut app, mut commands, outbox, _) = setup()?;
@@ -922,3 +928,5 @@ fn hand_buttons_filter_catalogue_rows_by_inspected_body_position() -> TestResult
     Ok(())
 }
 mod character_filter;
+mod price_warning;
+mod settlement;

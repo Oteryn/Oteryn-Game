@@ -158,7 +158,7 @@ impl ActivityDurableScan {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod durable_scan_tests {
     use super::{ACTIVITY_DURABLE_SCAN_CADENCE, ActivityDurableScan};
     use std::time::Duration;

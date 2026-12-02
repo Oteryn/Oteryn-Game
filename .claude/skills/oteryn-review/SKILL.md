@@ -31,7 +31,7 @@ review is requested on a head, the head has:
 - the head that will merge: a train PR is reviewed on its integrated train
   head, and a unit that lands only through the train PR gets no review of its own. A
   PR that merges on its own, a train unit merged through its own PR included,
-  is reviewed after its first push (§5);
+  is reviewed on its candidate head before CI (§5);
 - the author's self-review at effort high (owner decision 2026-11-25): the
   whole diff against `docs/agents/review/CODEX-CHECKLIST.md` and, when it
   touches a subsystem, that subsystem's invariant file
@@ -109,18 +109,21 @@ of root `AGENTS.md`, *Review guidelines*:
 
 Owner decision 2026-11-09 (replaces the 2026-10-29 trial and its "at most 5 a
 day" limit; `docs/agents/OWNER_FUNDED_AI_POLICY.md` authorizes it): every PR
-gets an independent Codex review before it merges. The review runs in parallel
-with CI and never blocks or delays it.
+gets an independent Codex review before it merges. The review runs before CI,
+on the candidate's `-rv` branch (owner 2026-12-02, "review first, CI last").
 
-- When: once per PR, after its first push, over the whole diff against `main`,
+- When: once per PR, on the candidate head before CI (pushed to its `-rv`
+  review branch, owner 2026-12-02), over the whole diff against the PR's base,
   at effort high. Every content train PR and every PR with code in a risk
   class (`oteryn-coding`, *Risk classes*) gets this review even with the
   `heavy-tests` label (owner decision 2026-11-25); only a data-only
-  `heavy-tests` PR keeps the automatic skip. A second review only when a substantial logic change (server code,
-  persistence, session fencing, protocol, durable value) lands after the first
-  one, and then only over the new diff. At most 2 reviews per PR. If the second
-  review still finds a P0/P1, the design of the change is wrong: stop and
-  report to the owner instead of a third round.
+  `heavy-tests` PR keeps the automatic skip. Then delta reviews until clean (owner 2026-12-02): every
+  P0/P1 repair goes to the `-rv` branch and gets a review of only that repair,
+  round after round, until a review finds no P0/P1. No round cap; P2/P3 never
+  start a round; a cosmetic or metadata-only repair gets none. Only the
+  approved SHA goes to the PR, so CI runs once. When the same defect class
+  comes back in a later round, the repair fixes its root cause, not the
+  instance.
 - Who (`docs/agents/OWNER_FUNDED_AI_POLICY.md`, *Single review-dispatch
   owner*): under an active coordinator, the coordinator, unless the packet
   names the lane (a Claude session, child session or PC lane) as the review
@@ -140,8 +143,9 @@ with CI and never blocks or delays it.
   2026-11-25, calibration), never through the PC; the gpt-6.2-astra runs at effort high that the
   run-selection table (`references/batch-review.md` §1) names run on the same head,
   whose P0/P1 count only after a traced REAL verdict (§6). Never at effort
-  medium. From a session without Codex Cloud, one native `@codex review` PR
-  comment naming the exact head. By default the round is one holistic run
+  medium. A session without Codex Cloud hands the review to the
+  coordinator; it never opens a PR just to post an `@codex review` comment,
+  because the PR would start CI before approval. By default the round is one holistic run
   over the whole diff and the callers of what it changes, told to report
   every finding with no cap, every other instance of the same class, a
   quoted caller for each P0/P1 and a refute attempt before its output; a
@@ -169,8 +173,8 @@ with CI and never blocks or delays it.
   timeout or budget and nothing outside the listed findings. Nothing is
   committed: the review owner reviews that diff (§2-§3), then commits and
   pushes it.
-- Fixes made for a review do not get another review unless they meet the
-  second-review rule above.
+- A P0/P1 repair gets a delta review of that repair, repeated until clean
+  (above); a cosmetic or metadata-only repair gets none.
 - Merge: CI green and no open P0/P1 finding from the review.
 
 ## 6. Receiving findings (Codex, Claude review, people)
@@ -223,23 +227,23 @@ The fix run (§5) gets one packet for the whole round:
 
 ## 8. When review does not converge
 
-Patching stops when any of these holds (P2/P3 never trigger it):
+The lane changes approach when any of these holds (P2/P3 never trigger it):
 
 - a round finds more P0/P1 than the round before;
 - the same P0/P1 class in the same module or flow comes back in a second PR
   or round;
 - a P0/P1 is a regression or a second site of an earlier P0/P1 fix.
 
-Then stop and report to the owner with a proposed rule the code can check (a
-transition table with one test per state and event, a single transaction for
-a durable value, one shared source for a policy plus a parity test). It is
-implemented after the owner agrees, as its own PR with its own review, never
-as a further push to a PR whose reviews are used up. This is the §5 rule ("a
-P0/P1 after the second review means the design is wrong") applied earlier.
+Then the next repair on the same candidate fixes the root cause with a rule
+the code can check (a transition table with one test per state and event, a
+single transaction for a durable value, one shared source for a policy plus a
+parity test), not one more instance. It gets its delta review like any repair
+(§5, rounds until clean). The coordinator tells the owner in one line that
+the candidate switched to a root-cause fix.
 
 ## 9. Two kinds of review: per-PR review and the owner's review loop
 
-§0-§8 describe the **per-PR review**: at most two per PR (§5). An
+§0-§8 describe the **per-PR review**: delta rounds until clean (§5). An
 **owner-requested review loop** reviews a whole area or product of merged code
 in rounds until it is clean, under its own authorization
 (`docs/agents/OWNER_FUNDED_AI_POLICY.md`, *Owner review loop*). Its rounds run

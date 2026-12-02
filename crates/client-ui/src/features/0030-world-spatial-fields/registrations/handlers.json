@@ -1,15 +1,23 @@
 {
   "mechanic": "0030-world-spatial-fields",
   "kind": "handlers",
-  "id": "0030-world-spatial-fields-unsupported",
-  "status": "unsupported",
-  "reason": "CLIENT-STRUCT-1 installs guards only; feature migration is pending.",
+  "id": "0030-world-spatial-fields-handler",
+  "status": "supported",
   "commands": [],
+  "direction": "server_to_client",
+  "capability": 30,
+  "entry_owner": "native",
+  "entry": "features/0006-world-spatial-entities/view.rs::PlayView::set_presentations",
+  "test": "features/0006-world-spatial-entities/tests/play.rs::cgap_0030_world_spatial_fields",
+  "push_messages": [
+    "WorldSpatialEntities"
+  ],
+  "reducer": "features/0006-world-spatial-entities/protocol.rs::entities",
   "not_applicable": {
-    "state": "Unsupported until the owning mechanic migration.",
-    "protocol": "Unsupported until the owning mechanic migration.",
-    "view": "Unsupported until the owning mechanic migration.",
-    "input": "Unsupported until the owning mechanic migration.",
-    "settings": "Unsupported until the owning mechanic migration."
+    "state": "Session retains visibility in the spatial entity projection.",
+    "protocol": "Area fields share the spatial stream with its existing visibility grammar.",
+    "view": "The world scene consumes the shared spatial projection.",
+    "input": "Field placement goes through the existing targeted USE route.",
+    "settings": "This capability adds no client settings."
   }
 }

@@ -335,7 +335,17 @@ pub(super) fn scenario_with_tour_pin(reward_fixture: bool, foreign_pin: bool) ->
             owner.refresh_quest_session(session, true).await;
         }
         talk(&owner, &dependencies, npc, 1, "hi").await?;
-        assert!(line(&talk(&owner, &dependencies, npc, 2, "venore").await?).contains("170 gold"));
+        let (destination, expected) = if reward_fixture {
+            ("venore", "Do you seek a passage to Venore for 170 gold?")
+        } else {
+            ("edron", "Do you seek a passage to Edron for 160 gold?")
+        };
+        let quote = talk(&owner, &dependencies, npc, 2, destination).await?;
+        assert_eq!(line(&quote), expected);
+        assert_eq!(
+            quote.conversation.and_then(|reply| reply.open),
+            Some((npc, oteryn_protocol_oteryn::npc_service::NpcConversationState::Confirming))
+        );
         if reward_fixture {
             super::engnpc_paid_confirmation_fixtures::assert_quote_scope(&mut owner, &dependencies, npc)
                 .await?;
@@ -913,9 +923,16 @@ pub(super) fn scenario_with_tour_pin(reward_fixture: bool, foreign_pin: bool) ->
         let mut decline_failures = Vec::new();
         let all_passages = S10T_PASSAGES.iter().chain(POSTMAN_TOUR.iter().filter(|_| !reward_fixture));
         for (index, (captain, destination, fare, tile)) in all_passages.enumerate() {
-            if index == S10T_PASSAGES.len() {
-                owner.premium_coordinator = Some(&free);
-            }
+            let free_sea_route = matches!(
+                (*captain, *destination),
+                ("captain_bluebear" | "captain_fearless" | "captain_greyhound" | "captain_sinbeard", "yalahar")
+                    | ("karith", "ab'dendriel")
+            );
+            owner.premium_coordinator = Some(if free_sea_route || index >= S10T_PASSAGES.len() {
+                &free
+            } else {
+                &coordinator
+            });
             let tour_stage = POSTMAN_TOUR.iter().position(|(npc, dest, ..)| npc == captain && dest == destination)
                 .map(|stage| i64::try_from(stage).map(|stage| stage + 1)).transpose()?;
             if let Some(stage) = tour_stage.filter(|_| foreign_pin) {
@@ -969,10 +986,8 @@ pub(super) fn scenario_with_tour_pin(reward_fixture: bool, foreign_pin: bool) ->
             let track = route.quest_gate.clone().or_else(|| route.yalahar_town_gate.as_ref()
                 .map(|town|format!("oteryn:quest-progress/quest/u8_4/in_service_of_yalahar/searoutes_around_yalahar/{town}")));
             if let Some(track) = track {
-                assert!(
-                    line(&talk(&owner, &dependencies, npc, command_id + 1, destination).await?)
-                        .contains("don't sail there")
-                );
+                let reply = line(&talk(&owner, &dependencies, npc, command_id + 1, destination).await?);
+                assert!(reply.contains("don't sail there"), "{captain}/{destination}: {reply}");
                 let quest = if track.contains("explorer_society") {
                     "oteryn:quest.the_explorer_society_quest"
                 } else if track.contains("the_shattered_isles") {

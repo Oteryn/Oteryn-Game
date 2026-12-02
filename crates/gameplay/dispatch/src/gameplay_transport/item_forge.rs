@@ -214,7 +214,7 @@ pub(super) async fn execute(
             resolved_items,
             native,
             &super::item_ref_admission::NativeItemWeights(native)
-                .with_wheel(owner.premium_coordinator),
+                .for_admission(owner),
         )
         .await
     {
@@ -236,6 +236,6 @@ pub(super) fn offered(
         .collect()
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "item_forge_tests.rs"]
 mod tests;

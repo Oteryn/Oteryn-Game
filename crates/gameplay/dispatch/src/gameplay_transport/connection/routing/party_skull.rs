@@ -48,6 +48,6 @@ fn refused(error: DurabilityError) -> Dispatch {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "party_skull/tests.rs"]
 mod tests;

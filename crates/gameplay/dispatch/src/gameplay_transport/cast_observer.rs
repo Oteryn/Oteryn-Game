@@ -227,7 +227,7 @@ fn observer_input_result(result: Result<Reply, Error>, chat: bool) -> Result<(),
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod tests {
     use super::*;
 

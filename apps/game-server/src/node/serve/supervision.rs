@@ -49,17 +49,18 @@ pub(super) async fn supervise(serving: Serving<'_, '_, '_>) -> Result<(), BootEr
     let config = &material.config;
     let (active_layers_epoch, active_layers) =
         super::super::raid_scheduler::world_change_layers(owners.movement_cells);
+    let map = match owners.movement_cells.index() {
+        crate::content::native_cell_lookup::NativeMovementCollisionIndex::Bundle(index) => {
+            Some(index.map())
+        }
+        _ => None,
+    };
     let raids = super::super::raid_scheduler::RaidScheduler {
         root,
         character: authority,
         node: proof,
         runtime,
-        map: match owners.movement_cells.index() {
-            crate::content::native_cell_lookup::NativeMovementCollisionIndex::Bundle(index) => {
-                Some(index.map())
-            }
-            _ => None,
-        },
+        map,
         movement_cells: owners.movement_cells,
         world: material.world,
         channel: material.channel,
@@ -225,7 +226,25 @@ pub(super) async fn supervise(serving: Serving<'_, '_, '_>) -> Result<(), BootEr
                 &loops_stop,
             ),
             both(
-                timed_npc_loop(root, material.world, runtime, timed_npcs, &loops_stop),
+                timed_npc_loop(
+                    runtime,
+                    timed_npcs,
+                    map.map(|map| &map.facts),
+                    &loops_stop,
+                    crate::world_clock::now_utc_ms,
+                    async |contact_events| {
+                        // Crystal a_piece_of_cake_config.lua:456-483 uses a committed next-save
+                        // flag for Brutus. Read errors keep the last known presence.
+                        let brutus = root.cake_brutus_present(material.world).await;
+                        let contacts = bundle_npcs::TimedNpcSpawns::read_event_contacts(
+                            root,
+                            material.world,
+                            contact_events,
+                        )
+                        .await;
+                        (brutus, contacts)
+                    },
+                ),
                 account_closure_offline_loop(
                     root,
                     authority,
@@ -372,44 +391,80 @@ pub(super) async fn supervise(serving: Serving<'_, '_, '_>) -> Result<(), BootEr
     world_reset::classify_exit(&reset_watch, serve_error)
 }
 
-async fn timed_npc_loop(
-    root: &DurabilityRoot,
-    world: WorldId,
+pub(super) async fn timed_npc_loop(
     runtime: &Mutex<ChannelRuntimeV1>,
     mut timed_npcs: bundle_npcs::TimedNpcSpawns,
+    effects: Option<&crate::map::facts::BundleFacts>,
     stop: &CancellationToken,
+    now_utc_ms: impl Fn() -> Option<u64>,
+    refresh_presence: impl AsyncFn(
+        std::collections::BTreeSet<&'static str>,
+    ) -> (
+        Result<bool, DurabilityError>,
+        Result<bundle_npcs::EventContactPresence, DurabilityError>,
+    ),
 ) {
     if timed_npcs.is_empty() {
         return;
     }
     let mut tick =
         tokio::time::interval(Duration::from_millis(crate::world_clock::TIBIAN_MINUTE_MS));
+    let mut arrival = None;
+    let mut refresh = pin!(None);
     loop {
-        if first(tick.tick(), stop.cancelled()).await.is_none() {
-            return;
-        }
-        let Some(now) = crate::world_clock::now_utc_ms() else {
-            continue;
+        let arrival_tick = async {
+            match arrival {
+                Some(deadline) => tokio::time::sleep_until(deadline).await,
+                None => std::future::pending().await,
+            }
         };
-        // Crystal data-global/scripts/lib/a_piece_of_cake_config.lua:456-483: a committed next-save
-        // flag controls appearance/removal; transient read failure keeps known state.
-        match root.cake_brutus_present(world).await {
-            Ok(present) => timed_npcs.set_brutus_present(present),
-            Err(_) => event("event=cake_brutus_projection state=retry"),
-        }
-        if timed_npcs
-            .refresh_event_contacts(root, world)
-            .await
-            .is_err()
-        {
-            event("event=npc_event_presence state=retry");
+        let refresh_done = async {
+            match refresh.as_mut().as_pin_mut() {
+                Some(read) => read.await,
+                None => std::future::pending().await,
+            }
+        };
+        tokio::select! {
+            biased;
+            () = stop.cancelled() => {
+                // Let the in-flight durability read release its holder before shutdown.
+                if let Some(read) = refresh.as_mut().as_pin_mut() {
+                    let _ = read.await;
+                }
+                return;
+            }
+            () = arrival_tick => {}
+            (brutus, contacts) = refresh_done => {
+                refresh.set(None);
+                match brutus {
+                    Ok(present) => timed_npcs.set_brutus_present(present),
+                    Err(_) => event("event=cake_brutus_projection state=retry"),
+                }
+                match contacts {
+                    Ok(active) => timed_npcs.set_event_contacts_active(&active),
+                    Err(_) => event("event=npc_event_presence state=retry"),
+                }
+            }
+            _ = tick.tick() => {
+                // Reconcile on every tick, with at most one presence read in flight.
+                if refresh.is_none() {
+                    refresh.set(Some(refresh_presence(timed_npcs.event_contact_events())));
+                }
+            }
         }
         let mut runtime = runtime.lock().await;
-        if let Some(Err(error)) = timed_npcs.tick(&mut runtime, now) {
+        let Some(now) = now_utc_ms() else {
+            arrival = None;
+            continue;
+        };
+        if let Some(Err(error)) = timed_npcs.tick_with_effects(&mut runtime, now, effects) {
             event(&format!(
                 "event=timed_npc_tick state=retry reason={error:?}"
             ));
         }
+        arrival = timed_npcs
+            .pending_arrival(now)
+            .map(|deadline| tokio::time::Instant::now() + Duration::from_millis(deadline - now));
     }
 }
 

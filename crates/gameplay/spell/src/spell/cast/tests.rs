@@ -439,6 +439,104 @@ fn a_cast_heals_and_pays_mana_and_cooldowns_in_one_successor_state() {
 }
 
 #[test]
+fn rune_exhaust_commits_group_deadlines_and_only_paralyse_has_an_individual_deadline() {
+    let catalog: Value = serde_json::from_str(include_str!(
+        "../../../../../../content/abilities/definitions/player-spells.json"
+    ))
+    .expect("registered spell catalogue");
+    let state = PlayerSpellState::new(
+        CharacterCastFacts {
+            magic_level: 50,
+            max_mana: 5000,
+            ..druid(100)
+        },
+        0,
+        0,
+    )
+    .expect("caster");
+    let position = TilePosition {
+        x: 0,
+        y: 0,
+        floor: 7,
+    };
+    let operational = OperationalCastFacts {
+        caster_position: position,
+        target_position: Some(TilePosition { x: 1, ..position }),
+        target: Some(crate::spell::CastTarget {
+            caster: 1,
+            creature: 2,
+            actor: "test:target".into(),
+            master: None,
+        }),
+        line_of_sight_clear: Some(true),
+        direction_available: true,
+        wheel_unlocked: None,
+        in_protection_zone: false,
+        target_tile_solid: Some(false),
+        target_tile_creature: Some(true),
+    };
+    for (key, expected_individual) in [
+        ("candidate:spell/rune/sudden_death_rune", None),
+        ("candidate:spell/rune/paralyze_rune", Some(at(6000))),
+    ] {
+        let entry = catalog["bundles"]
+            .as_array()
+            .expect("bundles")
+            .iter()
+            .find(|entry| entry["bundle"]["spell"]["identity"]["key"] == key)
+            .expect(key);
+        let spell = spell_from_bundle(&entry["bundle"], &entry["dependencies"]).expect(key);
+        let book = SpellBook::canonical(vec![spell.clone()]).expect("source book");
+        let prepare = |state: &PlayerSpellState, now| {
+            prepare_ordinary_owner_cast_with_caster(
+                &book,
+                state,
+                &spell,
+                &operational,
+                now,
+                &state.caster(crate::spell::harmony::HarmonyMultiplier::ONE),
+                None,
+                None,
+                &mut |minimum, _| minimum,
+            )
+        };
+        let paid = prepare(&state, at(0)).expect(key);
+        let group = &spell.groups[0].key;
+        assert_eq!(
+            paid.next.cooldowns.group_ready_at(group),
+            Some(at(2000)),
+            "{key}"
+        );
+        assert_eq!(
+            paid.next.cooldowns.spell_ready_at(key),
+            expected_individual,
+            "{key}"
+        );
+        assert_eq!(
+            paid.anchor.cooldown_deadlines,
+            paid.next.cooldowns.canonical_deadlines()
+        );
+        assert_eq!(
+            prepare(&paid.next, at(1999)).err(),
+            Some(SpellCastDisposition::CoolingDown),
+            "{key}"
+        );
+        if let Some(ready) = expected_individual {
+            assert_eq!(
+                prepare(&paid.next, at(2000)).err(),
+                Some(SpellCastDisposition::CoolingDown)
+            );
+            assert!(prepare(&paid.next, ready).is_ok(), "{key}");
+        } else {
+            let mut previous = paid.next;
+            previous.cooldowns.spells.insert(key.into(), at(6000));
+            let replayed = prepare(&previous, at(2000)).expect("group deadline is sufficient");
+            assert_eq!(replayed.next.cooldowns.spell_ready_at(key), None);
+        }
+    }
+}
+
+#[test]
 fn a_heal_never_rises_above_the_maximum_and_a_full_caster_still_pays() {
     let book = v1_spell_book().expect("V1 book");
     let state = wounded(druid(8), 184);
@@ -966,6 +1064,65 @@ fn actual_enchant_condition_changes_legacy_heal_draw_until_expiry_without_traini
     }
     assert_eq!(state.character_facts(), base);
     assert_eq!(state.training, training);
+}
+
+#[test]
+fn scheduled_skill_rate_banks_double_paid_cast_mana_across_save() -> Result<(), String> {
+    use super::super::mana_training::CompiledTrainingFormula;
+    use crate::durability::character_build::{BuildOccurrence, DurableBuildState};
+    use oteryn_gameplay_foundation::scheduled_events::{Schedule, test_clock};
+
+    fn debug(error: impl std::fmt::Debug) -> String {
+        format!("{error:?}")
+    }
+
+    let formula = CompiledTrainingFormula::from_profile(
+        include_bytes!(
+            "../../../../../../tools/content-schema/native-gameplay/build-training.json"
+        ),
+        "actual-content-r1",
+    )
+    .map_err(debug)?;
+    let occurrence =
+        BuildOccurrence::from_bytes([0, 0, 0, 0, 0, 0, 0x70, 0, 0x80, 0, 0, 0, 0, 0, 0, 1])
+            .map_err(debug)?;
+    let schedule = Schedule::parse(
+        r#"{"events":[{"name":"double skill","startdate":"01/01/2030","enddate":"01/02/2030","ingame":{"skillrate":200}}]}"#,
+    )
+    .map_err(debug)?;
+    let mut state = wounded(druid(8), 100);
+    state
+        .enable_owned_training(
+            &DurableBuildState::new("druid", (0, 0), [(10, 0); 7]).map_err(debug)?,
+            &formula,
+        )
+        .map_err(debug)?;
+    let paid_at = at(1);
+    let mut paid = run(
+        &v1_spell_book().map_err(debug)?,
+        &state,
+        &intent(3, SpellTarget::None),
+        paid_at,
+        &mut Vec::new(),
+    )
+    .map_err(debug)?;
+    let anchor = paid.payment_anchor_from(&state).ok_or("paid cast anchor")?;
+    assert_eq!(anchor.paid_mana, 20);
+    let active = test_clock::set(schedule.clone(), 1_893_456_000);
+    let mut training = state
+        .prepare_paid_training(&paid, &anchor, &formula, occurrence, paid_at.get())
+        .map_err(debug)?;
+    drop(active);
+    let _after_event = test_clock::set(schedule, 1_893_628_800);
+    training
+        .prepare_install(&state, &mut paid, &anchor, None)
+        .map_err(debug)?;
+    let checkpoint = paid
+        .prepare_training_checkpoint(at(2).get(), &formula, occurrence, true)
+        .map_err(debug)?
+        .ok_or("banked mana")?;
+    assert_eq!(checkpoint.request.after.magic(), (0, 40));
+    Ok(())
 }
 
 #[test]

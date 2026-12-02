@@ -31,7 +31,7 @@ pub fn record_channel_work_item(kind: &'static str, elapsed: Duration, slow_afte
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod tests {
     use super::*;
     use oteryn_error_codes::capture;

@@ -13,6 +13,7 @@ tokio::task_local! {
         std::sync::Arc<tokio::sync::Notify>,
         std::sync::Arc<tokio::sync::Notify>,
     );
+    pub(super) static FAIL_CLOCK_EFFECTS_REFRESH: ();
 }
 
 impl super::ComposedFreshAdmission<'_, '_, '_> {
@@ -32,9 +33,7 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
         let has_imbuement_clock = self
             .states
             .timed_items
-            .imbuements
-            .lock()
-            .await
+            .imbuement_clocks()
             .contains_key(&session);
         if !has_timed_items && !has_imbuement_clock {
             return true;
@@ -44,12 +43,7 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
         };
         let settled = self.checkpoint_timed_equipment(actor, session, true).await;
         if settled {
-            self.states
-                .timed_items
-                .imbuements
-                .lock()
-                .await
-                .remove(&session);
+            self.states.timed_items.imbuement_clocks().remove(&session);
         }
         settled
     }
@@ -72,9 +66,7 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
         let tracked_imbuements = self
             .states
             .timed_items
-            .imbuements
-            .lock()
-            .await
+            .imbuement_clocks()
             .contains_key(&session);
         if tracked_items || tracked_imbuements {
             self.checkpoint_timed_equipment(actor, session, true).await
@@ -96,10 +88,12 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
         }
         drop(destination_items);
         drop(source_items);
-        let mut source_imbuements = self.states.timed_items.imbuements.lock().await;
-        let mut destination_imbuements = destination.states.timed_items.imbuements.lock().await;
-        if let Some(clock) = source_imbuements.remove(&old) {
-            destination_imbuements.insert(new, clock);
+        let clock = self.states.timed_items.imbuement_clocks().remove(&old);
+        if let Some(mut clock) = clock {
+            let destination = &destination.states.timed_items;
+            let mut clocks = destination.imbuement_clocks();
+            clock.revision = destination.next_imbuement_revision();
+            clocks.insert(new, clock);
         }
     }
 
@@ -142,9 +136,7 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
             .retain(|session, _| present.contains(session));
         self.states
             .timed_items
-            .imbuements
-            .lock()
-            .await
+            .imbuement_clocks()
             .retain(|session, _| present.contains(session));
         let converters: Vec<GameSessionId> = {
             let mut active = self.states.timed_items.magic_converters.lock().await;
@@ -169,10 +161,14 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
                         if house && !(index - 2).is_multiple_of(2) {
                             return;
                         }
+                        let equipment = (index - 2).is_multiple_of(2);
+                        if equipment && !self.root.await_scheduled_holder_turn().await {
+                            return;
+                        }
                         let Some(_permit) = self.spell_lane_permit().await else {
                             return;
                         };
-                        if (index - 2).is_multiple_of(2) {
+                        if equipment {
                             let checkpoint = self.checkpoint_timed_equipment(actor, session, false);
                             self.root.with_periodic_lock_budget(checkpoint).await;
                         } else {
@@ -243,30 +239,29 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
         // A retained actor keeps its item clock during reconnect grace. The item reader
         // proves the current active/reconnectable fence independently of a client view.
         let item_fence = fence.item_fence();
+        // Pending imbuement receipts are retried even when the separate equipment
+        // snapshot is unavailable. Live effects consult the clock directly.
+        let imbuements = self
+            .checkpoint_imbuement_equipment_with_snapshot(actor, session, fence)
+            .await;
         let Some(equipment) = self
             .read_clock_equipment(actor, item_fence, native.source_digest(), house)
             .await
         else {
             return false;
         };
-        if !self
-            .checkpoint_imbuement_equipment(actor, session, fence)
-            .await
-        {
-            // IMBUE-FORGE0 §4.3: an unknown checkpoint suspends installed effects.
-            // Keep only the independently fenced equipment projection until replay succeeds.
-            use super::equipment_move::equipment_effects_owner as effects;
-            if let Some(base) = (|| {
-                Some((
-                    effects::equipment_effects(&equipment, native)?,
-                    effects::equipped_armor(&equipment, native)?,
-                    effects::equipped_defence(&equipment, native)?,
-                    effects::equipped_mana_shield(&equipment, native)?,
-                    effects::equipped_offence(&equipment, native)?,
-                    equipment.clone(),
-                ))
-            })() {
-                let runtime = self.runtime.lock().await;
+        if let Err(snapshot) = imbuements {
+            // An unavailable worn read leaves the installed effects in place.
+            if let Some(imbuements) = snapshot
+                && let Ok(projection) =
+                    self.project_equipment_effects(session, equipment, native, imbuements)
+            {
+                let (runtime, states) = self.runtime_with_spell_states().await;
+                if Self::imbuement_fence_scope(&states, &runtime, actor, item_fence) != Some(house)
+                {
+                    return false;
+                }
+                drop(states);
                 if house {
                     let _ = self
                         .install_house_admission_suppressions(
@@ -274,12 +269,12 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
                             actor,
                             session,
                             item_fence,
-                            Some(base),
+                            Some(projection),
                         )
                         .await;
                 } else {
                     let _ = self
-                        .install_admission_suppressions(&runtime, actor, session, Some(base))
+                        .install_admission_suppressions(&runtime, actor, session, Some(projection))
                         .await;
                 }
             }
@@ -581,6 +576,10 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
         fence: CurrentCharacterItemFence,
         house: bool,
     ) -> Result<bool, ()> {
+        #[cfg(test)]
+        if FAIL_CLOCK_EFFECTS_REFRESH.try_with(|()| ()).is_ok() {
+            return Err(());
+        }
         let effects = if house {
             self.read_house_equipment_effects(actor, session, fence, true)
                 .await?

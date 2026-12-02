@@ -37,6 +37,20 @@ pub enum SoulpitRuntimeError {
     MissingContent,
     InvalidState,
     AdapterUnavailable,
+    RegistryPoisoned,
+    FenceNotVisible,
+    OwnerMismatch { actual_generation: u64 },
+    At(&'static str, Box<SoulpitRuntimeError>),
+}
+
+impl SoulpitRuntimeError {
+    pub(super) fn at(self, step: &'static str) -> Self {
+        if matches!(self, Self::At(..)) {
+            self
+        } else {
+            Self::At(step, Box::new(self))
+        }
+    }
 }
 impl From<CarrierError> for SoulpitRuntimeError {
     fn from(value: CarrierError) -> Self {
@@ -742,6 +756,6 @@ pub fn next_soulpit_deadline(
     Ok(Some(due))
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "runtime/tests.rs"]
 mod tests;

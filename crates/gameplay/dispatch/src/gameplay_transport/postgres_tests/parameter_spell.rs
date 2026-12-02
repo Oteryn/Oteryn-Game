@@ -40,3 +40,13 @@ fn parameter_spell_unsaved_party_preferences_real_dispatch_postgres() -> TestRes
 
 #[path = "parameter_spell/exiva_settings.rs"]
 mod exiva_settings;
+
+#[test]
+fn find_fiend_spoken_cast_uses_native_handler_postgres() -> TestResult {
+    scenario(19)
+}
+
+#[test]
+fn find_fiend_action_bar_cast_uses_native_handler_postgres() -> TestResult {
+    scenario(20)
+}

@@ -195,6 +195,7 @@ pub struct NpcBankDialogue {
     pub greet: Vec<String>,
     pub farewell: Vec<String>,
     pub walkaway: Vec<String>,
+    pub send_trade: Vec<String>,
     pub keywords: Vec<crate::content::ProjectV2DialogueKeyword>,
 }
 
@@ -368,14 +369,15 @@ pub fn build(
         )
         .collect();
     let records = records.as_slice();
-    let mut grizzly = super::grizzly_shop::declarations(records);
-    grizzly.extend(super::quest_access::declarations(records));
+    let mut overlays = super::grizzly_shop::declarations(records);
+    overlays.extend(super::quest_access::declarations(records));
+    overlays.extend(super::rotem_valos::declarations(records));
     let records: Vec<_> = records
         .iter()
         .copied()
-        .filter(|(reference, _)| !grizzly.iter().any(|(added, _)| added == *reference))
+        .filter(|(reference, _)| !overlays.iter().any(|(added, _)| added == *reference))
         .chain(
-            grizzly
+            overlays
                 .iter()
                 .map(|(reference, declaration)| (reference, declaration)),
         )
@@ -519,6 +521,7 @@ pub fn build(
                             greet,
                             farewell,
                             walkaway,
+                            send_trade,
                             keywords,
                             ..
                         } = declaration
@@ -529,6 +532,7 @@ pub fn build(
                             greet: greet.clone(),
                             farewell: farewell.clone(),
                             walkaway: walkaway.clone(),
+                            send_trade: send_trade.clone(),
                             keywords: keywords.clone(),
                         })
                     })

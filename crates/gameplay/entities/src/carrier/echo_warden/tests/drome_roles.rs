@@ -44,6 +44,45 @@ fn srx3_drome_native_roles_preserve_all_five_accepted_base_stats() -> TestResult
     Ok(())
 }
 #[test]
+fn w17_drome_scales_spawned_role_health_and_damage_per_wave() -> TestResult {
+    for kind in [
+        Role::Domestikion,
+        Role::Hoodinion,
+        Role::Mearidion,
+        Role::Murmillion,
+        Role::Scissorion,
+    ] {
+        let base_health = i64::try_from(kind.base_health()).map_err(debug)?;
+        let base_damage = u64::from(kind.base_maximum_hit());
+        let mut policy = fixture_policy(kind.key(), kind.key(), base_health);
+        policy.condition_immunities = vec![ConditionType::Paralysis];
+        let (mut runtime, _, _) = fixture_with_policies(8, vec![policy])?;
+        for (wave, factor) in [(0, 1.0), (1, 1.039), (10, 1.039_f64.powi(10))] {
+            let actor = runtime
+                .spawn_arena_opponent(kind.key(), at(102, 100, 7), |_, _| Some(true))
+                .map_err(debug)?;
+            runtime
+                .scale_tibiadrome_opponent(actor, wave)
+                .map_err(debug)?;
+
+            let expected_health = (base_health as f64 * factor).round() as i64;
+            let snapshot = runtime.companion_snapshot(actor).map_err(debug)?;
+            assert_eq!(snapshot.health, expected_health, "{kind:?} wave {wave}");
+            assert_eq!(snapshot.state.policy.maximum_health, expected_health);
+            assert_eq!(
+                runtime
+                    .tibiadrome_damage(actor, base_damage)
+                    .map_err(debug)?,
+                Some((base_damage as f64 * factor).round() as u64),
+                "{kind:?} wave {wave}",
+            );
+            runtime.remove_arena_opponent(actor).map_err(debug)?;
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn w17_drome_rejects_conflicting_creature_traits_before_scaling() -> TestResult {
     let key = Role::Domestikion.key();
     for (illusionable, summonable, convinceable, paralysis_immune) in [

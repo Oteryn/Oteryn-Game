@@ -131,17 +131,17 @@ fn committed() -> CommittedItemTransfer {
     }
 }
 
-fn refused(refusal: ItemTransferRefusal) -> Result<ItemTransferOutcome, GroundPickupError> {
-    Err(GroundPickupError::Transfer(ItemTransferError::Refused(
+fn refused(refusal: ItemTransferRefusal) -> Result<ItemTransferOutcome, CorpsePickupError> {
+    Err(CorpsePickupError::Transfer(ItemTransferError::Refused(
         refusal,
     )))
 }
 
-fn transfer(error: ItemTransferError) -> Result<ItemTransferOutcome, GroundPickupError> {
-    Err(GroundPickupError::Transfer(error))
+fn transfer(error: ItemTransferError) -> Result<ItemTransferOutcome, CorpsePickupError> {
+    Err(CorpsePickupError::Transfer(error))
 }
 
-fn maps(results: Vec<Result<ItemTransferOutcome, GroundPickupError>>, outcome: ItemMoveOutcome) {
+fn maps(results: Vec<Result<ItemTransferOutcome, CorpsePickupError>>, outcome: ItemMoveOutcome) {
     for result in results {
         assert_eq!(outcome_of(&result), outcome, "{result:?}");
     }
@@ -165,7 +165,7 @@ fn stale_is_a_source_no_longer_on_the_corpse_or_another_source() {
     maps(
         vec![
             refused(ItemTransferRefusal::SourceNotOnGround),
-            Err(GroundPickupError::SourceMismatch),
+            Err(CorpsePickupError::SourceMismatch),
         ],
         ItemMoveOutcome::Stale,
     );
@@ -255,10 +255,10 @@ fn rejected_is_every_other_refusal_and_error() {
             transfer(ItemTransferError::CapacityExceeded),
             transfer(ItemTransferError::AuthorityRejected),
             transfer(ItemTransferError::Unavailable(DurabilityError::Unavailable)),
-            Err(GroundPickupError::Content(
+            Err(CorpsePickupError::Content(
                 PickupContentError::DefinitionNotFound,
             )),
-            Err(GroundPickupError::Content(PickupContentError::NotAnItem)),
+            Err(CorpsePickupError::Content(PickupContentError::NotAnItem)),
         ],
         ItemMoveOutcome::Rejected,
     );
@@ -281,7 +281,7 @@ type Slots = Vec<(EquipmentSlot, ViewItem)>;
 /// one observation per item target read.
 struct MoveAuthority {
     replay: Replay,
-    take: RefCell<Option<Result<ItemTransferOutcome, GroundPickupError>>>,
+    take: RefCell<Option<Result<ItemTransferOutcome, CorpsePickupError>>>,
     takes: RefCell<Vec<(u64, ItemKey, ItemKey)>>,
     replays: Cell<u32>,
     inventory: RefCell<Option<InventoryItems>>,
@@ -367,7 +367,7 @@ impl MoveAuthority {
 
     fn taking(
         mut self,
-        result: Result<ItemTransferOutcome, GroundPickupError>,
+        result: Result<ItemTransferOutcome, CorpsePickupError>,
         after: Option<InventoryItems>,
     ) -> Self {
         self.take = RefCell::new(Some(result));
@@ -496,7 +496,7 @@ impl FreshAdmissionAuthority for MoveAuthority {
         command: UseCommand,
         corpse: ItemKey,
         entry: ItemKey,
-    ) -> Result<ItemTransferOutcome, GroundPickupError> {
+    ) -> Result<ItemTransferOutcome, CorpsePickupError> {
         self.takes
             .borrow_mut()
             .push((command.command_id, corpse, entry));
@@ -619,6 +619,23 @@ fn a_committed_take_answers_moved_then_the_corpse_and_backpack_deltas_keeping_th
         assert_eq!(view.table().handle(&instance(5)), Some(source));
         assert_eq!(view.table().resolve(source), Some(instance(5)));
         assert_eq!(view.continuity(), mirror.continuity());
+        Ok(())
+    })
+}
+
+#[test]
+fn a_corpse_out_of_reach_at_admission_answers_too_far() -> TestResult {
+    run(async {
+        let mut view = opened();
+        let source = entry(&view, 5);
+        let authority =
+            MoveAuthority::new(Replay::Nothing, vec![Some(observe(HERE, NEAR, &[5, 6]))])
+                .taking(Err(CorpsePickupError::TooFar), None);
+        assert_eq!(
+            step(&authority, &mut view, &into_backpack(source), CORPSE_ONLY).await,
+            result(ItemMoveOutcome::TooFar)
+        );
+        assert_eq!(*authority.takes.borrow(), [(1, corpse(7), instance(5))]);
         Ok(())
     })
 }

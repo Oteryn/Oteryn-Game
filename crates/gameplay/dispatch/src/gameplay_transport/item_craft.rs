@@ -227,7 +227,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return disposition(UseDisposition::Rejected);
         };
         let retry = AdmissionRetryBudget::for_command(self.root);
-        let weights = NativeItemWeights(native).with_wheel(self.premium_coordinator);
+        let weights = NativeItemWeights(native).for_admission(self);
         let mut request = ItemCraftRequest {
             command: CommandRef::new(command.game_session_id, id),
             source: [0; 16],
@@ -837,6 +837,6 @@ fn item_id(key: &str) -> Option<u16> {
 
 pub(in crate::gameplay_transport) use crate::durability::item_craft::gathering_roll;
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "item_craft_crystal_parity_tests.rs"]
 mod crystal_parity_tests;

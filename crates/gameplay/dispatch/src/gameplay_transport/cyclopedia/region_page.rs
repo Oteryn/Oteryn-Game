@@ -43,7 +43,7 @@ pub(super) fn page(table: &Table, after: u32) -> Option<Vec<u8>> {
     })
     .ok()
 }
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod tests {
     #![allow(clippy::expect_used)]
     use super::*;

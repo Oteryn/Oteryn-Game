@@ -13,7 +13,7 @@ use oteryn_protocol_oteryn::damage_element::DamageElement;
 
 #[path = "analyser/production.rs"]
 mod production;
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "analyser/tests.rs"]
 mod tests;
 

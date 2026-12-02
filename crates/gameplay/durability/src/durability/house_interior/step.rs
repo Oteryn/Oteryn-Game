@@ -17,10 +17,53 @@ pub struct HouseStepReadRequest {
 pub struct HouseStepSnapshot {
     pub interior: HouseInteriorSnapshot,
     pub equipment: EquipmentSnapshot,
+    pub imbuements: Vec<super::super::imbuement::EquippedImbuement>,
     pub hirelings: Vec<super::super::house_hireling::HirelingSnapshot>,
 }
 
 impl DurabilityRoot {
+    /// Publish a hireling projection while the current House access and
+    /// placement locks still protect the read. The callback must never wait.
+    pub async fn with_house_hireling_read<T, F>(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        node: &NodeIncarnationProof,
+        fence: CurrentCharacterItemFence,
+        origin_channel: [u8; 16],
+        publish: F,
+    ) -> DbResult<T>
+    where
+        T: Send,
+        F: FnOnce(Vec<super::super::house_hireling::HirelingSnapshot>) -> DbResult<T> + Send,
+    {
+        let recovery = authority
+            .record_for(self)
+            .map_err(|_| DurabilityError::InvalidStoredState)?;
+        let node = node.clone();
+        let mut context = (Some(publish), None);
+        let read = self.try_issue_semantic_pass()?
+            .run_with_context(&mut context, move |holder, deadline, (publish, result)| {
+                Box::pin(async move {
+                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
+                    assert_recovery_fence(&mut tx, &recovery).await?;
+                    lock_admission_relations(&mut tx).await?;
+                    if !super::super::house_hireling::fence::assert_house_inventory_fence(
+                        &mut tx, &node, &fence, origin_channel,
+                    ).await? {
+                        return Err(DurabilityError::CommitRejected);
+                    }
+                    let snapshots = super::super::house_hireling::read_house_hirelings_in_transaction(
+                        &mut tx, &fence,
+                    ).await?;
+                    *result = Some(publish.take().ok_or(DurabilityError::Unavailable)?(snapshots)?);
+                    super::super::db::commit_semantic_read(tx, deadline).await
+                })
+            })
+            .await;
+        // The cleanup has no durable writes and cannot undo native publication.
+        context.1.map_or_else(|| read.and(Err(DurabilityError::Unavailable)), Ok)
+    }
+
     /// `operation` is synchronous while all native current-read locks remain
     /// held. The borrowed owner keeps a published result independently of SQL
     /// cleanup: an unavailable COMMIT cannot undo a native actor step. A true
@@ -33,6 +76,43 @@ impl DurabilityRoot {
         owner: &mut C,
         operation: F,
     ) -> DbResult<()>
+    where
+        C: Send,
+        F: FnOnce(HouseStepSnapshot, &mut C) -> bool + Send + 'static,
+    {
+        self.house_step_read(authority, node, request, owner, operation, true)
+            .await
+            .map(drop)
+    }
+
+    /// A live step yields the holder on House-item contention, before retrying.
+    /// Otherwise the waiting transaction would keep the admission relations
+    /// locked and block an unrelated Channel step that needs a session read.
+    pub async fn try_house_step_read<C, F>(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        node: &NodeIncarnationProof,
+        request: HouseStepReadRequest,
+        owner: &mut C,
+        operation: F,
+    ) -> DbResult<bool>
+    where
+        C: Send,
+        F: FnOnce(HouseStepSnapshot, &mut C) -> bool + Send + 'static,
+    {
+        self.house_step_read(authority, node, request, owner, operation, false)
+            .await
+    }
+
+    async fn house_step_read<C, F>(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        node: &NodeIncarnationProof,
+        request: HouseStepReadRequest,
+        owner: &mut C,
+        operation: F,
+        wait_for_items: bool,
+    ) -> DbResult<bool>
     where
         C: Send,
         F: FnOnce(HouseStepSnapshot, &mut C) -> bool + Send + 'static,
@@ -58,27 +138,40 @@ impl DurabilityRoot {
                     .execute(&mut *tx).await?;
                 if !super::super::house_hireling::fence::assert_house_inventory_fence(
                     &mut tx, &node, &request.fence, request.origin_channel,
-                ).await? { return Err(DurabilityError::Unavailable); }
+                ).await? { return Err(DurabilityError::CommitRejected); }
                 // The shared named-House fence above holds the native Guild
                 // and property/access locks. Compose only the existing item
                 // placement lock; there is no second House ACL authority.
-                sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('oteryn:house-items:'||encode($1,'hex')::uuid::text||':'||$2,0))")
-                    .bind(world.as_bytes().as_slice()).bind(house).execute(&mut *tx).await?;
+                if wait_for_items {
+                    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('oteryn:house-items:'||encode($1,'hex')::uuid::text||':'||$2,0))")
+                        .bind(world.as_bytes().as_slice()).bind(house).execute(&mut *tx).await?;
+                } else {
+                    let locked: bool = sqlx::query_scalar("SELECT pg_try_advisory_xact_lock(hashtextextended('oteryn:house-items:'||encode($1,'hex')::uuid::text||':'||$2,0))")
+                        .bind(world.as_bytes().as_slice()).bind(house).fetch_one(&mut *tx).await?;
+                    if !locked {
+                        super::super::db::commit_semantic_read(tx, deadline).await?;
+                        return Ok(false);
+                    }
+                }
                 let equipment = super::super::character_equipment::read_house_equipment_in_transaction(
                     &mut tx, &node, &request.fence, request.origin_channel, request.content_digest,
                 ).await.map_err(|_| DurabilityError::Unavailable)?;
+                let imbuements = super::super::imbuement::read_worn_in_transaction(
+                    &mut tx, request.fence.character_id, world,
+                ).await?;
                 let interior = load_house_interior_in_transaction(&mut tx, &request.house,
                     request.fence.scope_ownership_generation.get(), &node).await
                     .map_err(|_| DurabilityError::Unavailable)?;
                 let hirelings = super::super::house_hireling::read_house_hirelings_in_transaction(
                     &mut tx, &request.fence,
                 ).await?;
-                if operation(HouseStepSnapshot { interior, equipment, hirelings }, owner) {
+                if operation(HouseStepSnapshot { interior, equipment, imbuements, hirelings }, owner) {
                     release_placed_entry(&mut tx, &node, &request.fence).await?;
                 }
                 // A failed or unknown cleanup may retain the reservation for
                 // retry; it cannot undo an already published native step.
-                commit_semantic_transaction(tx, deadline).await
+                commit_semantic_transaction(tx, deadline).await?;
+                Ok(true)
             })
         }).await
     }

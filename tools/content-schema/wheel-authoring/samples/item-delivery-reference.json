@@ -10,12 +10,12 @@
     "content/assets/files/sprites-b9a7e3637bd3b1836c986413689ab360445f19ac20c7346f3d3527bcc322c3ea.bmp.lzma": "9c3e7fa2fc4bf3731fd186596376da88fce6130cf7b75a12e29fe20c11176138",
     "content/assets/files/sprites-d2f65cdfb60118cb8b213dc50a2469e345c0f4eb5a48b967b9ea58a0e464d7be.bmp.lzma": "44e151d109908e3d0f43ea7950086e46ac7bb6eefea1c07c38712ce2e892237e",
     "imports/official/client-assets/15.30/manifest.json": "febaff9f4bd7e0f8a029736e446a81f1626805e895e7c2268018e0a9a8493fe4",
-    "content/items/index.json": "f1fc1a8b71678224ee6f75f844b24511dac73e2a423bd638260a67a4c9fd5ea5",
+    "content/items/index.json": "9c0cb65c06643b46eb240f0cbb92688cbc234b2bc1b5e2c1d305f5b126403218",
     "content/items/definitions/items-25500-25999.json": "b957af71322403614295b9388ed6dc83b7a40cae1f173db20b3c060567763b4f",
     "content/items/definitions/items-26000-26499.json": "037f439689a63d9c553494213f5fd48f25537cd41bd4dd83c2e0f142f8a1047f",
     "content/items/definitions/items-27000-27499.json": "3199bd7a563366047283d187c1982f9ce16ba6c55141cdad5221a9c5110306f0",
-    "content/services/trade/index.json": "12c709c2eb387368500ea807375b9ad7f4e6f6fa875e0d020914d2bdd15de8c6",
-    "content/services/trade/trade-00000-00323.json": "5a941076d7f27802d9c0a40b8547e828994064ad2363ec4bfae2cb72930a1a32"
+    "content/services/trade/index.json": "763dd1da16a1efcc8853f7aaa29ed43ffcb8e515f508cdf7c3c142785eff764a",
+    "content/services/trade/trade-00000-00323.json": "322d3060d4c844c6467239bca8800ed7c7629bee36e452cf652ffea55dcefa92"
   },
   "items": {
     "oteryn:item.tibia.i44602": {

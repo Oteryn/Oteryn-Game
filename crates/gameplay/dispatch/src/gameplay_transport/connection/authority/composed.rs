@@ -186,6 +186,61 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
     ) -> Option<(crate::foundation::CommandStatus, Vec<u8>)> {
         self.boss_activity_wire(admitted, id, kind, payload).await
     }
+    fn deferred_appearance(
+        &self,
+        empty_outfit: bool,
+        entities: &[super::WireEntityRef],
+    ) -> Option<crate::gameplay_transport::appearance_change::observation::Observation> {
+        use crate::domain::appearance::Sex;
+        use oteryn_protocol_oteryn::appearance as wire;
+
+        let (context, content) = self.appearance_context()?;
+        let look = if empty_outfit {
+            wire::Look::EmptyOutfit
+        } else {
+            let fallback = content.fallback(Sex::Female);
+            wire::Look::Outfit {
+                look_type: content.look_type(&fallback.outfit_key, Sex::Female)?,
+                colours: fallback.colours,
+                addons: fallback.addons,
+            }
+        };
+        Some(
+            crate::gameplay_transport::appearance_change::observation::Observation {
+                catalogue: wire::Catalogue {
+                    context,
+                    root_revision: 1,
+                    selected: None,
+                    palette: content.palette().to_vec(),
+                    outfits: Vec::new(),
+                    mounts: Vec::new(),
+                },
+                bindings: entities
+                    .iter()
+                    .map(|&entity| wire::Binding {
+                        context,
+                        appearance_ref: 1,
+                        entity,
+                        root_revision: 1,
+                        condition_revision: 0,
+                        owner_time_us: 0,
+                        look: look.clone(),
+                        selection_revision: None,
+                        forge_stacks: None,
+                    })
+                    .collect(),
+                skipped: Vec::new(),
+            },
+        )
+    }
+
+    async fn settle_unpublished_join(
+        &self,
+        pending: &mut super::UnpublishedJoin,
+        ended: AdmittedSession,
+    ) -> Result<AdmittedSession, ()> {
+        self.reconcile_unpublished_join(pending, ended).await
+    }
     async fn settle_activity_connection(
         &self,
         admitted: AdmittedSession,
@@ -371,12 +426,50 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         crate::world_weather::shipped()
     }
 
+    async fn prepare_chat(&self, session: GameSessionId) -> Result<(), AdmissionRefusal> {
+        self.ensure_chat_open(session).await
+    }
+
     async fn chat_admit(
         &self,
         _actor: ExactActorRef,
         session: GameSessionId,
     ) -> oteryn_protocol_oteryn::chat::ChatRoomSet {
         self.chat_open(session).await
+    }
+
+    async fn prepare_snapshot_chat(
+        &self,
+        actor: ExactActorRef,
+        admitted: AdmittedSession,
+        chat: bool,
+        npc: bool,
+    ) -> Result<oteryn_protocol_oteryn::chat::ChatRoomSet, AdmissionRefusal> {
+        self.open_snapshot_chat(actor, admitted, chat, npc).await
+    }
+
+    async fn snapshot_player_trade(
+        &self,
+        admitted: AdmittedSession,
+    ) -> Option<(u64, oteryn_protocol_oteryn::player_trade::State, bool)> {
+        let _transport = self
+            .await_current_join_transport(admitted.runtime_actor?, admitted)
+            .await?;
+        self.trade_snapshot(admitted)
+    }
+
+    async fn snapshot_player_trade_delivered(&self, admitted: AdmittedSession, revision: u64) {
+        let Some(actor) = admitted.runtime_actor else {
+            return;
+        };
+        let states = self.states.spell_states.lock().await;
+        if states.current_cooldown_transport(
+            actor,
+            admitted.game_session_id,
+            admitted.continuity.connection_generation,
+        ) {
+            self.trade_delivered(admitted.game_session_id, revision);
+        }
     }
 
     async fn console_levels(
@@ -437,6 +530,16 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         admitted: AdmittedSession,
         rooms: oteryn_protocol_oteryn::chat::ChatRoomSet,
     ) -> oteryn_protocol_oteryn::chat::ChatRoomSet {
+        let Some(actor) = admitted.runtime_actor else {
+            return oteryn_protocol_oteryn::chat::ChatRoomSet::default();
+        };
+        if self
+            .await_current_join_transport(actor, admitted)
+            .await
+            .is_none()
+        {
+            return oteryn_protocol_oteryn::chat::ChatRoomSet::default();
+        }
         ComposedFreshAdmission::public_chat_admit(self, admitted, rooms).await
     }
 
@@ -450,7 +553,16 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
     }
 
     async fn chat_private_admit_bound(&self, admitted: AdmittedSession, selected: bool) {
-        self.private_channel_admit(admitted, selected).await;
+        let Some(actor) = admitted.runtime_actor else {
+            return;
+        };
+        let current = self
+            .await_current_join_transport(actor, admitted)
+            .await
+            .is_some();
+        if current {
+            self.private_channel_admit(admitted, selected).await;
+        }
     }
 
     async fn chat_channel_list_bound(
@@ -513,6 +625,8 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
             .continuity
             .selected_capabilities
             .contains(oteryn_protocol_oteryn::chat::party_room::CAPABILITY_CHAT_PARTY_ROOM_V1)
+            && let Some(actor) = admitted.runtime_actor
+            && let Some(_transport) = self.await_current_join_transport(actor, admitted).await
         {
             self.states.chat.party.bind(admitted);
         }
@@ -1148,7 +1262,16 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         direction: StepDirection,
     ) -> bool {
         use crate::foundation::MovementFacing;
-        let mut runtime = self.runtime.lock().await;
+        let mut runtime = loop {
+            let runtime = self.runtime.lock().await;
+            if !self.source_boss_publishing(session) {
+                break runtime;
+            }
+            drop(runtime);
+            if !self.wait_source_boss_publication(session).await {
+                return false;
+            }
+        };
         let states = self.states.spell_states.lock().await;
         if states.is_dead(actor)
             || self.states.newhaven_travel.held(session)
@@ -1277,6 +1400,13 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         item: item_view::ItemKey,
     ) -> UseOutcome {
         self.use_backpack_item(actor, command, item).await
+    }
+
+    fn is_mount_taming_machine(
+        &self,
+        intent: &oteryn_protocol_oteryn::world_object::UseIntent,
+    ) -> bool {
+        ComposedFreshAdmission::is_mount_taming_machine(self, intent)
     }
 
     async fn tame_mount(
@@ -1820,6 +1950,19 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         self.observe_actor_join(actor, admitted, house).await
     }
 
+    async fn join_snapshot_fence(
+        &self,
+        actor: ExactActorRef,
+        admitted: AdmittedSession,
+    ) -> Option<crate::gameplay_transport::spell_cooldowns::JoinSnapshotFence> {
+        let mut states = self.await_current_join_transport(actor, admitted).await?;
+        Some(states.join_snapshot_fence(
+            actor,
+            admitted.game_session_id,
+            admitted.continuity.connection_generation,
+        ))
+    }
+
     fn cooldown_clock_us(&self) -> u64 {
         self.owner_now().get()
     }
@@ -1872,6 +2015,27 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
     ) -> actor_spell::SpellCastOutcome {
         self.cast_actor_spell(actor, game_session_id, command_id, intent)
             .await
+    }
+
+    async fn cast_core_spell_completion(
+        &self,
+        actor: ExactActorRef,
+        admitted: &AdmittedSession,
+        command_id: u64,
+        intent: actor_spell::SpellCastIntent,
+    ) -> Option<actor_spell::SpellCastOutcome> {
+        let chat_selected = admitted
+            .continuity
+            .selected_capabilities
+            .contains(oteryn_protocol_oteryn::chat::CAPABILITY_CHAT_V1);
+        self.complete_actor_spell_with_chat(
+            actor,
+            admitted.game_session_id,
+            command_id,
+            intent,
+            Some(chat_selected),
+        )
+        .await
     }
 
     async fn cast_spell_completion(
@@ -1983,6 +2147,10 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
             .await
     }
 
+    async fn retry_house_login_awards(&self, admitted: AdmittedSession) {
+        ComposedFreshAdmission::retry_house_login_awards(self, admitted).await;
+    }
+
     async fn tick_house_vitals(
         &self,
         actor: ExactActorRef,
@@ -2059,6 +2227,17 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         game_session_id: GameSessionId,
     ) -> Option<oteryn_protocol_oteryn::attack::ActorCombatState> {
         self.tick_actor_combat(actor, game_session_id).await
+    }
+
+    async fn reconnect_controller_current(&self, admitted: AdmittedSession) -> bool {
+        self.reconnect_controller_is_current(admitted).await
+    }
+
+    async fn issue_reconnect_proof(
+        &self,
+        admitted: AdmittedSession,
+    ) -> Result<Option<Vec<u8>>, AdmissionRefusal> {
+        self.issue_committed_reconnect_proof(admitted).await
     }
 
     async fn lose_control(
@@ -2303,7 +2482,7 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         entry: item_view::ItemKey,
     ) -> Result<
         crate::durability::item_transfer::ItemTransferOutcome,
-        crate::combat_pickup::GroundPickupError,
+        crate::gameplay_transport::item_move::CorpsePickupError,
     > {
         let result =
             item_ref_admission::take_corpse_entry(self, actor, command, corpse, entry).await;
