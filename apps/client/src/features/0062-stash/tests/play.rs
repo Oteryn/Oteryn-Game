@@ -10,6 +10,7 @@ type Error = Box<dyn std::error::Error + Send + Sync>;
 
 #[derive(Default)]
 struct Peer {
+    prices: bool,
     reverse_pages: bool,
     emptied_last: bool,
     grow: bool,
@@ -19,6 +20,66 @@ struct Peer {
 impl Stepper for Peer {
     fn stash_selected(&self) -> bool {
         true
+    }
+    fn feature_selected(&self, id: u32) -> bool {
+        use oteryn_session::{analyser_catalogue, market};
+        self.prices
+            && matches!(
+                id,
+                oteryn_session::analyser_transport::CAPABILITY_ANALYSER_V1
+                    | market::CAPABILITY_MARKET_V1
+                    | stash::CAPABILITY_STASH_ACTIONS_V1
+                    | analyser_catalogue::CAPABILITY_ANALYSER_NPC_PRICES_V1
+            )
+    }
+    async fn feature(
+        &mut self,
+        command: &oteryn_client_runtime::raw_feature::FeatureCommand,
+    ) -> Result<oteryn_session::GatedCommandResult, SessionError> {
+        use oteryn_session::{analyser_catalogue as npc, market_details as market};
+        let payload = match command.kind {
+            stash::COMMAND_TYPE_STASH_ROW_ACTION => {
+                let intent = stash::decode_stash_row_intent(&command.payload)
+                    .map_err(|_| SessionError::SessionUnusable)?;
+                assert_eq!(command.capability, stash::CAPABILITY_STASH_ACTIONS_V1);
+                assert_eq!(intent.row, [7; 16]);
+                assert_eq!(intent.action, stash::StashRowAction::Inspect);
+                stash::encode_stash_row_result(
+                    std::num::NonZeroU32::new(42).ok_or(SessionError::SessionUnusable)?,
+                )
+            }
+            npc::COMMAND_TYPE_ANALYSER_NPC_PRICES => {
+                assert_eq!(npc::decode_request(&command.payload), Ok(vec![42]));
+                npc::encode_npc_prices(&[(42, Some(15))])
+                    .map_err(|_| SessionError::SessionUnusable)?
+            }
+            market::COMMAND_TYPE_MARKET_DETAILS => {
+                assert_eq!(
+                    market::decode_query(&command.payload).ok(),
+                    Some(market::Query::Statistics { definition: 42 })
+                );
+                market::encode_reply(&market::Reply::Statistics(market::Statistics {
+                    buy: market::PriceSummary::default(),
+                    sell: market::PriceSummary::default(),
+                    definition: 42,
+                    as_of_us: 2_592_000_000_000,
+                    since_us: 0,
+                    trades: 0,
+                    units: 0,
+                    minimum: None,
+                    maximum: None,
+                    average: None,
+                }))
+                .map_err(|_| SessionError::SessionUnusable)?
+            }
+            _ => return Err(SessionError::SessionUnusable),
+        };
+        Ok(oteryn_session::GatedCommandResult {
+            command_id: 1,
+            server_sequence: 1,
+            status: CommandStatus::Accepted,
+            payload,
+        })
     }
     async fn stash(&mut self, command: &StashCommand) -> Result<StashResponse, SessionError> {
         let (intent, filter) = stash::decode_stash_query(&command.payload)
@@ -133,15 +194,28 @@ fn stash_panel_request_uses_codec_and_applies_encoded_reply() -> Result<(), Erro
             let runtime = oteryn_client_runtime::ClientRuntime::new()?;
             runtime.block_on(async {
                 let (link, incoming, outbox) = play_channel();
-                let task = tokio::spawn(run_session(Peer::default(), incoming, outbox));
+                let task = tokio::spawn(run_session(Peer { prices: true, ..Default::default() }, incoming, outbox));
                 tokio::time::timeout(Duration::from_secs(3), async {
                     while !link.stash_panel().selected {
                         tokio::task::yield_now().await;
                     }
                 })
                 .await?;
-                link.stash_request(Intent::Refresh);
+                link.open_stash();
                 ready(&link).await?;
+                let rows = link.stash_panel();
+                let mut stale = rows.clone();
+                stale.rows[0].handle = [99; 16];
+                assert!(!link.stash_request_prices(&stale, [7; 16]));
+                assert!(link.stash_request_prices(&rows, [7; 16]));
+                assert!(!link.stash_panel().pending, "inspection does not block withdrawals");
+                tokio::time::timeout(Duration::from_secs(3), async {
+                    while link.stash_price_feedback([7; 16]).is_none() {
+                        tokio::task::yield_now().await;
+                    }
+                }).await?;
+                assert_eq!(link.stash_price_feedback([7; 16]).as_deref(), Some("item.apple\nNPC buyback average: 15 gold\n30-day market average: no completed trades"));
+                assert_eq!(link.stash_price_feedback([8; 16]), None);
                 assert!(panel_text(&link.stash_panel()).contains("item.apple"));
                 link.stash_filter("apple".into(), "other".into(), "Sam".into());
                 ready(&link).await?;

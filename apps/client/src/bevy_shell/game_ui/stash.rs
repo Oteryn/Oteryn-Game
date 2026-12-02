@@ -3,6 +3,9 @@ mod supply_filter;
 #[cfg(test)]
 mod tests;
 mod widgets;
+
+mod prices;
+
 use super::{
     super::{owner::HostOwner, ui::Skins},
     GameModal,
@@ -15,7 +18,7 @@ use supply_filter::{SupplyFilter, SupplyMenu, SupplySelection};
 #[derive(Component)]
 struct Quantity;
 #[derive(Component)]
-struct Row;
+struct Row([u8; 16]);
 #[derive(Component, Clone, Copy)]
 enum Field {
     Search,
@@ -65,7 +68,7 @@ struct State {
 pub(super) fn install(app: &mut App) {
     app.init_resource::<State>()
         .add_message::<bevy::input::keyboard::KeyboardInput>()
-        .add_systems(Update, (keyboard, project).chain())
+        .add_systems(Update, (keyboard, project, prices::hover).chain())
         .add_systems(
             PostUpdate,
             (finish_filter, finish_confirm).after(bevy::text::EditableTextSystems),
