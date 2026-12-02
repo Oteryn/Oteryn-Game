@@ -6,7 +6,8 @@ use crate::durability::store::CHARACTER_SEX_CHANGE_OFFER;
 use crate::foundation::fresh_admission_durability::FreshAdmissionCommitRequestV1;
 use crate::gameplay_transport::capabilities::{OfferedCapability, SelectedCapabilities};
 use crate::gameplay_transport::connection::{AdmittedSession, FirstEntryOutcome};
-use crate::native_admission_source::store::StoreClient;
+use crate::native_admission_source::descriptor::Operation;
+use crate::native_admission_source::store::{StoreClient, StoreTransport, TransportFailure};
 use oteryn_protocol_oteryn::{CommandStatus, store as wire};
 use std::sync::{Arc, Mutex};
 
@@ -63,11 +64,40 @@ fn f3s_paid_character_services_finish_at_login_without_a_store_retry() -> TestRe
     })
 }
 
+#[test]
+fn f3s_paid_character_services_replay_fresh_id_after_login_fulfils() -> TestResult {
+    let Ok(_admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+        return Ok(());
+    };
+    super::kill_reward_e2e_fixtures::scenario_thread::run("store-service-login-retry", || {
+        for rename in [false, true] {
+            scenario(rename, Followup::LoginThenRetry)?;
+        }
+        Ok(())
+    })
+}
+
+#[test]
+fn f3s_paid_character_service_recovery_rolls_back_after_fence_loss() -> TestResult {
+    let Ok(_admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+        return Ok(());
+    };
+    super::kill_reward_e2e_fixtures::scenario_thread::run("store-service-login-fence", || {
+        // A rename refusal exercises release. An accepted sex change exercises history.
+        for rename in [true, false] {
+            scenario(rename, Followup::LoseFence)?;
+        }
+        Ok(())
+    })
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Followup {
     OriginalRequest,
     FreshRequest,
     Login,
+    LoginThenRetry,
+    LoseFence,
 }
 
 fn scenario(rename: bool, followup: Followup) -> TestResult {
@@ -88,7 +118,7 @@ fn scenario(rename: bool, followup: Followup) -> TestResult {
                     None,
                 );
             let mut owner = deps.owner(&harness, &authority);
-            if followup != Followup::Login {
+            if matches!(followup, Followup::OriginalRequest | Followup::FreshRequest) {
                 owner.active_generation = Some(controller.active().ok_or("active generation")?);
             }
             deps.initialize(&owner).await;
@@ -128,12 +158,13 @@ fn scenario(rename: bool, followup: Followup) -> TestResult {
             )
             .ok_or("Store capabilities")?;
             let price = if rename { 250 } else { 120 };
+            let balance = match followup {
+                Followup::OriginalRequest => price,
+                Followup::LoseFence if rename => 0,
+                _ => 2 * price,
+            };
             let ledger = Arc::new(Mutex::new(Ledger {
-                balance: if followup == Followup::OriginalRequest {
-                    price
-                } else {
-                    2 * price
-                },
+                balance,
                 world: uuid(admitted.world_id.as_bytes()),
                 ..Ledger::default()
             }));
@@ -212,19 +243,61 @@ fn scenario(rename: bool, followup: Followup) -> TestResult {
             assert_eq!(root(&harness).await?, before);
             assert_eq!(receipt_count(&harness).await?, 0);
 
-            if followup == Followup::Login {
-                assert_eq!(ledger.lock().map_err(|_| "ledger")?.debits, 1);
-                let (admitted, request) = login_again(&harness, &owner, admitted).await?;
+            if matches!(followup, Followup::Login | Followup::LoginThenRetry | Followup::LoseFence) {
+                assert_eq!(ledger.lock().map_err(|_| "ledger")?.debits, usize::from(balance >= price));
+                let (successor, login) = relogin(&harness, &owner, admitted).await?;
+                if followup == Followup::LoseFence {
+                    owner.store = Some(Arc::new(tokio::sync::Mutex::new(StoreClient::new(
+                        Box::new(LoseFence {
+                            platform: FakePlatform(ledger.clone()),
+                            pool: harness.pool.clone(),
+                            session: sqlx::types::Uuid::from_bytes(*successor.game_session_id.as_bytes()),
+                        }),
+                        "oteryn-game/store-consumer".into(),
+                    ))));
+                    let _ = Box::pin(owner.finish_channel_entry(successor, &login)).await;
+                    let generation: String = sqlx::query_scalar(
+                        "SELECT current_generation::text FROM game_durability_reconnect_sessions WHERE game_session_id=$1",
+                    ).bind(sqlx::types::Uuid::from_bytes(*successor.game_session_id.as_bytes()))
+                        .fetch_one(&harness.pool).await?;
+                    assert_eq!(generation, "2");
+                    let retained: (i16, Option<Vec<u8>>, i64) = sqlx::query_as(
+                        "SELECT s.state,p.answer,(SELECT count(*) FROM game_store_purchase_history)
+                         FROM game_store_character_service_reservations s
+                         JOIN store_purchase_requests p USING (purchase_request_id)
+                         WHERE s.purchase_request_id=$1",
+                    ).bind(sqlx::types::Uuid::from_bytes(id(62)))
+                        .fetch_one(&harness.pool).await?;
+                    assert_eq!(retained, (1, None, 0));
+                    assert_eq!(root(&harness).await?, before);
+                    assert_eq!(receipt_count(&harness).await?, 0);
+                    return Ok(());
+                }
+                let mut entered = Box::pin(owner.finish_channel_entry(successor, &login))
+                    .await
+                    .map_err(debug)?;
+                assert!(
+                    matches!(entered.first_entry, FirstEntryOutcome::Positioned | FirstEntryOutcome::Reconciled),
+                    "{:?}", entered.first_entry,
+                );
                 let after = root(&harness).await?;
                 assert_service_applied(rename, &before, &after)?;
                 let receipt = stored_receipt(&harness, id(62)).await?;
                 // An unpublished join can run this finalizer again for the same fresh session.
-                Box::pin(owner.finish_channel_entry(admitted, &request))
+                Box::pin(owner.finish_channel_entry(entered, &login))
                     .await
                     .map_err(debug)?;
                 assert_eq!(root(&harness).await?, after);
                 assert_eq!(stored_receipt(&harness, id(62)).await?, receipt);
                 assert_eq!(receipt_count(&harness).await?, 1);
+                if followup == Followup::LoginThenRetry {
+                    let replay = purchase(&owner, &mut entered, request(66, name)?).await?;
+                    assert_eq!(root(&harness).await?, after);
+                    assert_eq!(receipt_count(&harness).await?, 1);
+                    let original = purchase(&owner, &mut entered, buyer).await?;
+                    assert_eq!(original.code, wire::StorePurchaseCode::Accepted);
+                    assert_eq!(replay, original);
+                }
                 let ledger = ledger.lock().map_err(|_| "ledger")?;
                 assert_eq!(
                     (ledger.debits, ledger.balance, ledger.answers.len()),
@@ -326,7 +399,7 @@ fn scenario(rename: bool, followup: Followup) -> TestResult {
     })
 }
 
-async fn login_again(
+async fn relogin(
     harness: &Harness,
     owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
     mut admitted: AdmittedSession,
@@ -380,19 +453,42 @@ async fn login_again(
     admitted.game_session_id = session;
     admitted.runtime_actor = Some(actor);
     admitted.item_fence = crate::gameplay_transport::item_fence_of(current);
-    admitted.continuity = SessionContinuity::FRESH;
-    let entered = Box::pin(owner.finish_channel_entry(admitted, &request))
-        .await
-        .map_err(debug)?;
-    assert!(
-        matches!(
-            entered.first_entry,
-            FirstEntryOutcome::Positioned | FirstEntryOutcome::Reconciled
-        ),
-        "{:?}",
-        entered.first_entry
-    );
-    Ok((entered, request))
+    admitted.continuity = SessionContinuity {
+        selected_capabilities: admitted.continuity.selected_capabilities,
+        ..SessionContinuity::FRESH
+    };
+    Ok((admitted, request))
+}
+
+struct LoseFence {
+    platform: FakePlatform,
+    pool: sqlx::PgPool,
+    session: sqlx::types::Uuid,
+}
+
+impl StoreTransport for LoseFence {
+    fn exchange<'a>(
+        &'a mut self,
+        operation: Operation,
+        body: &'a str,
+    ) -> std::pin::Pin<
+        Box<dyn std::future::Future<Output = Result<Vec<u8>, TransportFailure>> + Send + 'a>,
+    > {
+        let pool = &self.pool;
+        let session = self.session;
+        let answer = self.platform.exchange(operation, body);
+        Box::pin(async move {
+            let answer = answer.await?;
+            if operation == Operation::PurchaseStoreOfferV1 {
+                sqlx::query(
+                    "UPDATE game_durability_reconnect_sessions SET current_generation=current_generation+1
+                     WHERE game_session_id=$1",
+                ).bind(session).execute(pool).await
+                    .map_err(|_| TransportFailure::Unavailable)?;
+            }
+            Ok(answer)
+        })
+    }
 }
 
 fn assert_service_applied(

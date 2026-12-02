@@ -1,9 +1,15 @@
-use crate::durability::db::commit_semantic_read;
-use super::super::db::{begin_semantic_transaction, commit_semantic_transaction};
+use crate::character_recovery_fence::CharacterRecoveryFenceV1;
+use super::super::character_authority::{ReconciledCharacterAuthority, assert_recovery_fence};
+use super::super::character_progression::CurrentCharacterGameplayFence;
+use super::super::db::{
+    begin_semantic_transaction, commit_semantic_read, commit_semantic_transaction,
+    lock_admission_relations,
+};
+use super::super::runtime_scope_assignment::NodeIncarnationProof;
 use super::super::{DurabilityError, DurabilityRoot};
 use super::codec::{MAX_ANSWER_BYTES, PurchaseRequest, StoreValidationError, uuid_string, uuid_v7};
 use super::purchase_history::StorePurchaseHistoryEntry;
-use super::storage::{PurchaseRequestState, StoreDurabilityError};
+use super::storage::{PurchaseRequestState, StoreDurabilityError, account_matches, assert_store_fence};
 use sqlx::Row;
 
 impl DurabilityRoot {
@@ -272,6 +278,43 @@ impl DurabilityRoot {
         answer: Vec<u8>,
         history: Option<StorePurchaseHistoryEntry>,
     ) -> Result<Vec<u8>, StoreDurabilityError> {
+        self.retain_store_answer(request, answer, history, None)
+            .await
+    }
+
+    /// Retain a recovery answer only while the recovering controller still owns the Character.
+    pub async fn record_fenced_store_answer_with_history(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        node: &NodeIncarnationProof,
+        fence: CurrentCharacterGameplayFence,
+        request: PurchaseRequest,
+        answer: Vec<u8>,
+        history: Option<StorePurchaseHistoryEntry>,
+    ) -> Result<Vec<u8>, StoreDurabilityError> {
+        let recovery = authority
+            .record_for(self)
+            .map_err(|_| StoreDurabilityError::AuthorityRejected)?;
+        self.retain_store_answer(
+            request,
+            answer,
+            history,
+            Some((recovery, node.clone(), fence)),
+        )
+        .await
+    }
+
+    async fn retain_store_answer(
+        &self,
+        request: PurchaseRequest,
+        answer: Vec<u8>,
+        history: Option<StorePurchaseHistoryEntry>,
+        authority: Option<(
+            CharacterRecoveryFenceV1,
+            NodeIncarnationProof,
+            CurrentCharacterGameplayFence,
+        )>,
+    ) -> Result<Vec<u8>, StoreDurabilityError> {
         request.validate()?;
         if answer.is_empty() || answer.len() > MAX_ANSWER_BYTES {
             return Err(StoreValidationError::InvalidBytes.into());
@@ -292,6 +335,16 @@ impl DurabilityRoot {
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
+                    if let Some((recovery, node, fence)) = authority {
+                        assert_recovery_fence(&mut tx, &recovery).await?;
+                        lock_admission_relations(&mut tx).await?;
+                        if request.character_id != *fence.character_id.as_bytes()
+                            || !assert_store_fence(&mut tx, &fence, &node, None).await?
+                            || !account_matches(&mut tx, &fence, &request.account_id).await?
+                        {
+                            return Ok(Err(StoreDurabilityError::AuthorityRejected));
+                        }
+                    }
                     match record_request(&mut tx, &request).await {
                         Ok(PurchaseRequestState::Answered(stored)) if stored != answer => {
                             return Ok(Err(StoreDurabilityError::ConflictingBinding));

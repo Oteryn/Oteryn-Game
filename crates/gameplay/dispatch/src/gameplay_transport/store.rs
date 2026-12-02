@@ -933,6 +933,11 @@ async fn purchase_retained_or_new(
     let saved = match request_state {
         PurchaseRequestState::Answered(saved) => saved,
         PurchaseRequestState::Sent => {
+            if binding.offer_key == TWIST_OF_FATE_OFFER
+                && !twist_of_fate_available(owner, admitted).await?
+            {
+                return Some(refusal(wire::StorePurchaseCode::OfferUnavailable));
+            }
             let reserved = if cosmetic.is_some() {
                 let fence = gameplay_fence(owner, admitted).await?;
                 let content = owner.active_generation?.native_gameplay()?.cosmetics()?.clone();
@@ -957,7 +962,7 @@ async fn purchase_retained_or_new(
             } else {
                 PurchaseResult::OfferUnavailable
             };
-            retain_platform_answer(owner, &binding, &journal, &answer).await?
+            retain_platform_answer(owner, &binding, &journal, &answer, None).await?
         }
     };
     let answer: RetainedAnswer = serde_json::from_slice(&saved).ok()?;
@@ -1032,6 +1037,7 @@ async fn retain_platform_answer(
     binding: &rules::PurchaseStoreOffer,
     journal: &PurchaseRequest,
     answer: &PurchaseResult,
+    recovery_fence: Option<CurrentCharacterGameplayFence>,
 ) -> Option<Vec<u8>> {
     let history = match answer {
         PurchaseResult::Accepted { order_id, .. } => {
@@ -1046,11 +1052,26 @@ async fn retain_platform_answer(
         _ => None,
     };
     let bytes = serde_json::to_vec(&RetainedAnswer::of(answer)).ok()?;
-    owner
-        .root
-        .record_store_answer_with_history(journal.clone(), bytes, history)
-        .await
-        .ok()
+    if let Some(fence) = recovery_fence {
+        owner
+            .root
+            .record_fenced_store_answer_with_history(
+                owner.character,
+                owner.holder,
+                fence,
+                journal.clone(),
+                bytes,
+                history,
+            )
+            .await
+            .ok()
+    } else {
+        owner
+            .root
+            .record_store_answer_with_history(journal.clone(), bytes, history)
+            .await
+            .ok()
+    }
 }
 
 /// Read the Platform intent and apply its effect under the current gameplay fence.
