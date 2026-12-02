@@ -5,6 +5,10 @@ use std::path::{Path, PathBuf};
 
 const MAX_BINDING_DOCUMENTS: usize = 512;
 
+fn watch(path: &Path) {
+    println!("cargo:rerun-if-changed={}", path.display());
+}
+
 fn documents(
     directory: &Path,
     prefix: &str,
@@ -16,7 +20,7 @@ fn documents(
         .ancestors()
         .find(|path| path.is_dir())
         .ok_or("native binding registry has no existing ancestor")?;
-    println!("cargo:rerun-if-changed={}", watched.display());
+    watch(watched);
     let mut paths = Vec::new();
     if directory.exists() {
         for entry in std::fs::read_dir(directory)? {
@@ -92,7 +96,7 @@ pub fn generate(root: &Path, out: &Path) -> Result<(), Box<dyn std::error::Error
                 .ok_or("native binding path")?
                 .replace('\\', "/");
             let absolute = path.to_str().ok_or("native binding UTF-8 path")?;
-            println!("cargo:rerun-if-changed={absolute}");
+            watch(&path);
             writeln!(generated, "    ({relative:?}, include_str!({absolute:?})),")?;
         }
         generated.push_str("];\n");
@@ -109,7 +113,7 @@ pub fn generate_r4_entries(
     let quests = root.join("../../../content/quests");
     for directory in directories {
         let path = quests.join(directory).canonicalize()?;
-        println!("cargo:rerun-if-changed={}", path.display());
+        watch(&path);
         let generated = render_r4_entries(&path, directory)?;
         let stem = directory.replace('-', "_");
         std::fs::write(out.join(format!("r4_{stem}.rs")), generated)?;
