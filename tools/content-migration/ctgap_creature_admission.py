@@ -1,5 +1,6 @@
 """Stage the CTGAP Wiki creature cohort through the WorldProject Creature mapper."""
 
+import copy
 import hashlib
 import json
 import re
@@ -24,6 +25,7 @@ REVISION = 'tibiawiki-fandom:890a5121eed999f0818c1797fff8b9c2:ctgap'
 BATCH = 'ctgap-wiki-creatures-2026-12-02'
 CHAYENNE = 'oteryn:creature.chayenne'
 BESTIARY_CLASSES = {'albino dragon': 'Dragon', 'elder forest fury': 'Magical'}
+SPELL_APPEARANCES = 'content/presentations/bindings/spell-appearances.json'
 
 
 def bundles(root, read):
@@ -127,6 +129,20 @@ def stage(root):
 
 def identity(row):
     return row['family'], row['key'], row['revision']
+
+
+def illusion_targets(document):
+    return {identity(row['creature']) for row in document['records'] if row['creature'] is not None}
+
+
+def native_authoring(authoring, presentation, has_illusion_source):
+    """Keep display outfits independently of the stronger illusion source requirement."""
+    binding = presentation['profile'].get('asset_binding') or ''
+    flags = authoring['profile']['details']['flags']
+    if flags['illusionable'] and binding.startswith('canary.appearance:outfit/') and not has_illusion_source:
+        authoring = copy.deepcopy(authoring)
+        authoring['profile']['details']['flags']['illusionable'] = False
+    return authoring
 
 
 def install(root, world):
@@ -233,8 +249,12 @@ def apply_native(root, generated):
     declarations = read_project_document(root, 'definitions/declarations.json')['authoring_profiles']
     profiles = {identity(row['target']): row['data'] for row in declarations}
     reference = read_project_document(root, 'definitions/reference.json')
+    linked = illusion_targets(json.loads(generated[SPELL_APPEARANCES]))
     rows = [
-        {'definition': row, 'authoring': profiles[identity(row['identity'])]}
+        {'definition': row, 'authoring': native_authoring(
+            profiles[identity(row['identity'])], profiles[identity(row['presentation'])],
+            identity(row['identity']) in linked,
+        )}
         for row in reference['records'] if row['identity']['key'] in keys
     ]
     # Distinct archived page IDs attest the historical variants that share a name.

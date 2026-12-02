@@ -462,12 +462,8 @@ mod tests {
         let mut shard: serde_json::Value = serde_json::from_slice(SHARDS[0].1)?;
         mutator(&mut shard)?;
         let bytes = serde_json::to_vec(&shard)?;
-        let shards = [
-            (SHARDS[0].0, bytes.as_slice()),
-            SHARDS[1],
-            SHARDS[2],
-            SHARDS[3],
-        ];
+        let mut shards = SHARDS;
+        shards[0].1 = bytes.as_slice();
         Ok(decode_sources(INDEX, &shards, limits())?)
     }
 

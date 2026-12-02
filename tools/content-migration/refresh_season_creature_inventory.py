@@ -18,13 +18,14 @@ ROOT = Path(__file__).resolve().parents[2]
 
 def ctgap_inventory(root, rows, native):
     """Qualify the promoted cohort against the original Wiki authoring bundles."""
-    from ctgap_creature_admission import stage
+    from ctgap_creature_admission import SPELL_APPEARANCES, illusion_targets, native_authoring, stage
 
     cohort, _ = stage(root)
     canonical = {cake.identity(row["definition"]["identity"]): row for row in rows}
     active = {cake.identity(row["profile"]["target"]): row for row in native}
     bindings = {cake.identity(row["target"]): row for row in cohort.bindings}
     profiles = {cake.identity(row["target"]): row for row in cohort.profiles.values()}
+    linked_illusions = illusion_targets(json.loads((root / SPELL_APPEARANCES).read_bytes()))
     creatures = schedules = 0
     attacks = Counter()
     item_operations = Counter()
@@ -38,12 +39,15 @@ def ctgap_inventory(root, rows, native):
         creature = active[key]
         definition = cohort.records["Creature", key[1]]
         authoring = cake.source_profile(profiles[key])["data"]
+        native_profile = native_authoring(
+            authoring, profiles[cake.identity(definition["presentation"])]["data"], key in linked_illusions
+        )
         behavior = profiles[cake.identity(definition["behavior"])]
         if (
             row["definition"] != definition
             or cake.source_profile({"target": definition["identity"], "data": row["authoring"]})["data"]
             != authoring
-            or cake.source_profile(creature["profile"])["data"] != authoring
+            or cake.source_profile(creature["profile"])["data"] != native_profile
             or creature["behavior"] != behavior
         ):
             raise ValueError(f"Canonical CTGAP authored Creature changed: {key}")

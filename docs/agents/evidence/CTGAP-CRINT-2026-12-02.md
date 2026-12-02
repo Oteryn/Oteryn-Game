@@ -23,7 +23,7 @@ The branch started at CTGAP-WIKICRE `14503bf7be56e7b2a677f626ad850e1404c25347`, 
 
 The qint ancestry includes CTGAP-QUEST `770a5f570ce5c07989fa384be0c994e4c39b0c78`. Its merge conflicted in two derived files, `samples/binding_packets/index.json` and `samples/binding_packets/npc/quest-npc-dialogue-links.json` under Quest authoring. `quest_binding_authoring.py` regenerated both from the combined inputs, retaining WIKICRE's Creature changes and qint's Quest reconciliation. All other merges were clean.
 
-The merge checkpoint was pushed and read back at `c1f2ff7a1d2053e5901bacc3fc8f80608d555c90`. The witness and refreshed Wiki sample checkpoint `cdb37100e29f9f53f4e4516437aa20dcb246b85b` passed World bundle `pin-check` before publication.
+The merge checkpoint was pushed and read back at `c1f2ff7a1d2053e5901bacc3fc8f80608d555c90`. The witness and refreshed Wiki sample checkpoint `cdb37100e29f9f53f4e4516437aa20dcb246b85b` passed World bundle `pin-check` before publication. The promotion checkpoint was pushed and verified at `c527acac9c1ff7617b0b1857c0b23934674829b8`.
 
 A semantic conflict surfaced during Quest replay. NHPKG corrected the live Dawnport UID 6006 owner to Sanctuary of the Lizard God. The frozen SOURCE recipe replay retains its historical Newhaven Legion Helmet owner for that exact selector. The Quest generator now projects that historical owner during the frozen replay. The live RewardClaim keeps the corrected owner. Regeneration also preserves the frozen compiler hashes used by the qint and qwit receipts.
 
@@ -38,6 +38,8 @@ For the runtime projection, absent system eligibility flags are disabled and abs
 The 243 new Creature bodies add 1,396 World reference records and 1,339 authoring profiles. The regenerated World and Bestiary counts and source document limits follow that inventory and retain the existing guard assertions. Five Creature shards plus one index require six documents. Bestiary entries increased from 824 to 834 and Bosstiary entries increased from 306 to 337. The Bestiary census groups the authored `Harmless`, `Trivial`, `Easy` and `Very Rare` spellings with their existing lowercase categories, following their verified threshold and point tuples. Creature source bindings increased from 1,909 to 2,153 because Chayenne has both a donor and a Wiki receipt. The source qualification checks verify the 244 distinct Wiki page IDs and targets. The native Creature schedule census grows by 220 slots from the new source bodies.
 
 The runtime coverage test measured 85 new generic melee and 74 new generic spell admissions. Ten authored attack slots retain the generic spell parser’s `UnsupportedShape` result. These are Anmothra’s fire fields, Furious Fire Elemental’s second ability, Murmillion’s and Skyrr’s paralyze, Somewhat Beatable Dragon’s fire bomb, the Banuta, Chazorai and Warzone Timedisplaced Anomalies’ summons, Tjured Creature’s polymorphing snowballs and Undead Jester’s musical bomb. The admitted source definitions retain all ten slots.
+
+The native loader requires a separately qualified illusion binding for an illusionable outfit. For 15 Creature profiles, the runtime registration disables illusion targeting and keeps the display outfit. The canonical definitions and Wiki bundles retain the authored flags. The runtime appearance gate passed on the regenerated provider.
 
 The baseline index counts below are the same at `2b59f53a` and `14503bf7`.
 
@@ -281,10 +283,17 @@ Across 244 bundles, 56 display names matched a client table and 188 were unliste
 | Native WorldProject canonicalizer, promotion preview | 11 documents, 2,136 Creature definitions, passed |
 | Quest donor source replay | 21,543 files checked and 54,457 source components captured, passed |
 | qint offline validators (`run_checks.py --part checks`) | All 44 passed |
-| Complete Quest authoring pytest and PostgreSQL replays | In progress |
+| Complete Quest authoring pytest | 1,295 passed. The one optional donor test passed separately with the three exact Canary fixture files. |
+| Definition-ready Quest coverage and PostgreSQL replays | Three passed, including two live reward replays. The coverage test verified 57 definition-ready quests, 97 unique RewardClaim keys and 99 source placements. |
+| QCHK-5 live PostgreSQL replays | Five passed, including the Sanctuary of the Lizard God Dawnport claim. Both replay filters used dispatch shard `14/18` and one build job. |
 | `cargo fmt --all --check` | Passed |
 | Clippy on the touched Rust crates with `-D warnings` | Passed |
 | World bundle `pin-refresh .` and `pin-check` | Passed with bundle `bc9d8022c1ac8c65156c5d3367156b7bce8584bdc3f16fccf5b20b400ae08137` |
 | Successor WorldProject and content-tree validation | Passed with 2,153 Creature source bindings and 1,292 NPC definitions |
 | WorldProject, NPC catalogue and NPC service model Rust integrations | 15 passed |
-| Remaining focused Rust tests | In progress |
+| REST content integration | 123 passed. The historical-source test checks the CTGAP import separately, retaining its 34-batch historical assertion. |
+| Native loader smoke test after illusion qualification | Passed |
+| Bestiary and Bosstiary content tests and native Item closure | Seven Bestiary and Bosstiary tests and one native Item closure test passed |
+| Native combat coverage and Monster AI schedules | One attack census and two AI schedule tests passed |
+| Bestiary durability and progression | Eight durability and seven progression tests passed |
+| Client World assets and Quest binding boot verification | Six client asset tests and one Quest binding test passed |
