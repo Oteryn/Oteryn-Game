@@ -6,6 +6,10 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeSet;
 
+// The collect predicate totals carried quantities across stacks. Royal Costume
+// Outfits requires 15,000 Silver Tokens in its selected possession stage.
+const MAX_COLLECTED_ITEM_COUNT: u16 = 15_000;
+
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct CollectedItem {
@@ -45,7 +49,7 @@ impl Collection {
         for input in &self.items {
             if !crate::quest::valid_quest_key(&input.item)
                 || !input.item.starts_with("oteryn:item.")
-                || !(1..=100).contains(&input.count)
+                || !(1..=MAX_COLLECTED_ITEM_COUNT).contains(&input.count)
                 || input.key_number == Some(0)
                 || !inputs.insert((&input.item, input.key_number))
                 || self.items.iter().any(|other| {
@@ -98,3 +102,6 @@ impl Collection {
         })
     }
 }
+
+#[cfg(test)]
+mod r4a4_royal_costume_collection;
