@@ -131,7 +131,17 @@ fn normal_market_loads_catalogue_after_an_abandoned_or_refused_shortcut() -> Tes
         page: 0,
         has_next: false,
     };
-    for abandoned in [true, false] {
+    enum BeforeReply {
+        CloseBoard,
+        OpenMarket,
+        Stay,
+    }
+    for navigation in [
+        BeforeReply::CloseBoard,
+        BeforeReply::OpenMarket,
+        BeforeReply::Stay,
+    ] {
+        let abandoned = !matches!(navigation, BeforeReply::Stay);
         let (mut app, mut commands, outbox, _) = app_with_catalogue(&empty_catalogue)?;
         link(&app)?.market_set_open(false);
         install_book_ui(&mut app);
@@ -142,10 +152,24 @@ fn normal_market_loads_catalogue_after_an_abandoned_or_refused_shortcut() -> Tes
         });
         assert!(link(&app)?.market_open_book(42));
         let shortcut = feature(&mut commands)?;
-        if abandoned {
+        if matches!(navigation, BeforeReply::CloseBoard) {
             link(&app)?.task_board_set_open(false);
+        }
+        if abandoned {
             open(&mut app.world_mut().non_send_mut::<HostOwner>());
             app.update();
+            assert!(link(&app)?.market_panel().open);
+            assert!(
+                link(&app)?
+                    .market_panel()
+                    .details
+                    .is_discarding_open_book_reply()
+            );
+            assert!(link(&app)?.market_panel().details.pending.is_some());
+            assert_eq!(
+                link(&app)?.task_board_panel().open,
+                matches!(navigation, BeforeReply::OpenMarket)
+            );
             assert!(
                 commands.try_recv().is_err(),
                 "the abandoned query still owns the slot"
