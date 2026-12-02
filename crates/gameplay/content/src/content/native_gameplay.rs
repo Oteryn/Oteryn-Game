@@ -97,11 +97,10 @@ const LEGACY_ITEM_PROFILE_ENCODING_LIMIT: usize = 16 * 1024 * 1024;
 // serving Creature provider. Keep this bound separate from all other profiles.
 const MAX_CREATURE_PROFILES: usize = 32 * 1024 * 1024;
 const MAX_RECORDS: usize = 4096;
-/// The base provider contains 10,756 records, including 17 additional train 7c
-/// quest reward, corpse and carried-tool identities beyond the Crystal corpse
-/// train. Thirteen SRX-1 additions and ten starter-loadout Items bring the total
-/// to 10,779. All providers remain subject to the byte bound.
-const MAX_ITEM_RECORDS: usize = 10_779;
+/// The base provider contains 10,782 records, including 26 Item identities
+/// added for W18 House rotation. Thirteen SRX-1 additions and ten starter-loadout
+/// Items bring the composed total to 10,805. The byte bound still applies.
+const MAX_ITEM_RECORDS: usize = 10_805;
 const LIMITS: [usize; 5] = [
     super::production::FIRST_PRODUCTION_MAX_SERVER_ARTIFACT_BYTES,
     MAX_CATALOG,
