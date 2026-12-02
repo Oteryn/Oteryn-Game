@@ -1,5 +1,8 @@
 use crate::durability::db::commit_semantic_read;
-use super::super::db::{begin_semantic_transaction, commit_semantic_transaction};
+use super::super::character_authority::{ReconciledCharacterAuthority, assert_recovery_fence};
+use super::super::character_progression::{CurrentCharacterGameplayFence, assert_gameplay_fence};
+use super::super::db::{begin_semantic_transaction, commit_semantic_transaction, lock_admission_relations};
+use super::super::runtime_scope_assignment::NodeIncarnationProof;
 use super::super::{DurabilityError, DurabilityRoot};
 use super::codec::{MAX_ANSWER_BYTES, PurchaseRequest, StoreValidationError, uuid_string, uuid_v7};
 use super::purchase_history::StorePurchaseHistoryEntry;
@@ -141,21 +144,40 @@ impl DurabilityRoot {
         })).await?
     }
 
+    /// Link a replacement request id to its retained original under the current session
+    /// fence, in the same transaction: a replaced session cannot commit the journal or link.
     pub async fn record_store_purchase_retry(
         &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        node: &NodeIncarnationProof,
+        fence: CurrentCharacterGameplayFence,
         retry: PurchaseRequest,
         original: [u8; 16],
         world: [u8; 16],
     ) -> Result<(), StoreDurabilityError> {
         retry.validate()?;
-        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
-            let mut tx = begin_semantic_transaction(holder, deadline).await?;
-            let correct = link_retry(&mut tx, &retry, original, world).await;
-            if correct.is_ok() {
-                commit_semantic_transaction(tx, deadline).await?;
-            }
-            Ok(correct)
-        })).await?
+        if retry.character_id != *fence.character_id.as_bytes() {
+            return Err(StoreDurabilityError::AuthorityRejected);
+        }
+        let recovery = authority
+            .record_for(self)
+            .map_err(|_| StoreDurabilityError::AuthorityRejected)?;
+        let node = node.clone();
+        self.try_issue_semantic_pass()?.run(move |holder, deadline| {
+            Box::pin(async move {
+                let mut tx = begin_semantic_transaction(holder, deadline).await?;
+                assert_recovery_fence(&mut tx, &recovery).await?;
+                lock_admission_relations(&mut tx).await?;
+                if assert_gameplay_fence(&mut tx, &fence, &node).await?.is_err() {
+                    return Ok(Err(StoreDurabilityError::AuthorityRejected));
+                }
+                let linked = link_retry(&mut tx, &retry, original, world).await;
+                if linked.is_ok() {
+                    commit_semantic_transaction(tx, deadline).await?;
+                }
+                Ok(linked)
+            })
+        }).await?
     }
 
     /// Read a terminal reply for the same immutable binding without creating a journal row.
@@ -325,7 +347,7 @@ impl DurabilityRoot {
 }
 
 /// Link a replacement request id to its original journal row inside the caller's transaction.
-pub(super) async fn link_retry(
+async fn link_retry(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     retry: &PurchaseRequest,
     original: [u8; 16],

@@ -106,7 +106,7 @@ fn scenario() -> TestResult {
         super::antidup::relogin(&h, admitted).await?;
         let linked = owner
             .root
-            .record_prey_store_purchase_retry(
+            .record_store_purchase_retry(
                 owner.character,
                 owner.holder,
                 current,

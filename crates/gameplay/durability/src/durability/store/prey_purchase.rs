@@ -103,42 +103,6 @@ impl DurabilityRoot {
         }).await?
     }
 
-    /// Link a replacement request id to a reserved Prey purchase under the same session
-    /// fence as the read that found it: a replaced session cannot commit the link.
-    pub async fn record_prey_store_purchase_retry(
-        &self,
-        authority: &ReconciledCharacterAuthority<'_, '_>,
-        node: &NodeIncarnationProof,
-        fence: CurrentCharacterGameplayFence,
-        retry: PurchaseRequest,
-        original: [u8; 16],
-        world: [u8; 16],
-    ) -> Result<(), StoreDurabilityError> {
-        retry.validate()?;
-        if retry.character_id != *fence.character_id.as_bytes() {
-            return Err(StoreDurabilityError::AuthorityRejected);
-        }
-        let recovery = authority
-            .record_for(self)
-            .map_err(|_| StoreDurabilityError::AuthorityRejected)?;
-        let node = node.clone();
-        self.try_issue_semantic_pass()?.run(move |holder, deadline| {
-            Box::pin(async move {
-                let mut tx = begin_semantic_transaction(holder, deadline).await?;
-                assert_recovery_fence(&mut tx, &recovery).await?;
-                lock_admission_relations(&mut tx).await?;
-                if assert_gameplay_fence(&mut tx, &fence, &node).await?.is_err() {
-                    return Ok(Err(StoreDurabilityError::AuthorityRejected));
-                }
-                let linked = super::purchase::link_retry(&mut tx, &retry, original, world).await;
-                if linked.is_ok() {
-                    commit_semantic_transaction(tx, deadline).await?;
-                }
-                Ok(linked)
-            })
-        }).await?
-    }
-
     /// Find the reservation that can still deliver for this buyer in this world.
     /// The delivery path checks the exact retained quote and current session fence.
     pub async fn pending_prey_store_purchase(

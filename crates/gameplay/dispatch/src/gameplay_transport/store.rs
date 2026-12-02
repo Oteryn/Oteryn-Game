@@ -825,7 +825,10 @@ async fn purchase_retained_or_new(
             let Some((catalogue, binding)) = retained_binding(catalogue, &confirmed, &pending) else {
                 return Some(refusal(wire::StorePurchaseCode::OfferUnavailable));
             };
-            owner.root.record_store_purchase_retry(retry, pending.purchase_id, pending.world_id).await.ok()?;
+            let current = gameplay_fence(owner, admitted).await?;
+            owner.root.record_store_purchase_retry(
+                owner.character, owner.holder, current, retry, pending.purchase_id, pending.world_id,
+            ).await.ok()?;
             (catalogue, binding, Some(pending))
         } else {
             (catalogue, confirmed, None)
