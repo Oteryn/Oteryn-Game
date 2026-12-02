@@ -899,6 +899,14 @@ async fn purchase_retained_or_new(
             owner.character, owner.holder, service_fence?, journal.clone(),
         ).await.ok()? {
             TwistOfFateCheckout::Unavailable => return Some(refusal(wire::StorePurchaseCode::OfferUnavailable)),
+            TwistOfFateCheckout::UnresolvedLegacy => {
+                // Platform has no read-only lookup by purchase request ID.
+                // Retain the local refusal and release any hold under the session fence.
+                let saved = retain_platform_answer(
+                    owner, &binding, &journal, &PurchaseResult::OfferUnavailable, service_fence,
+                ).await?;
+                PurchaseRequestState::Answered(saved)
+            }
             TwistOfFateCheckout::Sent(world) => {
                 checkout_world = world;
                 PurchaseRequestState::Sent

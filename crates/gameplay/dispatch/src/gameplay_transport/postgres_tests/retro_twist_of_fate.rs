@@ -125,42 +125,48 @@ fn scenario(world_type: i16, npc: bool) -> TestResult {
 }
 
 #[test]
-fn f3s_legacy_twist_of_fate_without_checkout_world_stays_pending_in_retro() -> TestResult {
-    let Ok(_admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+fn f3s_unknown_legacy_twist_of_fate_refuses_and_releases_reservation_in_retro() -> TestResult {
+    let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
         return Ok(());
     };
-    super::kill_reward_e2e_fixtures::scenario_thread::run("retro-twist-journal", || {
-        run(async |admin| {
-            let h = Harness::create_with_admission_seed(admin, "retro_twist_journal", true, false)
-                .await?;
-            let result = recover_after_world_transfer(&h, InterruptedCheckout::Legacy).await;
-            let cleanup = h.cleanup().await;
-            result.and(cleanup)
-        })
-    })
+    transfer_scenario(
+        admin,
+        "retro_twist_journal",
+        InterruptedCheckout::Legacy(LegacyCheckout::Refusal),
+    )
+}
+
+#[test]
+fn same_second_transfer_leaves_checkout_world_null() -> TestResult {
+    let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+        return Ok(());
+    };
+    transfer_scenario(
+        admin,
+        "retro_twist_same_second",
+        InterruptedCheckout::Legacy(LegacyCheckout::SameSecond),
+    )
+}
+
+#[test]
+fn checkout_before_first_transfer_backfills_creation_world() -> TestResult {
+    let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+        return Ok(());
+    };
+    transfer_scenario(
+        admin,
+        "retro_twist_before_transfer",
+        InterruptedCheckout::Legacy(LegacyCheckout::BeforeFirstTransfer),
+    )
 }
 
 #[test]
 fn retro_resolves_sent_twist_of_fate_by_platform_outcome() -> TestResult {
-    let Ok(_admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+    let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
         return Ok(());
     };
-    super::kill_reward_e2e_fixtures::scenario_thread::run("retro-paid-twist-journal", || {
-        run(async |admin| {
-            let h =
-                Harness::create_with_admission_seed(admin, "retro_paid_twist", true, false).await?;
-            let result = recover_after_world_transfer(&h, InterruptedCheckout::Paid).await;
-            let cleanup = h.cleanup().await;
-            result.and(cleanup)
-        })?;
-        run(async |admin| {
-            let h = Harness::create_with_admission_seed(admin, "retro_unfunded_twist", true, false)
-                .await?;
-            let result = recover_after_world_transfer(&h, InterruptedCheckout::Unfunded).await;
-            let cleanup = h.cleanup().await;
-            result.and(cleanup)
-        })
-    })
+    transfer_scenario(admin.clone(), "retro_paid_twist", InterruptedCheckout::Paid)?;
+    transfer_scenario(admin, "retro_unfunded_twist", InterruptedCheckout::Unfunded)
 }
 
 #[test]
@@ -168,12 +174,22 @@ fn retro_backfills_paid_twist_of_fate_checkout_after_world_transfer() -> TestRes
     let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
         return Ok(());
     };
-    super::kill_reward_e2e_fixtures::scenario_thread::run("retro-backfill-twist-journal", move || {
+    transfer_scenario(
+        admin,
+        "retro_backfill_twist",
+        InterruptedCheckout::PaidAfterTransfer,
+    )
+}
+
+fn transfer_scenario(
+    admin: String,
+    tag: &'static str,
+    interruption: InterruptedCheckout,
+) -> TestResult {
+    super::kill_reward_e2e_fixtures::scenario_thread::run(tag, move || {
         run(async move |_| {
-            let h = Harness::create_with_admission_seed(admin, "retro_backfill_twist", true, false)
-                .await?;
-            let result = recover_after_world_transfer(&h, InterruptedCheckout::PaidAfterTransfer)
-                .await;
+            let h = Harness::create_with_admission_seed(admin, tag, true, false).await?;
+            let result = recover_after_world_transfer(&h, interruption).await;
             let cleanup = h.cleanup().await;
             result.and(cleanup)
         })
@@ -213,10 +229,17 @@ impl crate::native_admission_source::store::StoreTransport for LoseTwistAnswer {
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum InterruptedCheckout {
-    Legacy,
+    Legacy(LegacyCheckout),
     Paid,
     PaidAfterTransfer,
     Unfunded,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum LegacyCheckout {
+    Refusal,
+    SameSecond,
+    BeforeFirstTransfer,
 }
 
 async fn recover_after_world_transfer(h: &Harness, interruption: InterruptedCheckout) -> TestResult {
@@ -286,6 +309,7 @@ async fn recover_after_world_transfer(h: &Harness, interruption: InterruptedChec
     );
 
     let buy_after_transfer = interruption == InterruptedCheckout::PaidAfterTransfer;
+    let legacy = matches!(interruption, InterruptedCheckout::Legacy(_));
     let target_kind = if buy_after_transfer { 2 } else { 4 };
     for (world, kind) in [(from, 2_i16), (target, target_kind)] {
         sqlx::query(
@@ -328,12 +352,12 @@ async fn recover_after_world_transfer(h: &Harness, interruption: InterruptedChec
         } else {
             25
         },
-        world: uuid(if buy_after_transfer || interruption == InterruptedCheckout::Legacy {
+        world: uuid(if buy_after_transfer || legacy {
             target.as_bytes()
         } else {
             from.as_bytes()
         }),
-        fail_before_debit: matches!(interruption, InterruptedCheckout::Legacy | InterruptedCheckout::Unfunded),
+        fail_before_debit: interruption == InterruptedCheckout::Unfunded,
         unit_kind_override: Some("COSMETIC"),
         ..Ledger::default()
     }));
@@ -355,7 +379,7 @@ async fn recover_after_world_transfer(h: &Harness, interruption: InterruptedChec
             "SELECT EXISTS (SELECT 1 FROM store_purchase_requests WHERE purchase_request_id=$1 AND state=1 AND answer IS NULL)",
         ).bind(sqlx::types::Uuid::from_bytes(id(79))).fetch_one(&h.pool).await
     };
-    if interruption == InterruptedCheckout::Legacy {
+    if legacy {
         use crate::durability::store::PurchaseRequest;
         use oteryn_gameplay_economy::store as rules;
 
@@ -436,6 +460,21 @@ async fn recover_after_world_transfer(h: &Harness, interruption: InterruptedChec
         matches!(&moved, Decision::Publish { result_code, .. } if result_code == "CHAR_CMD_OK"),
         "{moved:?}"
     );
+    match interruption {
+        InterruptedCheckout::Legacy(LegacyCheckout::SameSecond) => {
+            assert_eq!(backfill_legacy_checkout(h, 0, None).await?, None);
+            return Ok(());
+        }
+        InterruptedCheckout::Legacy(LegacyCheckout::BeforeFirstTransfer) => {
+            let creation_world = sqlx::types::Uuid::from_bytes(*from.as_bytes());
+            assert_eq!(
+                backfill_legacy_checkout(h, -1, None).await?,
+                Some(creation_world),
+            );
+            return Ok(());
+        }
+        _ => {}
+    }
 
     let guards = AdmissionGuardStore::from_root(h.root.clone());
     let mut current = Source::new(now)?.current;
@@ -488,9 +527,20 @@ async fn recover_after_world_transfer(h: &Harness, interruption: InterruptedChec
         );
         assert!(sent().await?);
         assert_eq!(ledger.lock().map_err(|_| "ledger")?.debits.as_slice(), [8]);
-        backfill_legacy_checkout(h, *target.as_bytes()).await?;
+        let checkout_world = sqlx::types::Uuid::from_bytes(*target.as_bytes());
+        assert_eq!(
+            backfill_legacy_checkout(h, 1, Some(checkout_world)).await?,
+            Some(checkout_world),
+        );
     } else if interruption == InterruptedCheckout::Unfunded {
         ledger.lock().map_err(|_| "ledger")?.fail_before_debit = false;
+    } else if legacy {
+        let reserved = sqlx::query(
+            "INSERT INTO game_store_item_reservations (purchase_request_id, character_id)
+             SELECT purchase_request_id, character_id FROM store_purchase_requests
+             WHERE purchase_request_id=$1 AND state=1 AND checkout_world_id IS NULL",
+        ).bind(sqlx::types::Uuid::from_bytes(id(79))).execute(&h.pool).await?;
+        assert_eq!(reserved.rows_affected(), 1);
     }
     owner.store = Some(Arc::new(tokio::sync::Mutex::new(StoreClient::new(
         Box::new(FakePlatform(ledger.clone())),
@@ -504,16 +554,6 @@ async fn recover_after_world_transfer(h: &Harness, interruption: InterruptedChec
         &request,
     )
     .await;
-    if interruption == InterruptedCheckout::Legacy {
-        assert_eq!((status, bytes), (CommandStatus::Rejected, Vec::new()));
-        assert!(sent().await?);
-        let ledger = ledger.lock().map_err(|_| "ledger")?;
-        assert!(ledger.debits.is_empty());
-        assert_eq!(ledger.balance, 25);
-        assert_eq!(ledger.purchases, 0);
-        return Ok(());
-    }
-
     assert_eq!(status, CommandStatus::Accepted);
     let code = wire::decode_purchase_result(&bytes).map_err(debug)?.code;
     assert!(!sent().await?);
@@ -533,6 +573,16 @@ async fn recover_after_world_transfer(h: &Harness, interruption: InterruptedChec
     .bind(sqlx::types::Uuid::from_bytes(*character.as_bytes()))
     .fetch_optional(&h.pool)
     .await?;
+    if legacy {
+        let retained: (i16, Option<String>, bool, bool) = sqlx::query_as(
+            "SELECT p.state, convert_from(p.answer, 'UTF8')::jsonb ->> 'result',
+                    p.checkout_world_id IS NULL,
+                    EXISTS (SELECT 1 FROM game_store_item_reservations r
+                            WHERE r.purchase_request_id=p.purchase_request_id)
+             FROM store_purchase_requests p WHERE p.purchase_request_id=$1",
+        ).bind(sqlx::types::Uuid::from_bytes(id(79))).fetch_one(&h.pool).await?;
+        assert_eq!(retained, (2, Some("OFFER_UNAVAILABLE".into()), true, false));
+    }
     let ledger = ledger.lock().map_err(|_| "ledger")?;
     match interruption {
         InterruptedCheckout::Paid | InterruptedCheckout::PaidAfterTransfer => {
@@ -550,12 +600,23 @@ async fn recover_after_world_transfer(h: &Harness, interruption: InterruptedChec
             assert_eq!(ledger.balance, 0);
             assert_eq!(ledger.purchases, 1);
         }
-        InterruptedCheckout::Legacy => return Err("legacy checkout already asserted".into()),
+        InterruptedCheckout::Legacy(_) => {
+            assert_eq!(code, wire::StorePurchaseCode::OfferUnavailable);
+            assert_eq!(copies, None);
+            assert!(ledger.debits.is_empty());
+            assert_eq!(ledger.balance, 25);
+            assert_eq!(ledger.purchases, 0);
+            assert!(ledger.answers.is_empty());
+        }
     }
     Ok(())
 }
 
-async fn backfill_legacy_checkout(h: &Harness, checkout_world: [u8; 16]) -> TestResult {
+async fn backfill_legacy_checkout(
+    h: &Harness,
+    seconds_from_transfer: i32,
+    recorded_world: Option<sqlx::types::Uuid>,
+) -> TestResult<Option<sqlx::types::Uuid>> {
     let migration = include_str!(concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/../../../apps/game-server/migrations/3571_store_checkout_world.sql"
@@ -564,26 +625,32 @@ async fn backfill_legacy_checkout(h: &Harness, checkout_world: [u8; 16]) -> Test
         .ok_or("migration backfill start")?;
     let (backfill, _) = migration.split_once("-- Extend the immutable purchase binding.")
         .ok_or("migration backfill end")?;
-    let world = sqlx::types::Uuid::from_bytes(checkout_world);
     let request = sqlx::types::Uuid::from_bytes(id(79));
     let mut tx = h.pool.begin().await?;
-    // Model a checkout journaled before the column existed, then replay in Retro.
+    // Model a legacy checkout with a deterministic fractional timestamp relative to the transfer.
     sqlx::query("SET LOCAL session_replication_role=replica").execute(&mut *tx).await?;
     let updated = sqlx::query(
-        "UPDATE store_purchase_requests SET checkout_world_id=NULL
-         WHERE purchase_request_id=$1 AND checkout_world_id=$2",
-    ).bind(request).bind(world).execute(&mut *tx).await?;
+        "UPDATE store_purchase_requests p
+         SET checkout_world_id=NULL,
+             created_at=to_timestamp(t.occurred_at) + $2::int * interval '1 second'
+                        + interval '100 milliseconds'
+         FROM game_character_world_transfers t
+         WHERE p.purchase_request_id=$1 AND p.checkout_world_id IS NOT DISTINCT FROM $3::uuid
+           AND t.character_id=p.character_id",
+    ).bind(request).bind(seconds_from_transfer).bind(recorded_world).execute(&mut *tx).await?;
     assert_eq!(updated.rows_affected(), 1);
-    let updated = sqlx::query("UPDATE game_spell_field_world_policies
-        SET world_type=4 WHERE world_id=$1 AND world_policy_revision='policy-1'")
-        .bind(world).execute(&mut *tx).await?;
-    assert_eq!(updated.rows_affected(), 1);
+    if let Some(world) = recorded_world {
+        // The interrupted paid checkout was authorized before this World became Retro.
+        let updated = sqlx::query("UPDATE game_spell_field_world_policies
+            SET world_type=4 WHERE world_id=$1 AND world_policy_revision='policy-1'")
+            .bind(world).execute(&mut *tx).await?;
+        assert_eq!(updated.rows_affected(), 1);
+    }
     sqlx::query("SET LOCAL session_replication_role=origin").execute(&mut *tx).await?;
     sqlx::raw_sql(backfill).execute(&mut *tx).await?;
     let backfilled: Option<sqlx::types::Uuid> = sqlx::query_scalar(
         "SELECT checkout_world_id FROM store_purchase_requests WHERE purchase_request_id=$1",
     ).bind(request).fetch_one(&mut *tx).await?;
-    assert_eq!(backfilled, Some(world));
     tx.commit().await?;
-    Ok(())
+    Ok(backfilled)
 }

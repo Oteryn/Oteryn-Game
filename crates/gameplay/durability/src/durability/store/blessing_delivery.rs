@@ -31,6 +31,7 @@ pub struct StoreBlessingDelivery {
 
 pub enum TwistOfFateCheckout {
     Unavailable,
+    UnresolvedLegacy,
     Sent([u8; 16]),
     Answered(Vec<u8>),
 }
@@ -70,15 +71,15 @@ impl DurabilityRoot {
             let checkout = match state {
                 Some(PurchaseRequestState::Answered(bytes)) => TwistOfFateCheckout::Answered(bytes),
                 Some(PurchaseRequestState::Sent) => {
-                    // If the backfill had no World evidence, try the admitted
-                    // World. Platform checks the exact binding for this ID.
                     let origin: Option<Uuid> = sqlx::query_scalar(
                         "SELECT checkout_world_id FROM store_purchase_requests WHERE purchase_request_id=$1",
                     )
                     .bind(Uuid::from_bytes(request.purchase_request_id))
                     .fetch_one(&mut *tx)
                     .await?;
-                    TwistOfFateCheckout::Sent(*origin.unwrap_or(world).as_bytes())
+                    origin.map_or(TwistOfFateCheckout::UnresolvedLegacy, |world| {
+                        TwistOfFateCheckout::Sent(*world.as_bytes())
+                    })
                 }
                 None => {
                     let policy = super::super::spell_field_policy::read_world_field_policy_in_transaction(

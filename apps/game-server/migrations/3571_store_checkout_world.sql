@@ -8,13 +8,21 @@ WITH checkout_worlds AS (
     SELECT p.purchase_request_id, COALESCE(
         (SELECT t.to_world_id FROM game_character_world_transfers t
          WHERE t.character_id = p.character_id
-           AND t.occurred_at <= extract(epoch FROM p.created_at)
+           AND t.occurred_at < checkout.checkout_second
          ORDER BY t.occurred_at DESC, t.new_revision DESC LIMIT 1),
         (SELECT c.world_id FROM game_character_creation_receipts c
          WHERE c.character_id = p.character_id)
     ) AS world_id
     FROM store_purchase_requests p
+    CROSS JOIN LATERAL (
+        SELECT extract(epoch FROM date_trunc('second', p.created_at))::bigint AS checkout_second
+    ) checkout
     WHERE p.state = 1 AND p.checkout_world_id IS NULL
+      -- Transfer timestamps cannot order events within the checkout second.
+      AND NOT EXISTS (
+          SELECT 1 FROM game_character_world_transfers t
+          WHERE t.character_id = p.character_id AND t.occurred_at = checkout.checkout_second
+      )
 )
 UPDATE store_purchase_requests p
 SET checkout_world_id = w.world_id
