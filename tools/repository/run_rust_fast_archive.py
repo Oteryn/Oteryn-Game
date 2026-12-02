@@ -13,7 +13,7 @@ import subprocess
 # A newly updated PR workflow can qualify an older exact head. Its helper is
 # then checked out from the immutable workflow SHA in a separate control tree.
 ROOT = Path(os.environ.get("GITHUB_WORKSPACE", Path(__file__).resolve().parents[2])).resolve()
-ROLES = {"all", "bins", "lib", *(f"{kind}-{n}" for kind in ("lib", "dispatch") for n in range(1, 4))}
+ROLES = {"all", "bins", "lib", *(f"lib-{n}" for n in range(1, 5)), *(f"dispatch-{n}" for n in range(1, 4))}
 PRIORITIES = '''[profile.rust-fast.junit]
 path = "junit.xml"
 

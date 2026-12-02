@@ -28,12 +28,14 @@ PR_JOB_PINS = {
 }
 REFERENCES = (
     CORE,
+    AUDIT,
     ".github/workflows/merge-group-gate.yml",
     ".github/workflows/pr-postgres-harness.yml",
     ".github/workflows/postgres-test-partitions.yml",
     ".github/workflows/node-boot-qualification.yml",
 )
 SOURCES = {
+    "tools/ci/pg_archive_affinity.py": ("pg_archive_affinity.py", '"$affinity"'),
     "tools/ci/plan_pg_partitions.py": ("plan_pg_partitions.py", '"$planner"'),
     ".github/workflows/node-boot-build.yml": (".github/workflows/node-boot-build.yml", "$build_workflow"),
     "tools/qualification/node_boot/prebuilt.py": ("tools/qualification/node_boot/prebuilt.py", "$helper"),

@@ -74,6 +74,13 @@ sys.exit(code)
         result = self.invoke("plan")
         self.assertEqual(result.returncode, 0, result.stderr)
 
+    def test_fourth_heavy_role_is_runnable(self):
+        self.env["ARCHIVE"] = "lib-4"
+        self.plan()
+        result = self.invoke("run")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.manifest()["role"], "lib-4")
+
     def test_planned_selection_is_reused_only_on_both_planned_runner_identities(self):
         for changed in ({}, {"ImageVersion": "image-b"}, {"BUILD_IMAGE": "image-b"},
                         {"RUNNER_ARCH": "ARM64"}, {"BUILD_PLATFORM": "Linux-ARM64"}):

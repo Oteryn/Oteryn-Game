@@ -806,6 +806,9 @@ jobs:
                       archive_roles.insert(0, 'lib')
               else:
                   archive_roles = ['lib-1', 'lib-2', 'lib-3']
+                  checker = pathlib.Path('tools/repository/check_dispatch_pg_shards.py')
+                  if '--units-separate' in checker.read_text():
+                      archive_roles.append('lib-4')
               if any('bin' in target['kind'] for name in selected for target in packages[name]['targets']):
                   archive_roles.append('bins')
           with open(os.environ['GITHUB_OUTPUT'], 'a', encoding='utf-8') as output:
@@ -828,7 +831,14 @@ jobs:
         if: >-
           contains(fromJSON(steps.rust_selection.outputs.archives), 'lib-1')
           || contains(fromJSON(steps.rust_selection.outputs.archives), 'dispatch-1')
-        run: python3 tools/repository/check_dispatch_pg_shards.py 3
+        env:
+          LIB_UNITS_SEPARATE: ${{ contains(fromJSON(steps.rust_selection.outputs.archives), 'lib-4') }}
+        run: |
+          if [[ "$LIB_UNITS_SEPARATE" == true ]]; then
+            python3 tools/repository/check_dispatch_pg_shards.py 4 --units-separate
+          else
+            python3 tools/repository/check_dispatch_pg_shards.py 3
+          fi
 
       # Plan all five ledger keys before scheduling the build, so a complete hit
       # can still skip the archive. Only shards on this runner identity can reuse the hits.

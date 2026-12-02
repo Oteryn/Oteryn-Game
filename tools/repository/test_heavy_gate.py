@@ -36,16 +36,19 @@ def inventory(suites):
 
 
 class PostgresLibraryArchiveTests(unittest.TestCase):
-    def test_library_builds_archive_every_selected_package_in_both_modes(self):
+    def test_library_builds_archive_every_selected_package_without_dispatch_artifact_reuse(self):
+        self.assertNotIn("shared_dispatch_archive.py", PARTITIONS.read_text())
         select = step_script(WORKFLOW, "Select PostgreSQL archive builds")
         build = step_script(PARTITIONS, "Archive PostgreSQL-backed library tests")
         cargo = (
-            'cargo() { printf "%s\\n" "${OTERYN_DISPATCH_PG_SHARD-unset}" "$CARGO_BUILD_JOBS" "$@"; }\n'
+            'cargo() { printf "%s\\n" "${OTERYN_DISPATCH_PG_SHARD-unset}" "${OTERYN_DISPATCH_PG_UNITS-unset}" "$CARGO_BUILD_JOBS" "$@"; }\n'
         )
+        cargo += ('timeout() { [[ "$1" == --kill-after=60s && "$2" == 32m ]] || return 99; '
+                  'shift 2; "$@"; }\n')
         dispatch = "oteryn-gameplay-dispatch"
         server = "oteryn-game-server"
         durability = "oteryn-gameplay-durability"
-        for mode in ("unsharded", "legacy-shards", "canonical"):
+        for mode in ("unsharded", "separate", "separate-with-dispatch-helper"):
             split = mode != "unsharded"
             for packages in ([dispatch], [durability], [server, dispatch, durability]):
                 with self.subTest(mode=mode, packages=packages), tempfile.TemporaryDirectory() as directory:
@@ -53,24 +56,12 @@ class PostgresLibraryArchiveTests(unittest.TestCase):
                     if split:
                         checker = root / "tools/repository/check_dispatch_pg_shards.py"
                         checker.parent.mkdir(parents=True)
-                        checker.touch()
-                    if mode == "canonical":
+                        checker.write_text("--units-separate")
+                    if mode == "separate-with-dispatch-helper":
                         helper = root / "tools/ci/shared_dispatch_archive.py"
                         helper.parent.mkdir(parents=True)
-                        helper.write_text(textwrap.dedent('''\
-                            import json, os, sys
-                            from pathlib import Path
-                            assert sys.argv[1] == 'build'
-                            directory, role = Path(sys.argv[2]), sys.argv[3]
-                            assert role in ('dispatch-1', 'dispatch-2', 'dispatch-3')
-                            with Path(os.environ['RUNNER_TEMP'], 'helper-calls.jsonl').open('a') as calls:
-                                print(json.dumps(dict(directory=str(directory), role=role)), file=calls)
-                            if os.environ.get('REJECT_CANONICAL') == '1':
-                                raise SystemExit(17)
-                            directory.mkdir(parents=True)
-                            for name in ('unit-tests.tar.zst', 'inventory.json', 'shared-dispatch.json'):
-                                (directory / name).write_text(role + ':' + name)
-                            '''))
+                        # A lib-k build must never call the dispatch-k helper.
+                        helper.write_text('raise SystemExit("dispatch-k archive must not be reused")\n')
                     output = root / "outputs"
                     subprocess.run(
                         ["bash", "-c", select], cwd=root, check=True, capture_output=True, text=True,
@@ -78,7 +69,7 @@ class PostgresLibraryArchiveTests(unittest.TestCase):
                     )
                     outputs = dict(line.split("=", 1) for line in output.read_text().splitlines())
                     library = sorted(package for package in packages if not split or package != dispatch)
-                    shards = ["lib-1", "lib-2", "lib-3"] if split and dispatch in packages else []
+                    shards = ["lib-1", "lib-2", "lib-3", "lib-4"] if split and dispatch in packages else []
                     library_archives = (["lib"] if library else []) + shards
                     self.assertEqual(json.loads(outputs["library"]), library)
                     self.assertEqual(json.loads(outputs["matrix"]), ["e2e", *library_archives])
@@ -89,36 +80,24 @@ class PostgresLibraryArchiveTests(unittest.TestCase):
                     for archive in library_archives:
                         env = dict(
                             os.environ, RUNNER_TEMP=directory, ARCHIVE=archive, LIB_PACKAGES=outputs["library"],
-                            OTERYN_DISPATCH_PG_SHARD="2/3", CARGO_BUILD_JOBS="2",
+                            OTERYN_DISPATCH_PG_SHARD="2/3", OTERYN_DISPATCH_PG_UNITS="stale", CARGO_BUILD_JOBS="2",
                         )
-                        if mode == "canonical" and archive != "lib":
-                            env.pop("OTERYN_DISPATCH_PG_SHARD")
                         actual = subprocess.check_output(["bash", "-c", cargo + build], cwd=root, env=env, text=True)
-                        if mode == "canonical" and archive != "lib":
-                            role = "dispatch-" + archive[-1]
-                            self.assertEqual(actual, "", "canonical archives must not invoke the legacy Cargo path")
-                            call = json.loads((root / "helper-calls.jsonl").read_text().splitlines()[-1])
-                            self.assertEqual(call, {"directory": str(root / "shared-dispatch-local" / role), "role": role})
-                            for source, target in (("unit-tests.tar.zst", f"pg-{archive}.tar.zst"),
-                                                   ("inventory.json", f"pg-{archive}.json"),
-                                                   ("shared-dispatch.json", f"shared-dispatch-{archive}.json")):
-                                self.assertEqual((root / "pg-archives" / target).read_text(), role + ":" + source)
-                            rejected = subprocess.run(["bash", "-c", cargo + build], cwd=root,
-                                                      env=dict(env, REJECT_CANONICAL="1"), capture_output=True, text=True)
-                            self.assertEqual(rejected.returncode, 17, "a rejected canonical build must not fall back")
-                            continue
+                        self.assertFalse((root / "shared-dispatch-local").exists())
                         if archive == "lib":
-                            shard = "unset"
+                            shard, units = "unset", "unset"
                             jobs = "1" if dispatch in library else "2"
                             selected = library
                         else:
-                            shard = f"{archive[-1]}/3"
+                            shard, units = f"{archive[-1]}/4", "separate"
                             jobs = "2"
                             selected = [dispatch]
-                        actual_shard, actual_jobs, *args = actual.splitlines()
-                        self.assertEqual((actual_shard, actual_jobs), (shard, jobs))
+                        actual_shard, actual_units, actual_jobs, *args = actual.splitlines()
+                        self.assertEqual((actual_shard, actual_units, actual_jobs), (shard, units, jobs))
                         self.assertEqual(args[:3], ["+1.100.0", "nextest", "archive"])
                         self.assertEqual([args[i + 1] for i, arg in enumerate(args) if arg == "-p"], selected)
+                        features = [args[i + 1] for i, arg in enumerate(args) if arg == "--features"]
+                        self.assertEqual(features, [] if archive == "lib" else ["test-support"])
                         for flag in ("--locked", "--lib", "--config", "--archive-file"):
                             self.assertEqual(args.count(flag), 1)
                         self.assertEqual(args[args.index("--config") + 1], "profile.dev.package.oteryn-gameplay-dispatch.debug=0")
@@ -147,8 +126,8 @@ class PostgresLibraryArchiveTests(unittest.TestCase):
         return self.worker_outputs(archives, calibrated)["matrix"]["include"]
 
     def test_archive_lanes_keep_global_labels_and_e2e_custody(self):
-        complete = ["e2e", "lib", "lib-1", "lib-2", "lib-3"]
-        for archives in (complete, complete[1:], ["lib-1", "lib-2", "lib-3"]):
+        complete = ["e2e", "lib", "lib-1", "lib-2", "lib-3", "lib-4"]
+        for archives in (complete, complete[1:], ["lib-1", "lib-2", "lib-3", "lib-4"]):
             with self.subTest(archives=archives):
                 matrices = self.worker_outputs(archives)
                 lanes = matrices["archive_lanes"]["include"]
@@ -161,7 +140,7 @@ class PostgresLibraryArchiveTests(unittest.TestCase):
                                      [row for row in matrices["matrix"]["include"] if row["archive"] == archive])
 
     def test_each_selected_archive_keeps_every_calibrated_partition_once(self):
-        counts = {"lib-1": 20, "lib-2": 15, "lib-3": 11, "e2e": 6, "lib": 3}
+        counts = {"lib-1": 4, "lib-2": 14, "lib-3": 14, "lib-4": 14, "e2e": 6, "lib": 3}
         for size in range(1, len(counts) + 1):
             for archives in itertools.combinations(counts, size):
                 with self.subTest(archives=archives):
@@ -221,7 +200,7 @@ class PostgresLibraryArchiveTests(unittest.TestCase):
         dispatch = "oteryn-gameplay-dispatch"
         mount = "gameplay_transport::monk_save::postgres_tests::"
         common = "unit::shared"
-        lanes = self.worker_outputs(["lib-1", "lib-2", "lib-3"])["archive_lanes"]["include"]
+        lanes = self.worker_outputs(["lib-1", "lib-2", "lib-3", "lib-4"])["archive_lanes"]["include"]
         script = step_script(PARTITIONS, "Plan partition")
         actual = Counter()
         expected = Counter()
@@ -272,7 +251,7 @@ class PostgresLibraryArchiveTests(unittest.TestCase):
         self.assertIn("name: pr-postgres-test-inventory-${{ matrix.archive }}", partition)
         self.assertIn("name: pr-postgres-test-archives-${{ matrix.archive }}", partition)
         coverage = indented_yaml_mapping_block(WORKFLOW.read_text(), "heavy_gate", 2)
-        for archive in ("e2e", "lib", "lib_1", "lib_2", "lib_3"):
+        for archive in ("e2e", "lib", "lib_1", "lib_2", "lib_3", "lib_4"):
             self.assertIn(f"value: ${{{{ jobs.durability_postgres.outputs.{archive}_sha256 }}}}", text)
             self.assertIn(f"{archive}_sha256: ${{{{ steps.receipt.outputs.{archive}_sha256 }}}}", partition)
             self.assertIn(f"needs.archive_lanes.outputs.{archive}_sha256", coverage)
@@ -294,13 +273,13 @@ class PostgresLibraryArchiveTests(unittest.TestCase):
         self.assertIn("ARCHIVE_DIGEST: ${{ steps.verify_archive.outputs.digest }}", receipt)
         script = step_script(PARTITIONS, "Record verified PostgreSQL archive receipt")
         digest = "0123456789abcdef" * 4
-        for archive in ("e2e", "lib", "lib-1", "lib-2", "lib-3"):
+        for archive in ("e2e", "lib", "lib-1", "lib-2", "lib-3", "lib-4"):
             with self.subTest(archive=archive), tempfile.TemporaryDirectory() as directory:
                 output = Path(directory) / "output"
                 env = dict(os.environ, SELECTED_ARCHIVE=archive, ARCHIVE_DIGEST=digest, GITHUB_OUTPUT=str(output))
                 subprocess.run(["bash", "-c", script], env=env, check=True, capture_output=True, text=True)
                 self.assertEqual(output.read_text(), f"{archive.replace('-', '_')}_sha256={digest}\n")
-        for archive, value in (("lib-4", digest), ("../lib-2", digest), ("lib-2", ""),
+        for archive, value in (("lib-5", digest), ("../lib-2", digest), ("lib-2", ""),
                                ("lib-2", "z" * 64), ("lib-2", digest + "0")):
             with self.subTest(archive=archive, value=value), tempfile.TemporaryDirectory() as directory:
                 output = Path(directory) / "output"
@@ -323,7 +302,7 @@ class PostgresLibraryArchiveTests(unittest.TestCase):
             selected.mkdir()
             inv = temp / "pg-inventories"
             inv.mkdir()
-            payload, listing = "pg-lib-2.tar.zst", "pg-lib-2.json"
+            payload, listing = "pg-lib-4.tar.zst", "pg-lib-4.json"
             (selected / "head-sha").write_text(head + "\n")
             (selected / "workspace").write_text(workspace + "\n")
             (selected / payload).write_bytes(b"one library archive")
@@ -337,19 +316,19 @@ class PostgresLibraryArchiveTests(unittest.TestCase):
             digest = hashlib.sha256(sums).hexdigest()
             output = temp / "verify-output"
             env = dict(os.environ, RUNNER_TEMP=directory, BUILD_WORKSPACE=workspace, EXPECTED_SHA=head,
-                       EXPECTED_ARCHIVES='["lib-2"]', SELECTED_ARCHIVE="lib-2", GITHUB_WORKSPACE=workspace,
+                       EXPECTED_ARCHIVES='["lib-4"]', SELECTED_ARCHIVE="lib-4", GITHUB_WORKSPACE=workspace,
                        PG_WORKSPACE=workspace, PG_SOURCE=workspace, PG_RUN="env", GITHUB_OUTPUT=str(output))
-            rejected = subprocess.run(["bash", "-c", verify], env=env | {"LIB_2_SHA256": "0" * 64},
+            rejected = subprocess.run(["bash", "-c", verify], env=env | {"LIB_4_SHA256": "0" * 64},
                                       capture_output=True, text=True)
             self.assertNotEqual(rejected.returncode, 0)
             self.assertIn("archive digest mismatch", rejected.stderr)
             self.assertFalse(output.exists())
-            subprocess.run(["bash", "-c", verify], env=env | {"LIB_2_SHA256": digest},
+            subprocess.run(["bash", "-c", verify], env=env | {"LIB_4_SHA256": digest},
                            check=True, capture_output=True, text=True)
             self.assertEqual(output.read_text(), f"digest={digest}\n")
 
     def test_final_coverage_rejects_incomplete_workers_and_inconsistent_inventories(self):
-        archives = ["lib-1", "lib-2", "lib-3"]
+        archives = ["lib-1", "lib-2", "lib-3", "lib-4"]
         coverage = step_script(WORKFLOW, "Require the selected archive inventories and every partition")
         lanes = self.worker_outputs(archives)["archive_lanes"]
         head, workspace = "1" * 40, "/home/runner/work/Oteryn-Game/Oteryn-Game"
@@ -406,7 +385,7 @@ class PostgresLibraryArchiveTests(unittest.TestCase):
                     self.assertIn(error, result.stderr)
                 else:
                     self.assertEqual(result.returncode, 0, result.stderr)
-                    self.assertIn("4 PostgreSQL tests across 46 partitions", result.stdout)
+                    self.assertIn("5 PostgreSQL tests across 46 partitions", result.stdout)
 
 
 class HeavyGateTests(unittest.TestCase):
