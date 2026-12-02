@@ -523,20 +523,13 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
             return !retired_equipment;
         };
         use super::equipment_move::equipment_effects_owner as effects_owner;
+        // The periodic read also repairs committed moves whose post-commit
+        // refresh could not publish before the controlling connection closed.
+        if effects_owner::install_worn_conditions(state, &proficiency_equipment, native).is_none() {
+            return false;
+        }
         if let Some(effects) = retired_effects {
-            if effects_owner::install_worn_conditions(state, &proficiency_equipment, native)
-                .is_none()
-            {
-                return false;
-            }
             effects_owner::install_suppressions(state, effects);
-        } else {
-            let Some(invisible) =
-                effects_owner::equipped_invisibility(&proficiency_equipment, native)
-            else {
-                return false;
-            };
-            state.install_equipped_invisibility(invisible);
         }
         state.install_equipped_mana_shield(active_mana_shield);
         drop(states);

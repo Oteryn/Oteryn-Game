@@ -5,10 +5,14 @@ use crate::content::{NativeEntryStart, channel_content_pin::ChannelContentPin};
 use crate::durability::quest_state::{QuestCause, QuestTransitionOutcome, QuestTransitionRequest};
 use crate::foundation::{ChannelRuntimeV1, CommandId, CommandRef, GameSessionId, NodeId};
 use crate::gameplay_transport::connection::FirstEntryOutcome;
+use crate::gameplay_transport::spell_premium_coordinator::{
+    SpellPremiumCoordinator, purchase_fixture,
+};
 use oteryn_gameplay_quests::quest::{
     QuestComparison, QuestEffect, QuestEffectKind, QuestTransition, loader,
     world_callbacks::Position,
 };
+use oteryn_gameplay_spell_rules::cast::{STAIRHOP_COOLDOWN_KEY, STAIRHOP_MICROS};
 use oteryn_protocol_oteryn::world_spatial::{
     COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT, StepDirection, StepDisposition, decode_step_result,
     encode_step_intent,
@@ -161,21 +165,39 @@ fn exercise(name: &str, eligible: bool) -> TestResult {
             runtime.initialize_pinned_test_position(other, local(landing))?;
         }
         deps.runtime = tokio::sync::Mutex::new(runtime);
+        let premium = if held {
+            let (consumer, clock, activation, _) = purchase_fixture::current(id(40));
+            h.root
+                .latch_premium_activation(
+                    &activation.activation_id,
+                    activation.switch_over_us,
+                    activation.switch_over_us + 60_000_000,
+                )
+                .await?;
+            Some(SpellPremiumCoordinator::new(
+                consumer,
+                Some(clock),
+                Some(activation),
+                Some(h.root.clone()),
+            ))
+        } else {
+            None
+        };
         let mut owner = deps.owner(&h, &authority);
+        owner.premium_coordinator = premium.as_ref();
+        if held {
+            owner.admit_premium(id(40), session);
+        }
         owner.active_generation = Some(generation);
         owner.movement_cells = (&cells).into();
-        owner.quest_catalogue = Some(std::sync::Arc::new(
-            loader::load_embedded_quest_state("content-1")
-                .map_err(debug)?
-                .catalogue()
-                .clone(),
-        ));
+        let mut catalogue = loader::load_embedded_quest_state("content-1")
+            .map_err(debug)?
+            .catalogue()
+            .clone();
         if held {
-            let mut callbacks = owner.callback_content().to_vec();
-            callbacks.push(callback.clone());
-            owner.states.quest_callbacks.fixture.set(callbacks)
-                .map_err(|_| "Counterspell fixture already installed")?;
+            catalogue.add_fixture_read_only_world_callback(callback.clone())?;
         }
+        owner.quest_catalogue = Some(std::sync::Arc::new(catalogue));
         let mut admitted = deps.admitted;
         admitted.runtime_actor = Some(deps.actor);
         admitted.first_entry = FirstEntryOutcome::Positioned;
@@ -197,6 +219,29 @@ fn exercise(name: &str, eligible: bool) -> TestResult {
             let guard = callback.storage.first().ok_or("Counterspell guard")?;
             let key = "oteryn:quest-transition/fixture/counterspell-completed";
             let catalogue = owner.quest_catalogue.as_deref().ok_or("quest catalogue")?;
+            let minimum_level = catalogue
+                .authored_bindings()
+                .and_then(|bindings| {
+                    bindings
+                        .quests
+                        .iter()
+                        .find(|quest| quest.quest == callback.quest)
+                })
+                .and_then(|quest| quest.admission.as_ref())
+                .ok_or("Shattered Isles admission")?
+                .minimum_level;
+            super::qengine_outfit_stories_fixtures::earn_level(
+                &owner,
+                &admitted,
+                &authority,
+                minimum_level,
+            )
+            .await?;
+            let fence = owner
+                .current_quest_fence(session)
+                .await
+                .map_err(|()| "fence")?
+                .ok_or("leveled Counterspell fence")?;
             let catalogue = std::sync::Arc::new(
                 catalogue
                     .with_fixture_transition(QuestTransition {
@@ -215,7 +260,7 @@ fn exercise(name: &str, eligible: bool) -> TestResult {
             );
             let mut slot = owner.revision_sequencer.acquire(fence.character_id).await;
             let seeded = slot
-                .commit_quest_transition(
+                .commit_quest_transition_with_admission(
                     owner.root,
                     owner.character,
                     owner.holder,
@@ -228,10 +273,14 @@ fn exercise(name: &str, eligible: bool) -> TestResult {
                         )),
                     },
                     catalogue.clone(),
+                    premium.as_ref().ok_or("Counterspell Premium gate")?,
                 )
                 .await
                 .map_err(debug)?;
-            assert!(matches!(seeded, QuestTransitionOutcome::Committed(_)));
+            assert!(
+                matches!(seeded, QuestTransitionOutcome::Committed(_)),
+                "Counterspell seed: {seeded:?}"
+            );
             drop(slot);
             owner.quest_catalogue = Some(catalogue);
             admitted.item_fence = Some(
@@ -249,6 +298,7 @@ fn exercise(name: &str, eligible: bool) -> TestResult {
             .read_character_quest_state(&authority, fence.character_id)
             .await?;
         let command = admitted.continuity.next_command_id;
+        let before_step = owner.owner_now().get();
         let response = wire(
             &owner,
             &mut admitted,
@@ -270,11 +320,32 @@ fn exercise(name: &str, eligible: bool) -> TestResult {
                 .position(),
             local(expected)
         );
+        {
+            let runtime = owner.runtime.lock().await;
+            let states = owner.states.spell_states.lock().await;
+            let cooldown = states
+                .get(&runtime, deps.actor, session)
+                .ok_or("StepIn spell state")?
+                .cooldowns
+                .group_ready_at(STAIRHOP_COOLDOWN_KEY);
+            if expected != source {
+                let deadline = cooldown.ok_or("StepIn relocation did not start stairhop")?;
+                assert!(
+                    (before_step + STAIRHOP_MICROS..=owner.owner_now().get() + STAIRHOP_MICROS)
+                        .contains(&deadline.get())
+                );
+            } else {
+                assert_eq!(cooldown, None);
+            }
+        }
         let after = h
             .root
             .read_character_quest_state(&authority, fence.character_id)
             .await?;
         assert_eq!(before, after);
-        Ok(())
+        drop(owner);
+        drop(authority);
+        drop(seal);
+        h.cleanup().await
     })
 }

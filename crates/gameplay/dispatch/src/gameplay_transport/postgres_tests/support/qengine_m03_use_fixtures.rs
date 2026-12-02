@@ -32,6 +32,10 @@ pub(super) fn world(
     native: &crate::content::native_gameplay::NativeGameplayState,
 ) -> TestResult<crate::map::boot::BundleWorld> {
     use super::l6_world_pickups_fixtures::{ExpectedTile, NativeCrop, native_scene};
+    const STATUE_REGION: &[u8] = include_bytes!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../../content/world/placements/region-z08-x130-y121.b3"
+    ));
     native_scene(
         native,
         vec![
@@ -56,13 +60,12 @@ pub(super) fn world(
                     },
                 ],
             },
+            // Each statue teleports directly to the other landing. The wall
+            // between the endpoints contains provisional donor scenery.
             NativeCrop {
-                bytes: include_bytes!(concat!(
-                    env!("CARGO_MANIFEST_DIR"),
-                    "/../../../content/world/placements/region-z08-x130-y121.b3"
-                )),
+                bytes: STATUE_REGION,
                 region: (8, 130, 121),
-                bounds: (33515, 31043, 33522, 31045),
+                bounds: (33515, 31043, 33518, 31045),
                 start: (33516, 31044),
                 expected: vec![
                     ExpectedTile {
@@ -70,6 +73,14 @@ pub(super) fn world(
                         ids: vec![923, 1703, 34015],
                         counted_entry: None,
                     },
+                ],
+            },
+            NativeCrop {
+                bytes: STATUE_REGION,
+                region: (8, 130, 121),
+                bounds: (33519, 31043, 33522, 31045),
+                start: (33521, 31044),
+                expected: vec![
                     ExpectedTile {
                         position: (33521, 31043),
                         ids: vec![923, 10165, 34015],
@@ -78,10 +89,7 @@ pub(super) fn world(
                 ],
             },
             NativeCrop {
-                bytes: include_bytes!(concat!(
-                    env!("CARGO_MANIFEST_DIR"),
-                    "/../../../content/world/placements/region-z08-x130-y121.b3"
-                )),
+                bytes: STATUE_REGION,
                 region: (8, 130, 121),
                 bounds: (33453, 31029, 33454, 31031),
                 start: (33453, 31030),

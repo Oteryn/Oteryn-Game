@@ -228,6 +228,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     }
                 }
             }
+            // Settle elapsed equipment time while the release still owns a live
+            // lease. A retry of the fenced release has already stopped the clock.
+            if !hold.held
+                && !self.stop_timed_actor(actor, session).await
+                && !matches!(self.current_quest_fence(session).await, Ok(None))
+            {
+                pending("timed_equipment");
+                deferred(DeferReason::TimedEquipment, expired, attempts);
+                tokio::time::sleep(next_backoff()).await;
+                continue;
+            }
             // The local release fence closes the live lease used to install a successor.
             if !self.reconcile_pending_item_effects(actor, session).await {
                 pending("item_effects");

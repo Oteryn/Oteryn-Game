@@ -8,7 +8,7 @@
         "https://www.tibiawiki.com.br/index.php?curid=49184&oldid=401878",
         "English TibiaWiki archive Grimvale Quest, 2025-04-04T19:18:34Z, An Ancient Feud reward",
         "Crystal 201189f871d23597b82caf88fd611454a2ddefb8 and Canary 47dfd51f45280a59a1d3e50ba7edd573d7234446 contain no Domizian NPC script. Wiki NPC and item evidence supplies the shop.",
-        "content/quests/questpc7-world-callbacks.json#oteryn:quest-callback/questpc7-grimvale-ritual",
+        "content/quests/npc-callbacks/questpc7-programmes.json#oteryn:quest-reward/questpc7-grimvale-domizian",
         "https://www.tibiawiki.com.br/index.php?curid=7056&oldid=381130",
         "English TibiaWiki archive page 41920 (Lion's Mane), 2025-04-01T23:31:17Z, npcvalue",
         "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data/items/items.xml#L26180",
@@ -73,10 +73,10 @@
           "requirements": [
             {
               "quest": "oteryn:quest.grimvale_quest",
-              "track": "oteryn:quest-progress/questpc7/grimvale/investigation_access",
+              "track": "oteryn:quest-progress/questpc7/grimvale/programme",
               "initial": -1,
-              "minimum": 1,
-              "maximum": 1
+              "minimum": 10,
+              "maximum": 9223372036854775807
             }
           ]
         },
@@ -91,10 +91,10 @@
           "requirements": [
             {
               "quest": "oteryn:quest.grimvale_quest",
-              "track": "oteryn:quest-progress/questpc7/grimvale/investigation_access",
+              "track": "oteryn:quest-progress/questpc7/grimvale/programme",
               "initial": -1,
-              "minimum": 1,
-              "maximum": 1
+              "minimum": 10,
+              "maximum": 9223372036854775807
             }
           ]
         },
@@ -109,10 +109,10 @@
           "requirements": [
             {
               "quest": "oteryn:quest.grimvale_quest",
-              "track": "oteryn:quest-progress/questpc7/grimvale/investigation_access",
+              "track": "oteryn:quest-progress/questpc7/grimvale/programme",
               "initial": -1,
-              "minimum": 1,
-              "maximum": 1
+              "minimum": 10,
+              "maximum": 9223372036854775807
             }
           ]
         },
@@ -127,10 +127,10 @@
           "requirements": [
             {
               "quest": "oteryn:quest.grimvale_quest",
-              "track": "oteryn:quest-progress/questpc7/grimvale/investigation_access",
+              "track": "oteryn:quest-progress/questpc7/grimvale/programme",
               "initial": -1,
-              "minimum": 1,
-              "maximum": 1
+              "minimum": 10,
+              "maximum": 9223372036854775807
             }
           ]
         },
@@ -145,10 +145,10 @@
           "requirements": [
             {
               "quest": "oteryn:quest.grimvale_quest",
-              "track": "oteryn:quest-progress/questpc7/grimvale/investigation_access",
+              "track": "oteryn:quest-progress/questpc7/grimvale/programme",
               "initial": -1,
-              "minimum": 1,
-              "maximum": 1
+              "minimum": 10,
+              "maximum": 9223372036854775807
             }
           ]
         },
@@ -163,10 +163,10 @@
           "requirements": [
             {
               "quest": "oteryn:quest.grimvale_quest",
-              "track": "oteryn:quest-progress/questpc7/grimvale/investigation_access",
+              "track": "oteryn:quest-progress/questpc7/grimvale/programme",
               "initial": -1,
-              "minimum": 1,
-              "maximum": 1
+              "minimum": 10,
+              "maximum": 9223372036854775807
             }
           ]
         },
@@ -181,10 +181,10 @@
           "requirements": [
             {
               "quest": "oteryn:quest.grimvale_quest",
-              "track": "oteryn:quest-progress/questpc7/grimvale/investigation_access",
+              "track": "oteryn:quest-progress/questpc7/grimvale/programme",
               "initial": -1,
-              "minimum": 1,
-              "maximum": 1
+              "minimum": 10,
+              "maximum": 9223372036854775807
             }
           ]
         },
@@ -199,10 +199,10 @@
           "requirements": [
             {
               "quest": "oteryn:quest.grimvale_quest",
-              "track": "oteryn:quest-progress/questpc7/grimvale/investigation_access",
+              "track": "oteryn:quest-progress/questpc7/grimvale/programme",
               "initial": -1,
-              "minimum": 1,
-              "maximum": 1
+              "minimum": 10,
+              "maximum": 9223372036854775807
             }
           ]
         },
@@ -217,10 +217,10 @@
           "requirements": [
             {
               "quest": "oteryn:quest.grimvale_quest",
-              "track": "oteryn:quest-progress/questpc7/grimvale/investigation_access",
+              "track": "oteryn:quest-progress/questpc7/grimvale/programme",
               "initial": -1,
-              "minimum": 1,
-              "maximum": 1
+              "minimum": 10,
+              "maximum": 9223372036854775807
             }
           ]
         },
@@ -235,10 +235,10 @@
           "requirements": [
             {
               "quest": "oteryn:quest.grimvale_quest",
-              "track": "oteryn:quest-progress/questpc7/grimvale/investigation_access",
+              "track": "oteryn:quest-progress/questpc7/grimvale/programme",
               "initial": -1,
-              "minimum": 1,
-              "maximum": 1
+              "minimum": 10,
+              "maximum": 9223372036854775807
             }
           ]
         },
@@ -253,10 +253,10 @@
           "requirements": [
             {
               "quest": "oteryn:quest.grimvale_quest",
-              "track": "oteryn:quest-progress/questpc7/grimvale/investigation_access",
+              "track": "oteryn:quest-progress/questpc7/grimvale/programme",
               "initial": -1,
-              "minimum": 1,
-              "maximum": 1
+              "minimum": 10,
+              "maximum": 9223372036854775807
             }
           ]
         },
@@ -271,10 +271,10 @@
           "requirements": [
             {
               "quest": "oteryn:quest.grimvale_quest",
-              "track": "oteryn:quest-progress/questpc7/grimvale/investigation_access",
+              "track": "oteryn:quest-progress/questpc7/grimvale/programme",
               "initial": -1,
-              "minimum": 1,
-              "maximum": 1
+              "minimum": 10,
+              "maximum": 9223372036854775807
             }
           ]
         },
@@ -289,10 +289,10 @@
           "requirements": [
             {
               "quest": "oteryn:quest.grimvale_quest",
-              "track": "oteryn:quest-progress/questpc7/grimvale/investigation_access",
+              "track": "oteryn:quest-progress/questpc7/grimvale/programme",
               "initial": -1,
-              "minimum": 1,
-              "maximum": 1
+              "minimum": 10,
+              "maximum": 9223372036854775807
             }
           ]
         },
@@ -307,10 +307,10 @@
           "requirements": [
             {
               "quest": "oteryn:quest.grimvale_quest",
-              "track": "oteryn:quest-progress/questpc7/grimvale/investigation_access",
+              "track": "oteryn:quest-progress/questpc7/grimvale/programme",
               "initial": -1,
-              "minimum": 1,
-              "maximum": 1
+              "minimum": 10,
+              "maximum": 9223372036854775807
             }
           ]
         },
@@ -325,10 +325,10 @@
           "requirements": [
             {
               "quest": "oteryn:quest.grimvale_quest",
-              "track": "oteryn:quest-progress/questpc7/grimvale/investigation_access",
+              "track": "oteryn:quest-progress/questpc7/grimvale/programme",
               "initial": -1,
-              "minimum": 1,
-              "maximum": 1
+              "minimum": 10,
+              "maximum": 9223372036854775807
             }
           ]
         },
@@ -343,10 +343,10 @@
           "requirements": [
             {
               "quest": "oteryn:quest.grimvale_quest",
-              "track": "oteryn:quest-progress/questpc7/grimvale/investigation_access",
+              "track": "oteryn:quest-progress/questpc7/grimvale/programme",
               "initial": -1,
-              "minimum": 1,
-              "maximum": 1
+              "minimum": 10,
+              "maximum": 9223372036854775807
             }
           ]
         },
@@ -361,10 +361,10 @@
           "requirements": [
             {
               "quest": "oteryn:quest.grimvale_quest",
-              "track": "oteryn:quest-progress/questpc7/grimvale/investigation_access",
+              "track": "oteryn:quest-progress/questpc7/grimvale/programme",
               "initial": -1,
-              "minimum": 1,
-              "maximum": 1
+              "minimum": 10,
+              "maximum": 9223372036854775807
             }
           ]
         }
