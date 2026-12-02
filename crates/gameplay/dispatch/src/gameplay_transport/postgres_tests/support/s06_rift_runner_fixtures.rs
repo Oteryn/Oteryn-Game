@@ -40,16 +40,74 @@ pub(super) async fn after(
     admitted: &mut AdmittedSession,
     h: &Harness,
 ) -> TestResult {
-    assert_eq!(use_scroll(owner, admitted).await?, UseDisposition::Committed);
-    assert_eq!(use_scroll(owner, admitted).await?, UseDisposition::Rejected);
+    let fence = owner
+        .current_quest_fence(admitted.game_session_id)
+        .await
+        .map_err(|()| "fence")?
+        .ok_or("fence")?;
+    let position = owner
+        .runtime
+        .lock()
+        .await
+        .read_actor_position(admitted.runtime_actor.ok_or("actor")?)
+        .map_err(debug)?
+        .position();
+    super::quest_world_callbacks_fixtures::input_item(
+        owner,
+        fence.item_fence(),
+        &Offering {
+            position: Position {
+                x: u16::try_from(position.x)?,
+                y: u16::try_from(position.y)?,
+                floor: -i8::try_from(position.floor)?,
+            },
+            item: "oteryn:item.tibia.i2854".into(),
+            count: 1,
+        },
+        19266,
+        true,
+    )
+    .await?;
+    let carried = |item: &'static str| {
+        sqlx::query_scalar::<_, sqlx::types::Uuid>(
+            "SELECT i.item_instance_id FROM game_item_container_entries e
+             JOIN game_item_instances i USING(item_instance_id)
+             WHERE i.lifecycle=1 AND i.definition_production_key=$1 LIMIT 1",
+        )
+        .bind(item)
+        .fetch_one(&h.pool)
+    };
+    let (scroll, bag) = (
+        carried(ITEM).await?,
+        carried("oteryn:item.tibia.i2854").await?,
+    );
+    super::qengine_rewards_fixtures::into_bag(
+        owner,
+        admitted,
+        *scroll.as_bytes(),
+        *bag.as_bytes(),
+        19267,
+    )
+    .await?;
+
+    assert_eq!(
+        use_scroll_shortcut(owner, admitted).await?,
+        UseDisposition::Committed
+    );
+    assert_eq!(
+        use_scroll_shortcut(owner, admitted).await?,
+        UseDisposition::Rejected
+    );
     assert_eq!(receipt_count(h).await?, 1);
     let retained: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM game_quest_reward_sources s
          JOIN game_item_instances i ON i.item_instance_id=s.retained_detector
-         WHERE s.transition_key=$1 AND i.definition_production_key=$2 AND i.lifecycle=1",
+         WHERE s.transition_key=$1 AND i.definition_production_key=$2 AND i.lifecycle=1
+         AND s.retained_detector=$3",
     )
     .bind(REWARD)
     .bind(ITEM)
+    .bind(scroll)
     .fetch_one(&h.pool)
     .await?;
     assert_eq!(retained, 1);
@@ -65,12 +123,7 @@ async fn use_scroll(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: &mut AdmittedSession,
 ) -> TestResult<UseDisposition> {
-    let reference = owner
-        .active_generation
-        .and_then(|generation| generation.native_gameplay())
-        .and_then(|native| native.item_index())
-        .and_then(|index| index.definition_ref("Item", ITEM, "definition-r1"))
-        .ok_or("admitted Mysterious Scroll")?;
+    let reference = scroll_reference(owner)?;
     let payload = encode_item_use_intent(&UseIntent {
         target: UseTarget::Item(std::num::NonZeroU64::MIN),
         use_with: None,
@@ -79,16 +132,59 @@ async fn use_scroll(
     })
     .map_err(debug)?;
     let (next, disposition, _) = super::rust_lottery_fixtures::exchange(
-        owner, *admitted, admitted.continuity.next_command_id, &payload, Some(reference), None,
+        owner,
+        *admitted,
+        admitted.continuity.next_command_id,
+        &payload,
+        Some(reference),
+        None,
     )
     .await?;
     *admitted = next;
     Ok(disposition)
 }
 
+fn scroll_reference(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+) -> TestResult<std::num::NonZeroU32> {
+    owner
+        .active_generation
+        .and_then(|generation| generation.native_gameplay())
+        .and_then(|native| native.item_index())
+        .and_then(|index| index.definition_ref("Item", ITEM, "definition-r1"))
+        .ok_or_else(|| "admitted Mysterious Scroll".into())
+}
+
+async fn use_scroll_shortcut(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+) -> TestResult<UseDisposition> {
+    let reference = scroll_reference(owner)?;
+    let payload = encode_item_use_intent(&UseIntent {
+        target: UseTarget::ItemByDefinition(reference),
+        use_with: None,
+        use_with_map_item: None,
+        use_with_position: None,
+    })
+    .map_err(debug)?;
+    let reply = super::quest_world_callbacks_fixtures::wire(
+        owner,
+        admitted,
+        admitted.continuity.next_command_id,
+        oteryn_protocol_oteryn::world_object::COMMAND_TYPE_USE_INTENT,
+        payload,
+    )
+    .await?;
+    oteryn_protocol_oteryn::world_object::decode_use_result(&reply).map_err(debug)
+}
+
 async fn receipt_count(h: &Harness) -> TestResult<i64> {
-    Ok(sqlx::query_scalar("SELECT count(*) FROM game_quest_reward_sources WHERE transition_key=$1")
+    Ok(
+        sqlx::query_scalar(
+            "SELECT count(*) FROM game_quest_reward_sources WHERE transition_key=$1",
+        )
         .bind(REWARD)
         .fetch_one(&h.pool)
-        .await?)
+        .await?,
+    )
 }

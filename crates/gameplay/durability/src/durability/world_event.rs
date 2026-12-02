@@ -56,10 +56,12 @@ pub(super) async fn winterlight_active(
     world: WorldId,
 ) -> Result<bool, DurabilityError> {
     Ok(sqlx::query_scalar::<_, bool>(
-        "SELECT to_char(e.activated_at AT TIME ZONE 'Europe/Berlin', 'MM-DD') >= '12-22'
-                OR to_char(e.activated_at AT TIME ZONE 'Europe/Berlin', 'MM-DD') < '01-10'
-         FROM game_world_reset_active a JOIN game_world_reset_epochs e USING(world_id,reset_epoch)
-         WHERE a.world_id=encode($1,'hex')::uuid AND e.calendar='TIBIA_SERVER_SAVE_BERLIN_06'
+        "SELECT COALESCE(day >= '12-22' OR day < '01-10', FALSE)
+         FROM game_world_reset_active a
+         CROSS JOIN LATERAL (
+             SELECT to_char(game_task_board_reset_day(a.world_id), 'MM-DD') AS day
+         ) reset
+         WHERE a.world_id=encode($1,'hex')::uuid
          FOR SHARE OF a",
     )
     .bind(world.as_bytes().as_slice())

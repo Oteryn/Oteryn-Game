@@ -109,6 +109,20 @@ mod tests {
     use super::*;
 
     #[test]
+    fn frosty_opens_the_colour_menu_for_percht_skull() -> Result<(), String> {
+        let registered = embedded().ok_or("registered quest offers")?;
+        let opening = registered
+            .offers
+            .iter()
+            .find(|offer| offer.matches_npc("oteryn:npc.frosty") && offer.next_topic == 4)
+            .ok_or("Frosty's skull offer")?;
+        assert!(opening.matches_topic(0));
+        assert!(opening.matches_keyword("percht skull"));
+        assert!(opening.matches_keyword("skull"));
+        Ok(())
+    }
+
+    #[test]
     fn travora_sellers_keep_their_shared_quote_and_cancellation() -> Result<(), String> {
         let registered = embedded().ok_or("registered quest offers")?;
         let callbacks = reward_callbacks::load()?;

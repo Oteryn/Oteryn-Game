@@ -33,22 +33,47 @@ pub(super) async fn exercise(
         )
         .await?;
     }
-    epoch(h, owner.world_id, "2001", "2026-12-21 06:00:00 Europe/Berlin", "2026-12").await?;
+    epoch(h, owner.world_id, "2001", "2026-12-22 05:30:00 Europe/Berlin", "2026-12").await?;
     assert_eq!(talk(owner, admitted, npc, 120, "hi").await?, NpcIntentDisposition::Ok);
     assert_eq!(talk(owner, admitted, npc, 121, "bright percht sleigh").await?, NpcIntentDisposition::Ok);
     assert_eq!(talk(owner, admitted, npc, 122, "yes").await?, NpcIntentDisposition::Rejected);
     assert_eq!(super::questpc7_outfit_items_fixtures::quantity(h, 30192).await?, 3);
 
-    epoch(h, owner.world_id, "2002", "2026-12-22 06:00:00 Europe/Berlin", "2026-12").await?;
-    for (topic, reply, selection) in [
-        (123, 124, "bright percht sleigh"),
-        (125, 126, "cold percht sleigh"),
-    ] {
-        assert_eq!(talk(owner, admitted, npc, topic, selection).await?, NpcIntentDisposition::Ok);
-        assert_eq!(talk(owner, admitted, npc, reply, "yes").await?, NpcIntentDisposition::Ok);
+    epoch(
+        h,
+        owner.world_id,
+        "2002",
+        "2026-12-22 06:00:00 Europe/Berlin",
+        "2026-12",
+    )
+    .await?;
+    for (topic, reply, colour) in [(123, 124, "bright"), (125, 126, "cold")] {
+        assert_eq!(
+            talk(owner, admitted, npc, topic, "percht skull").await?,
+            NpcIntentDisposition::Ok
+        );
+        assert_eq!(
+            talk(owner, admitted, npc, reply, colour).await?,
+            NpcIntentDisposition::Ok
+        );
     }
-    assert_eq!(talk(owner, admitted, npc, 127, "skull").await?, NpcIntentDisposition::Ok);
-    assert_eq!(talk(owner, admitted, npc, 128, "dark").await?, NpcIntentDisposition::Ok);
+
+    epoch(
+        h,
+        owner.world_id,
+        "2003",
+        "2027-01-10 05:30:00 Europe/Berlin",
+        "2027-01",
+    )
+    .await?;
+    assert_eq!(
+        talk(owner, admitted, npc, 127, "percht skull").await?,
+        NpcIntentDisposition::Ok
+    );
+    assert_eq!(
+        talk(owner, admitted, npc, 128, "dark").await?,
+        NpcIntentDisposition::Ok
+    );
     assert_eq!(super::questpc7_outfit_items_fixtures::quantity(h, 30192).await?, 0);
     let appearance = owner
         .appearance_observation(admitted.runtime_actor.ok_or("actor")?, admitted.game_session_id, vec![])
