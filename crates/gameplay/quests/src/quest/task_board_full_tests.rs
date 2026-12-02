@@ -1582,6 +1582,35 @@ fn bounty_points_last_valid_reward_then_overflow_keeps_completed_task()
 }
 
 #[test]
+fn elite_toggle_overflow_preserves_every_offer_and_skips_random_draws()
+-> Result<(), TaskBoardRefusal> {
+    let catalogue = creatures();
+    let ctx = context(&catalogue);
+    let mut data = TaskBoardData::default();
+    let mut funds = TaskBoardBalances::default();
+    apply(&mut data, &mut funds, TaskBoardAction::OpenBounty, &ctx)?;
+    data.bounty.offers[1].experience = u64::MAX;
+    let original = (data.clone(), funds.clone());
+    let mut draws = 0;
+    assert_eq!(
+        apply_action(
+            &mut data,
+            &mut funds,
+            &TaskBoardAction::SetElite { enabled: true },
+            &ctx,
+            &mut |_| {
+                draws += 1;
+                0
+            }
+        ),
+        Err(TaskBoardRefusal::ArithmeticOverflow)
+    );
+    assert_eq!(draws, 0);
+    assert_eq!((data, funds), original);
+    Ok(())
+}
+
+#[test]
 fn elite_offers_toggle_in_place_and_freeze_on_selection() -> Result<(), Box<dyn std::error::Error>>
 {
     let policy = elite::Policy::checked_in().map_err(|e| format!("{e:?}"))?;
@@ -1633,35 +1662,6 @@ fn elite_offers_toggle_in_place_and_freeze_on_selection() -> Result<(), Box<dyn 
     );
     assert!(!data.bounty.rarity.contains_key(&selected.race));
     assert_eq!(data.bounty.rarity.get(&other), Some(&2));
-    Ok(())
-}
-
-#[test]
-fn elite_toggle_overflow_preserves_every_offer_and_skips_random_draws()
--> Result<(), TaskBoardRefusal> {
-    let catalogue = creatures();
-    let ctx = context(&catalogue);
-    let mut data = TaskBoardData::default();
-    let mut funds = TaskBoardBalances::default();
-    apply(&mut data, &mut funds, TaskBoardAction::OpenBounty, &ctx)?;
-    data.bounty.offers[1].experience = u64::MAX;
-    let original = (data.clone(), funds.clone());
-    let mut draws = 0;
-    assert_eq!(
-        apply_action(
-            &mut data,
-            &mut funds,
-            &TaskBoardAction::SetElite { enabled: true },
-            &ctx,
-            &mut |_| {
-                draws += 1;
-                0
-            }
-        ),
-        Err(TaskBoardRefusal::ArithmeticOverflow)
-    );
-    assert_eq!(draws, 0);
-    assert_eq!((data, funds), original);
     Ok(())
 }
 

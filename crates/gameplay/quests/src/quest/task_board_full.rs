@@ -694,6 +694,38 @@ fn eligible(creature: &TaskBoardCreature) -> bool {
     creature.experience > 0 && creature.preyable && !creature.prey_exclusive
 }
 
+impl BountyTask {
+    fn set_elite(&mut self, enabled: bool, policy: &elite::Policy) -> Result<(), TaskBoardRefusal> {
+        if self.elite == enabled {
+            return Ok(());
+        }
+        if enabled {
+            let dust = policy
+                .dust_by_difficulty
+                .get(usize::from(self.difficulty))
+                .filter(|_| self.grade <= 3)
+                .ok_or(TaskBoardRefusal::InvalidInput)?;
+            self.dust = dust
+                .checked_mul(1 << self.grade)
+                .ok_or(TaskBoardRefusal::ArithmeticOverflow)?;
+            self.experience = self
+                .experience
+                .checked_mul(2)
+                .ok_or(TaskBoardRefusal::ArithmeticOverflow)?;
+        } else {
+            // Generated Elite XP is exactly double. Refuse an inconsistent snapshot
+            // instead of silently rounding away a previously stored reward.
+            if !self.experience.is_multiple_of(2) {
+                return Err(TaskBoardRefusal::InvalidInput);
+            }
+            self.experience /= 2;
+            self.dust = 0;
+        }
+        self.elite = enabled;
+        Ok(())
+    }
+}
+
 fn stars_match(difficulty: u8, stars: u8, expansion_fill: bool) -> bool {
     match difficulty {
         0 => stars <= 1,
@@ -776,38 +808,6 @@ fn fill_weekly(
         });
     }
     Ok(())
-}
-
-impl BountyTask {
-    fn set_elite(&mut self, enabled: bool, policy: &elite::Policy) -> Result<(), TaskBoardRefusal> {
-        if self.elite == enabled {
-            return Ok(());
-        }
-        if enabled {
-            let dust = policy
-                .dust_by_difficulty
-                .get(usize::from(self.difficulty))
-                .filter(|_| self.grade <= 3)
-                .ok_or(TaskBoardRefusal::InvalidInput)?;
-            self.dust = dust
-                .checked_mul(1 << self.grade)
-                .ok_or(TaskBoardRefusal::ArithmeticOverflow)?;
-            self.experience = self
-                .experience
-                .checked_mul(2)
-                .ok_or(TaskBoardRefusal::ArithmeticOverflow)?;
-        } else {
-            // Generated Elite XP is exactly double. Refuse an inconsistent snapshot
-            // instead of silently rounding away a previously stored reward.
-            if !self.experience.is_multiple_of(2) {
-                return Err(TaskBoardRefusal::InvalidInput);
-            }
-            self.experience /= 2;
-            self.dust = 0;
-        }
-        self.elite = enabled;
-        Ok(())
-    }
 }
 
 fn generate_bounty(
