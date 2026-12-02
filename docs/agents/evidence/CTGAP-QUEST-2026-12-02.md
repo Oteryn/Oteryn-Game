@@ -715,3 +715,17 @@ The compiler updated the client placement index pin to
 `83754ac45340635fb45a27cfa1afb7c1b1190879577d4f5d764b835361ac782d`.
 All six focused Feaster route ownership tests passed. The guard also rejects
 a change from a JSON boolean to a number in the premium requirement.
+
+The Grizzly room generator and island converter replayed the updated
+placement index. The resulting Grizzly room inventory, island index, and
+island capture summary each changed only their placement-index hash.
+The Grizzly freshness check, its focused unit test, and the island
+validator passed.
+
+The dispatch count retry disabled debug info and incremental compilation for
+dispatch. Cargo still returned exit 101 after the container killed `rustc`
+for exceeding the memory limit. The Rust count assertions could not run.
+The evidence-derived counts remain 57 quests, 97 claims, and 99 placements.
+
+The quest exploration candidate generator refreshed its island-index hash.
+All eight focused exploration candidate tests passed.
