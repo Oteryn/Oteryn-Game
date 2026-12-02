@@ -143,8 +143,9 @@ on the candidate's `-rv` branch (owner 2026-12-02, "review first, CI last").
   2026-11-25, calibration), never through the PC; the gpt-6.2-astra runs at effort high that the
   run-selection table (`references/batch-review.md` §1) names run on the same head,
   whose P0/P1 count only after a traced REAL verdict (§6). Never at effort
-  medium. From a session without Codex Cloud, one native `@codex review` PR
-  comment naming the exact head. By default the round is one holistic run
+  medium. A session without Codex Cloud hands the review to the
+  coordinator; it never opens a PR just to post an `@codex review` comment,
+  because the PR would start CI before approval. By default the round is one holistic run
   over the whole diff and the callers of what it changes, told to report
   every finding with no cap, every other instance of the same class, a
   quoted caller for each P0/P1 and a refute attempt before its output; a

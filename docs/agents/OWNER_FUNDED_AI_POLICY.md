@@ -57,9 +57,10 @@ holistic whole-diff run, model `gpt-6.2-sol`, reasoning effort `high`, plus,
 the `gpt-6.2-astra` runs at effort `high` that the run-selection table of
 `.claude/skills/oteryn-review/references/batch-review.md` §1 names for the PR
 on the same head, never at effort `medium` and never `codex exec` on the PC,
-per owner rule 2026-11-17 and the calibration decision of 2026-11-25; or, from
-a session without Codex Cloud, one native `@codex review` PR comment naming
-the exact head) of every Game PR before it merges. The sol and astra runs of
+per owner rule 2026-11-17 and the calibration decision of 2026-11-25; a
+session without Codex Cloud hands the review to the coordinator and never opens
+a PR for an `@codex review` comment, owner 2026-12-02) of every Game PR before
+it merges. The sol and astra runs of
 one head are together that one review. An astra P0/P1 is fixed only after the
 review owner traced it to a REAL verdict (input, caller, wrong result);
 an astra finding the review owner disproves is recorded FALSE and closed, and
@@ -73,7 +74,9 @@ are owner-authorized, not optional extras:
   candidate head before CI: the head is pushed to its review branch
   `<branch>-rv`, which has no PR, and only the reviewed SHA then goes to the PR
   (owner 2026-12-02, "review first, CI last"). A cosmetic or metadata-only
-  repair goes to the PR without another review. A session without Codex Cloud
+  repair (a regenerated pin, generator output, a typo) goes to the PR without
+  another review by the owner's explicit exemption (2026-12-02): its SHA counts
+  as approved, and the CI run on it is the one CI run. A session without Codex Cloud
   does not open the PR for an `@codex review` comment: it hands the review to
   the coordinator, so no unreviewed SHA reaches a PR;
 - delta reviews are authorized until the change is clean (owner 2026-12-02,

@@ -63,7 +63,8 @@ task `review-<tag>` (`review-<tag>-astra` for the second run). The review
 owner of `SKILL.md` §5 starts it from its own chat session with
 `scripts/codex-cloud.mjs` (`oteryn-waves` `references/delegation.md`), never
 `codex exec` on the PC and never through the PC as a launch relay. The
-native `@codex review` comment route is one run.
+native `@codex review` comment route is not used for a candidate: it needs
+a PR, which would start CI before approval (`SKILL.md` §5).
 
 ### Choosing the runs (owner decision 2026-11-25, calibration)
 
