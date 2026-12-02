@@ -29,7 +29,7 @@ set -Eeuo pipefail
 umask 077
 
 # Platform main carrying U1 (>= 71bbe6c) and the native-only gateway config (Oteryn-Platform #1472).
-readonly PLATFORM_SHA=3bc2d0e923db7472ec1f9b534ebe87aaffa1ef05
+readonly PLATFORM_SHA=90681496a9bfcb11bb735a629a16267b20abc528
 readonly TOPOLOGY_REVISION=login-local-v1
 readonly ACCOUNT_ID=01934f10-7c00-7000-8000-0000000000a1
 readonly ACCOUNT_EMAIL=login-local@example.invalid
