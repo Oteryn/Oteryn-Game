@@ -77,7 +77,7 @@ def test_rejections() -> None:
 
 def test_tampered_input_rejected() -> None:
     with tempfile.TemporaryDirectory() as tmp:
-        (Path(tmp) / f"staticdata-{stage.SHA}.dat").write_bytes(b"tampered")
+        (Path(tmp) / f"staticdata-{stage.base.STATICDATA_SHAS[stage.base.CLIENT_VERSION]}.dat").write_bytes(b"tampered")
         expect_reject(stage.base.read_input, Path(tmp), "staticdata")
 
 
