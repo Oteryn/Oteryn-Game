@@ -1032,7 +1032,7 @@ fn gathering_scenario(
                     return Err("second session could not browse dropped ice".into());
                 };
                 assert!(entries.iter().any(|entry| entry.key == ItemKey::Instance(id(72))));
-                assert!(crate::durability::item_craft::lose_ground_sculpture_ack(craft).await.is_none());
+                assert!(crate::durability::item_craft::lose_item_craft_ack(craft).await.is_none());
                 assert_eq!(
                     sqlx::query_scalar::<_, i64>("SELECT count(*) FROM game_item_craft_records")
                         .fetch_one(&harness.pool).await?,

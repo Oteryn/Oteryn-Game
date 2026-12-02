@@ -22,7 +22,7 @@ def quest_shops(root: Path, *, check: bool) -> None:
     document = json.loads(path.read_bytes())
     callbacks = {
         row["key"]: row
-        for row in json.loads((root / packet["quest_callbacks"]).read_bytes())["callbacks"]
+        for row in json.loads((root / packet["npc_callbacks"]).read_bytes())["callbacks"]
     }
     declarations = json.loads(
         (root / "content/world/definitions/declarations.json").read_bytes()
@@ -61,20 +61,21 @@ def quest_shops(root: Path, *, check: bool) -> None:
             entry for entry in callback["storage"] if entry["track"] == shop["track"]
         )
         if (
-            not callback["completes"]
+            callback["npc"] != npc
             or unlock.get("preserve")
             or unlock["set"] <= unlock["maximum"]
+            or shop["initial"] >= unlock["set"]
         ):
-            raise ValueError(f"{npc}: expected a completion unlock")
+            raise ValueError(f"{npc}: expected a progression unlock from its NPC turn-in")
         requirement = {
             "quest": callback["quest"],
             "track": unlock["track"],
-            "initial": unlock["minimum"],
+            "initial": shop["initial"],
             "minimum": unlock["set"],
-            "maximum": unlock["set"],
+            "maximum": 2**63 - 1,
         }
         offers = []
-        sources = [*shop["sources"], f"{packet['quest_callbacks']}#{callback['key']}"]
+        sources = [*shop["sources"], f"{packet['npc_callbacks']}#{callback['key']}"]
         seen = set()
         for row in shop["offers"]:
             item = items[row["item"]]

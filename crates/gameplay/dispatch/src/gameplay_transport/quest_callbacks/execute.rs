@@ -2629,6 +2629,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             committed_teleport = Some(snapshot);
         }
         if let Some(snapshot) = committed_teleport {
+            let now = self.owner_now().get();
+            if callback.trigger == Trigger::StepIn && expected.position() != snapshot.position() {
+                stage_quest_step_stairhop(runtime, states, actor, session, now);
+            }
             // Crystal 201189f data-global/scripts/actions/other/dryad_garden.lua:18-19:
             // publish at the committed destination, never at the source or on refusal.
             if matches!(
@@ -2649,7 +2653,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 map,
                 actor,
                 session,
-                self.owner_now().get(),
+                now,
                 Some(expected.position()),
                 snapshot.position(),
                 optional_pvp,
@@ -2658,7 +2662,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 runtime,
                 actor,
                 session,
-                self.owner_now().get(),
+                now,
                 underwater(map, expected.position()),
                 underwater(map, snapshot.position()),
             );

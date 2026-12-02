@@ -160,9 +160,13 @@ pub(super) async fn replay(
         command.game_session_id,
         CommandId::new(command.command_id).ok()?,
     );
-    match admission
-        .root
-        .reconcile_npc_marriage(admission.character, fence.character_id, reference)
+    match super::super::AdmissionRetryBudget::for_command(admission.root)
+        .retry_command_guard(async || {
+            admission
+                .root
+                .reconcile_npc_marriage(admission.character, fence.character_id, reference)
+                .await
+        })
         .await
     {
         Ok(Some(receipt)) => {

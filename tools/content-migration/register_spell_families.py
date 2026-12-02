@@ -431,6 +431,15 @@ def admit_quest_reward_profiles(root: Path, generated: dict[str, bytes]) -> None
             provider_order,
             spell_import.canonical_bytes,
         )
+    qengine_reward_item_profiles.admit_records(
+        root,
+        generated,
+        spell_import.PROVIDER_DESTINATIONS["item_profiles"],
+        NATIVE_MANIFEST,
+        provider_order,
+        spell_import.canonical_bytes,
+        qengine_reward_item_profiles.capture_taming_custody(root),
+    )
 
 
 def admit_portable_quest_items(root: Path, items: dict) -> None:
