@@ -101,25 +101,57 @@ pub(super) async fn observe(
     let bundle = admission.bundle_map()?.overlay.base().digest();
     loop_move::map_pickup::reconcile_ground_origins(admission, scope, bundle).await?;
 
+    let retry = AdmissionRetryBudget::for_command(admission.root);
+    loop {
+        let (update, holder_busy) = NO_HOLDER_WAIT
+            .scope(std::cell::Cell::new(false), async {
+                let update = observe_in_lane(admission, actor, view, items).await;
+                (update, NO_HOLDER_WAIT.with(std::cell::Cell::get))
+            })
+            .await;
+        if !holder_busy {
+            return update;
+        }
+        // The attempt has released the Channel lane. If the holder remains
+        // busy, leave the view cursors intact for the next map poll.
+        if !retry
+            .retries_unavailable(AdmissionRefusal::Unavailable)
+            .await
+        {
+            return Some(Ok(None));
+        }
+    }
+}
+
+async fn observe_in_lane(
+    admission: &ComposedFreshAdmission<'_, '_, '_>,
+    actor: ExactActorRef,
+    view: &mut world_map::SessionMapView,
+    items: &mut item_view::SessionItemView,
+) -> Option<Result<Option<world_map::MapUpdate>, world_map::MapViewError>> {
     // The view reads the same Ground owner as field casts, retirement and
     // expiry. Resolve an uncertain writer and serialize cache rebuilds before
     // borrowing runtime or issuing the bounded durable read.
-    let _permit = admission.spell_lane_permit().await?;
+    let permit = admission.spell_lane_permit().await?;
     let (at, index) = {
         let mut runtime = admission.runtime.lock().await;
-        let index = item_ref_admission::pinned_index(&runtime, admission.active_generation);
+        let index = item_ref_admission::pinned_index(&runtime, admission.active_generation)?;
         (
             bundle_map_position(&mut runtime, admission.movement_cells(), actor)?,
             index,
         )
     };
     // ITEM-LOOP-1: the dropped items, read after the runtime lock is released.
-    let ground = loop_move::loop_ground(admission, at.map.overlay.base(), index).await?;
+    let ground =
+        loop_move::loop_ground_in_lane(admission, &permit, at.map.overlay.base(), index).await?;
     let training_statues = if view.training_statues_enabled() {
-        index
-            .zip(admission.states.training.config.as_deref())
-            .filter(|(_, rates)| rates.enabled)
-            .map(|(index, rates)| {
+        admission
+            .states
+            .training
+            .config
+            .as_deref()
+            .filter(|rates| rates.enabled)
+            .map(|rates| {
                 rates
                     .statues
                     .keys()
