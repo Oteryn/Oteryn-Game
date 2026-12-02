@@ -1,0 +1,29 @@
+{
+  "schema": "OTERYN_QUEST_NATIVE_WITNESS/v1",
+  "quest_key": "oteryn:quest.berserk_potion_quest",
+  "quest_revision": "quest-r1",
+  "witnesses": [
+    {
+      "subject": {
+        "kind": "claim",
+        "key": "oteryn:reward-claim.quest.u8_0.shardsof_ancient_winters.helheim",
+        "revision": "reward-claim-r1"
+      },
+      "hold": {
+        "code": "claim_native_lowering_missing",
+        "source_key": "canary:reward-claim/quest/u8_0/shardsof_ancient_winters/helheim"
+      },
+      "recipe_digest": "sha256:5e07cf62b05b494412ab7ff1dced746ed3850bd4ee47ce81d46c49d493c3b167",
+      "native": {
+        "path": "content/interactions/reward_claims/reward-claim-variants-00000-00099.json",
+        "entry": "oteryn:reward-claim.quest.u8_0.shardsof_ancient_winters.helheim"
+      },
+      "admitted": {
+        "kind": "delivery",
+        "id": "oteryn:reward-claim.quest.u8_0.shardsof_ancient_winters.helheim"
+      },
+      "pg_case": "r4_c03_berserk_potion_quest_claim_use_refusal_and_replay",
+      "commit": "PENDING_PG"
+    }
+  ]
+}
