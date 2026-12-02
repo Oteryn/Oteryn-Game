@@ -1,0 +1,16 @@
+{
+  "schema": "OTERYN_QUEST_DATA_RECONCILE/v1",
+  "quest_key": "oteryn:quest.ancient_aucar_outfits_quest",
+  "resolutions": [],
+  "unresolved": [
+    {
+      "hold": {
+        "code": "reported_source_gap",
+        "count": 1,
+        "field": "unresolved_items"
+      },
+      "target": "questlog/manifest.json#/source_checks/script_coverage_holds/28 (scripts/quests/adventures_of_galthen/actions_idol_of_tukh.lua)",
+      "reason": "Crystal’s Ahau loot includes item 40578 and the named use callback consumes it to grant the base looks. The pinned wiki describes a timed equipment-qualified Ahau award and a separate Mitmah Vanguard award, but neither donor’s cited outfit callback supplies those addon or achievement operations."
+    }
+  ]
+}
