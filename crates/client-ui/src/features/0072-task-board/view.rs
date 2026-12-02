@@ -66,9 +66,6 @@ fn bounty_header_text(bounty: &task_board::full::Bounty) -> String {
         "Tasks can be re-rolled using Reroll Tokens. One token can be claimed for free each day from the Bounty Task Board. You can store up to 10 Reroll Tokens at a time.\n",
     );
     text.push_str(
-        "Tasks can be re-rolled using Reroll Tokens. One token can be claimed for free each day from the Daily Reward Wall. You can store up to 10 Reroll Tokens at a time.\n",
-    );
-    text.push_str(
         "Elite: monsters deal 75% more damage to you and take 25% less damage from you. Completing an Elite task gives 100% more XP and additional dust based on difficulty. Dust is only awarded to Premium accounts. Difficulty changes apply to your next roll. You can toggle Elite on the displayed offers before selecting a task.\n",
     );
     if bounty.elite || bounty.active.as_ref().is_some_and(|task| task.elite) {
@@ -317,6 +314,7 @@ mod tests {
         );
         assert!(text.contains("100% more XP and additional dust"));
         assert!(text.contains("Dust is only awarded to Premium accounts"));
+        assert!(text.contains("toggle Elite on the displayed offers before selecting a task"));
         assert!(text.contains("Silver (up to 75%), Gold (up to 20%) or Platinum (up to 5%)"));
         assert!(text.contains("grade Platinum"));
         assert!(text.contains("Bounty Reroll Token: 10 / 10 (maximum)"));
