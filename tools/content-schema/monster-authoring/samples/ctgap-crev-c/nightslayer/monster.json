@@ -1,0 +1,236 @@
+{
+  "creature": {
+    "identity": {
+      "key": "oteryn:creature.nightslayer",
+      "revision": "definition-r1"
+    },
+    "behavior": {
+      "family": "Behavior",
+      "key": "oteryn:behavior.creature.nightslayer",
+      "revision": "definition-r1"
+    },
+    "presentation": {
+      "family": "Presentation",
+      "key": "oteryn:presentation.creature.nightslayer",
+      "revision": "definition-r1"
+    },
+    "display_name": "nightslayer",
+    "name_forms": {
+      "article": "a",
+      "plural": "nightslayers"
+    },
+    "stats": {
+      "max_health": 400,
+      "experience": 250,
+      "speed": 90,
+      "armor": 25,
+      "mitigation_percent": {
+        "numerator": 36,
+        "denominator": 25
+      },
+      "defense": 0,
+      "critical_chance_percent": 0,
+      "initial_health": 400
+    },
+    "flags": {
+      "illusionable": false,
+      "attackable": true,
+      "health_hidden": false
+    },
+    "summoning": {
+      "summonable": false,
+      "convinceable": false,
+      "is_familiar": false
+    },
+    "resistances": [
+      {
+        "damage_type": "physical",
+        "reduction_percent": {
+          "numerator": 0,
+          "denominator": 1
+        }
+      },
+      {
+        "damage_type": "energy",
+        "reduction_percent": {
+          "numerator": 0,
+          "denominator": 1
+        }
+      },
+      {
+        "damage_type": "holy",
+        "reduction_percent": {
+          "numerator": -25,
+          "denominator": 1
+        }
+      },
+      {
+        "damage_type": "ice",
+        "reduction_percent": {
+          "numerator": 0,
+          "denominator": 1
+        }
+      },
+      {
+        "damage_type": "life_drain",
+        "reduction_percent": {
+          "numerator": 0,
+          "denominator": 1
+        }
+      },
+      {
+        "damage_type": "drowning",
+        "reduction_percent": {
+          "numerator": 0,
+          "denominator": 1
+        }
+      }
+    ],
+    "immunities": {
+      "damage_types": [
+        "earth",
+        "fire",
+        "death"
+      ],
+      "conditions": [
+        "invisible",
+        "paralyze"
+      ]
+    },
+    "bestiary": {
+      "class": "Human",
+      "taxonomy": "human",
+      "difficulty": "medium",
+      "occurrence": "very_rare",
+      "stars": 3,
+      "kill_thresholds": [
+        2,
+        3,
+        5
+      ],
+      "charm_points": 50
+    },
+    "loot": {
+      "family": "Loot",
+      "key": "oteryn:loot.creature.nightslayer",
+      "revision": "definition-r1"
+    },
+    "inspection": {
+      "description": "a nightslayer"
+    },
+    "damage_reflection": [],
+    "healing_from_damage": []
+  },
+  "behavior": {
+    "identity": {
+      "key": "oteryn:behavior.creature.nightslayer",
+      "revision": "definition-r1"
+    },
+    "targeting": {
+      "sense_invisible": true,
+      "flee_health": 0,
+      "hostile": true,
+      "can_target": true,
+      "target_distance_tiles": 1,
+      "static_attack_chance_percent": 95
+    },
+    "movement": {
+      "pushable": false,
+      "push_items": true,
+      "field_permissions": {
+        "energy": false,
+        "fire": true,
+        "poison": true
+      },
+      "can_walk": true,
+      "pass_through": false,
+      "push_creatures": false
+    },
+    "attacks": [
+      {
+        "ability": {
+          "family": "Ability",
+          "key": "oteryn:ability.creature.nightslayer.attack-1-melee",
+          "revision": "definition-r1"
+        },
+        "interval_ms": 2000,
+        "chance_percent": 100
+      },
+      {
+        "ability": {
+          "family": "Ability",
+          "key": "oteryn:ability.creature.nightslayer.spell-2-throws_assassin_star",
+          "revision": "definition-r1"
+        },
+        "interval_ms": 2000,
+        "chance_percent": 100
+      }
+    ],
+    "defenses": [],
+    "event_bindings": []
+  },
+  "presentation": {
+    "identity": {
+      "key": "oteryn:presentation.creature.nightslayer",
+      "revision": "definition-r1"
+    },
+    "appearance": {
+      "asset_binding": "canary.appearance:outfit/152",
+      "palette_bindings": [
+        {
+          "slot": "head",
+          "palette_binding": "canary.appearance:palette/95"
+        },
+        {
+          "slot": "body",
+          "palette_binding": "canary.appearance:palette/95"
+        },
+        {
+          "slot": "legs",
+          "palette_binding": "canary.appearance:palette/95"
+        },
+        {
+          "slot": "feet",
+          "palette_binding": "canary.appearance:palette/95"
+        }
+      ],
+      "attachment_bindings": [
+        {
+          "slot": "addon",
+          "asset_binding": "canary.appearance:outfit/152/addon-1"
+        },
+        {
+          "slot": "addon",
+          "asset_binding": "canary.appearance:outfit/152/addon-2"
+        }
+      ],
+      "visual_effect_bindings": []
+    },
+    "light": {
+      "level": 0
+    },
+    "audio": {
+      "event_bindings": []
+    }
+  },
+  "loot": {
+    "identity": {
+      "key": "oteryn:loot.creature.nightslayer",
+      "revision": "definition-r1"
+    },
+    "algorithm": "IndependentBernoulli",
+    "entries": [
+      {
+        "item": {
+          "family": "Item",
+          "key": "oteryn:item.tibia.i9615",
+          "revision": "definition-r1"
+        },
+        "probability_percent": 1.9685,
+        "skip_later_same_item_after_success": false,
+        "min_count": 1,
+        "max_count": 1
+      }
+    ]
+  }
+}
