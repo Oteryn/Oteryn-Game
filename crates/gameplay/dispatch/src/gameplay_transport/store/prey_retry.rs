@@ -93,7 +93,14 @@ async fn recover_pending(
     if let Some(retry) = retry {
         owner
             .root
-            .record_store_purchase_retry(retry, pending.purchase_id, world)
+            .record_prey_store_purchase_retry(
+                owner.character,
+                owner.holder,
+                fence,
+                retry,
+                pending.purchase_id,
+                world,
+            )
             .await
             .ok()?;
     }

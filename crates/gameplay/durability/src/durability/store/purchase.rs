@@ -150,29 +150,7 @@ impl DurabilityRoot {
         retry.validate()?;
         self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
             let mut tx = begin_semantic_transaction(holder, deadline).await?;
-            let correct = async {
-                if record_request(&mut tx, &retry).await? != PurchaseRequestState::Sent {
-                    return Err(StoreDurabilityError::ConflictingBinding);
-                }
-                sqlx::query(
-                    "INSERT INTO game_store_purchase_retries(retry_id,original_id,world_id)
-                     SELECT encode($1,'hex')::uuid,p.purchase_request_id,encode($4,'hex')::uuid
-                     FROM store_purchase_requests p
-                     WHERE p.purchase_request_id=encode($2,'hex')::uuid AND p.account_id=encode($3,'hex')::uuid
-                       AND p.character_id=encode($5,'hex')::uuid
-                     ON CONFLICT(retry_id) DO NOTHING",
-                ).bind(retry.purchase_request_id.as_slice()).bind(original.as_slice())
-                    .bind(retry.account_id.as_slice()).bind(world.as_slice())
-                    .bind(retry.character_id.as_slice()).execute(&mut *tx).await?;
-                let matches: bool = sqlx::query_scalar(
-                    "SELECT EXISTS(SELECT 1 FROM game_store_purchase_retries r
-                     JOIN store_purchase_requests p ON p.purchase_request_id=r.original_id
-                     WHERE r.retry_id=encode($1,'hex')::uuid AND r.original_id=encode($2,'hex')::uuid
-                       AND r.world_id=encode($3,'hex')::uuid AND p.character_id=encode($4,'hex')::uuid)",
-                ).bind(retry.purchase_request_id.as_slice()).bind(original.as_slice())
-                    .bind(world.as_slice()).bind(retry.character_id.as_slice()).fetch_one(&mut *tx).await?;
-                if matches { Ok(()) } else { Err(StoreDurabilityError::ConflictingBinding) }
-            }.await;
+            let correct = link_retry(&mut tx, &retry, original, world).await;
             if correct.is_ok() {
                 commit_semantic_transaction(tx, deadline).await?;
             }
@@ -344,6 +322,36 @@ impl DurabilityRoot {
             })
             .await?
     }
+}
+
+/// Link a replacement request id to its original journal row inside the caller's transaction.
+pub(super) async fn link_retry(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    retry: &PurchaseRequest,
+    original: [u8; 16],
+    world: [u8; 16],
+) -> Result<(), StoreDurabilityError> {
+    if record_request(tx, retry).await? != PurchaseRequestState::Sent {
+        return Err(StoreDurabilityError::ConflictingBinding);
+    }
+    sqlx::query(
+        "INSERT INTO game_store_purchase_retries(retry_id,original_id,world_id)
+         SELECT encode($1,'hex')::uuid,p.purchase_request_id,encode($4,'hex')::uuid
+         FROM store_purchase_requests p
+         WHERE p.purchase_request_id=encode($2,'hex')::uuid AND p.account_id=encode($3,'hex')::uuid
+           AND p.character_id=encode($5,'hex')::uuid
+         ON CONFLICT(retry_id) DO NOTHING",
+    ).bind(retry.purchase_request_id.as_slice()).bind(original.as_slice())
+        .bind(retry.account_id.as_slice()).bind(world.as_slice())
+        .bind(retry.character_id.as_slice()).execute(&mut **tx).await?;
+    let matches: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM game_store_purchase_retries r
+         JOIN store_purchase_requests p ON p.purchase_request_id=r.original_id
+         WHERE r.retry_id=encode($1,'hex')::uuid AND r.original_id=encode($2,'hex')::uuid
+           AND r.world_id=encode($3,'hex')::uuid AND p.character_id=encode($4,'hex')::uuid)",
+    ).bind(retry.purchase_request_id.as_slice()).bind(original.as_slice())
+        .bind(world.as_slice()).bind(retry.character_id.as_slice()).fetch_one(&mut **tx).await?;
+    if matches { Ok(()) } else { Err(StoreDurabilityError::ConflictingBinding) }
 }
 
 pub(super) async fn record_request(
