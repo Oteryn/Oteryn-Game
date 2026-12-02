@@ -112,7 +112,7 @@ async fn exercise(h: &Harness, case: &str, expected: &str) -> TestResult {
             .map_err(debug)?;
         let subject = FreshAdmissionSubject {
             account_id: account.clone(),
-            character_id: CharacterId::from_bytes(id(41)).map_err(debug)?,
+            character_id: CharacterId::decode(&id(41)).map_err(debug)?,
             world_id: WorldId::decode(&id(42)).map_err(debug)?,
             channel_id: ChannelId::decode(&id(43)).map_err(debug)?,
             signing_key_id: "house-fresh".into(),
@@ -131,7 +131,7 @@ async fn exercise(h: &Harness, case: &str, expected: &str) -> TestResult {
     }
 
     super::journal_inventory::runtime_role(&h.root).await?;
-    let mut decide = Transfer {
+    let decide = Transfer {
         h,
         authority: &authority,
         now,
@@ -153,6 +153,12 @@ async fn exercise(h: &Harness, case: &str, expected: &str) -> TestResult {
         decide.refused(n, (&from, to, &revision), code).await?;
     }
     let before = decide.snapshot().await?;
+    let character_id = CharacterId::decode(&id(41)).map_err(debug)?;
+    let original = h
+        .root
+        .read_current_character(&authority, character_id)
+        .await
+        .map_err(debug)?;
     let binding = (from.as_str(), target.as_str(), revision.as_str());
     let first = decide.send(5, binding).await?;
     let Decision::Publish {
@@ -201,6 +207,25 @@ async fn exercise(h: &Harness, case: &str, expected: &str) -> TestResult {
             .parse::<i64>()?
     );
 
+    let reopened = h
+        .root
+        .open_character_authority(&seal)
+        .await
+        .map_err(debug)?;
+    let current = h
+        .root
+        .read_current_character(&reopened, character_id)
+        .await
+        .map_err(debug)?;
+    assert_eq!(
+        current.world_id,
+        WorldId::decode(&operation_bytes(80)).map_err(debug)?
+    );
+    assert_eq!(current.payload, original.payload);
+    let mut decide = Transfer {
+        authority: &reopened,
+        ..decide
+    };
     assert_eq!(decide.send(5, binding).await?, first);
     assert_eq!(
         decide.send(5, (&from, &hardcore, &revision)).await?,
@@ -232,14 +257,24 @@ async fn exercise(h: &Harness, case: &str, expected: &str) -> TestResult {
             .execute(&h.pool)
             .await?;
         super::HOST_NOW.set(Some(at));
-        source.clock.store(at as u64, std::sync::atomic::Ordering::SeqCst);
-        source.evidence.refresh_account(&h.root, &h.node, &account).await.map_err(debug)?;
+        source
+            .clock
+            .store(at as u64, std::sync::atomic::Ordering::SeqCst);
+        source
+            .evidence
+            .refresh_account(&h.root, &h.node, &account)
+            .await
+            .map_err(debug)?;
         decide.now = at;
         let reverse = (&*target, &*from, &*next);
         if n == 9 {
-            decide.refused(n, reverse, "CHAR_CMD_CHARACTER_NOT_TRANSFERABLE").await?;
+            decide
+                .refused(n, reverse, "CHAR_CMD_CHARACTER_NOT_TRANSFERABLE")
+                .await?;
         } else {
-            assert!(matches!(decide.send(n, reverse).await?, Decision::Publish { result_code, .. } if result_code == "CHAR_CMD_OK"));
+            assert!(
+                matches!(decide.send(n, reverse).await?, Decision::Publish { result_code, .. } if result_code == "CHAR_CMD_OK")
+            );
             assert_eq!(decide.snapshot().await?["root"]["world_id"], from);
         }
     }

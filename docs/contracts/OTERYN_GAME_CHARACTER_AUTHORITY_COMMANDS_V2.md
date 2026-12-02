@@ -85,6 +85,9 @@ session and portfolio fences cover the source World and revision check, the
 eligibility decision, the root and progression revision advance, the offline
 admission guard rebind, both projections, and the immutable receipt. The
 committed change's timestamp begins a six-calendar-month cooldown in UTC.
+Recovery verifies World continuity from the original creation World through
+each immutable transfer to the current root. Creation audit bytes retain the
+original World.
 The destination must have a ready channel with a current assignment and a
 published PvP policy. Open and Optional Worlds accept both transfer directions
 by owner decision. Only Hardcore Worlds can send characters to Hardcore Worlds.
