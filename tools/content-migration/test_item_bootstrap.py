@@ -467,7 +467,7 @@ class ItemBootstrapTests(unittest.TestCase):
                 self.assertEqual(converter.cli(["--items-only"]), 0)
             self.assertEqual(files(root), after)
 
-    def test_normal_main_and_item_only_use_the_same_writer_and_emit_identical_bytes(
+    def test_normal_main_drafts_the_item_only_bytes_without_publishing(
         self,
     ):
         class ItemPhaseComplete(Exception):
@@ -481,11 +481,16 @@ class ItemBootstrapTests(unittest.TestCase):
             fixture(normal)
             fixture(bootstrap)
             shared = converter.materialize_item_tree
+            original = files(normal)
+            drafted = {}
 
             def stop_after_item_phase(*args, **kwargs):
                 result = shared(*args, **kwargs)
                 self.assertIs(result[0][0], args[0]["records"][0])
                 self.assertTrue(args[0]["records"][0]["materializable"])
+                stage = kwargs["output_root"]
+                drafted.update(files(stage / "content/items"))
+                drafted["../content.lock.json"] = (stage / "content/content.lock.json").read_bytes()
                 raise ItemPhaseComplete
 
             with (
@@ -505,7 +510,10 @@ class ItemBootstrapTests(unittest.TestCase):
             ):
                 self.assertEqual(converter.cli(["--items-only"]), 0)
                 owner.assert_called_once()
-            self.assertEqual(files(normal), files(bootstrap))
+            expected = files(bootstrap / "content/items")
+            expected["../content.lock.json"] = (bootstrap / "content/content.lock.json").read_bytes()
+            self.assertEqual(drafted, expected)
+            self.assertEqual(files(normal), original)
 
     def test_real_capture_pin_refusal_precedes_any_output_or_later_producer(self):
         with tempfile.TemporaryDirectory() as directory:

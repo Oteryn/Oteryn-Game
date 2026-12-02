@@ -29,7 +29,7 @@ CONDITION_RINGS = {
 }
 
 
-def condition_ring_updates(root, base):
+def condition_ring_updates(root, base, *, draft=False):
     def key(item):
         return f"oteryn:item.tibia.i{item}"
 
@@ -53,6 +53,8 @@ def condition_ring_updates(root, base):
     for active, (inactive, modifiers) in CONDITION_RINGS.items():
         carried = profiles[key(inactive)]
         definition = definitions[key(active)]
+        if not draft and not definition["materializable"]:
+            raise ValueError(f"CONDITION_RING_ITEM_NOT_ADMITTED:{active}")
         identity = definition["identity"]
         if exact[key(active)]["target"] != identity:
             raise ValueError(f"CONDITION_RING_BINDING:{active}")
@@ -85,8 +87,8 @@ def condition_ring_updates(root, base):
     return updates
 
 
-def with_condition_ring_updates(root, base, updates, order):
-    ring_updates = condition_ring_updates(root, base)
+def with_condition_ring_updates(root, base, updates, order, *, draft=False):
+    ring_updates = condition_ring_updates(root, base, draft=draft)
     keys = {row["production_definition"]["production_key"] for row in ring_updates}
     return sorted(
         [row for row in updates if row["production_definition"]["production_key"] not in keys]
@@ -169,7 +171,7 @@ def coalesce_dispenser_top_order(document, source_records, house_overlay):
             document["records"][index] = copy.deepcopy(original[key])
 
 
-def generate(root, generated, profile_path, manifest_path, order, canonical):
+def generate(root, generated, profile_path, manifest_path, order, canonical, *, draft=False):
     import dispenser_item_profiles
     import equipment_eligibility
     import house_decoration_actions
@@ -258,7 +260,7 @@ def generate(root, generated, profile_path, manifest_path, order, canonical):
     if len(base) > MAX_ITEM_PROFILES:
         raise ValueError("SRX1_ITEM_PROVIDER_SIZE")
     generated[profile_path] = base
-    updates = with_condition_ring_updates(root, original_document, updates, order)
+    updates = with_condition_ring_updates(root, original_document, updates, order, draft=draft)
     if not updates or len(updates) > 128:
         raise ValueError("SRX1_ITEM_UPDATE_BOUNDS")
     document = {

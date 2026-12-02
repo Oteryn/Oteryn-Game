@@ -706,14 +706,16 @@ def project_spell_catalog(root: Path, generated: dict[str, bytes]) -> None:
 
 
 def outputs(
-    root: Path = ROOT, *, include_prey: bool = True, hand_kind_capture_only: bool = False
+    root: Path = ROOT, *, include_prey: bool = True, hand_kind_capture_only: bool = False,
+    finalise_items=None,
 ) -> dict[str, bytes]:
     from native_profile_composition import compact_native_profile_scope
     from qualification_inputs import appearance_input_scope
 
     with appearance_input_scope(), compact_native_profile_scope():
         return _outputs(
-            root, include_prey=include_prey, hand_kind_capture_only=hand_kind_capture_only
+            root, include_prey=include_prey, hand_kind_capture_only=hand_kind_capture_only,
+            finalise_items=finalise_items,
         )
 
 
@@ -732,7 +734,8 @@ def crystal_area_rune_bounds(generated):
 
 
 def _outputs(
-    root: Path = ROOT, *, include_prey: bool = True, hand_kind_capture_only: bool = False
+    root: Path = ROOT, *, include_prey: bool = True, hand_kind_capture_only: bool = False,
+    finalise_items=None,
 ) -> dict[str, bytes]:
     """Prepare the entire registration before writing any file.
 
@@ -2209,6 +2212,7 @@ def _outputs(
         NATIVE_MANIFEST,
         provider_order,
         spell_import.canonical_bytes,
+        draft=finalise_items is not None,
     )
     native_manifest = json.loads(generated[NATIVE_MANIFEST])
     native_manifest["item_profiles"]["sha256"] = hashlib.sha256(
@@ -2220,6 +2224,16 @@ def _outputs(
     generated[NATIVE_MANIFEST] = spell_import.canonical_bytes(native_manifest)
     project_spell_catalog(root, generated)
 
+    if finalise_items is not None:
+        finalise_items(generated)
+        # The capture joins retained mechanics from the provider on disk.
+        # Seal that same receipt against the candidate that will be published.
+        qengine_proof = qengine_reward_item_profiles.capture(
+            root, profile_bytes=generated[item_path]
+        )
+        generated[qengine_reward_item_profiles.PROOF] = (
+            json.dumps(qengine_proof, ensure_ascii=False, indent=2) + "\n"
+        ).encode()
     pin_repository_inputs(root, generated)
     native_goal_loot_items.refresh_outfit_boss_loot(
         root,
@@ -2240,6 +2254,8 @@ def _outputs(
     if include_prey:
         import prey_difficulty
 
+        if finalise_items is not None:
+            prey_difficulty.regenerate(root, generated=generated)
         prey_difficulty.apply_native(root, generated, spell_import.canonical_bytes)
 
     descriptors = spell_import.descriptors(root, generated)
@@ -2306,8 +2322,14 @@ def _outputs(
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--check", action="store_true")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--check", action="store_true")
+    mode.add_argument("--finalise-items", action="store_true")
     args = parser.parse_args()
+    if args.finalise_items:
+        from world_project_v2_to_tree import main as finalise
+
+        return finalise(register_only=True)
     generated = outputs()
     if args.check:
         drift = [

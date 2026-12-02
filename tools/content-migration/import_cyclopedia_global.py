@@ -1005,6 +1005,10 @@ def main():
         help="import stats and NPC trades beyond weight",
     )
     parser.add_argument(
+        "--defer-item-tree", action="store_true",
+        help="refresh other owners while the converter stages the Item tree",
+    )
+    parser.add_argument(
         "--refresh-detail-pins-from",
         metavar="BASE",
         help="requalify derived pins after tree regeneration against this Git base",
@@ -1049,7 +1053,9 @@ def main():
         )
         path.write_text(json.dumps(document, ensure_ascii=False, **options) + "\n")
 
-    paths = sorted((root / "content/items/definitions").glob("items-*.json"))
+    paths = [] if args.defer_item_tree else sorted(
+        (root / "content/items/definitions").glob("items-*.json")
+    )
     paths.append(root / "content/craft/runtime-item-profiles.json")
     for path in paths:
         document = json.loads(path.read_bytes())

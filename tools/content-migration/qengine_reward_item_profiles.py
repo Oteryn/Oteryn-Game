@@ -637,7 +637,7 @@ def _admitted_known_speed(record, prior):
     )
 
 
-def capture(root=ROOT, ids=None, *, item_ids=None):
+def capture(root=ROOT, ids=None, *, item_ids=None, profile_bytes=None):
     if item_ids is not None:
         if ids is not None:
             raise ValueError("choose ids or item_ids")
@@ -668,9 +668,11 @@ def capture(root=ROOT, ids=None, *, item_ids=None):
     }
     if definitions.keys() != keys:
         raise ValueError("QENGINE_REWARD_ITEM_CANONICAL_SET")
+    if profile_bytes is None:
+        profile_bytes = (root / PROFILE).read_bytes()
     admitted = {
         r["production_definition"]["production_key"]: r
-        for r in json.loads((root / PROFILE).read_bytes())["records"]
+        for r in json.loads(profile_bytes)["records"]
     }
     records = []
     ground_only_ids = STATIC_IDS | CORPSE_IDS | RAID_CORPSE_IDS | EXPLORER_PROPS

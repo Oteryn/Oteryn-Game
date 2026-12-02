@@ -4,7 +4,6 @@ import copy
 import json
 from pathlib import Path
 import tempfile
-import types
 import unittest
 from unittest.mock import patch
 import m42_cooking_canonical as tool
@@ -154,27 +153,30 @@ class CanonicalCookingRefresh(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             packet, keys, git = self.fixture(root)
-            converter = Path(__file__).with_name('world_project_v2_to_tree.py')
-            tree = ast.parse(converter.read_text())
-            main = next(node for node in tree.body
-                        if isinstance(node, ast.FunctionDef) and node.name == 'main')
-            def call_name(node):
-                return ast.unparse(node.value.func) if isinstance(node, ast.Expr) and isinstance(node.value, ast.Call) else None
-            consumer = next(index for index, node in enumerate(main.body)
-                            if call_name(node) == 'prey_difficulty.regenerate')
-            boundary = max(index for index, node in enumerate(main.body[:consumer])
-                           if call_name(node) == 'subprocess.run')
-            prefix = ast.Module(body=main.body[boundary + 1:consumer + 1], type_ignores=[])
-            consumed = []
-            def prey(selected_root):
-                self.assertEqual(selected_root, root)
+            def function(file, name):
+                tree = ast.parse(Path(__file__).with_name(file).read_text())
+                return next(node for node in tree.body
+                            if isinstance(node, ast.FunctionDef) and node.name == name)
+
+            def call(function_node, name):
+                return min((node for node in ast.walk(function_node)
+                            if isinstance(node, ast.Call) and ast.unparse(node.func) == name),
+                           key=lambda node: node.lineno)
+
+            registration = function('world_project_v2_to_tree.py', 'register_item_tree')
+            self.assertLess(call(registration, 'refresh_item_registration_inputs').lineno,
+                            call(registration, 'spell_outputs').lineno)
+            native = function('register_spell_families.py', '_outputs')
+            self.assertLess(call(native, 'finalise_items').lineno,
+                            call(native, 'prey_difficulty.regenerate').lineno)
+            refresh = function('world_project_v2_to_tree.py', 'refresh_item_registration_inputs')
+            refresh_call = ast.Expr(value=call(refresh, 'm42_cooking_canonical.refresh'))
+            prefix = ast.fix_missing_locations(ast.Module(body=[refresh_call], type_ignores=[]))
+            with patch.object(tool.subprocess, 'check_output', side_effect=git):
+                exec(compile(prefix, '<converter cooking refresh>', 'exec'),
+                     {'stage': root, 'm42_cooking_canonical': tool})
                 for descriptor in json.loads((root / tool.PACKET).read_bytes())['canonical_inputs']:
                     tool.verify(root, descriptor, keys)
-                consumed.append(True)
-            with patch.object(tool.subprocess, 'check_output', side_effect=git), patch.dict(
-                    'sys.modules', prey_difficulty=types.SimpleNamespace(regenerate=prey)):
-                exec(compile(prefix, str(converter), 'exec'), {'ROOT': root})
-                self.assertEqual(consumed, [True])
                 first = self.snapshot(root)
                 tool.refresh(root)
                 self.assertEqual(self.snapshot(root), first)
