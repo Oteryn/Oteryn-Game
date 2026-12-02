@@ -14,6 +14,7 @@ pub struct Details {
     pub pending: Option<Query>,
     pub feedback: Option<&'static str>,
     pub open_book_on_reply: bool,
+    discard_open_book_reply: bool,
     pub shortcut_book: Option<(u32, u64)>,
 }
 
@@ -50,7 +51,8 @@ pub fn request_open_book(
 
 pub fn cancel_open_book(panel: &mut super::MarketPanel) {
     if std::mem::take(&mut panel.details.open_book_on_reply) {
-        panel.details.pending = None;
+        // Keep the request in flight until its correlated reply can be discarded.
+        panel.details.discard_open_book_reply = true;
     }
 }
 
@@ -106,6 +108,9 @@ pub fn apply(
     }
     panel.details.pending = None;
     let open_book = std::mem::take(&mut panel.details.open_book_on_reply);
+    if std::mem::take(&mut panel.details.discard_open_book_reply) {
+        return false;
+    }
     if !matches!(
         status,
         CommandStatus::Accepted | CommandStatus::DuplicateReplay
@@ -165,6 +170,10 @@ pub fn apply(
             if definition == statistics.definition =>
         {
             panel.details.statistics = Some(statistics)
+        }
+        (_, Reply::Refused { code }) if open_book => {
+            panel.details.feedback = Some(super::protocol::refusal(code));
+            return false;
         }
         _ => {
             panel.details.feedback = Some("Market query refused or mismatched");

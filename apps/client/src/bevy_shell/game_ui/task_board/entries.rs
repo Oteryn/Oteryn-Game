@@ -29,12 +29,19 @@ fn entries(panel: &TaskBoardPanel, tab: Tab, confirm: bool) -> Vec<Entry> {
     match tab {
         Tab::Bounty => {
             let b = &r.bounty;
+            let elite = model::displayed_bounty_elite(b);
             if panel.weekly_results_selected {
-                let enabled = b.active.as_ref().map_or(b.elite, |offer| offer.elite);
+                let can_toggle = can_toggle_elite(panel);
+                let label = match elite {
+                    Some(true) => "Elite: On",
+                    Some(false) => "Elite: Off",
+                    None if can_toggle => "Mixed offers — enable Elite for all",
+                    None => "Elite: Mixed offers",
+                };
                 entry(
                     &mut rows,
-                    if enabled { "Elite: On" } else { "Elite: Off" },
-                    can_toggle_elite(panel).then_some(Kind::Elite(!enabled)),
+                    label,
+                    can_toggle.then_some(Kind::Elite(elite != Some(true))),
                 );
             }
             entry(
@@ -59,12 +66,13 @@ fn entries(panel: &TaskBoardPanel, tab: Tab, confirm: bool) -> Vec<Entry> {
                 entry(
                     &mut rows,
                     format!(
-                        "{}: {}/{} | {} | {}",
+                        "{}: {}/{} | {} | {}{}",
                         model::creature_name(&offer.race),
                         progress,
                         offer.required,
                         model::rarity_name(offer.grade),
-                        state
+                        state,
+                        if elite.is_none() && offer.elite { " | Elite" } else { "" }
                     ),
                     if b.selected == 0 {
                         u8::try_from(index).ok().map(Kind::Select)

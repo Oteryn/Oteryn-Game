@@ -882,10 +882,33 @@ fn taskboard_secondary_click_opens_a_confirmed_delivery_market_book()
         has_next: false,
     };
     outbox.bevy_stash_initialize(true);
-    for (definition, reply, open_stash, expected_open) in [
-        (7, market::Reply::Refused { code: 14 }, false, false),
-        (42, book.clone(), true, false),
-        (42, book, false, true),
+    enum Navigation {
+        Stay,
+        Stash,
+        VisitStash,
+        ReopenBoard,
+        LeaveWeekly,
+    }
+    for (definition, reply, navigation, expected_open, feedback) in [
+        (
+            7,
+            market::Reply::Refused { code: 11 },
+            Navigation::Stay,
+            false,
+            Some("Market refused: no depot locker"),
+        ),
+        (
+            7,
+            market::Reply::Refused { code: 14 },
+            Navigation::Stay,
+            false,
+            Some("Market refused: item is not marketable"),
+        ),
+        (42, book.clone(), Navigation::Stash, false, None),
+        (42, book.clone(), Navigation::VisitStash, false, None),
+        (42, book.clone(), Navigation::ReopenBoard, false, None),
+        (42, book.clone(), Navigation::LeaveWeekly, false, None),
+        (42, book, Navigation::Stay, true, None),
     ] {
         click(
             &mut app,
@@ -916,9 +939,47 @@ fn taskboard_secondary_click_opens_a_confirmed_delivery_market_book()
             .as_ref()
             .ok_or("play")?
             .link;
-        if open_stash {
-            link.open_stash();
-            assert!(matches!(commands.try_recv()?, PlayCommand::Stash(_)));
+        match navigation {
+            Navigation::Stay => {}
+            Navigation::Stash | Navigation::VisitStash => {
+                let already_pending = link.stash_panel().pending;
+                link.open_stash();
+                if !already_pending {
+                    assert!(matches!(commands.try_recv()?, PlayCommand::Stash(_)));
+                }
+                if matches!(navigation, Navigation::VisitStash) {
+                    link.stash_close();
+                }
+            }
+            Navigation::ReopenBoard => {
+                link.task_board_set_open(false);
+                app.update();
+                let link = &app
+                    .world()
+                    .non_send::<HostOwner>()
+                    .play
+                    .as_ref()
+                    .ok_or("play")?
+                    .link;
+                link.open_task_board_tab(true);
+                assert!(matches!(commands.try_recv()?, PlayCommand::Feature(_)));
+                outbox.bevy_task_board_fixture(value.clone());
+                app.update();
+            }
+            Navigation::LeaveWeekly => {
+                extra_click(&mut app, |kind| matches!(kind, Kind::Tab(Tab::Bounty)))?;
+                extra_click(&mut app, |kind| matches!(kind, Kind::Tab(Tab::Weekly)))?;
+            }
+        }
+        if matches!(
+            navigation,
+            Navigation::VisitStash | Navigation::ReopenBoard | Navigation::LeaveWeekly
+        ) {
+            click(&mut app, "Item 42:", PointerButton::Secondary)?;
+            assert!(
+                commands.try_recv().is_err(),
+                "the abandoned request is still in flight"
+            );
         }
         outbox.bevy_market_reply(
             &command,
@@ -931,12 +992,34 @@ fn taskboard_secondary_click_opens_a_confirmed_delivery_market_book()
         );
         let after = market_panel(&app)?;
         assert_eq!(after.open, expected_open);
-        if open_stash {
-            assert!(link.stash_panel().open);
+        if !matches!(navigation, Navigation::Stay) {
             assert_eq!(after.definition, before.definition);
             assert_eq!(after.rows, before.rows);
             assert!(after.details.pending.is_none());
+        }
+        if matches!(navigation, Navigation::Stash) {
+            let link = &app
+                .world()
+                .non_send::<HostOwner>()
+                .play
+                .as_ref()
+                .ok_or("play")?
+                .link;
+            assert!(link.stash_panel().open);
             link.stash_close();
+        }
+        app.update();
+        let texts = app
+            .world_mut()
+            .query::<&Text>()
+            .iter(app.world())
+            .map(|text| text.0.as_str())
+            .collect::<Vec<_>>();
+        for message in [
+            "Market refused: no depot locker",
+            "Market refused: item is not marketable",
+        ] {
+            assert_eq!(texts.contains(&message), feedback == Some(message));
         }
     }
     let market = market_panel(&app)?;

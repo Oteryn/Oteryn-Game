@@ -36,7 +36,12 @@ impl PlayLink {
         let Some(command) = details::request_open_book(&mut mailbox.market, definition) else {
             return false;
         };
-        send(&mut mailbox, &self.commands, command)
+        if !send(&mut mailbox, &self.commands, command) {
+            mailbox.task_board.weekly_market_feedback = mailbox.market.details.feedback;
+            return false;
+        }
+        mailbox.task_board.weekly_market_feedback = None;
+        true
     }
 
     #[cfg(bevy_shell)]
@@ -101,7 +106,12 @@ impl Outbox {
             mailbox.market.details.pending,
             Some(Query::Book { .. } | Query::Statistics { .. })
         );
-        if details::apply(&mut mailbox.market, command, result.status, &result.payload)
+        let shortcut = mailbox.market.details.open_book_on_reply;
+        let applied = details::apply(&mut mailbox.market, command, result.status, &result.payload);
+        if shortcut && !applied && !mailbox.market.details.open_book_on_reply {
+            mailbox.task_board.weekly_market_feedback = mailbox.market.details.feedback;
+        }
+        if applied
             && carries_statistics
             && let Some(stats) = &mailbox.market.details.statistics
         {

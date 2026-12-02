@@ -4,8 +4,8 @@ use super::*;
 use std::borrow::Cow;
 use std::sync::OnceLock;
 
-// Bound the composed catalogue and test overlays (train 9 authors 757 offers).
-const MAX_OFFERS: usize = 768;
+// Bound the composed catalogue, including the 771 offers in the Shaman test overlay.
+const MAX_OFFERS: usize = 784;
 const SHARED_OFFERS: &str =
     include_str!("../../../../../../../content/quests/shared-reward-offers.json");
 const SOURCES: &[&str] = &[

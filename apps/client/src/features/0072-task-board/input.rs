@@ -187,7 +187,7 @@ impl PlayLink {
                 .is_ok()
             {
                 mailbox.store.open = true;
-                mailbox.task_board.open = false;
+                mailbox.close_task_board();
             } else {
                 mailbox.store.pending = false;
                 mailbox.task_board.feedback = Some("The session has ended");

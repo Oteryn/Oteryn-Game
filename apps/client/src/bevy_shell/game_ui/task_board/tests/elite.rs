@@ -35,7 +35,12 @@ fn taskboard_elite_control_sends_negotiated_commands_only_before_selection()
 
     let (mut app, mut commands, outbox) = extra_fixture(offered.clone())?;
     for enabled in [true, false] {
-        offered.weekly.as_mut().ok_or("board")?.bounty.elite = !enabled;
+        let bounty = &mut offered.weekly.as_mut().ok_or("board")?.bounty;
+        // Pre-Winter boards could save a preference different from the rolled offers.
+        bounty.elite = enabled;
+        for offer in &mut bounty.offers {
+            offer.elite = !enabled;
+        }
         outbox.bevy_task_board_fixture(offered.clone());
         app.update();
         extra_click(
@@ -55,5 +60,41 @@ fn taskboard_elite_control_sends_negotiated_commands_only_before_selection()
         assert!(request.race.is_empty());
         assert!(commands.try_recv().is_err());
     }
+    Ok(())
+}
+
+#[test]
+fn taskboard_elite_rows_identify_mixed_offers_and_the_selected_flag() -> Result<(), &'static str> {
+    let mut value = panel();
+    value.weekly_results_selected = true;
+    let bounty = &mut value.weekly.as_mut().ok_or("board")?.bounty;
+    bounty.selected = 0;
+    bounty.offers[0].elite = true;
+    let rows = entries(&value, Tab::Bounty, false);
+    assert!(
+        rows.iter()
+            .any(|row| matches!(row.action, Some(Kind::Elite(true)))
+                && row.text == "Mixed offers — enable Elite for all")
+    );
+    assert!(
+        rows.iter()
+            .any(|row| row.text.starts_with("monster0:") && row.text.ends_with(" | Elite"))
+    );
+    assert!(
+        !rows
+            .iter()
+            .any(|row| row.text.starts_with("monster1:") && row.text.ends_with(" | Elite"))
+    );
+
+    let bounty = &mut value.weekly.as_mut().ok_or("board")?.bounty;
+    bounty.state = 2;
+    bounty.selected = 2;
+    bounty.elite = true;
+    bounty.active = Some(bounty.offers[1].clone());
+    let rows = entries(&value, Tab::Bounty, false);
+    assert!(
+        rows.iter()
+            .any(|row| row.text == "Elite: Off" && row.action.is_none())
+    );
     Ok(())
 }

@@ -372,6 +372,11 @@ fn project(
     if let Some(feedback) = panel.feedback {
         widget(&mut commands, &skins, frame, &state, feedback, None);
     }
+    if state.tab == Tab::Weekly
+        && let Some(feedback) = panel.weekly_market_feedback
+    {
+        widget(&mut commands, &skins, frame, &state, feedback, None);
+    }
     if panel.pending {
         widget(
             &mut commands,
@@ -526,6 +531,9 @@ fn activate(
             state.confirm = false;
         }
         Kind::Tab(tab) => {
+            if state.tab == Tab::Weekly && tab != Tab::Weekly {
+                play.link.market_cancel_open_book();
+            }
             if tab == Tab::Soulseals {
                 play.link.soulseal_catalogue_request(0);
             }
