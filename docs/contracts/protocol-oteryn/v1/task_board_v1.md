@@ -181,8 +181,10 @@ Earned completed-bounty tokens retain their existing rules.
 
 Owner decision 2026-11-09, news 9004: command **6174** belongs to capability
 474 and accepts full action 4 (query) or 19 (selection 0/1 disables/enables Elite).
-The checkbox affects newly generated offers; it never changes a selected task or
-already displayed offers. Each generated task freezes its Elite flag and reward.
+Before selecting a bounty, the checkbox updates the displayed offers and the
+preference for future rolls. It changes Elite XP and dust without a new draw or
+token. The selected task and its rewards are locked through completion and claim.
+
 The [Winter Update 2026 test-server changelog](https://www.tibia.com/news/?subtopic=newsarchive&id=9085)
 specifies that Elite task creatures deal 75% more damage to their task owner and
 receive 25% less of that owner's damage. The generated bounty XP reward doubles.

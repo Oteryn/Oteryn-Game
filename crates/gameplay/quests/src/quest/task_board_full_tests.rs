@@ -1582,8 +1582,37 @@ fn bounty_points_last_valid_reward_then_overflow_keeps_completed_task()
 }
 
 #[test]
-fn elite_offers_freeze_rewards_and_rarity_survives_serialization_and_resets_per_race()
--> Result<(), Box<dyn std::error::Error>> {
+fn elite_toggle_overflow_preserves_every_offer_and_skips_random_draws()
+-> Result<(), TaskBoardRefusal> {
+    let catalogue = creatures();
+    let ctx = context(&catalogue);
+    let mut data = TaskBoardData::default();
+    let mut funds = TaskBoardBalances::default();
+    apply(&mut data, &mut funds, TaskBoardAction::OpenBounty, &ctx)?;
+    data.bounty.offers[1].experience = u64::MAX;
+    let original = (data.clone(), funds.clone());
+    let mut draws = 0;
+    assert_eq!(
+        apply_action(
+            &mut data,
+            &mut funds,
+            &TaskBoardAction::SetElite { enabled: true },
+            &ctx,
+            &mut |_| {
+                draws += 1;
+                0
+            }
+        ),
+        Err(TaskBoardRefusal::ArithmeticOverflow)
+    );
+    assert_eq!(draws, 0);
+    assert_eq!((data, funds), original);
+    Ok(())
+}
+
+#[test]
+fn elite_offers_toggle_in_place_and_freeze_on_selection() -> Result<(), Box<dyn std::error::Error>>
+{
     let policy = elite::Policy::checked_in().map_err(|e| format!("{e:?}"))?;
     assert_eq!(policy.weights(0), [500, 100, 0]);
     assert_eq!(policy.weights(20), [2500, 1100, 200]);
@@ -1600,7 +1629,17 @@ fn elite_offers_freeze_rewards_and_rarity_survives_serialization_and_resets_per_
     run(&mut data, TaskBoardAction::OpenBounty)?;
     let original = data.bounty.offers.clone();
     run(&mut data, TaskBoardAction::SetElite { enabled: true })?;
+    for (offer, previous) in data.bounty.offers.iter().zip(&original) {
+        assert_eq!(offer.experience, previous.experience * 2);
+        assert!(offer.elite && offer.dust > 0);
+    }
+    let enabled = data.bounty.clone();
+    run(&mut data, TaskBoardAction::SetElite { enabled: true })?;
+    assert_eq!(data.bounty, enabled);
+    run(&mut data, TaskBoardAction::SetElite { enabled: false })?;
     assert_eq!(data.bounty.offers, original);
+    assert_eq!(data.bounty.rarity, enabled.rarity);
+    run(&mut data, TaskBoardAction::SetElite { enabled: true })?;
     run(&mut data, TaskBoardAction::RerollBounty)?;
     assert!(data.bounty.offers.iter().all(|task| task.elite
         && task.grade == 3
@@ -1611,8 +1650,10 @@ fn elite_offers_freeze_rewards_and_rarity_survives_serialization_and_resets_per_
     let other = data.bounty.offers[1].race.clone();
     let loaded: TaskBoardData = serde_json::from_slice(&serde_json::to_vec(&data)?)?;
     assert_eq!(loaded, data);
-    run(&mut data, TaskBoardAction::SetElite { enabled: false })?;
     run(&mut data, TaskBoardAction::SelectBounty { slot: 0 })?;
+    let locked = data.clone();
+    assert!(run(&mut data, TaskBoardAction::SetElite { enabled: false }).is_err());
+    assert_eq!(data, locked);
     assert!(
         data.bounty
             .active

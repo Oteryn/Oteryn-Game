@@ -28,6 +28,7 @@ enum Kind {
     Tab(Tab),
     Refresh,
     OpenBounty,
+    Elite(bool),
     Select(u8),
     Claim,
     ClaimDailyBountyToken,
@@ -497,6 +498,10 @@ fn activate(
                 state.shop_selection = Some(index);
             }
             state.dirty = true;
+        }
+        Kind::Elite(enabled) if state.tab == Tab::Bounty && can_toggle_elite(&panel) => {
+            play.link
+                .task_board_action_bound(&panel, FullIntent::Elite(enabled));
         }
         Kind::ClaimDailyBountyToken if state.tab == Tab::Bounty => {
             play.link

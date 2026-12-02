@@ -6,7 +6,7 @@ async fn elite(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: &mut AdmittedSession,
     enabled: bool,
-) -> TestResult {
+) -> TestResult<wire::full::Reply> {
     let first = admitted.continuity.next_command_id;
     let (_, results) = serve_attempt_kind(
         owner,
@@ -18,14 +18,7 @@ async fn elite(
     .await?;
     assert_eq!(results.len(), 1);
     assert_eq!(results[0].1, CommandStatus::Accepted);
-    assert_eq!(
-        wire::full::decode_reply(&results[0].2)
-            .map_err(debug)?
-            .bounty
-            .elite,
-        enabled
-    );
-    Ok(())
+    wire::full::decode_reply(&results[0].2).map_err(debug)
 }
 
 async fn save(harness: &Harness, data: &rules::TaskBoardData) -> TestResult {
@@ -53,7 +46,9 @@ pub(super) async fn run_case(
 ) -> TestResult {
     let session = admitted.game_session_id;
     progression_case::fixture_vocation(owner, admitted, "monk").await?;
-    elite(owner, admitted, true).await?;
+    let enabled = elite(owner, admitted, true).await?;
+    assert_eq!(enabled.refusal, 0);
+    assert!(enabled.bounty.elite);
     full_board(owner, admitted, 7, 0, "").await?;
     // Rerolls now require a token. Seed a completed offer, then grant that token
     // through the real claim owner before testing the Elite reroll.
@@ -134,7 +129,9 @@ pub(super) async fn run_case(
             .rarity
             .contains_key(&platinum.race)
     );
-    elite(owner, admitted, false).await?;
+    let locked = elite(owner, admitted, false).await?;
+    assert_eq!(locked.refusal, 2);
+    assert!(locked.bounty.elite);
     assert!(
         full_board(owner, admitted, 4, 0, "")
             .await?
