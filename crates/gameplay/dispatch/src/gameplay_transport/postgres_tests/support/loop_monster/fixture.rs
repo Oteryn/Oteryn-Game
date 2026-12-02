@@ -129,6 +129,7 @@ pub(in super::super) fn dependencies_with_capacity(
             x: 4,
             y: 12,
             points: vec![Point {
+                weight: None,
                 creature: 0,
                 x: 4,
                 y: 12,

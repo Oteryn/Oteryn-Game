@@ -10,7 +10,9 @@ mod conditional_cells;
 use admission::{character_fence_required, stateless_observation_required};
 mod clear_area;
 mod committed_copy;
+mod condition;
 mod court_warlock;
+mod creature_removal;
 #[cfg(test)]
 pub(super) use court_warlock::PRE_SOURCE_BOSS_CHARGE;
 #[path = "daily_world_gates.rs"]
@@ -39,10 +41,13 @@ pub(super) use rotten_flame::INTERRUPT_FLAME_VISUAL;
 mod scene;
 mod scene_actors;
 mod scene_items;
+mod scheduler;
 mod serpentine_lever;
 mod shared_gate;
 #[cfg(test)]
 pub(super) use shared_gate::TIMED_GATE_READ;
+#[cfg(test)]
+mod owner_tests;
 mod soul_war_reward;
 mod source_transforms;
 mod timed_encounter;
@@ -137,8 +142,8 @@ pub(super) struct PendingCallbacks {
     pub(super) lose_source_boss_commit_ack: std::sync::atomic::AtomicBool,
     #[cfg(test)]
     pub(super) interrupt_source_boss_before_projection: std::sync::atomic::AtomicBool,
-    timed: std::sync::Mutex<Vec<timed_encounter::TimedEncounter>>,
-    encounters: std::sync::Mutex<Vec<encounter::EncounterVisit>>,
+    timed: std::sync::Mutex<scheduler::QuestScheduler<timed_encounter::TimedEncounter>>,
+    encounters: std::sync::Mutex<encounter::EncounterVisits>,
     pub(super) cancelled_creature_uses: std::sync::Mutex<Vec<ExactActorRef>>,
     ground_use_cleanup: std::sync::Mutex<Vec<definition_target::GroundUseTurn>>,
     ground_uses: std::sync::Mutex<
@@ -258,12 +263,13 @@ impl PendingCallbacks {
 
 impl PendingCallbacks {
     pub(super) fn next_encounter_due_us(&self) -> Option<u64> {
-        self.timed
+        let timed = self.timed.lock().ok().and_then(|timed| timed.next_due_us());
+        let returns = self
+            .encounters
             .lock()
-            .ok()?
-            .iter()
-            .map(|pending| pending.next_due_us())
-            .min()
+            .ok()
+            .and_then(|visits| visits.next_due_us());
+        timed.into_iter().chain(returns).min()
     }
 }
 
@@ -280,6 +286,19 @@ fn callbacks() -> &'static [Callback] {
     static DATA: OnceLock<Vec<Callback>> = OnceLock::new();
     DATA.get_or_init(|| world_callbacks::load().unwrap_or_default())
 }
+#[cfg(test)]
+pub(super) fn held_counterspell_step_ins() -> Result<Vec<Callback>, serde_json::Error> {
+    #[derive(serde::Deserialize)]
+    struct Fixture {
+        callbacks: Vec<Callback>,
+    }
+    serde_json::from_str::<Fixture>(include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../../content/quests/world-callbacks-held/counterspell-step-ins.json"
+    )))
+    .map(|fixture| fixture.callbacks)
+}
+
 // A shared native station may author disjoint stages. The session copy selects
 // a candidate only; the durable Quest owner rechecks every gate before effects.
 const EROTH_AUTHORED_MIRROR: &str = "oteryn:quest-callback/to-blind-the-enemy/mirror";
@@ -654,15 +673,39 @@ pub(super) fn matches(map: &BundleMap, callback: &Callback, key: u64) -> bool {
                         .map(|(id, _)| *id)
                 })
                 .is_some_and(|id| {
-                    eroth_crystal
-                        || map
-                            .facts
-                            .quest_callback_native_object(key, id, binding.appearance)
-                        || matches_legacy_chest_uid(map, callback, key, binding.appearance)
+                    use world_callbacks::StepInTransition;
+                    match callback.effects.step_in_transition {
+                        Some(StepInTransition::FloorChange) => {
+                            map.floors.contains(pos)
+                                && map.facts.quest_callback_native_object(
+                                    key,
+                                    id,
+                                    binding.appearance,
+                                )
+                        }
+                        Some(StepInTransition::Teleport { destination }) => {
+                            map.floors.teleport(pos) == Some(tile(destination))
+                                && map.facts.quest_callback_native_teleport(
+                                    key,
+                                    binding.appearance,
+                                    tile(destination),
+                                )
+                        }
+                        None => {
+                            eroth_crystal
+                                || map.facts.quest_callback_native_object(
+                                    key,
+                                    id,
+                                    binding.appearance,
+                                )
+                                || matches_legacy_chest_uid(map, callback, key, binding.appearance)
+                        }
+                    }
                 });
         // Counterpart adapters retain a separately authoritative legacy route.
         // Native-only selectors must never become an unconstrained fallback.
         if matched
+            || callback.effects.step_in_transition.is_some()
             || (callback.selector.position.is_none()
                 && callback.selector.unique.is_none()
                 && callback.selector.action.is_none())
@@ -2781,24 +2824,33 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         let closed = crate::map::floor::BundleDoors(&map.facts);
         let blocked = super::pvp_live::pz_blocked(states, actor, session, self.owner_now());
-        if let Ok(proof) = crate::map::floor::prepare_quest_callback_teleport_facing(
+        if let Some(effect) = callback.effects.failure_magic
+            && let Some(at) = native(entered.position())
+        {
+            let _ = map.facts.emit_movement_effect(at, effect);
+        }
+        if let Some(snapshot) = commit_quest_step_refusal(
             runtime,
             self.movement_cells(),
             actor,
             session,
+            callback,
             entered,
-            callback.failure_teleport.map_or(origin.position(), local),
+            origin,
             blocked,
             &closed,
-            None,
-        ) && let Ok(snapshot) = runtime.commit_source_step(proof)
-        {
+        ) {
+            let now = self.owner_now().get();
+            // A committed return to the previous square is still a teleport.
+            if entered.position() != snapshot.position() {
+                stage_quest_step_stairhop(runtime, states, actor, session, now);
+            }
             states.stage_special_movement_step(
                 runtime,
                 map,
                 actor,
                 session,
-                self.owner_now().get(),
+                now,
                 Some(entered.position()),
                 snapshot.position(),
                 optional_pvp,
@@ -2807,7 +2859,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 runtime,
                 actor,
                 session,
-                self.owner_now().get(),
+                now,
                 underwater(map, entered.position()),
                 underwater(map, snapshot.position()),
             );
@@ -2826,11 +2878,79 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     }
 }
 
+fn stage_quest_step_stairhop(
+    runtime: &ChannelRuntimeV1,
+    states: &mut ChannelSpellStates,
+    actor: ExactActorRef,
+    session: GameSessionId,
+    now: u64,
+) {
+    use oteryn_gameplay_spell_rules::cast::{STAIRHOP_COOLDOWN_KEY, STAIRHOP_MICROS};
+    // Crystal player.cpp:11698 applies pacification on teleport or a floor change.
+    if let Some(state) = states.get_mut(runtime, actor, session) {
+        let until = oteryn_simulation_determinism::SemanticTimeMicros::from_micros(
+            now.saturating_add(STAIRHOP_MICROS),
+        );
+        state
+            .cooldowns
+            .groups
+            .insert(STAIRHOP_COOLDOWN_KEY.into(), until);
+    }
+}
+
+#[allow(
+    clippy::too_many_arguments,
+    reason = "the relocation keeps the exact movement snapshot, actor and landing policy"
+)]
+fn commit_quest_step_refusal(
+    runtime: &mut ChannelRuntimeV1,
+    cells: &crate::content::NativeEntryMovementCells,
+    actor: ExactActorRef,
+    session: GameSessionId,
+    callback: &Callback,
+    entered: MovementPositionSnapshot,
+    origin: MovementPositionSnapshot,
+    pz_blocked: bool,
+    closed: &dyn crate::map::floor::CellBlocker,
+) -> Option<MovementPositionSnapshot> {
+    use crate::map::floor::{prepare_quest_callback_teleport, prepare_quest_step_refusal};
+    let destination = callback.failure_teleport.map_or(origin.position(), local);
+    if callback.effects.force_failure_teleport {
+        let mut relocate = |destination| {
+            let proof = prepare_quest_step_refusal(
+                runtime,
+                cells,
+                actor,
+                session,
+                entered,
+                destination,
+                pz_blocked,
+                closed,
+            )
+            .ok()?;
+            runtime.commit_source_step(proof).ok()
+        };
+        return relocate(destination).or_else(|| relocate(origin.position()));
+    }
+    let proof = prepare_quest_callback_teleport(
+        runtime,
+        cells,
+        actor,
+        session,
+        entered,
+        destination,
+        pz_blocked,
+        closed,
+    )
+    .ok()?;
+    runtime.commit_source_step(proof).ok()
+}
+
 fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
-/// A conditional source callback owns the route only when its full native binding
+/// A source callback owns a native route only when its full binding
 /// matches and callback selection at this tile is unambiguous. Ordinary step proofs
 /// still enforce entry collision, doors, pacing, occupancy and protection-zone rules.
 pub(super) struct CallbackPortals<'a> {
@@ -2857,18 +2977,22 @@ impl crate::map::floor::CellBlocker for CallbackPortals<'_> {
             return false;
         };
         let guarded = |c: &Callback| {
-            c.trigger == Trigger::StepIn
-                && c.actor_kind == world_callbacks::ActorKind::Player
+            c.return_on_failure && (c.has_state() || !c.world_requirements.is_empty())
+        };
+        let player_step = |c: &Callback| {
+            c.trigger == Trigger::StepIn && c.actor_kind == world_callbacks::ActorKind::Player
+        };
+        let native_source = |c: &Callback| {
+            player_step(c)
                 && c.teleport.is_some()
-                && c.return_on_failure
-                && (c.has_state() || !c.world_requirements.is_empty())
+                && (guarded(c) || c.effects.step_in_transition.is_some())
                 && c.selector
                     .native
                     .as_ref()
                     .is_some_and(|source| tile(source.position) == at)
         };
         if !self.callbacks.iter().any(|c| {
-            guarded(c)
+            native_source(c)
                 || oteryn_gameplay_quests::quest::carried_step::native_binding(&c.key)
                     .is_some_and(|b| tile(b.position) == at)
         }) {
@@ -2894,24 +3018,25 @@ impl crate::map::floor::CellBlocker for CallbackPortals<'_> {
             if map.facts.base_hidden(key) {
                 continue;
             }
-            for callback in self.callbacks.iter().filter(|c| {
-                c.actor_kind == world_callbacks::ActorKind::Player
-                    && c.trigger == Trigger::StepIn
-                    && matches(map, c, key)
-            }) {
+            for callback in self
+                .callbacks
+                .iter()
+                .filter(|c| player_step(c) && matches(map, c, key))
+            {
                 if selected.replace((callback, key, ordinal, id)).is_some() {
                     return false;
                 }
             }
         }
         selected.is_some_and(|(c, key, ordinal, id)| {
-            (guarded(c)
-                && c.selector.native.as_ref().is_some_and(|source| {
-                    source.ordinal == ordinal
-                        && map
-                            .facts
-                            .quest_callback_native_object(key, id, source.appearance)
-                }))
+            (native_source(c)
+                && (c.effects.step_in_transition.is_some()
+                    || c.selector.native.as_ref().is_some_and(|source| {
+                        source.ordinal == ordinal
+                            && map
+                                .facts
+                                .quest_callback_native_object(key, id, source.appearance)
+                    })))
                 || oteryn_gameplay_quests::quest::carried_step::native_binding(&c.key).is_some_and(
                     |b| {
                         map.facts.quest_callback_native_teleport(
@@ -3003,6 +3128,54 @@ mod native_selector_tests {
     }
 
     #[test]
+    fn q5_rathleton_use_selects_the_crystal_reward_payload() -> Result<(), String> {
+        let state = oteryn_gameplay_quests::quest::loader::load_embedded_quest_state("content-1")
+            .map_err(|error| format!("{error:?}"))?;
+        let callbacks = world_callbacks::load_for(state.catalogue())?;
+        let candidates = callbacks.iter().filter(|callback| {
+            callback.trigger == Trigger::Use
+                && callback.selector.appearance == Some(1855)
+                && callback.selector.matches_position(Position {
+                    x: 33571,
+                    y: 31952,
+                    floor: -14,
+                })
+        });
+        let mut tracks = [
+            ("questpc7/hero/programme", 3),
+            ("questpc7/hero/constructs", 10),
+            ("questpc7/hero/maxxen", 1),
+            ("hero_rathleton/access_door", 0),
+        ]
+        .into_iter()
+        .map(|(key, value)| (format!("oteryn:quest-progress/{key}"), value))
+        .collect();
+        let callback =
+            unique_eligible(candidates.clone(), &tracks, None).ok_or("Maxxen chest Use")?;
+        let reward = callback.item_reward().as_ref().ok_or("Maxxen reward")?;
+        let mut outputs = std::collections::BTreeMap::from([(reward.item.as_str(), reward.count)]);
+        for output in &reward.backpack_outputs {
+            *outputs.entry(output.item.as_str()).or_default() += output.count;
+        }
+        // The mint reserves one slot for the root and one per direct output.
+        assert_eq!(1 + reward.backpack_outputs.len(), outputs.len());
+        // Crystal 201189f8 actions_reward.lua:4–8.
+        assert_eq!(
+            outputs,
+            std::collections::BTreeMap::from([
+                ("oteryn:item.tibia.i21203", 5),
+                ("oteryn:item.tibia.i3035", 4),
+                ("oteryn:item.tibia.i21897", 1),
+                ("oteryn:item.tibia.i9058", 1),
+                ("oteryn:item.tibia.i836", 1),
+            ])
+        );
+        tracks.insert("oteryn:quest-progress/questpc7/hero/programme".into(), 4);
+        assert!(unique_eligible(candidates, &tracks, None).is_none());
+        Ok(())
+    }
+
+    #[test]
     fn orchid_cooldown_leaves_the_staging_door_usable() -> Result<(), String> {
         let loaded = oteryn_gameplay_quests::quest::loader::load_embedded_quest_state("asura")
             .map_err(|error| format!("{error:?}"))?;
@@ -3039,6 +3212,192 @@ mod native_selector_tests {
                     Some(expected)
                 );
             }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn q8_unnatural_selection_selects_ordered_skull_viewpoints()
+    -> Result<(), Box<dyn std::error::Error>> {
+        use crate::map::boot::{BootPins, BundleCollisionIndexExt, boot, tests};
+        use oteryn_world_bundle::{bundle, writer};
+
+        let id = |tag| [1, 0, 0, 0, 0, tag, 0x70, 0, 0x80, 0, 0, 0, 0, 0, 0, tag];
+        let world_id = crate::foundation::WorldId::decode(&id(1))?;
+        let channel = crate::foundation::ChannelId::decode(&id(2))?;
+        let (bytes, mut pins) =
+            tests::bundle_with_items("oteryn:item.tibia.i1629", "oteryn:item.tibia.i10205");
+        let mut source = bundle::read(&bytes)?;
+        let mut bones = source.sectors[0].tiles[6].clone();
+        // Crystal corpse.lua:69-73, with the top-level stack retained by the shipped map.
+        bones.x = 33054;
+        bones.y = 31312;
+        bones
+            .items
+            .insert(1, source.sectors[0].tiles[4].items[1].clone());
+        source.manifest.world.max_x = bones.x + 1;
+        source.manifest.world.max_y = bones.y + 1;
+        source.manifest.world.floors.insert(0, -8);
+        source.sectors.insert(
+            0,
+            bundle::Sector {
+                floor: -8,
+                sx: bones.x / 32,
+                sy: bones.y / 32,
+                tiles: vec![bones],
+            },
+        );
+        let bytes = writer::write(&source.manifest, &source.sectors, &source.spawns)?;
+        pins.digest = bundle::read(&bytes)?.digest;
+        let digest = pins
+            .digest
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect::<String>();
+        let world = boot(
+            &bytes,
+            &BootPins {
+                map_revision: format!("sha256:{digest}"),
+                bundle: pins,
+                start: TilePos {
+                    x: 2,
+                    y: 0,
+                    floor: -7,
+                },
+            },
+            world_id,
+            channel,
+            |key| {
+                if key == "oteryn:item.tibia.i10205" {
+                    return Some(crate::map::facts::ItemDefinition {
+                        reference: std::num::NonZeroU32::new(2)?,
+                        solid: Some(false),
+                        blocks_projectile: false,
+                        pickupable: false,
+                        door: false,
+                    });
+                }
+                tests::door_items(key)
+            },
+        )?;
+        let room = crate::content::qualify_native_entry_room(world_id)?;
+        let cells = world.movement_cells(room.movement_cells())?;
+        let crate::content::native_cell_lookup::NativeMovementCollisionIndex::Bundle(index) =
+            cells.index()
+        else {
+            return Err("bundle index".into());
+        };
+        let loaded = oteryn_gameplay_quests::quest::loader::load_embedded_quest_state("q8")
+            .map_err(|error| format!("{error:?}"))?;
+        let callbacks = world_callbacks::load_for(loaded.catalogue())?;
+        let position = TilePos {
+            x: 33054,
+            y: 31312,
+            floor: -8,
+        };
+        let skull = callbacks
+            .iter()
+            .find(|callback| {
+                callback.trigger == Trigger::Use
+                    && callback.key == "oteryn:quest-callback/unnatural-selection-skull"
+            })
+            .ok_or("skull pickup callback")?;
+        assert!(matches(
+            index.map(),
+            skull,
+            placement_key(position, 2).ok_or("pile of bones")?
+        ));
+        assert!(!matches(
+            index.map(),
+            skull,
+            placement_key(position, 1).ok_or("tile below the bones")?
+        ));
+        let reward = skull.item_reward().as_ref().ok_or("source skull reward")?;
+        assert_eq!(
+            (reward.item.as_str(), reward.count),
+            ("oteryn:item.tibia.i10159", 1)
+        );
+        let [pickup] = skull.storage.as_slice() else {
+            return Err("expected one skull pickup guard".into());
+        };
+        assert!(pickup.track.ends_with("/mission01"));
+        assert_eq!((pickup.minimum, pickup.maximum, pickup.set), (1, 1, 2));
+        let views = callbacks
+            .iter()
+            .filter(|callback| {
+                callback
+                    .key
+                    .starts_with("oteryn:quest-callback/unnatural-selection-view-")
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(
+            views
+                .iter()
+                .map(|view| view.storage[0].minimum)
+                .collect::<std::collections::BTreeSet<_>>(),
+            (1..=11).collect()
+        );
+        // Crystal movements_mission2_all_around_the_world.lua:20-36 registers
+        // these two edges under the same fifth stage.
+        for (x, y, floor, stage) in [
+            (33263, 31834, -1, 1),
+            (32711, 31668, -1, 2),
+            (32537, 31772, -1, 3),
+            (33216, 32450, -1, 4),
+            (33149, 32841, -2, 5),
+            (33153, 32845, -2, 5),
+            (32689, 32742, -4, 6),
+            (32346, 32808, -2, 7),
+            (32789, 31238, -3, 8),
+            (32236, 31096, -2, 9),
+            (32344, 32265, 0, 10),
+            (32316, 31752, 0, 11),
+        ] {
+            let position = tile(Position { x, y, floor });
+            let ground = placement_key(position, 0).ok_or("viewpoint ground")?;
+            let above = placement_key(position, 1).ok_or("object above viewpoint")?;
+            let found = views
+                .iter()
+                .copied()
+                .filter(|callback| matches(index.map(), callback, ground))
+                .collect::<Vec<_>>();
+            let [callback] = found.as_slice() else {
+                return Err(format!("expected one callback for stage {stage}").into());
+            };
+            assert_eq!(callback.trigger, Trigger::StepIn);
+            let [guard] = callback.storage.as_slice() else {
+                return Err("expected one stage guard".into());
+            };
+            assert_eq!(
+                (guard.minimum, guard.maximum, guard.set),
+                (stage, stage, stage + 1)
+            );
+            let [skull] = callback.present.as_slice() else {
+                return Err("expected exactly one carried-item prerequisite".into());
+            };
+            assert_eq!(
+                (skull.item.as_str(), skull.count),
+                ("oteryn:item.tibia.i10159", 1)
+            );
+            let catalogue = loaded.catalogue();
+            let transition = catalogue
+                .transition(&callback.key)
+                .ok_or("lowered viewpoint")?;
+            let mut tracks = std::collections::BTreeMap::from([(guard.track.clone(), stage)]);
+            let changes = catalogue
+                .evaluate(transition, &tracks, 0)
+                .map_err(|error| format!("{error:?}"))?;
+            let [change] = changes.as_slice() else {
+                return Err("expected exactly one mission change".into());
+            };
+            assert_eq!((change.before, change.after), (stage, stage + 1));
+            tracks.insert(guard.track.clone(), stage + 1);
+            assert_eq!(
+                catalogue.evaluate(transition, &tracks, 0),
+                Err(oteryn_gameplay_quests::quest::QuestRefusal::StageMismatch)
+            );
+            assert!(!matches(index.map(), callback, above));
+            assert!(!callback.return_on_failure);
         }
         Ok(())
     }
@@ -3187,3 +3546,6 @@ mod native_selector_tests {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod step_in_tests;

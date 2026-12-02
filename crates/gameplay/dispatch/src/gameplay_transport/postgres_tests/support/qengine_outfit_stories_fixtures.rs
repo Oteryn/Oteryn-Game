@@ -516,6 +516,18 @@ pub(super) async fn seed_quest_revision(
     crate::durability::character_progression::CurrentCharacterGameplayFence,
     u64,
 )> {
+    seed_quest_revision_with_experience(owner, session, occurrence, None).await
+}
+
+async fn seed_quest_revision_with_experience(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    session: crate::foundation::GameSessionId,
+    occurrence: u8,
+    experience: Option<i64>,
+) -> TestResult<(
+    crate::durability::character_progression::CurrentCharacterGameplayFence,
+    u64,
+)> {
     use crate::durability::character_progression::{
         ExperienceAwardRequest, ExperienceCommitOutcome, ExperienceRewardOccurrence,
     };
@@ -537,7 +549,7 @@ pub(super) async fn seed_quest_revision(
             ExperienceAwardRequest {
                 occurrence: ExperienceRewardOccurrence::from_bytes(super::fixture::id(occurrence))
                     .map_err(debug)?,
-                amount: oteryn_simulation_determinism::ExactI64::new(1),
+                amount: oteryn_simulation_determinism::ExactI64::new(experience.unwrap_or(1)),
                 context: binding.context.clone(),
                 policy_revision: binding.policy_revision.clone(),
                 reward_revision: binding.reward_revision.clone(),
@@ -558,7 +570,11 @@ pub(super) async fn seed_quest_revision(
         receipt.committed_character_revision.get(),
         fence.expected_character_revision.get() + 1
     );
-    assert_eq!(receipt.level_after, receipt.level_before);
+    if experience.is_none() {
+        assert_eq!(receipt.level_after, receipt.level_before);
+    } else {
+        owner.states.level_refresh.mark([fence.character_id]);
+    }
     Ok((fence, receipt.committed_character_revision.get()))
 }
 
@@ -580,6 +596,31 @@ pub(super) async fn seed_quest_prerequisites_and_completions(
     completed_quests: &[String],
     occurrence: u8,
 ) -> TestResult {
+    seed_quest_prerequisites_with_completions(h, owner, admitted, values, completed_quests, occurrence, None)
+        .await
+}
+
+pub(super) async fn seed_quest_prerequisites_with_experience(
+    h: &Harness,
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &AdmittedSession,
+    values: &[(String, i64)],
+    occurrence: u8,
+    experience: i64,
+) -> TestResult {
+    seed_quest_prerequisites_with_completions(h, owner, admitted, values, &[], occurrence, Some(experience))
+        .await
+}
+
+async fn seed_quest_prerequisites_with_completions(
+    h: &Harness,
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &AdmittedSession,
+    values: &[(String, i64)],
+    completed_quests: &[String],
+    occurrence: u8,
+    experience: Option<i64>,
+) -> TestResult {
     let catalogue = owner
         .quest_catalogue
         .as_ref()
@@ -596,7 +637,7 @@ pub(super) async fn seed_quest_prerequisites_and_completions(
     }
     assert!(!tracks.is_empty());
     let (fence, revision) =
-        seed_quest_revision(owner, admitted.game_session_id, occurrence).await?;
+        seed_quest_revision_with_experience(owner, admitted.game_session_id, occurrence, experience).await?;
     let mut tx = h.pool.begin().await?;
     sqlx::query("SET LOCAL session_replication_role=replica")
         .execute(&mut *tx)

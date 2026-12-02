@@ -5,7 +5,7 @@ use super::{AdmittedSession, ComposedFreshAdmission, TestResult};
 
 use crate::durability::character_authority::ReconciledCharacterAuthority;
 
-use oteryn_gameplay_quests::quest::world_callbacks::{Callback, Position};
+use oteryn_gameplay_quests::quest::world_callbacks::{Callback, Offering, Position};
 
 use oteryn_protocol_oteryn::world_object::*;
 
@@ -32,6 +32,10 @@ pub(super) fn world(
     native: &crate::content::native_gameplay::NativeGameplayState,
 ) -> TestResult<crate::map::boot::BundleWorld> {
     use super::l6_world_pickups_fixtures::{ExpectedTile, NativeCrop, native_scene};
+    const STATUE_REGION: &[u8] = include_bytes!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../../content/world/placements/region-z08-x130-y121.b3"
+    ));
     native_scene(
         native,
         vec![
@@ -56,11 +60,36 @@ pub(super) fn world(
                     },
                 ],
             },
+            // Each statue teleports directly to the other landing. The wall
+            // between the endpoints contains provisional donor scenery.
             NativeCrop {
-                bytes: include_bytes!(concat!(
-                    env!("CARGO_MANIFEST_DIR"),
-                    "/../../../content/world/placements/region-z08-x130-y121.b3"
-                )),
+                bytes: STATUE_REGION,
+                region: (8, 130, 121),
+                bounds: (33515, 31043, 33518, 31045),
+                start: (33516, 31044),
+                expected: vec![
+                    ExpectedTile {
+                        position: (33516, 31043),
+                        ids: vec![923, 1703, 34015],
+                        counted_entry: None,
+                    },
+                ],
+            },
+            NativeCrop {
+                bytes: STATUE_REGION,
+                region: (8, 130, 121),
+                bounds: (33519, 31043, 33522, 31045),
+                start: (33521, 31044),
+                expected: vec![
+                    ExpectedTile {
+                        position: (33521, 31043),
+                        ids: vec![923, 10165, 34015],
+                        counted_entry: None,
+                    },
+                ],
+            },
+            NativeCrop {
+                bytes: STATUE_REGION,
                 region: (8, 130, 121),
                 bounds: (33453, 31029, 33454, 31031),
                 start: (33453, 31030),
@@ -103,7 +132,7 @@ pub(super) async fn exercise(
     assert_scripted_scope(owner, admitted)?;
     facts(h, true, 5).await?;
     assert_eq!(
-        use_machine(owner, admitted, 1, ENTRY).await?.0,
+        use_object(owner, admitted, 1, ENTRY, 1).await?.0,
         UseDisposition::Rejected,
         "low level"
     );
@@ -113,19 +142,19 @@ pub(super) async fn exercise(
         .await;
     facts(h, false, 5).await?;
     assert_eq!(
-        use_machine(owner, admitted, 2, ENTRY).await?.0,
+        use_object(owner, admitted, 2, ENTRY, 1).await?.0,
         UseDisposition::Rejected,
         "promotion missing with all regular blessings"
     );
     facts(h, true, 4).await?;
     assert_eq!(
-        use_machine(owner, admitted, 3, ENTRY).await?.0,
+        use_object(owner, admitted, 3, ENTRY, 1).await?.0,
         UseDisposition::Rejected,
         "four regular blessings are insufficient"
     );
     facts(h, true, 5).await?;
     let premium = owner.premium_coordinator.take();
-    let denied = use_machine(owner, admitted, 4, ENTRY).await;
+    let denied = use_object(owner, admitted, 4, ENTRY, 1).await;
     owner.premium_coordinator = premium;
     assert_eq!(
         denied?.0,
@@ -150,7 +179,7 @@ pub(super) async fn exercise(
         Some(current.item_fence()),
         "the real USE carries the current item fence"
     );
-    let accepted = use_machine(owner, admitted, 5, ENTRY).await?;
+    let accepted = use_object(owner, admitted, 5, ENTRY, 1).await?;
     assert_eq!(accepted.0, UseDisposition::Committed);
     assert_eq!(position(owner, admitted).await?, (33453, 31030, 8));
     assert_eq!(footprint(h).await?, (1, 1));
@@ -172,7 +201,7 @@ pub(super) async fn exercise(
     assert_eq!(footprint(h).await?, (1, 1));
     facts(h, false, 0).await?;
     let premium = owner.premium_coordinator.take();
-    let returned = use_machine(
+    let returned = use_object(
         owner,
         admitted,
         6,
@@ -181,6 +210,7 @@ pub(super) async fn exercise(
             y: 31029,
             floor: -8,
         },
+        1,
     )
     .await;
     owner.premium_coordinator = premium;
@@ -197,6 +227,76 @@ pub(super) async fn exercise(
         (1, 0),
         "return preserves entry progress without completing the quest"
     );
+    exercise_lion_statues(owner, admitted, h).await
+}
+
+async fn exercise_lion_statues(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    h: &Harness,
+) -> TestResult {
+    let catalogue = owner.quest_catalogue.as_ref().ok_or("quest catalogue")?;
+    let callbacks = oteryn_gameplay_quests::quest::world_callbacks::resolved_callbacks(catalogue)?;
+    let statue = |x| -> TestResult<_> {
+        let key = format!("oteryn:quest-callback/m03/25-years/lion-statue-{x}");
+        let callback = callbacks.iter().find(|c| c.key == key).ok_or(key)?;
+        Ok((
+            callback.selector.native.clone().ok_or("statue selector")?,
+            callback.teleport.ok_or("statue destination")?,
+        ))
+    };
+    let (west, east_landing) = statue(33516)?;
+    let (east, west_landing) = statue(33521)?;
+    super::l6_native_signs_fixtures::relocate(
+        owner,
+        admitted.runtime_actor.ok_or("actor")?,
+        admitted.game_session_id,
+        west_landing,
+    )
+    .await?;
+    let before = position(owner, admitted).await?;
+    assert_eq!(
+        use_object(owner, admitted, 7, west.position, west.ordinal).await?.0,
+        UseDisposition::Rejected
+    );
+    assert_eq!(position(owner, admitted).await?, before);
+    assert_eq!(footprint(h).await?, (1, 2));
+
+    let fence = owner
+        .current_quest_fence(admitted.game_session_id)
+        .await
+        .map_err(|()| "statue item fence")?
+        .ok_or("statue item fence")?;
+    super::quest_world_callbacks_fixtures::input_item(
+        owner,
+        fence.item_fence(),
+        &Offering {
+            position: west_landing,
+            item: "oteryn:item.tibia.i34008".into(),
+            count: 1,
+        },
+        610,
+        true,
+    )
+    .await?;
+    for (command, selector, destination) in [(8, west, east_landing), (9, east, west_landing)] {
+        assert_eq!(
+            use_object(owner, admitted, command, selector.position, selector.ordinal)
+                .await?
+                .0,
+            UseDisposition::Committed
+        );
+        assert_eq!(
+            position(owner, admitted).await?,
+            (
+                i32::from(destination.x),
+                i32::from(destination.y),
+                -i16::from(destination.floor),
+            )
+        );
+    }
+    assert_eq!(super::m39_bone_journey_fixtures::carried(h, 34008).await?, 1);
+    assert_eq!(footprint(h).await?, (1, 4));
     Ok(())
 }
 
@@ -247,11 +347,12 @@ async fn position(
     Ok((p.x, p.y, p.floor))
 }
 
-async fn use_machine(
+async fn use_object(
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
     admitted: &mut AdmittedSession,
     command: u64,
     at: Position,
+    ordinal: u8,
 ) -> TestResult<(UseDisposition, Vec<u8>, Vec<u8>)> {
     owner.clock_origin = owner
         .clock_origin
@@ -264,7 +365,7 @@ async fn use_machine(
             y: at.y,
             floor: at.floor,
         },
-        1,
+        ordinal,
     )
     .ok_or("machine key")?;
     let mut placement = map.overlay.base().digest().to_vec();

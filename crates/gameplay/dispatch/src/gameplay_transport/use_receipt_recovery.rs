@@ -117,7 +117,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .ok()?
                     .map_or(UseDisposition::Rejected, |result| result.disposition)
             }
-            UseReceipt::Craft => {
+            UseReceipt::Craft | UseReceipt::RewardBag(_) => {
+                let (source, intent) = if let UseReceipt::RewardBag(instance) = receipt {
+                    use crate::durability::item_craft::REWARD_BAG_INSTANCE_INTENT_TAG;
+
+                    (
+                        instance,
+                        [REWARD_BAG_INSTANCE_INTENT_TAG, instance.as_slice()].concat(),
+                    )
+                } else {
+                    ([0; 16], encoded)
+                };
                 let native = self.active_generation?.native_gameplay()?;
                 let weights = NativeItemWeights(native).with_wheel(self.premium_coordinator);
                 self.root
@@ -128,13 +138,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         fence,
                         ItemCraftRequest {
                             command: reference,
-                            source: [0; 16],
+                            source,
                             tool: None,
                             ingredient: None,
                             station: None,
                             gathering: None,
                             enchanting: None,
-                            intent: encoded,
+                            intent,
                         },
                         native,
                         &weights,

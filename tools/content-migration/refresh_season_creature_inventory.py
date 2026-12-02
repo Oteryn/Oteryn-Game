@@ -349,11 +349,18 @@ def generated(root):
     raids = json.loads(outputs[raid_catalogue.CATALOGUE])["records"]
     active = sum(row["active"] for row in raids)
     held = raid_catalogue.GLOBAL_RAID_HOLDS.keys() | raid_catalogue.HALLOWEEN.keys()
+    active_keys = {row["key"] for row in raids if row["active"]}
     inactive = {row["key"] for row in raids if not row["active"]}
+    crystal_admissions = (
+        raid_catalogue.CRYSTAL_COMPATIBILITY_RAIDS
+        | raid_catalogue.CRYSTAL_FIRING_DECISIONS.keys()
+    )
     backpack_raid = [row for row in raids if row["key"] == "raid:venore.orcsambackpack"]
     if (
         len(raids) != 239 + 1
-        or active != 136 + 1 + 1
+        or active != 136 + 1 + 1 + 10 + 9
+        or len(crystal_admissions) != 19
+        or not crystal_admissions <= active_keys
         or not held <= inactive
         or len(backpack_raid) != 1
         or not backpack_raid[0]["active"]
