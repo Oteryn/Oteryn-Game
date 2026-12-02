@@ -24,7 +24,7 @@ and checks the group assigned by the account disclosing its main. Existing
 disclosure defaults to all three accepted groups and no public visibility.
 Public lookup returns null for an unknown or private target, even for friends
 who can see the main character through group disclosure. The main character
-must still belong to the disclosing account and remain active.
+must still belong to the disclosing account and remain active and attached.
 
 The receiver must explicitly accept. Reciprocal invitations do not accept a
 pending relationship. Either participant can revoke. Blocking an account

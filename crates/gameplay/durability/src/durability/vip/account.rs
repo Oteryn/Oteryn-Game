@@ -52,7 +52,8 @@ pub(super) async fn execute(
              FROM game_character_name_reservations n
              JOIN game_character_roots c USING (character_id)
              WHERE n.name_key = game_character_name_key($1)
-               AND c.name_key = n.name_key AND c.lifecycle = 1",
+               AND c.name_key = n.name_key AND c.lifecycle = 1
+               AND NOT game_account_closure_detached(c.character_id)",
         )
         .bind(text)
         .fetch_optional(&mut **tx)
@@ -225,6 +226,7 @@ async fn query(
          FROM game_account_social_profiles p
          LEFT JOIN game_character_roots c ON c.character_id=p.main_character
              AND c.account_id=p.account_id AND c.lifecycle=1
+             AND NOT game_account_closure_detached(c.character_id)
          WHERE p.account_id=encode($1,'hex')::uuid",
     )
     .bind(account)
@@ -244,6 +246,7 @@ async fn query(
              ON p.account_id=CASE WHEN r.left_account=viewer.id THEN r.right_account ELSE r.left_account END
          LEFT JOIN game_character_roots c ON c.character_id=p.main_character
              AND c.account_id=p.account_id AND c.lifecycle=1
+             AND NOT game_account_closure_detached(c.character_id)
              AND (p.public_main OR (r.accepted AND
                   (CASE WHEN r.left_account=viewer.id THEN r.right_group ELSE r.left_group END)=ANY(p.share_groups)))
          WHERE h.game_session_id=encode($1,'hex')::uuid AND h.character_id=encode($2,'hex')::uuid
@@ -364,8 +367,10 @@ async fn public_main(tx: &mut Transaction<'_, Postgres>, name: &str) -> Result<V
          JOIN game_account_social_profiles p ON p.account_id=target.account_id AND p.public_main
          JOIN game_character_roots main ON main.character_id=p.main_character
              AND main.account_id=p.account_id AND main.lifecycle=1
+             AND NOT game_account_closure_detached(main.character_id)
          WHERE n.name_key=game_character_name_key($1)
-           AND target.name_key=n.name_key AND target.lifecycle=1",
+           AND target.name_key=n.name_key AND target.lifecycle=1
+           AND NOT game_account_closure_detached(target.character_id)",
     )
     .bind(name)
     .fetch_optional(&mut **tx)
