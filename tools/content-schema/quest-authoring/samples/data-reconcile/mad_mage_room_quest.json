@@ -1,0 +1,25 @@
+{
+  "schema": "OTERYN_QUEST_DATA_RECONCILE/v1",
+  "quest_key": "oteryn:quest.mad_mage_room_quest",
+  "resolutions": [
+    {
+      "hold": {
+        "code": "claim_item_semantics_missing",
+        "source_key": "canary:reward-claim/kv/madmageroom3"
+      },
+      "target": "canary:reward-claim/kv/madmageroom3#placements[0].reward.items[0]",
+      "value": {
+        "item_id": 3081,
+        "count": 1,
+        "charges": 5
+      },
+      "source": {
+        "repository": "zimbadev/crystalserver",
+        "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+        "path": "data-global/startup/tables/chest.lua",
+        "line": 1211
+      }
+    }
+  ],
+  "unresolved": []
+}

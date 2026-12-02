@@ -1,0 +1,16 @@
+{
+  "schema": "OTERYN_QUEST_DATA_RECONCILE/v1",
+  "quest_key": "oteryn:quest.hunting_for_tokens",
+  "resolutions": [],
+  "unresolved": [
+    {
+      "hold": {
+        "code": "reported_source_gap",
+        "count": 1,
+        "field": "unresolved_items"
+      },
+      "target": "npc/jorge.lua",
+      "reason": "Jorge exposes a token exchange. The shared callback does not define the hunting activities, how all tokens are earned, or their complete tie to the held quest reward branches."
+    }
+  ]
+}

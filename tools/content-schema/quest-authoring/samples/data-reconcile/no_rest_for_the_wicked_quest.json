@@ -1,0 +1,25 @@
+{
+  "schema": "OTERYN_QUEST_DATA_RECONCILE/v1",
+  "quest_key": "oteryn:quest.no_rest_for_the_wicked_quest",
+  "resolutions": [],
+  "unresolved": [
+    {
+      "hold": {
+        "code": "reported_source_gap",
+        "count": 4,
+        "field": "interactions_with_gaps"
+      },
+      "target": "crystalserver:interaction/no_rest_for_the_wicked/arbaziloth_death, crystalserver:interaction/no_rest_for_the_wicked/arbaziloth_fire, crystalserver:interaction/no_rest_for_the_wicked/forge_teleport, crystalserver:interaction/no_rest_for_the_wicked/miniboss",
+      "reason": "The held arbaziloth_fire.lua graph is absent at both requested revisions. Crystal now routes fire steps through arbaziloth_fight.lua, which documents its own unconfirmed encounter constants and accompanies rewritten death and forge callbacks. No matching wiki witness establishes equivalence to the held fire graph."
+    },
+    {
+      "hold": {
+        "code": "reported_source_gap",
+        "count": 16,
+        "field": "unresolved_items"
+      },
+      "target": "crystalserver:interaction/no_rest_for_the_wicked/arbaziloth_death [condition@L5, line@L9] | crystalserver:interaction/no_rest_for_the_wicked/arbaziloth_fire [condition@L4, condition@L9, condition@L18, condition@L20, line@L10, line@L15] | crystalserver:interaction/no_rest_for_the_wicked/forge_teleport [condition@L32, condition@L36, condition@L39, line@L33, line@L34] | crystalserver:interaction/no_rest_for_the_wicked/miniboss [blocked@L39, blocked@L44, line@L14]",
+      "reason": "The held arbaziloth_fire.lua graph is absent at both requested revisions. Crystal now routes fire steps through arbaziloth_fight.lua, which documents its own unconfirmed encounter constants and accompanies rewritten death and forge callbacks. No matching wiki witness establishes equivalence to the held fire graph."
+    }
+  ]
+}

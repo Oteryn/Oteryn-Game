@@ -1,0 +1,25 @@
+{
+  "schema": "OTERYN_QUEST_DATA_RECONCILE/v1",
+  "quest_key": "oteryn:quest.primal_ordeal_quest",
+  "resolutions": [],
+  "unresolved": [
+    {
+      "hold": {
+        "code": "reported_source_gap",
+        "count": 9,
+        "field": "interactions_with_gaps"
+      },
+      "target": "canary:interaction/primal_ordeal_quest/bosses_killed, canary:interaction/primal_ordeal_quest/magma_bubble_fight_charged_flame_action, canary:interaction/primal_ordeal_quest/magma_bubble_fight_end_of_days_death, canary:interaction/primal_ordeal_quest/magma_bubble_fight_magma_bubble_death, canary:interaction/primal_ordeal_quest/magma_bubble_fight_magma_crystal_death, canary:interaction/primal_ordeal_quest/magma_bubble_fight_shield_field, canary:interaction/primal_ordeal_quest/ore_wagons_gnoproma, canary:interaction/the_primal_ordeal/creaturescripts_magma_bubble_death, canary:interaction/the_primal_ordeal/creaturescripts_the_primal_menace_killed",
+      "reason": "The two source directories expose separate boss-death and encounter state handlers. The charged-flame branch creates fields around the used target position and the stage handlers depend on live encounter membership. The pinned sources and wiki do not establish a single callback attachment and field mapping for the full aggregate."
+    },
+    {
+      "hold": {
+        "code": "reported_source_gap",
+        "count": 32,
+        "field": "unresolved_items"
+      },
+      "target": "canary:interaction/primal_ordeal_quest/bosses_killed [condition@L9, line@L12] | canary:interaction/primal_ordeal_quest/magma_bubble_fight_charged_flame_action [condition@L211, condition@L214, blocked@L230, blocked@L231, line@L219, line@L220, line@L221, line@L222, line@L223, line@L224, line@L225, line@L226] | canary:interaction/primal_ordeal_quest/magma_bubble_fight_end_of_days_death [condition@L286, line@L287] | canary:interaction/primal_ordeal_quest/magma_bubble_fight_magma_bubble_death [line@L295] | canary:interaction/primal_ordeal_quest/magma_bubble_fight_magma_crystal_death [condition@L274, line@L275, line@L277] | canary:interaction/primal_ordeal_quest/magma_bubble_fight_shield_field [condition@L244, line@L248] | canary:interaction/primal_ordeal_quest/ore_wagons_gnoproma [blocked@L18, line@L16] | canary:interaction/the_primal_ordeal/creaturescripts_magma_bubble_death [condition@L8, line@L18, line@L19, line@L22, line@L13] | canary:interaction/the_primal_ordeal/creaturescripts_the_primal_menace_killed [condition@L6, line@L10] | scripts/quests/the_primal_ordeal/creaturescripts_magma_bubble_death.lua, scripts/quests/the_primal_ordeal/creaturescripts_the_primal_menace_killed.lua",
+      "reason": "The two source directories expose separate boss-death and encounter state handlers. The charged-flame branch creates fields around the used target position and the stage handlers depend on live encounter membership. The pinned sources and wiki do not establish a single callback attachment and field mapping for the full aggregate. The two named death handlers show player-side kill effects. Their presence does not establish the complete quest journey, attachment to the encounters or equivalence of alternate handlers."
+    }
+  ]
+}

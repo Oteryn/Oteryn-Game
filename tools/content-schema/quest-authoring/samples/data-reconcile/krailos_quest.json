@@ -1,0 +1,55 @@
+{
+  "schema": "OTERYN_QUEST_DATA_RECONCILE/v1",
+  "quest_key": "oteryn:quest.krailos_quest",
+  "resolutions": [
+    {
+      "hold": {
+        "code": "reported_source_gap",
+        "count": 1,
+        "field": "interactions_with_gaps"
+      },
+      "target": "canary:interaction/krailos/movements_access_depot",
+      "value": {
+        "edge": "ON_ENTER",
+        "player_only": true,
+        "action_id": 19049,
+        "destination": {
+          "x": 33657,
+          "y": 31658,
+          "z": 8
+        }
+      },
+      "source": {
+        "repository": "zimbadev/crystalserver",
+        "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+        "path": "data-global/scripts/quests/krailos/movements_access_depot.lua",
+        "line": 2
+      }
+    },
+    {
+      "hold": {
+        "code": "reported_source_gap",
+        "count": 2,
+        "field": "unresolved_items"
+      },
+      "target": "canary:interaction/krailos/movements_access_depot [condition@L14, blocked@L15]",
+      "value": {
+        "edge": "ON_ENTER",
+        "player_only": true,
+        "action_id": 19049,
+        "destination": {
+          "x": 33657,
+          "y": 31658,
+          "z": 8
+        }
+      },
+      "source": {
+        "repository": "zimbadev/crystalserver",
+        "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+        "path": "data-global/scripts/quests/krailos/movements_access_depot.lua",
+        "line": 2
+      }
+    }
+  ],
+  "unresolved": []
+}

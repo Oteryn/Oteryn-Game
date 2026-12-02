@@ -1,0 +1,53 @@
+{
+  "schema": "OTERYN_QUEST_DATA_RECONCILE/v1",
+  "quest_key": "oteryn:quest.sea_of_light_quest",
+  "resolutions": [
+    {
+      "hold": {
+        "code": "reported_source_gap",
+        "count": 1,
+        "field": "interactions_with_gaps"
+      },
+      "target": "canary:interaction/sea_of_light/actions_sea_of_light_rare_crystal",
+      "value": {
+        "condition": {
+          "position_operand": "toPosition",
+          "op": "==",
+          "x": 32011,
+          "y": 31709,
+          "z": 7
+        }
+      },
+      "source": {
+        "repository": "zimbadev/crystalserver",
+        "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+        "path": "data-global/scripts/quests/sea_of_light/actions_sea_of_light.lua",
+        "line": 9
+      }
+    },
+    {
+      "hold": {
+        "code": "reported_source_gap",
+        "count": 1,
+        "field": "unresolved_items"
+      },
+      "target": "canary:interaction/sea_of_light/actions_sea_of_light_rare_crystal [condition@L9]",
+      "value": {
+        "condition": {
+          "position_operand": "toPosition",
+          "op": "==",
+          "x": 32011,
+          "y": 31709,
+          "z": 7
+        }
+      },
+      "source": {
+        "repository": "zimbadev/crystalserver",
+        "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+        "path": "data-global/scripts/quests/sea_of_light/actions_sea_of_light.lua",
+        "line": 9
+      }
+    }
+  ],
+  "unresolved": []
+}
