@@ -26,13 +26,13 @@ pub(super) async fn approach_npc(
         .iter()
         .find(|npc| npc.key == key)
         .ok_or_else(|| format!("{key} absent from the compiled world"))?;
-    let path = route(world, tile(client.world_spatial().actor_position)?, |at| {
+    let path = town_action_route(world, tile(client.world_spatial().actor_position)?, |at| {
         npc.placements.iter().any(|place| {
             place.floor == at.floor && at.x.abs_diff(place.x).max(at.y.abs_diff(place.y)) <= 3
         })
-    })
+    }, false)
     .ok_or_else(|| format!("{key} unreachable"))?;
-    walk(client, world, &path).await?;
+    walk_town_actions(client, world, &path).await?;
     client
         .world_entities()
         .and_then(|entities| {

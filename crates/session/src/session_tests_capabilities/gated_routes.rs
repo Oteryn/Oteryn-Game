@@ -40,6 +40,7 @@ fn derived_gated_routes_match_previous_table() -> Result<(), &'static str> {
         (68, &[85], &[]),
         (72, &[89, 6120], &[]),
         (75, &[], &[40]),
+        (76, &[93], &[]),
         (81, &[97], &[]),
         (82, &[98], &[]),
         // P-C03 routes the existing character-info and raid-schedule commands.
@@ -51,6 +52,7 @@ fn derived_gated_routes_match_previous_table() -> Result<(), &'static str> {
         (232, &[444, 445, 446], &[]),
         (285, &[501], &[]),
         (287, &[], &[100]),
+        (103, &[119], &[]),
         (115, &[124], &[]),
         // P-C05 exposes the existing 117 routes (133, 169, 178-180, 340, 491); no table change.
         // C49: the boss status panel uses the registry-owned capability 117 route.
@@ -79,6 +81,7 @@ fn derived_gated_routes_match_previous_table() -> Result<(), &'static str> {
         (11, &[15, 31], &[]),
         (28, &[30], &[]),
         (14, &[21], &[14]),
+        (170, &[240, 436], &[]),
         (179, &[348], &[]),
         (180, &[], &[]),
         // PREY-DIFF: native Prey controls use the existing command160.
@@ -119,6 +122,7 @@ fn derived_gated_routes_match_previous_table() -> Result<(), &'static str> {
         (384, &[669], &[]),
         (448, &[732], &[]),
         (450, &[736, 737, 6196], &[]),
+        (451, &[741], &[]),
         (479, &[6187, 6188], &[]),
         (461, &[], &[]),
         (462, &[6144, 6145], &[]),
@@ -139,6 +143,7 @@ fn derived_gated_routes_match_previous_table() -> Result<(), &'static str> {
         (197, &[383, 384], &[98]),
         (199, &[387, 388], &[]),
         (504, &[6243], &[]),
+        (224, &[428, 429, 430], &[]),
         (225, &[431], &[]),
         (230, &[440], &[]),
         (233, &[447], &[]),

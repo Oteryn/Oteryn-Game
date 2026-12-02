@@ -73,7 +73,7 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     progress.finish(&result);
 }
 
-fn distance(a: TilePos, b: TilePos) -> u16 {
+pub(super) fn distance(a: TilePos, b: TilePos) -> u16 {
     if a.floor == b.floor {
         a.x.abs_diff(b.x).max(a.y.abs_diff(b.y))
     } else {
@@ -250,9 +250,9 @@ async fn journey(clients: &SeamClients<'_>, progress: &mut Progress) -> TestResu
 
     progress.begin("leave-interest");
     let from = tile(client.world_spatial().actor_position)?;
-    let away = route(world, from, |at| distance(at, spawn) >= 20)
+    let away = rat_followup_route(world, from, |at| distance(at, spawn) >= 20)
         .ok_or("no legitimate walking route outside spawn interest")?;
-    walk(&mut client, world, &away).await?;
+    walk_town_actions(&mut client, world, &away).await?;
     progress.pass("leave-interest", tile(client.world_spatial().actor_position)?);
     // Keep answering liveness while the interval runs out; a bare sleep lets
     // the server drop the session as unresponsive.
@@ -262,11 +262,11 @@ async fn journey(clients: &SeamClients<'_>, progress: &mut Progress) -> TestResu
         client.service_liveness(Duration::from_millis(500)).await?;
     }
     progress.begin("return-to-spawn");
-    let back = route(world, tile(client.world_spatial().actor_position)?, |at| {
-        distance(at, spawn) <= 1
+    let back = rat_followup_route(world, tile(client.world_spatial().actor_position)?, |at| {
+        distance(at, spawn) == 1
     })
     .ok_or("no legitimate return route to rat spawn")?;
-    walk(&mut client, world, &back).await?;
+    walk_town_actions(&mut client, world, &back).await?;
     progress.begin("replacement-delta");
     wait_until(
         &mut client,
@@ -284,11 +284,11 @@ async fn journey(clients: &SeamClients<'_>, progress: &mut Progress) -> TestResu
     progress.begin("fresh-admission");
     let mut fresh = connect_world(clients, 0xb2).await?;
     progress.begin("fresh-admission-route");
-    let path = route(world, tile(fresh.world_spatial().actor_position)?, |at| {
-        distance(at, spawn) <= 1
+    let path = rat_followup_route(world, tile(fresh.world_spatial().actor_position)?, |at| {
+        distance(at, spawn) == 1
     })
     .ok_or("fresh admission cannot route to rat spawn")?;
-    walk(&mut fresh, world, &path).await?;
+    walk_town_actions(&mut fresh, world, &path).await?;
     progress.begin("fresh-admission-state");
     wait_until(
         &mut fresh,
