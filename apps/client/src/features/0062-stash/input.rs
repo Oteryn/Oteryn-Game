@@ -103,7 +103,10 @@ impl PlayLink {
     }
     /// Close presentation without issuing a new gameplay request.
     pub fn stash_close(&self) {
-        lock(&self.mailbox).stash.open = false;
+        let mut mailbox = lock(&self.mailbox);
+        mailbox.stash.open = false;
+        #[cfg(any(test, bevy_shell))]
+        mailbox.invalidate_stash_prices();
     }
 
     /// Consent applies only to the exact panel that supplied the visible row.

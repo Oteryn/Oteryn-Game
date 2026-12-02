@@ -209,8 +209,20 @@ pub(super) fn build(
                 &oteryn_client_ui::stash::row_label(row),
                 enabled && row.quantity > 0,
             );
-            commands.entity(entity).insert(Row);
+            commands.entity(entity).insert((
+                Row(row.handle),
+                TabIndex(0),
+                bevy::picking::hover::Hovered::default(),
+            ));
         }
+        commands.spawn((
+            ChildOf(overlay),
+            prices::Label,
+            source::text("", source::font(skins.font.clone(), false)),
+            prices::tooltip_node(None),
+            BackgroundColor(Color::srgb(0.08, 0.08, 0.08)),
+            ZIndex(1),
+        ));
         label(
             commands,
             skins,

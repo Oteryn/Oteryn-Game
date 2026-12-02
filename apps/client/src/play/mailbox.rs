@@ -301,6 +301,11 @@ pub(super) struct Mailbox {
     pub(super) quest_pending: bool,
     pub(super) quest_shutdown: bool,
     pub(super) stash: oteryn_client_ui::stash::StashPanel,
+    #[cfg(any(test, bevy_shell))]
+    /// Handle of the inspected row and its confirmed quote, or None while awaiting the server.
+    pub(super) stash_price: Option<([u8; 16], Option<String>)>,
+    #[cfg(any(test, bevy_shell))]
+    pub(super) stash_price_serial: u64,
     pub(super) guild: oteryn_client_ui::guild::GuildPanel,
     /// Last published connection-local presentation, including appearance-only updates.
     pub(super) appearance_state: Vec<oteryn_session::VisibleAppearance>,

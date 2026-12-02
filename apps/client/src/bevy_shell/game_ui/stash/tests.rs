@@ -100,6 +100,40 @@ fn stash_window_lists_visible_rows() -> TestResult {
     Ok(())
 }
 #[test]
+fn hovering_stash_rows_inspects_the_displayed_handle_once() -> TestResult {
+    use bevy::picking::hover::Hovered;
+    let (mut app, mut commands, _) = fixture()?;
+    while commands.try_recv().is_ok() {}
+    let row = app
+        .world_mut()
+        .query::<(Entity, &Row)>()
+        .iter(app.world())
+        .find_map(|(entity, row)| (row.0 == [8; 16]).then_some(entity))
+        .ok_or("row")?;
+    let owner = &mut *app.world_mut().non_send_mut::<HostOwner>();
+    owner.settings.preferences.tooltips_enabled = false;
+    owner.settings.preferences.tooltip_delay_ms = 0;
+    app.world_mut().entity_mut(row).insert(Hovered(true));
+    app.update();
+    assert!(commands.try_recv().is_err());
+    app.world_mut()
+        .non_send_mut::<HostOwner>()
+        .settings
+        .preferences
+        .tooltips_enabled = true;
+    app.update();
+    assert_eq!(
+        commands.try_recv()?,
+        PlayCommand::StashPrices {
+            row: [8; 16],
+            serial: 1
+        }
+    );
+    app.update();
+    assert!(commands.try_recv().is_err());
+    Ok(())
+}
+#[test]
 fn stash_search_filters_rows() -> TestResult {
     let (mut app, mut commands, outbox) = fixture()?;
     while commands.try_recv().is_ok() {}
