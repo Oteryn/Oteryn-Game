@@ -21,6 +21,16 @@ class ServerImportTests(unittest.TestCase):
         self.assertFalse(gems["runtime_admitted"])
         self.assertEqual(wheel["data"]["progression"], source["progression"])
         self.assertEqual(wheel["data"]["topology"], source["topology"])
+        self.assertEqual(wheel["revision"], source["revision"])
+        for vocation, fields in wheel["data"]["vocations"].items():
+            with self.subTest(vocation=vocation):
+                self.assertEqual(
+                    [slot["state_slot"] for slot in fields["slots"]],
+                    [
+                        slot["state_slot"]
+                        for slot in source["vocations"][vocation]["slots"]
+                    ],
+                )
         combined = {
             vocation: {**fields, **gems["data"]["vocations"][vocation]}
             for vocation, fields in wheel["data"]["vocations"].items()
