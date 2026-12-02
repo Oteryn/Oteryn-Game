@@ -20,7 +20,7 @@ mod browse;
 pub mod container;
 mod row_actions;
 mod stow;
-pub use browse::StashCatalogueEntry;
+pub use browse::{StashBrowseCatalogue, StashCatalogueEntry};
 pub use row_actions::StashRowRequest;
 
 #[derive(Debug, Clone)]

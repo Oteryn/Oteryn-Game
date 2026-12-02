@@ -147,6 +147,61 @@ fn stash_search_filters_rows() -> TestResult {
     Ok(())
 }
 #[test]
+fn stash_supply_controls_submit_filters_with_search_and_trader() -> TestResult {
+    let (mut app, mut commands, outbox) = fixture()?;
+    commands.try_recv()?;
+    for (field, mut text) in app
+        .world_mut()
+        .query::<(&Field, &mut EditableText)>()
+        .iter_mut(app.world_mut())
+    {
+        *text = EditableText::new(match field {
+            Field::Search => "apple",
+            Field::Category => "rune ",
+            Field::Trader => "Sam",
+        });
+    }
+    for (selection, expected) in [
+        (SupplySelection::ExcludeDelivery, "rune;!delivery"),
+        (
+            SupplySelection::ExcludeImbuement,
+            "rune;!delivery;!imbuement",
+        ),
+        (SupplySelection::ExcludeDelivery, "rune;!imbuement"),
+        (SupplySelection::Delivery, "delivery;!imbuement"),
+        (SupplySelection::ExcludeImbuement, "delivery"),
+        (SupplySelection::Imbuement, "imbuement"),
+        (SupplySelection::ShowAll, ""),
+    ] {
+        if matches!(
+            selection,
+            SupplySelection::ShowAll | SupplySelection::Delivery | SupplySelection::Imbuement
+        ) {
+            click(&mut app, Kind::SupplyMenu)?;
+            let menu = app
+                .world_mut()
+                .query_filtered::<&Node, With<SupplyMenu>>()
+                .single(app.world())?;
+            assert_eq!(menu.display, Display::Flex);
+        }
+        click(&mut app, Kind::Supply(selection))?;
+        let PlayCommand::Stash(command) = commands.try_recv()? else {
+            return Err("stash browse command missing".into());
+        };
+        let (intent, filter) =
+            stash::decode_stash_query(&command.payload).map_err(|error| format!("{error:?}"))?;
+        let filter = filter.ok_or("filter missing")?;
+        assert_eq!(intent.page, 0);
+        assert_eq!(filter.category, expected);
+        assert_eq!(filter.search, "apple");
+        assert_eq!(filter.trader, "Sam");
+        outbox.bevy_stash_result(&reply());
+        app.update();
+    }
+    Ok(())
+}
+
+#[test]
 fn stash_amount_dialog_keys() -> TestResult {
     let (mut app, mut commands, _) = fixture()?;
     while commands.try_recv().is_ok() {}

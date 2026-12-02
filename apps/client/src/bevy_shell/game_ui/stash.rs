@@ -1,4 +1,5 @@
 //! Supply stash over the retained panel and its existing command owner.
+mod supply_filter;
 #[cfg(test)]
 mod tests;
 mod widgets;
@@ -10,6 +11,7 @@ use super::{
 use bevy::{input_focus::InputFocus, prelude::*, text::EditableText, ui_widgets::Activate};
 use oteryn_client_ui::stash::{Intent, StashPanel, visible_rows, visible_withdraw};
 use oteryn_client_ui_bevy as source;
+use supply_filter::{SupplyFilter, SupplyMenu, SupplySelection};
 #[derive(Component)]
 struct Quantity;
 #[derive(Component)]
@@ -25,6 +27,8 @@ type StashFields = Or<(With<Field>, With<Quantity>)>;
 enum Kind {
     Close,
     Filter,
+    SupplyMenu,
+    Supply(SupplySelection),
     ManageContainers,
     Sort,
     Reverse,
@@ -55,7 +59,7 @@ struct State {
     root: Option<Entity>,
     amount: Option<Amount>,
     dirty: bool,
-    filter: Option<Entity>,
+    filter: Option<(Entity, Kind)>,
     confirm: Option<Entity>,
 }
 pub(super) fn install(app: &mut App) {
@@ -151,21 +155,37 @@ fn perform(owner: &HostOwner, state: &mut State, kind: Kind) {
 fn activate(
     event: On<Activate>,
     controls: Query<&Control>,
-    guard: ModalGuard,
+    mut ui: ParamSet<(ModalGuard, Query<&mut Node, With<SupplyMenu>>)>,
     owner: NonSend<HostOwner>,
     mut state: ResMut<State>,
 ) {
     let Ok(control) = controls.get(event.entity) else {
         return;
     };
-    if !guard.allows(event.entity)
+    if !ui.p0().allows(event.entity)
         || control.generation != state.generation
         || control.revision != state.revision
     {
         return;
     }
-    if control.kind == Kind::Filter && state.amount.is_none() && valid(&owner, &state) {
-        state.filter = Some(event.entity);
+    if matches!(
+        control.kind,
+        Kind::Filter | Kind::Supply(_) | Kind::SupplyMenu
+    ) {
+        if state.amount.is_some() || !valid(&owner, &state) {
+            return;
+        }
+        if control.kind == Kind::SupplyMenu {
+            if let Ok(mut node) = ui.p1().single_mut() {
+                node.display = if node.display == Display::None {
+                    Display::Flex
+                } else {
+                    Display::None
+                };
+            }
+        } else {
+            state.filter = Some((event.entity, control.kind));
+        }
     } else if control.kind == Kind::Confirm {
         state.confirm = Some(event.entity);
     } else {
@@ -178,7 +198,7 @@ fn finish_filter(
     fields: Query<(&Field, &EditableText)>,
     guard: ModalGuard,
 ) {
-    let Some(entity) = state.filter else {
+    let Some((entity, kind)) = state.filter else {
         return;
     };
     if !guard.allows(entity) || !valid(&owner, &state) {
@@ -205,7 +225,14 @@ fn finish_filter(
     }
     state.filter = None;
     if let Some(play) = &owner.play {
-        play.link.stash_filter(search, category, trader);
+        let mut supply = SupplyFilter::parse(&play.link.stash_panel().category);
+        if !category.is_empty() || supply.special_label().is_none() {
+            supply.category = category;
+        }
+        if let Kind::Supply(selection) = kind {
+            supply.select(selection);
+        }
+        play.link.stash_filter(search, supply.encode(), trader);
     }
 }
 fn keyboard(
