@@ -180,6 +180,44 @@ fn pc02_guild_war_scenario() -> Result<(), Error> {
                     .await
                     .checked()?;
                     assert!(link.guild_war_panel().summary.contains(fields[0]));
+                    link.guild_war_edit(3, wire::MAX_GUILD_WAR_STAKE.to_string());
+                    let staked =
+                        wire::encode_guild_war_intent(&wire::GuildWarIntent::DeclareStaked {
+                            opponent: id,
+                            frag_limit: 100,
+                            duration_days: 7,
+                            stake_gold: wire::MAX_GUILD_WAR_STAKE,
+                        })
+                        .checked()?;
+                    for (intent, payload) in [
+                        (Intent::Declare, staked),
+                        (
+                            Intent::Refuse,
+                            wire::encode_guild_war_intent(&wire::GuildWarIntent::Refuse {
+                                war: id,
+                            })
+                            .checked()?,
+                        ),
+                        (
+                            Intent::Cancel,
+                            wire::encode_guild_war_intent(&wire::GuildWarIntent::Cancel {
+                                war: id,
+                            })
+                            .checked()?,
+                        ),
+                    ] {
+                        send(
+                            &link,
+                            &exchanges,
+                            intent,
+                            119,
+                            payload,
+                            CommandStatus::Accepted,
+                            reply.clone(),
+                        )
+                        .await
+                        .checked()?;
+                    }
                     let intent = Intent::Accept;
                     let payload =
                         wire::encode_guild_war_intent(&wire::GuildWarIntent::Accept { war: id })
