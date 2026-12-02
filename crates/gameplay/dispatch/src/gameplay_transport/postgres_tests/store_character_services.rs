@@ -14,7 +14,9 @@ fn store_character_sex_change_commits_once_and_refuses_without_a_receipt() -> Te
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
-    super::kill_reward_e2e_fixtures::scenario_thread::run("store-character-sex", || scenario(false))
+    super::kill_reward_e2e_fixtures::scenario_thread::run("store-character-sex", || {
+        scenario(false, false)
+    })
 }
 
 #[test]
@@ -22,13 +24,34 @@ fn store_character_rename_commits_once_and_refuses_invalid_or_reserved_names() -
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
-    super::kill_reward_e2e_fixtures::scenario_thread::run("store-character-name", || scenario(true))
+    super::kill_reward_e2e_fixtures::scenario_thread::run("store-character-name", || {
+        scenario(true, false)
+    })
 }
 
-fn scenario(rename: bool) -> TestResult {
+#[test]
+fn f3s_paid_rename_recovers_after_reconnect_with_fresh_purchase_id() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    super::kill_reward_e2e_fixtures::scenario_thread::run("store-rename-reconnect", || {
+        scenario(true, true)
+    })
+}
+
+#[test]
+fn f3s_paid_sex_change_recovers_after_reconnect_with_fresh_purchase_id() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    super::kill_reward_e2e_fixtures::scenario_thread::run("store-sex-reconnect", || {
+        scenario(false, true)
+    })
+}
+
+fn scenario(rename: bool, reconnect: bool) -> TestResult {
     run(async move |admin| {
-        let harness =
-            Harness::create_with_admission_seed(admin, "store_char_service", true, false).await?;
+        let harness = Harness::create_appearance(admin, "store_char_service").await?;
         let result: TestResult = async {
             prepare_current_session(&harness).await?;
             let seal = harness.recovery.seal_current().map_err(debug)?;
@@ -83,7 +106,7 @@ fn scenario(rename: bool) -> TestResult {
             .ok_or("Store capabilities")?;
             let price = if rename { 250 } else { 120 };
             let ledger = Arc::new(Mutex::new(Ledger {
-                balance: price,
+                balance: if reconnect { 2 * price } else { price },
                 world: uuid(admitted.world_id.as_bytes()),
                 ..Ledger::default()
             }));
@@ -159,6 +182,44 @@ fn scenario(rename: bool) -> TestResult {
             assert_eq!(root(&harness).await?, before);
             assert_eq!(receipt_count(&harness).await?, 0);
 
+            let buyer = if reconnect {
+                assert_eq!(ledger.lock().map_err(|_| "ledger")?.debits, 1);
+                let old = admitted;
+                let session = super::antidup::relogin(&harness, old).await?;
+                let current = crate::durability::fresh_admission::FreshAdmissionStore::from_root(
+                    harness.root.clone(),
+                )
+                .current_session(session)
+                .await?;
+                let actor = {
+                    let mut runtime = owner.runtime.lock().await;
+                    runtime
+                        .remove_terminal_session(old.game_session_id, deps.actor)
+                        .map_err(debug)?;
+                    let reserved = runtime.reserve_fresh_session(session).map_err(debug)?;
+                    let actor = runtime.commit_fresh_session(reserved).map_err(debug)?;
+                    runtime
+                        .initialize_first_entry_position(actor)
+                        .map_err(debug)?;
+                    runtime
+                        .bind_attacker_lease(actor, session, current.current_character_lease())
+                        .map_err(debug)?;
+                    actor
+                };
+                deps.initialize_player(&owner, actor, session).await;
+                admitted.game_session_id = session;
+                admitted.runtime_actor = Some(actor);
+                admitted.item_fence = crate::gameplay_transport::item_fence_of(current);
+                admitted.controller.as_mut().ok_or("controller")?.transport =
+                    current.current_transport().ok_or("successor transport")?;
+                admitted.continuity = crate::gameplay_transport::connection::SessionContinuity {
+                    selected_capabilities: old.continuity.selected_capabilities,
+                    ..crate::gameplay_transport::connection::SessionContinuity::FRESH
+                };
+                request(66, name)?
+            } else {
+                buyer
+            };
             let accepted = purchase(&owner, &mut admitted, buyer.clone()).await?;
             assert_eq!(accepted.code, wire::StorePurchaseCode::Accepted);
             let after = root(&harness).await?;
@@ -175,6 +236,14 @@ fn scenario(rename: bool) -> TestResult {
             ledger.lock().map_err(|_| "ledger")?.intents.clear();
             assert_eq!(purchase(&owner, &mut admitted, buyer).await?, accepted);
             assert_eq!(stored_receipt(&harness, id(62)).await?, receipt);
+            if reconnect {
+                assert_eq!(receipt_count(&harness).await?, 1);
+                assert_eq!(root(&harness).await?, after);
+                let ledger = ledger.lock().map_err(|_| "ledger")?;
+                assert_eq!((ledger.debits, ledger.balance), (1, price));
+                assert!(!ledger.answers.contains_key(&uuid(&id(66))));
+                return Ok(());
+            }
 
             if rename {
                 assert_eq!(

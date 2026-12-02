@@ -46,6 +46,10 @@ fn character_services_v2_review_finalizer_skips_busy_oldest() -> TestResult {
 fn character_services_v2_review_tombstones_do_not_occupy_portfolio() -> TestResult {
     scenario(false,"char_services_review_portfolio",false)
 }
+#[test]
+fn f3s_character_service_refuses_clock_before_production_projection() -> TestResult {
+    scenario(false, "char_services_clock_rollback", false)
+}
 fn scenario(race: bool, tag: &'static str, projection_only: bool) -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         eprintln!("POSTGRES_CASE_SKIPPED {}: OTERYN_TEST_POSTGRES_ADMIN_URL is absent", module_path!());
@@ -79,9 +83,12 @@ fn scenario(race: bool, tag: &'static str, projection_only: bool) -> TestResult 
             sqlx::query("INSERT INTO service_test_clock VALUES($1)").bind(now).execute(&h.pool).await?;
             sqlx::query("GRANT SELECT ON service_test_clock TO oteryn_game_runtime").execute(&h.pool).await?;
             sqlx::query("CREATE OR REPLACE FUNCTION game_character_service_now() RETURNS BIGINT LANGUAGE sql VOLATILE SET search_path=pg_catalog,public AS 'SELECT value FROM service_test_clock'").execute(&h.pool).await?;
-            sqlx::query("CREATE OR REPLACE FUNCTION game_character_service_projection_now() RETURNS BIGINT LANGUAGE sql VOLATILE SET search_path=pg_catalog,public AS 'SELECT value*1000 FROM service_test_clock'").execute(&h.pool).await?;
+            if !tag.ends_with("clock_rollback") {
+                sqlx::query("CREATE OR REPLACE FUNCTION game_character_service_projection_now() RETURNS BIGINT LANGUAGE sql VOLATILE SET search_path=pg_catalog,public AS 'SELECT value FROM service_test_clock'").execute(&h.pool).await?;
+            }
             let _clock = super::preadmission_fixtures::FrozenAdmissionClock::install(&h, now).await?;
-            let source = super::house_transfer_fixtures::RecoverySource::start_at(&h,Some(now as u64)).await?;
+            let source_clock = if tag.ends_with("clock_rollback") { now - 2 } else { now };
+            let source = super::house_transfer_fixtures::RecoverySource::start_at(&h,Some(source_clock as u64)).await?;
             let account: String = sqlx::query_scalar("SELECT account_id::text FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid").bind(id(41).as_slice()).fetch_one(&h.pool).await?;
             source.evidence.refresh_account(&h.root,&h.node,&account).await.map_err(debug)?;
             let seal = h.recovery.seal_current().map_err(debug)?;
@@ -105,6 +112,17 @@ fn scenario(race: bool, tag: &'static str, projection_only: bool) -> TestResult 
             let first = h.root.decide_character_service(&authority,&h.node,"oteryn:character-authority:primary",("RenameCharacter", &operation(1)),Input::Intent(&raw)).await;
             let receipt = committed(first)?;
             assert_eq!(h.root.decide_character_service(&authority,&h.node,"oteryn:character-authority:primary",("RenameCharacter",&operation(1)),Input::Intent(&raw)).await,Decision::Publish { receipt: receipt.clone(),result_code:"CHAR_CMD_OK".into() });
+            if tag.ends_with("clock_rollback") {
+                let written: i64 = sqlx::query_scalar("SELECT revised_at FROM game_character_service_revisions WHERE account_id=$1::uuid")
+                    .bind(&account).fetch_one(&h.pool).await?;
+                assert!((now..now+60).contains(&written), "production projection writes epoch seconds");
+                sqlx::query("UPDATE service_test_clock SET value=$1").bind(now - 1).execute(&h.pool).await?;
+                let raw = intent("schedule", 2, revision + 1, now - 1, &account, &character, None)?;
+                assert_eq!(h.root.decide_character_service(&authority, &h.node, "oteryn:character-authority:primary",
+                    ("ScheduleCharacterDeletion", &operation(2)), Input::Intent(&raw)).await, Decision::Transient);
+                assert_eq!(sqlx::query_scalar::<_,i64>("SELECT count(*) FROM game_character_service_deletions").fetch_one(&h.pool).await?, 0);
+                return Ok(());
+            }
             if tag.ends_with("replay") {
                 source.stop_peer();tokio::task::yield_now().await;
                 assert!(source.evidence.refresh_account(&h.root,&h.node,&account).await.is_err());
@@ -288,7 +306,7 @@ fn scenario(race: bool, tag: &'static str, projection_only: bool) -> TestResult 
                 }
                 assert!(sqlx::query_scalar::<_,i64>("SELECT count(*) FROM game_character_roots").fetch_one(&h.pool).await?>16);
                 let mut tx=h.pool.begin().await?;
-                sqlx::query("CREATE OR REPLACE FUNCTION game_character_service_projection_now() RETURNS BIGINT LANGUAGE sql VOLATILE AS 'SELECT greatest(1,floor(extract(epoch FROM clock_timestamp())*1000)::bigint)'").execute(&mut *tx).await?;
+                sqlx::query("CREATE OR REPLACE FUNCTION game_character_service_projection_now() RETURNS BIGINT LANGUAGE sql VOLATILE AS 'SELECT greatest(1,floor(extract(epoch FROM clock_timestamp()))::bigint)'").execute(&mut *tx).await?;
                 sqlx::query("CREATE OR REPLACE FUNCTION game_character_service_now() RETURNS BIGINT LANGUAGE sql VOLATILE AS 'SELECT NULL::bigint'").execute(&mut *tx).await?;
                 // A real gameplay Bestiary receipt advances root and progression together.
                 sqlx::query("WITH receipt AS (INSERT INTO game_character_bestiary_kill_receipts(bestiary_occurrence_id,command_binding,race_digest,character_id,original_character_revision,committed_character_revision,level_before,level_after,experience_before,experience_after,race_key,race_definition_revision,final_kill_threshold,kill_count_before,kill_count_after,profile_revision,ruleset_revision,content_revision,simulation_revision,evidence_revision,declaration_revision,policy_revision,reward_revision,committed_at) SELECT game_character_uuid_v7(),decode('01','hex'),sha256('slow-root'),character_id,character_revision,character_revision+1,level,level,total_experience,total_experience,'slow-root-race','definition-r1',1,0,1,profile_revision,ruleset_revision,content_revision,simulation_revision,evidence_revision,declaration_revision,policy_revision,reward_revision,0 FROM game_character_progression_state WHERE character_id=$1::uuid RETURNING *) INSERT INTO game_character_bestiary_progress SELECT character_id,race_key,kill_count_after,committed_character_revision,bestiary_occurrence_id FROM receipt").bind(&character).execute(&mut *tx).await?;
@@ -307,8 +325,8 @@ fn scenario(race: bool, tag: &'static str, projection_only: bool) -> TestResult 
                 assert_eq!(sqlx::query_scalar::<_,i64>("SELECT revised_at FROM game_character_service_revisions WHERE account_id=$1::uuid").bind(&account).fetch_one(&mut *tx).await?,before+3600);
                 tx.rollback().await?;
                 // Return to the scenario's injected clock after the real-clock proof.
-                sqlx::query("CREATE OR REPLACE FUNCTION game_character_service_projection_now() RETURNS BIGINT LANGUAGE sql VOLATILE SET search_path=pg_catalog,public AS 'SELECT value*1000 FROM service_test_clock'").execute(&h.pool).await?;
-                sqlx::query("UPDATE game_character_service_revisions SET revised_at=$1").bind(now*1000).execute(&h.pool).await?;
+                sqlx::query("CREATE OR REPLACE FUNCTION game_character_service_projection_now() RETURNS BIGINT LANGUAGE sql VOLATILE SET search_path=pg_catalog,public AS 'SELECT value FROM service_test_clock'").execute(&h.pool).await?;
+                sqlx::query("UPDATE game_character_service_revisions SET revised_at=$1").bind(now).execute(&h.pool).await?;
             }
             if tag.ends_with("finalizer") {
                 // Seed the retained terminal session before scheduling, under the real admission guard.
