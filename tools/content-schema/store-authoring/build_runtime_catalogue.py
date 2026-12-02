@@ -40,10 +40,7 @@ def prey_offer(config: dict, product: str, schema: str) -> dict:
     """Use a sourced positive price for enabled Prey entitlements."""
     if config.get("schema") != schema:
         raise ValueError("invalid Prey offer schema")
-    if (
-        config.get("key") != f"store:{product}"
-        or config.get("unlock_key") != product
-    ):
+    if config.get("key") != f"store:{product}" or config.get("unlock_key") != product:
         raise ValueError("invalid Prey offer identity")
     if config.get("currency") != "TIBIA_COIN" or not isinstance(
         config.get("enabled"), bool

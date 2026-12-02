@@ -70,7 +70,7 @@ fn scenario() -> TestResult {
         let store_offered = crate::gameplay_transport::store::with_store_offer(
             crate::gameplay_transport::capabilities::PRODUCTION_OFFERED_CAPABILITIES, true,
         );
-        let base = crate::gameplay_transport::daily_reward::offered(&store_offered, true);
+        let base = crate::gameplay_transport::daily_reward::offered(store_offered, true);
         let offered = crate::gameplay_transport::prey::offered(&base, true);
         admitted.continuity.selected_capabilities = SelectedCapabilities::select(
             &offered, &[1, 6, prey::CAPABILITY_PREY_V1, store::CAPABILITY_STORE_V1, 182],
@@ -82,7 +82,7 @@ fn scenario() -> TestResult {
                 .map(|bytes| (prey::COMMAND_TYPE_PREY, bytes)).map_err(debug)
         };
         let select = prey_command(&prey::Request::Select { slot: 3, index: 1 })?;
-        let before = serve(&owner, &mut admitted, &[select.clone()]).await?;
+        let before = serve(&owner, &mut admitted, std::slice::from_ref(&select)).await?;
         assert_eq!(before[0].0, CommandStatus::Rejected);
         let page = store::encode_catalogue_request(&store::StoreCatalogueRequest {
             category: "useful-things.prey".into(),
