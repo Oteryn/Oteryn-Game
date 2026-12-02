@@ -275,8 +275,17 @@ sudo() { echo "sudo $*"; }
                            RUST_SELECTION='{"mode":"packages","packages":["first","second"]}')
                 result = subprocess.run(["bash", "-c", shared_script], cwd=root, env=env,
                                         check=True, text=True, capture_output=True)
-                self.assertEqual(result.stdout.splitlines(), [str(helper.relative_to(root)), "build",
+                # The shard-layout guard runs first and receives only the role.
+                self.assertEqual(result.stdout.splitlines(), ["-", role, str(helper.relative_to(root)), "build",
                     str(root / "rust-fast-archive" / role), role])
+                # A head whose helper builds another shard count fails before the build.
+                rejecting = ('python3() { [[ "$1" == - ]] && return 1; printf "%s\\n" "$@"; }\n'
+                             + shared_script.split("\n", 1)[1])
+                rejected = subprocess.run(["bash", "-c", rejecting], cwd=root, env=env,
+                                          text=True, capture_output=True)
+                self.assertNotEqual(rejected.returncode, 0)
+                self.assertIn("Dispatch shard layout mismatch", rejected.stdout)
+                self.assertNotIn("build", rejected.stdout.splitlines())
 
     def test_archive_matrix_preserves_older_heads_and_selected_targets(self):
         step = self.pr.split("      - name: Select changed workspace crates\n", 1)[1]
