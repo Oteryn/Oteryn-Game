@@ -10,6 +10,7 @@ pub(super) async fn exercise(
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
     admitted: &mut AdmittedSession,
     h: &Harness,
+    legacy_dialogue: bool,
 ) -> TestResult {
     use super::qengine_rewards_fixtures::talk;
     let [npc] = super::classic_quests_fixtures::install(owner, admitted, [NPC]).await?;
@@ -47,13 +48,18 @@ pub(super) async fn exercise(
         "2026-12",
     )
     .await?;
-    for (topic, reply, colour) in [(123, 124, "bright"), (125, 126, "cold")] {
+    let selections = if legacy_dialogue {
+        [("bright percht sleigh", "yes"), ("cold percht sleigh", "yes")]
+    } else {
+        [("percht skull", "bright"), ("percht skull", "cold")]
+    };
+    for ((topic, reply), (opening, selection)) in [(123, 124), (125, 126)].into_iter().zip(selections) {
         assert_eq!(
-            talk(owner, admitted, npc, topic, "percht skull").await?,
+            talk(owner, admitted, npc, topic, opening).await?,
             NpcIntentDisposition::Ok
         );
         assert_eq!(
-            talk(owner, admitted, npc, reply, colour).await?,
+            talk(owner, admitted, npc, reply, selection).await?,
             NpcIntentDisposition::Ok
         );
     }
@@ -66,8 +72,9 @@ pub(super) async fn exercise(
         "2027-01",
     )
     .await?;
+    let skull_keyword = if legacy_dialogue { "skull" } else { "percht skull" };
     assert_eq!(
-        talk(owner, admitted, npc, 127, "percht skull").await?,
+        talk(owner, admitted, npc, 127, skull_keyword).await?,
         NpcIntentDisposition::Ok
     );
     assert_eq!(

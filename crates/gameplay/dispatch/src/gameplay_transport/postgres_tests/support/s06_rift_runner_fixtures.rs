@@ -8,6 +8,12 @@ const ITEM: &str = "oteryn:item.tibia.i22865";
 const MOUNT: &str = "oteryn:content.mount.rift_runner";
 const REWARD: &str = "oteryn:quest-reward/ferumbras-rift-runner";
 
+#[derive(Clone, Copy)]
+pub(super) enum ScrollUse {
+    Inventory,
+    Shortcut,
+}
+
 pub(super) async fn before(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: &mut AdmittedSession,
@@ -39,65 +45,65 @@ pub(super) async fn after(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: &mut AdmittedSession,
     h: &Harness,
+    route: ScrollUse,
 ) -> TestResult {
     let fence = owner
         .current_quest_fence(admitted.game_session_id)
         .await
         .map_err(|()| "fence")?
         .ok_or("fence")?;
-    let position = owner
-        .runtime
-        .lock()
-        .await
-        .read_actor_position(admitted.runtime_actor.ok_or("actor")?)
-        .map_err(debug)?
-        .position();
-    super::quest_world_callbacks_fixtures::input_item(
-        owner,
-        fence.item_fence(),
-        &Offering {
-            position: Position {
-                x: u16::try_from(position.x)?,
-                y: u16::try_from(position.y)?,
-                floor: -i8::try_from(position.floor)?,
-            },
-            item: "oteryn:item.tibia.i2854".into(),
-            count: 1,
-        },
-        19266,
-        true,
+    let character = fence.character_id.as_bytes().as_slice();
+    let scroll: sqlx::types::Uuid = sqlx::query_scalar(
+        "SELECT i.item_instance_id FROM game_item_container_entries e
+         JOIN game_item_instances i USING(item_instance_id)
+         WHERE e.character_id=encode($1,'hex')::uuid
+           AND i.lifecycle=1 AND i.definition_production_key=$2",
     )
-    .await?;
-    let carried = |item: &'static str| {
-        sqlx::query_scalar::<_, sqlx::types::Uuid>(
-            "SELECT i.item_instance_id FROM game_item_container_entries e
-             JOIN game_item_instances i USING(item_instance_id)
-             WHERE i.lifecycle=1 AND i.definition_production_key=$1 LIMIT 1",
-        )
-        .bind(item)
-        .fetch_one(&h.pool)
-    };
-    let (scroll, bag) = (
-        carried(ITEM).await?,
-        carried("oteryn:item.tibia.i2854").await?,
-    );
-    super::qengine_rewards_fixtures::into_bag(
-        owner,
-        admitted,
-        *scroll.as_bytes(),
-        *bag.as_bytes(),
-        19267,
-    )
+    .bind(character)
+    .bind(ITEM)
+    .fetch_one(&h.pool)
     .await?;
 
-    assert_eq!(
-        use_scroll_shortcut(owner, admitted).await?,
-        UseDisposition::Committed
-    );
-    assert_eq!(
-        use_scroll_shortcut(owner, admitted).await?,
-        UseDisposition::Rejected
-    );
+    match route {
+        ScrollUse::Inventory => {
+            assert_eq!(use_scroll(owner, admitted).await?, UseDisposition::Committed);
+            assert_eq!(use_scroll(owner, admitted).await?, UseDisposition::Rejected);
+        }
+        ScrollUse::Shortcut => {
+            // The chest scenario already filled the backpack, including empty bags.
+            let bag: sqlx::types::Uuid = sqlx::query_scalar(
+                "SELECT i.item_instance_id FROM game_item_container_entries e
+                 JOIN game_item_instances i USING(item_instance_id)
+                 WHERE e.character_id=encode($1,'hex')::uuid
+                   AND i.lifecycle=1 AND i.definition_production_key='oteryn:item.tibia.i2854'
+                   AND NOT EXISTS (
+                       SELECT 1 FROM game_item_nested_entries n
+                       WHERE n.parent_item_instance_id=i.item_instance_id
+                   )
+                 ORDER BY e.placement_ordinal LIMIT 1",
+            )
+            .bind(character)
+            .fetch_one(&h.pool)
+            .await?;
+            super::qengine_rewards_fixtures::into_bag(
+                owner,
+                admitted,
+                *scroll.as_bytes(),
+                *bag.as_bytes(),
+                19267,
+            )
+            .await?;
+
+            assert_eq!(
+                use_scroll_shortcut(owner, admitted).await?,
+                UseDisposition::Committed
+            );
+            assert_eq!(
+                use_scroll_shortcut(owner, admitted).await?,
+                UseDisposition::Rejected
+            );
+        }
+    }
     assert_eq!(receipt_count(h).await?, 1);
     let retained: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM game_quest_reward_sources s

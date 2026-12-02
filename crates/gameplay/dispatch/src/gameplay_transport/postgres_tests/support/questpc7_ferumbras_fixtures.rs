@@ -307,7 +307,7 @@ pub(super) async fn exercise(
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
     a: &mut AdmittedSession,
     h: &Harness,
-    rift_runner: bool,
+    rift_runner: Option<super::s06_rift_runner_fixtures::ScrollUse>,
 ) -> TestResult {
     use crate::gameplay_transport::connection::FreshAdmissionAuthority;
     use oteryn_gameplay_entities::content_adapters::NativeGameplayRuntimeExt;
@@ -356,7 +356,7 @@ pub(super) async fn exercise(
         crate::gameplay_transport::capabilities::SelectedCapabilities::select(&offered, &selected)
             .ok_or("capabilities")?;
     assert_eq!(value(owner, a, TRACK).await?, -1, "no quest progress seeds");
-    if rift_runner {
+    if rift_runner.is_some() {
         super::s06_rift_runner_fixtures::before(owner, a, h).await?;
     }
     step(owner, a, StepDirection::East).await?;
@@ -561,8 +561,8 @@ pub(super) async fn exercise(
     assert_eq!(value(owner, a, TRACK).await?, 3);
     let completed:bool=sqlx::query_scalar("SELECT completed_character_revision IS NOT NULL FROM game_character_quest_states WHERE character_id=encode($1,'hex')::uuid AND quest_key='oteryn:quest.ferumbras_ascension_quest'").bind(super::fixture::id(41).as_slice()).fetch_one(&h.pool).await?;
     assert!(completed);
-    if rift_runner {
-        super::s06_rift_runner_fixtures::after(owner, a, h).await?;
+    if let Some(route) = rift_runner {
+        super::s06_rift_runner_fixtures::after(owner, a, h, route).await?;
     }
     assert_eq!(
         use_at(owner, a, chest, 4073).await?,

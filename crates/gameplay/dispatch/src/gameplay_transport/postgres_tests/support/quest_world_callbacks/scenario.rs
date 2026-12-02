@@ -3472,7 +3472,13 @@ fn scenario_case(
                 &mut owner,
                 &mut admitted,
                 &h,
-                variant == "rift-runner",
+                match variant {
+                    "rift-runner" => Some(super::super::s06_rift_runner_fixtures::ScrollUse::Shortcut),
+                    "rift-runner-inventory" => {
+                        Some(super::super::s06_rift_runner_fixtures::ScrollUse::Inventory)
+                    }
+                    _ => None,
+                },
             )
             .await?;
         } else if name == "questpc7-hero" {

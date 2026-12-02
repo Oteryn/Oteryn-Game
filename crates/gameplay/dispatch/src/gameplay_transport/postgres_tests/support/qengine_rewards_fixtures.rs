@@ -1061,8 +1061,17 @@ pub(super) async fn exercise(
     name: &str,
 ) -> TestResult {
     // Keep each route's future state out of this shared dispatcher's inline state.
-    if name == "qengine-rewards-frosty-sleighs" {
-        return Box::pin(super::s06_frosty_sleighs_fixtures::exercise(owner, admitted, h)).await;
+    if matches!(
+        name,
+        "qengine-rewards-frosty-sleighs" | "qengine-rewards-frosty-sleighs-legacy-dialogue"
+    ) {
+        return Box::pin(super::s06_frosty_sleighs_fixtures::exercise(
+            owner,
+            admitted,
+            h,
+            name == "qengine-rewards-frosty-sleighs-legacy-dialogue",
+        ))
+        .await;
     }
     if name == "qengine-rewards-stampor" {
         return Box::pin(super::s06_stampor_fixtures::exercise(owner, admitted, h)).await;
