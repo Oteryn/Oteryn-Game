@@ -836,6 +836,7 @@ fn death_outcome_renders_only_the_current_respawn_receipt() -> Result<(), String
         view.tick(&link).map_err(|e| format!("{e:?}"))?;
         let pending = view.death_modal_notice().ok_or("pending notice")?;
         assert!(!pending.contains("from main backpack"));
+        assert!(!pending.contains("equipped backpack"));
         assert!(!pending.contains("No items lost"));
 
         assert!(matches!(
@@ -864,7 +865,7 @@ fn death_outcome_renders_only_the_current_respawn_receipt() -> Result<(), String
         let notice = view.death_modal_notice().ok_or("death outcome notice")?;
         assert!(notice.contains("Experience lost: 100"));
         if id == 1 {
-            assert!(notice.contains("1 × Backpack (from main backpack)"));
+            assert!(notice.contains("1 × Backpack (equipped backpack)"));
             assert!(notice.contains("4 × oteryn:item.tibia.i3031"));
             assert!(notice.contains("Magic · Levels lost 1 · Progress lost -1.25%"));
             assert!(notice.contains("Fishing · Levels lost 2 · Progress lost unknown"));
@@ -873,6 +874,7 @@ fn death_outcome_renders_only_the_current_respawn_receipt() -> Result<(), String
             assert!(notice.contains("No items lost"));
             assert!(!notice.contains("Skills lost"));
             assert!(!notice.contains("from main backpack"));
+            assert!(!notice.contains("equipped backpack"));
         }
         assert!(view.acknowledge_death(&link));
     }
