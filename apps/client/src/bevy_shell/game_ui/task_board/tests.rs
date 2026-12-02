@@ -772,3 +772,147 @@ fn soulseal_search_follows_the_server_cursor_past_nonmatching_entries()
 }
 
 mod daily_bounty;
+
+#[test]
+fn taskboard_secondary_click_opens_a_confirmed_delivery_market_book()
+-> Result<(), Box<dyn std::error::Error>> {
+    use crate::combat_input::PlayCommand;
+    use bevy::picking::{
+        backend::HitData,
+        events::Pointer,
+        pointer::{Location, PointerId},
+    };
+    use oteryn_client_runtime::market::market_details as market;
+    use oteryn_session::{CommandStatus, GatedCommandResult};
+
+    let mut value = panel();
+    value.open_weekly = true;
+    value.daily_bounty_selected = true;
+    value.weekly.as_mut().ok_or("weekly")?.weekly.deliveries = [7, 42]
+        .map(|item| DeliveryTask {
+            item,
+            required: 2,
+            current: 0,
+            delivered: false,
+        })
+        .into();
+    let (mut app, mut commands, outbox) = extra_fixture(value.clone())?;
+    outbox.bevy_market_initialize(true);
+    let click = |app: &mut App, label: &str, button| -> Result<(), Box<dyn std::error::Error>> {
+        let entity = app
+            .world_mut()
+            .query::<(Entity, &Text)>()
+            .iter(app.world())
+            .find_map(|(entity, text)| text.0.starts_with(label).then_some(entity))
+            .ok_or("Task Board row")?;
+        app.world_mut().trigger(PointerClick {
+            entity,
+            pointer: Pointer::new(
+                PointerId::Mouse,
+                Location {
+                    target: bevy::camera::NormalizedRenderTarget::None {
+                        width: 100,
+                        height: 100,
+                    },
+                    position: Vec2::ZERO,
+                },
+            ),
+            button,
+            hit: HitData::new(Entity::PLACEHOLDER, 0., None, None),
+            duration: std::time::Duration::ZERO,
+            count: 1,
+        });
+        Ok(())
+    };
+    let market_panel = |app: &App| -> Result<_, Box<dyn std::error::Error>> {
+        Ok(app
+            .world()
+            .non_send::<HostOwner>()
+            .play
+            .as_ref()
+            .ok_or("play")?
+            .link
+            .market_panel())
+    };
+
+    click(&mut app, "Item 42:", PointerButton::Primary)?;
+    click(&mut app, "Kill XP:", PointerButton::Secondary)?;
+    assert!(commands.try_recv().is_err());
+
+    for (definition, reply) in [
+        (7, market::Reply::Refused { code: 14 }),
+        (
+            42,
+            market::Reply::Book {
+                definition: 42,
+                page: 0,
+                rows: vec![oteryn_client_runtime::market::market::MarketRow {
+                    offer: [1, 1, 1, 1, 1, 1, 0x70, 1, 0x80, 1, 1, 1, 1, 1, 1, 1],
+                    definition: 42,
+                    side: 2,
+                    amount: 3,
+                    price: 99,
+                    state: 1,
+                    anonymous: false,
+                }],
+                statistics: market::Statistics {
+                    definition: 42,
+                    as_of_us: 2_592_000_000_000,
+                    ..default()
+                },
+                has_next: false,
+            },
+        ),
+    ] {
+        click(
+            &mut app,
+            &format!("Item {definition}:"),
+            PointerButton::Secondary,
+        )?;
+        let PlayCommand::Feature(command) = commands.try_recv()? else {
+            return Err("expected a Market projection request".into());
+        };
+        assert_eq!(
+            command.capability,
+            oteryn_session::market::CAPABILITY_MARKET_V1
+        );
+        assert_eq!(command.kind, market::COMMAND_TYPE_MARKET_DETAILS);
+        assert_eq!(
+            market::decode_query(&command.payload).map_err(|error| format!("{error:?}"))?,
+            market::Query::Book {
+                definition,
+                page: 0
+            },
+        );
+        assert!(!market_panel(&app)?.open);
+        outbox.bevy_market_reply(
+            &command,
+            &GatedCommandResult {
+                command_id: 1,
+                server_sequence: 1,
+                status: CommandStatus::Accepted,
+                payload: market::encode_reply(&reply).map_err(|error| format!("{error:?}"))?,
+            },
+        );
+        assert_eq!(market_panel(&app)?.open, definition == 42);
+    }
+    let market = market_panel(&app)?;
+    assert_eq!(market.definition, 42);
+    assert_eq!(market.rows.len(), 1);
+    assert_eq!(market.rows[0].definition, 42);
+    assert_eq!(market.view, oteryn_client_ui::market::MarketView::Browse);
+    assert!(
+        market.details.items.is_empty(),
+        "opening works with a cold Market catalogue"
+    );
+
+    value.daily_bounty_selected = false;
+    outbox.bevy_task_board_fixture(value);
+    app.update();
+    click(&mut app, "Item 42:", PointerButton::Secondary)?;
+    assert!(
+        commands.try_recv().is_err(),
+        "legacy donor IDs cannot open Market books"
+    );
+    Ok(())
+}

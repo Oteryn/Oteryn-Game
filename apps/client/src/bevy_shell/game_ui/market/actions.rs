@@ -82,6 +82,7 @@ pub(super) fn perform(owner: &HostOwner, state: &mut State, action: Action, sear
         return false;
     }
     if matches!(action.kind, Kind::Close) {
+        play.link.market_cancel_open_book();
         play.link.market_set_open(false);
         return true;
     }
@@ -95,9 +96,10 @@ pub(super) fn perform(owner: &HostOwner, state: &mut State, action: Action, sear
             return true;
         }
         Kind::Browse => {
-            if let Some(ware) = &state.selected {
+            let definition = state.selected.as_ref().map(|ware| ware.definition);
+            if let Some(definition) = definition.or(shortcut_book(&panel)) {
                 MarketQuery::Book {
-                    definition: ware.definition,
+                    definition,
                     page: 0,
                 }
             } else if panel.view != MarketView::Browse {
@@ -218,18 +220,19 @@ pub(super) fn perform(owner: &HostOwner, state: &mut State, action: Action, sear
             }
         }
         Kind::Book(delta) => {
-            let Some(ware) = state
+            let definition = state
                 .selected
                 .as_ref()
-                .filter(|ware| ware.definition == panel.definition)
-            else {
+                .map(|ware| ware.definition)
+                .filter(|&definition| definition == panel.definition);
+            let Some(definition) = definition.or(shortcut_book(&panel)) else {
                 return false;
             };
             if delta > 0 && !panel.details.book_has_next {
                 return false;
             }
             MarketQuery::Book {
-                definition: ware.definition,
+                definition,
                 page: panel.page.saturating_add_signed(delta),
             }
         }

@@ -7,7 +7,11 @@ use super::{
     GameModal,
     modal::ModalGuard,
 };
-use bevy::{prelude::*, ui_widgets::Activate};
+use bevy::{
+    picking::{events::PointerClick, pointer::PointerButton},
+    prelude::*,
+    ui_widgets::Activate,
+};
 use oteryn_client_ui::task_board::{self as model, FullIntent, TaskBoardPanel};
 use oteryn_client_ui_bevy as source;
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
@@ -52,11 +56,13 @@ const TALISMAN_PURCHASE_GOLD: u64 = 5_000;
 struct Entry {
     text: String,
     action: Option<Kind>,
+    delivery_market: Option<u32>,
 }
 fn entry(rows: &mut Vec<Entry>, text: impl Into<String>, action: Option<Kind>) {
     rows.push(Entry {
         text: text.into(),
         action,
+        delivery_market: None,
     });
 }
 fn completed(panel: &TaskBoardPanel) -> bool {
@@ -145,6 +151,12 @@ struct Action {
     generation: u64,
     revision: u64,
     kind: Kind,
+}
+#[derive(Component)]
+struct DeliveryMarket {
+    generation: u64,
+    revision: u64,
+    definition: u32,
 }
 #[derive(Resource, Default)]
 struct State {
@@ -355,7 +367,7 @@ fn project(
         entries(panel, state.tab, state.confirm)
     };
     for row in rows {
-        widget(
+        let entity = widget(
             &mut commands,
             &skins,
             frame,
@@ -363,6 +375,22 @@ fn project(
             &row.text,
             row.action.filter(|_| panel.selected && !panel.pending),
         );
+        if let Some(definition) = row.delivery_market
+            && panel.selected
+            && !panel.pending
+        {
+            commands
+                .entity(entity)
+                .insert((
+                    DeliveryMarket {
+                        generation: state.generation,
+                        revision: state.revision,
+                        definition,
+                    },
+                    Pickable::default(),
+                ))
+                .observe(delivery_market);
+        }
     }
     if let Some(feedback) = panel.feedback {
         widget(&mut commands, &skins, frame, &state, feedback, None);
@@ -401,7 +429,7 @@ fn widget(
     state: &State,
     text: &str,
     kind: Option<Kind>,
-) {
+) -> Entity {
     let entity = if let Some(kind) = kind {
         let button = commands
             .spawn((
@@ -433,7 +461,38 @@ fn widget(
             .id()
     };
     commands.entity(parent).add_child(entity);
+    entity
 }
+
+fn delivery_market(
+    event: On<PointerClick>,
+    rows: Query<&DeliveryMarket>,
+    owner: NonSend<HostOwner>,
+    state: Res<State>,
+    guard: ModalGuard,
+) {
+    if event.button != PointerButton::Secondary
+        || !guard.allows(event.entity)
+        || owner.modal_active()
+        || state.tab != Tab::Weekly
+    {
+        return;
+    }
+    let Ok(row) = rows.get(event.entity) else {
+        return;
+    };
+    if row.generation != owner.generation() || row.revision != state.revision {
+        return;
+    }
+    let Some(play) = &owner.play else {
+        return;
+    };
+    let panel = play.link.task_board_panel();
+    if panel.open && state.seen.as_ref() == Some(&panel) {
+        play.link.market_open_book(row.definition);
+    }
+}
+
 fn activate(
     event: On<Activate>,
     actions: Query<&Action>,
