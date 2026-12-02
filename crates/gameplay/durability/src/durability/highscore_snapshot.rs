@@ -102,13 +102,6 @@ pub trait AchievementPoints: Send + Sync {
     fn total_points(&self, earned: &[EarnedAchievement]) -> Option<u32>;
 }
 
-/// HIGHSCORES0 §3 category 11 source: the activated per-race Charm point catalogue. CHARM-6 has
-/// activated none yet, so this server withholds category 11: the job publishes no category 11
-/// snapshot and a query for it is `NOT_SUPPORTED`, never a ranking of fabricated zero points.
-pub fn activated_charm_points() -> Option<Vec<BestiaryCharmEntry>> {
-    None
-}
-
 /// HIGHSCORES0 §3 row 12 and Crystal `game.cpp:434`: Boss Points.
 pub const BOSS_POINTS_CATEGORY: u8 = 12;
 /// N014 (`highscores-loyalty-v1.md`): Loyalty points from Platform's account projection (0406).
@@ -133,10 +126,10 @@ pub fn served_category(category: u8) -> bool {
                 | PHOSPHORUS_RECORD_CATEGORY
                 | TIBIADROME_ROTATION_CATEGORY
         )
-        || (category == 11 && activated_charm_points().is_some())
+        || (category == 11 && BestiaryCharmFacts::canonical().is_some())
 }
 
-/// Actual owning catalogues from the activated content generation, never caller-provided scores.
+/// The owning achievement and Bestiary catalogues used for a snapshot cut.
 #[derive(Clone)]
 pub struct SnapshotCatalogues {
     achievements: Arc<dyn AchievementPoints>,
@@ -145,16 +138,16 @@ pub struct SnapshotCatalogues {
     charm_points: bool,
 }
 impl SnapshotCatalogues {
-    /// The serve job's catalogues: `achievements` and the activated Charm point source, if any.
+    /// The serve job uses the active achievement catalogue and the canonical Bestiary source.
     pub fn activated(achievements: Arc<dyn AchievementPoints>) -> Result<Self> {
-        match activated_charm_points() {
-            Some(entries) => Self::new(achievements, entries),
-            None => Ok(Self {
-                achievements,
-                bestiary: BTreeMap::new(),
-                charm_points: false,
-            }),
-        }
+        let bestiary = BestiaryCharmFacts::canonical();
+        Ok(Self {
+            achievements,
+            bestiary: bestiary
+                .map(|facts| facts.entries().clone())
+                .unwrap_or_default(),
+            charm_points: bestiary.is_some(),
+        })
     }
 
     /// Catalogues with the Charm point source `entries`, so category 11 is published.
@@ -624,18 +617,18 @@ async fn read_extra_sources(
     if !catalogues.charm_points {
         return Ok([achievements, Vec::new()]);
     }
-    // One set-based read of the native kill counters per page of the already bounded Characters,
-    // avoiding a network call per Character. Both consumers use the owning
-    // BestiaryRace::is_complete predicate and content points; spent unlock currency is
-    // deliberately irrelevant to the earned-points category.
+    // Read completed Bestiary earnings and the Echo Warden ledger in batches within this cut.
+    // The Bestiary keys, completion thresholds and rewards match the Charm owner. Category 11
+    // ranks lifetime earnings, including points already spent on unlocks.
     let mut charms = Vec::with_capacity(characters.len());
+    let race_keys: Vec<&str> = catalogues.bestiary.keys().map(String::as_str).collect();
     for page in characters.chunks(limits.page_rows) {
         let ids: Vec<String> = page
             .iter()
             .map(|source| uuid_hex(source.character_id.as_bytes()))
             .collect();
-        let rows = sqlx::query("SELECT uuid_send(character_id) AS character_id,race_key,kill_count FROM game_character_bestiary_progress WHERE character_id=ANY($1::text[]::uuid[]) ORDER BY character_id,race_key")
-            .bind(&ids).fetch_all(&mut **tx).await?;
+        let rows = sqlx::query("SELECT uuid_send(character_id) AS character_id,race_key,kill_count FROM game_character_bestiary_progress WHERE character_id=ANY($1::text[]::uuid[]) AND race_key=ANY($2::text[]) ORDER BY character_id,race_key")
+            .bind(&ids).bind(&race_keys).fetch_all(&mut **tx).await?;
         let mut earned: BTreeMap<CharacterId, u64> = BTreeMap::new();
         for row in rows {
             let key: String = row.try_get("race_key")?;
@@ -648,6 +641,12 @@ async fn read_extra_sources(
                     .checked_add(u64::from(entry.charm_points))
                     .ok_or_else(corrupt)?;
             }
+        }
+        for (character_id, points) in
+            super::charm_state::echo_warden::earned_points_page(tx, &ids).await?
+        {
+            let sum = earned.entry(character_id).or_default();
+            *sum = sum.checked_add(points).ok_or_else(corrupt)?;
         }
         for source in page {
             let mut values = [(0, 0); 9];
@@ -1205,11 +1204,11 @@ mod category_set_tests {
     }
 
     #[test]
-    fn served_category_admits_boss_points_and_withholds_unsourced_charm_points() {
+    fn served_category_admits_boss_points_and_activated_charm_points() {
         assert!(served_category(12));
         assert!(served_category(1));
         assert!(served_category(10));
-        assert!(!served_category(11));
+        assert!(served_category(11));
         assert!(!served_category(0));
         assert!(served_category(13));
         assert!(served_category(14));
