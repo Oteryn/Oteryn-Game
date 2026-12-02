@@ -138,17 +138,16 @@ fn callback(
     if reward.item != root.item.key().as_str()
         || u32::from(reward.count) != root.count
         || reward.contents.len() != bound.contents.len()
-        || reward
-            .contents
-            .iter()
-            .zip(&bound.contents)
-            .any(|(expected, actual)| {
+        || reward.contents.iter().zip(&bound.contents).enumerate().any(
+            |(index, (expected, actual))| {
                 expected.item != actual.item.key().as_str()
                     || u32::from(expected.count) != actual.count
                     || expected.fluid_subtype.is_some()
                     || actual.key_number.is_some()
-                    || actual.text.is_some()
-            })
+                    || reward.text.as_ref().and_then(|text| text.content(index))
+                        != actual.text.as_deref()
+            },
+        )
         || reward.text.as_ref().and_then(|text| text.root()) != bound.root_text.as_deref()
     {
         return None;
