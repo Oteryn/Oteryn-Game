@@ -575,12 +575,7 @@ async fn cancel_blocked_rotation() -> TestResult {
         tokio::pin!(rotation);
         tokio::select! {
             _ = &mut rotation => return Err("rotation finished before acknowledgement".into()),
-            result = tokio::time::timeout(Duration::from_secs(2), async {
-                while server.requests.lock().map_err(|_| "requests")?.is_empty() {
-                    tokio::task::yield_now().await;
-                }
-                Ok::<_, &str>(())
-            }) => result??,
+            result = tokio::time::timeout(REQUEST_ARRIVAL_TIMEOUT, server.request_received.notified()) => result?,
         }
         first.block_remembered()?;
     }

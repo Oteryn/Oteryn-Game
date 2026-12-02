@@ -404,16 +404,10 @@ fn review_3376_exit_after_active_vault_clear_replays_without_token_in_marker() -
     let attempt = runtime.block_on(async {
         let server =
             Server::start_with_blocked_ack(fixture("revoke-response.json")?, blocked).await?;
-        let requests = server.requests.clone();
+        let request_received = server.request_received.clone();
         let first = login();
         let attempt = tokio::spawn(async move { first.sign_out(&server.client).await });
-        tokio::time::timeout(Duration::from_secs(2), async {
-            while requests.lock().map_err(|_| "requests")?.is_empty() {
-                tokio::task::yield_now().await;
-            }
-            Ok::<_, &str>(())
-        })
-        .await??;
+        tokio::time::timeout(REQUEST_ARRIVAL_TIMEOUT, request_received.notified()).await?;
         assert!(
             vault::Vault::read(vault.as_ref())
                 .map_err(std::io::Error::other)?

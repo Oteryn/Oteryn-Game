@@ -3,13 +3,16 @@ use oteryn_platform_client::{PlatformClientConfig, native_login::NativeLoginClie
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
     net::TcpListener,
+    sync::Notify,
 };
 use tokio_rustls::TlsAcceptor;
 pub(super) type TestResult = Result<(), Box<dyn std::error::Error>>;
 pub(super) const CLIENT: &str = "019a5f4a-1000-7000-8000-000000000001";
+pub(super) const REQUEST_ARRIVAL_TIMEOUT: Duration = Duration::from_secs(30);
 pub(super) struct Server {
     pub client: NativeLoginClient,
     pub requests: Arc<std::sync::Mutex<Vec<String>>>,
+    pub request_received: Arc<Notify>,
     task: tokio::task::JoinHandle<Result<(), String>>,
 }
 impl Server {
@@ -53,6 +56,8 @@ impl Server {
             .with_additional_tls_root(root.as_ref())?;
         let requests = Arc::new(std::sync::Mutex::new(Vec::new()));
         let log = requests.clone();
+        let request_received = Arc::new(Notify::new());
+        let signal = request_received.clone();
         let task = tokio::spawn(async move {
             let acceptor = TlsAcceptor::from(Arc::new(tls));
             for (status, mut body) in replies {
@@ -96,6 +101,7 @@ impl Server {
                 log.lock()
                     .map_err(|_| "log")?
                     .push(format!("{headers}\r\n\r\n{payload}"));
+                signal.notify_one();
                 if delayed_ticket
                     && request.starts_with(b"POST /api/v1/game-auth/device-sessions/tickets ")
                 {
@@ -136,6 +142,7 @@ impl Server {
         Ok(Self {
             client,
             requests,
+            request_received,
             task,
         })
     }
