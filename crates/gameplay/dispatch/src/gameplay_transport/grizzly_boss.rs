@@ -58,7 +58,7 @@ impl GrizzlyBossSessions {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "grizzly_boss/tests.rs"]
 mod tests;
 

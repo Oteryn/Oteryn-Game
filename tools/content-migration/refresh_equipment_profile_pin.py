@@ -1025,6 +1025,7 @@ def main():
     from item_detail_source_facts import apply_capture_stats
     from ranged_item_profiles import apply_authoring
     from srx1_profile_updates import exact_source_keys, omit_unknown_attributes
+    from timed_item_profiles import PLASMA, equip_expiry_updates
 
     capture = load_capture(ROOT)
     forge_owners = owners(ROOT)
@@ -1033,6 +1034,15 @@ def main():
         project(document, forge_owners)
         if name == "M25-GALTHEN-YIELDS":
             apply_authoring(ROOT, document)
+        if name == "SRX3-BOSS-YIELDS":
+            projected = equip_expiry_updates(
+                ROOT, document["records"], {item: PLASMA[item] for item in (50150, 50152)}
+            )
+            # The worn forms are owned by the timed overlay, not this source cohort.
+            document["records"] = [
+                projected.get(row["production_definition"]["production_key"], row)
+                for row in document["records"]
+            ]
     coowners = source_coowners(ROOT)
     exact_keys = exact_source_keys(json.loads((ROOT / paths[2]).read_bytes()))
     for _, document, _ in (*srx3, *coowners):

@@ -140,14 +140,41 @@ fn run_hatred_entry(advance_source_activation: bool) -> TestResult {
                 .register_template(&template)
                 .map_err(|_| "source template")?;
             let destination = super::activity_runtime_fixtures::allocate_ready_instance(&h, 232).await?;
-            let (_, reply, barrier) = super::boss_activity_fixtures::exchange_capture(
-                &owner,
-                &mut admitted,
-                template.boss_key(),
-                true,
-                &mut Vec::new(),
-            )
-            .await?;
+            use crate::gameplay_transport::boss_activity::PRE_BOSS_PAD_QUALIFICATION;
+            let before = crate::gameplay_transport::logout::RetryBarrier::default();
+            let contention = super::boss_activity_fixtures::SqlContention::new("boss_pad_qualification");
+            let mut frames = Vec::new();
+            let (_, reply, barrier) = {
+                let enter = PRE_BOSS_PAD_QUALIFICATION.scope(
+                    before.clone(),
+                    contention.observe(super::boss_activity_fixtures::exchange_capture(
+                        &owner, &mut admitted, template.boss_key(), true, &mut frames,
+                    )),
+                );
+                tokio::pin!(enter);
+                tokio::select! {
+                    result = &mut enter => return Err(format!(
+                        "Hatred lever finished before pad qualification: {result:?}"
+                    ).into()),
+                    () = before.0.notified() => {}
+                }
+
+                // Earlier catalogue reads also take the admission locks.
+                // Start contention at the pad qualification being tested.
+                let mut blocker = h.pool.begin().await?;
+                sqlx::query("LOCK TABLE game_durability_admission_account_guards IN EXCLUSIVE MODE")
+                    .execute(&mut *blocker).await?;
+                before.1.notify_one();
+                tokio::select! {
+                    result = &mut enter => return Err(format!(
+                        "Hatred lever finished during admission lock contention: {result:?}"
+                    ).into()),
+                    result = tokio::time::timeout(std::time::Duration::from_secs(3), contention.retry()) => result?,
+                }
+                blocker.rollback().await?;
+                contention.resume();
+                enter.await?
+            };
             assert!(
                 matches!(reply, wire::BossActivityReply::Accepted { .. }),
                 "{reply:?}"

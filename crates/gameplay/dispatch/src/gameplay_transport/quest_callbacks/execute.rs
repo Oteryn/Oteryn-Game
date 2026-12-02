@@ -143,6 +143,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         publication: Option<&std::sync::atomic::AtomicBool>,
         ingress_settled: bool,
         final_position: Option<&mut Option<MovementPositionSnapshot>>,
+        source_boss_use: Option<
+            &mut Option<(
+                crate::map::view::EntryFacts,
+                crate::durability::boss_encounter::SourceBossLever,
+            )>,
+        >,
     ) -> UseDisposition {
         let Some((runtime, states)) = guards.as_mut() else {
             return UseDisposition::Rejected;
@@ -2244,27 +2250,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             );
         }
         if !close && let Some(lever) = court_warlock::source_boss_lever(callback) {
-            let Some((runtime_guard, states_guard)) = guards.take() else {
+            let Some(use_plan) = source_boss_use else {
                 return UseDisposition::Rejected;
             };
-            return self
-                .execute_source_boss_lever(
-                    runtime_guard,
-                    states_guard,
-                    actor,
-                    session,
-                    court_warlock::SourceBossUse {
-                        map,
-                        callback,
-                        key,
-                        revision: expected_revision,
-                        after,
-                        cause,
-                        lever,
-                        publication,
-                    },
-                )
-                .await;
+            *use_plan = Some((after, lever));
+            return UseDisposition::Committed;
         }
         let merchant_projected = if callback.effects.encounter.is_some() && !close {
             if let Some(kind) = coffin {
@@ -2752,7 +2742,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod tests {
     use super::*;
 

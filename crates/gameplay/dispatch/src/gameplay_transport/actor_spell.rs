@@ -8,6 +8,8 @@ mod activity_transfer;
 mod novelty_item_owner;
 #[path = "actor_spell/rotten_blood.rs"]
 mod rotten_blood;
+#[path = "actor_spell/shield_slam.rs"]
+mod shield_slam;
 #[path = "actor_spell/soul_war_attacks.rs"]
 mod soul_war_attacks;
 #[path = "actor_spell/soul_war_torment.rs"]
@@ -15,6 +17,7 @@ mod soul_war_torment;
 pub(in crate::gameplay_transport) use activity_transfer::PreparedActivitySpellStates;
 pub(in crate::gameplay_transport) use novelty_item_owner::NoveltyEffectRequest;
 pub use oteryn_protocol_oteryn::actor_spell::*;
+use shield_slam::ShieldSlamDebuff;
 #[path = "actor_conditions.rs"]
 #[allow(
     dead_code,
@@ -147,6 +150,10 @@ pub struct ChannelSpellStates {
     pub(super) cooldown_generations: std::collections::BTreeMap<
         [u8; 16], (ExactActorRef, GameSessionId, u64),
     >,
+    pub(super) recovering_transports: std::collections::BTreeMap<
+        GameSessionId,
+        (ExactActorRef, std::sync::Arc<super::spell_cooldowns::RecoveringTransportViews>),
+    >,
     pub(super) cooldown_subscribers: std::collections::BTreeMap<[u8; 16], super::spell_cooldowns::Subscriber>,
     pub(in crate::gameplay_transport) actors: Vec<(ExactActorRef, GameSessionId, PlayerSpellState)>,
     pub(in crate::gameplay_transport) charm_states: Vec<(
@@ -230,6 +237,7 @@ pub struct ChannelSpellStates {
         Vec<(ExactActorRef, crate::combat::CapturedRewardPrincipal, u64)>,
     mint_death: fn() -> Option<PlayerDeathOccurrence>,
     source_secondary_memos: Vec<actor_conditions::NativeSecondaryMemo>,
+    shield_slam: Vec<(ExactActorRef, ShieldSlamDebuff)>,
     source_damage: Vec<NativeSourceMemo<crate::player_lethal::PlayerDamageReceipt>>,
     source_mana: Vec<NativeSourceMemo<crate::player_lethal::PlayerManaDrainReceipt>>,
     source_heal: Vec<NativeSourceMemo<crate::player_lethal::PlayerHealReceipt>>,
@@ -359,6 +367,7 @@ impl Default for ChannelSpellStates {
             owner_wake: Default::default(),
             actors: Vec::new(),
             cooldown_generations: Default::default(),
+            recovering_transports: Default::default(),
             cooldown_subscribers: Default::default(),
             charm_states: Vec::new(),
             spell_timers: Default::default(),
@@ -403,6 +412,7 @@ impl Default for ChannelSpellStates {
             equipment_reflection_kills: Vec::new(),
             mint_death: mint_player_death_occurrence,
             source_secondary_memos: Vec::new(),
+            shield_slam: Vec::new(),
             source_damage: Vec::new(),
             source_mana: Vec::new(),
             source_heal: Vec::new(),
@@ -708,6 +718,15 @@ impl ChannelSpellStates {
             runtime.player_control_facts(*actor, *session).is_ok()
                 || runtime.house_player_control_facts(*actor, *session).is_ok()
         });
+        self.recovering_transports
+            .retain(|session, (actor, recovery)| {
+                let retained = runtime.player_control_facts(*actor, *session).is_ok()
+                    || runtime.house_player_control_facts(*actor, *session).is_ok();
+                if !retained {
+                    recovery.retire();
+                }
+                retained
+            });
         self.gourmet_checkpoints.retain(|(present, session, _, _)| {
             runtime.player_control_facts(*present, *session).is_ok()
                 || runtime
@@ -2032,6 +2051,7 @@ impl ChannelSpellStates {
         immunities: &[crate::foundation::ConditionType],
         fence: Option<&crate::foundation::ScopeRuntimeFence>,
         stamp: crate::foundation::RuntimeWorkStamp,
+        shield_slam: Option<ShieldSlamDebuff>,
     ) -> Option<crate::player_lethal::PlayerDamageReceipt> {
         let current = fence.or_else(|| runtime.owner_fence().ok())?;
         let binding = runtime.binding();
@@ -2043,6 +2063,7 @@ impl ChannelSpellStates {
 
         let magnitude =
             self.source_incoming_magnitude(runtime, source, target, session, magnitude, facts.now);
+        let magnitude = shield_slam.map_or(magnitude, |effect| effect.reduce(magnitude));
         let replayed = self.source_secondary_memos.iter().any(|memo| {
             memo.actor == target && memo.session == session && memo.occurrence == occurrence
         }) || self.source_damage.iter().any(|memo| {
@@ -2269,6 +2290,7 @@ impl crate::player_lethal::PlayerLethalVitals for ChannelSpellStates {
             immunities,
             Some(fence),
             stamp,
+            None,
         )
     }
     fn apply_composite_attack_damage_current(
@@ -2297,6 +2319,7 @@ impl crate::player_lethal::PlayerLethalVitals for ChannelSpellStates {
             immunities,
             None,
             stamp,
+            None,
         )
     }
     fn apply_typed_composite_attack_damage(
@@ -2327,6 +2350,7 @@ impl crate::player_lethal::PlayerLethalVitals for ChannelSpellStates {
             immunities,
             Some(fence),
             stamp,
+            None,
         )
     }
     fn apply_typed_composite_attack_damage_current(
@@ -2356,6 +2380,7 @@ impl crate::player_lethal::PlayerLethalVitals for ChannelSpellStates {
             immunities,
             None,
             stamp,
+            None,
         )
     }
     fn remove_attack_invisibility(
@@ -2660,7 +2685,7 @@ impl crate::player_lethal::PlayerLethalVitals for ChannelSpellStates {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "actor_spell_source_native_vitals_tests.rs"]
 mod source_native_vitals_tests;
 pub use crate::monster_combat_lane::native_ticks::{NativeOwnedPlayerTickReceipt, PlayerDeath};
@@ -3095,7 +3120,7 @@ impl ChannelSpellStates {
         })
     }
 }
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "actor_spell_owned_source_tick_tests.rs"]
 mod owned_source_tick_tests;
 
@@ -3268,7 +3293,7 @@ impl ChannelSpellStates {
         Ok(receipt)
     }
 }
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "actor_spell_source_creature_dot_owner_tests.rs"]
 mod source_creature_dot_owner_tests;
 

@@ -767,7 +767,10 @@ pub fn resolve_map_handle<F: MapFacts>(
                 item_instance_id,
             })
             .ok_or(stale),
-        ItemKey::Entity(_) | ItemKey::BrowseField { .. } => Err(stale),
+        ItemKey::Inbox
+        | ItemKey::InboxEntry(_)
+        | ItemKey::Entity(_)
+        | ItemKey::BrowseField { .. } => Err(stale),
     }
 }
 
@@ -786,10 +789,10 @@ pub const fn carried_in_domain_1(kind: EntityKind, map_view: bool) -> bool {
     !(map_view && matches!(kind, EntityKind::GroundItem | EntityKind::Corpse))
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "world_map_tests.rs"]
 mod tests;
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "world_map_real_tests.rs"]
 mod real_tests;

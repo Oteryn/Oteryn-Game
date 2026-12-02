@@ -146,7 +146,7 @@ pub(super) async fn write_frame_with_progress<W: AsyncWrite + Unpin>(
     writer.flush().await
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod tests {
     use super::*;
     use std::error::Error;

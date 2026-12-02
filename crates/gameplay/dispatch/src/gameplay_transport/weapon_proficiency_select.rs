@@ -440,7 +440,7 @@ impl WeaponProficiencyDispatch {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[allow(clippy::expect_used, reason = "unit fixtures construct valid tracks")]
 mod tests {
     use super::*;

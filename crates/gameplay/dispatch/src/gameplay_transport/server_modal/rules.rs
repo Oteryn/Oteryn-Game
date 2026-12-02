@@ -231,6 +231,6 @@ async fn complete(
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "rules_tests.rs"]
 mod tests;

@@ -135,7 +135,7 @@ pub(in crate::gameplay_transport) fn append_callback_loot(
         }));
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod tests {
     use super::*;
 

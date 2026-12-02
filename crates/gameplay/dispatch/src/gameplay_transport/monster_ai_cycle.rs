@@ -51,6 +51,44 @@ impl ChannelSpellStates {
 }
 
 impl ComposedFreshAdmission<'_, '_, '_> {
+    fn publish_melee_armor_block(
+        &self,
+        runtime: &mut ChannelRuntimeV1,
+        attacker: ExactActorRef,
+        target: ExactActorRef,
+        session: GameSessionId,
+    ) {
+        if let Some(map) = self.bundle_map()
+            && let Ok(at) = runtime.read_actor_position(target)
+            && let Some(tile) = super::soul_war_scene::wire_position(at.position())
+            && let Ok(stamp) = runtime.issue_owner_work()
+            // Crystal game.cpp:128–132, 7283–7286: full armor absorption shows BLOCKHIT.
+            && let Some(cue) = crate::map::facts::CreatureVisualCue::effect_from_registered_source(
+                runtime, stamp, attacker, tile, 4,
+            )
+        {
+            map.facts.emit_creature_visual(runtime, cue);
+        }
+        // Qualification needs both exact actors; an ordinary visual only carries a tile.
+        // The disposable node-boot harness explicitly enables this private evidence.
+        if cfg!(test)
+            || std::env::var_os("OTERYN_QUALIFICATION_ARMOR_BLOCKS").as_deref()
+                == Some(std::ffi::OsStr::new("1"))
+        {
+            use oteryn_protocol_oteryn::zones_nologout::ServerMessage;
+            self.states.server_messages.send_current(
+                session,
+                ServerMessage::StatusText(format!(
+                    "Armor block {:032x}/{} {:032x}/{}",
+                    u128::from_be_bytes(attacker.placement_identity()),
+                    attacker.actor_local_generation(),
+                    u128::from_be_bytes(target.placement_identity()),
+                    target.actor_local_generation(),
+                )),
+            );
+        }
+    }
+
     /// One coalesced creature think pass, driven by the shared source-owner cycle.
     /// Player count never multiplies monster attack frequency.
     pub(in crate::gameplay_transport) async fn drain_monster_melee(&self) {
@@ -1077,6 +1115,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     };
                     let received_damage = match dispatch {
                         Dispatch::Bite(Ok(applied)) => {
+                            if applied.armor_blocked {
+                                self.publish_melee_armor_block(
+                                    &mut runtime,
+                                    *actor,
+                                    player,
+                                    session,
+                                );
+                            }
                             if applied.damage.applied > 0 {
                                 attack.kills().boss_damage_received(
                                     &runtime,

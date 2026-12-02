@@ -120,6 +120,14 @@ fn cwarlock_live_owner_resumes_unpublished_party_payment_postgres() -> TestResul
     scenario(admin, 11)
 }
 
+#[test]
+fn cwarlock_lever_preserves_occupied_refusal_for_retained_phase_postgres() -> TestResult {
+    let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+        return Ok(());
+    };
+    scenario(admin, 10)
+}
+
 fn scenario(_admin: String, mode: u8) -> TestResult {
     let started = std::time::Instant::now();
     super::kill_reward_e2e_fixtures::scenario_thread::run("cwarlock", move || {
@@ -671,7 +679,7 @@ fn scenario(_admin: String, mode: u8) -> TestResult {
             let cooldown: i64 = sqlx::query_scalar("SELECT available_at-floor(extract(epoch FROM clock_timestamp())*1000)::bigint FROM game_character_boss_cooldowns WHERE boss_key=$1")
                 .bind(source::BOSS).fetch_one(&h.pool).await?;
             assert!((71_990_000..=72_000_000).contains(&cooldown));
-            if mode == 1 {
+            if matches!(mode, 1 | 10) {
                 move_to(
                     &owner,
                     &admitted,
@@ -684,6 +692,23 @@ fn scenario(_admin: String, mode: u8) -> TestResult {
                     },
                 )
                 .await?;
+                if mode == 10 {
+                    // Leave the room without running its phase retirement turn.
+                    sqlx::query("UPDATE game_character_boss_cooldowns SET available_at=1 WHERE boss_key=$1")
+                        .bind(source::BOSS).execute(&h.pool).await?;
+                    owner.clock_origin = owner.clock_origin.checked_sub(
+                        crate::gameplay_transport::map_door::WORLD_ACTION_COOLDOWN,
+                    ).ok_or("clock")?;
+                    let revision = crate::map::view::MapFacts::object_revision(world.facts(), key);
+                    assert_eq!(
+                        use_lever(&owner, &admitted, &placement, revision, 5).await,
+                        UseDisposition::Occupied,
+                    );
+                    drop(owner);
+                    drop(authority);
+                    drop(seal);
+                    return h.cleanup().await;
+                }
                 tick(&owner, began).await;
                 owner.clock_origin = owner
                     .clock_origin

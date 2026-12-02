@@ -1,0 +1,7 @@
+name=item_rotate
+commands=6466
+transport=item_rotate
+composed=item_rotate
+authority=item_rotate
+[route]
+match routing::item_rotate::route(authority, &session.admitted, session.item_view.as_ref(), command).await { Some(dispatch) => dispatch, None => return Err(ServeEnd::Disconnected) }

@@ -18,6 +18,7 @@ const SOURCES: &[&str] = &[
     include_str!("../../../../../../../content/quests/npc-offers/classic-quests.json"),
     include_str!("../../../../../../../content/quests/npc-offers/emael-catalysts.json"),
     include_str!("../../../../../../../content/quests/npc-offers/explorer-society.json"),
+    include_str!("../../../../../../../content/quests/npc-offers/frosty-sleighs.json"),
     include_str!("../../../../../../../content/quests/npc-offers/l6-stories.json"),
     include_str!("../../../../../../../content/quests/npc-offers/m09-rookie.json"),
     include_str!("../../../../../../../content/quests/npc-offers/m16-targuna-marker.json"),
@@ -29,6 +30,7 @@ const SOURCES: &[&str] = &[
     include_str!("../../../../../../../content/quests/npc-offers/qnpcfx-koshei.json"),
     include_str!("../../../../../../../content/quests/npc-offers/qnpcfx-m10.json"),
     include_str!("../../../../../../../content/quests/npc-offers/rookgaard-exchanges.json"),
+    include_str!("../../../../../../../content/quests/npc-offers/stampor.json"),
     include_str!("../../../../../../../content/quests/npc-offers/threatened-dreams.json"),
     include_str!("../../../../../../../content/quests/npc-offers/classic-missions.json"),
     include_str!("../../../../../../../content/quests/npc-offers/newhaven-gustavo.json"),
@@ -103,9 +105,23 @@ fn valid(offers: &[Offer]) -> bool {
         })
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn frosty_opens_the_colour_menu_for_percht_skull() -> Result<(), String> {
+        let registered = embedded().ok_or("registered quest offers")?;
+        let opening = registered
+            .offers
+            .iter()
+            .find(|offer| offer.matches_npc("oteryn:npc.frosty") && offer.next_topic == 4)
+            .ok_or("Frosty's skull offer")?;
+        assert!(opening.matches_topic(0));
+        assert!(opening.matches_keyword("percht skull"));
+        assert!(opening.matches_keyword("skull"));
+        Ok(())
+    }
 
     #[test]
     fn emael_catalysts_quote_only_the_two_admitted_paid_recipes() -> Result<(), String> {

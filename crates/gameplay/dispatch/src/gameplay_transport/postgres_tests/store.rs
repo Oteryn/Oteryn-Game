@@ -4,20 +4,26 @@
 //! conflicting binding or an insufficient balance writes nothing. Platform is a test double of
 //! the existing Store port (`StoreTransport`).
 #![allow(clippy::expect_used)]
+use super::antidup;
 use super::store_fixtures::{FakePlatform, Ledger, purchase, purchase_request, serve, uuid};
+
+#[path = "store/store_185.rs"]
+mod store_185;
 
 use super::fixture::{Harness, debug, id, run};
 use super::{Dependencies, TestResult, prepare_current_session};
 use crate::foundation::CommandStatus;
 use crate::gameplay_transport::capabilities::SelectedCapabilities;
 use crate::gameplay_transport::connection::{
-    ControllerBinding, FirstEntryOutcome, FreshAdmissionAuthority, SessionContinuity,
+    AdmittedSession, ControllerBinding, FirstEntryOutcome, FreshAdmissionAuthority, SessionContinuity,
 };
 
 use crate::native_admission_source::store::StoreClient;
 use oteryn_protocol_oteryn::store as wire;
 
 use std::sync::{Arc, Mutex as SyncMutex};
+
+const DELIVERY_WRITE_LOCK: &str = "LOCK TABLE store_delivery_receipts IN SHARE MODE";
 
 const SWORD: &str = "store:exercise-sword";
 const SWORD_ITEM: &str = "oteryn:item.tibia.i28552";
@@ -32,6 +38,11 @@ fn store_real_dispatch_pages_purchases_mints_once_and_replays() -> TestResult {
     let result = super::kill_reward_e2e_fixtures::scenario_thread::run("store-e2e", scenario);
     eprintln!("STORE-154 POSTGRES_CASE_COMPLETED store-e2e elapsed={:?}", started.elapsed());
     result
+}
+
+#[test]
+fn value_command_guard() -> TestResult {
+    antidup::value_command_guard()
 }
 
 fn page_request() -> TestResult<(u32, Vec<u8>)> {
@@ -68,6 +79,50 @@ async fn release_store_character(
     Ok(())
 }
 
+async fn bind_store_successor(
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    deps: &Dependencies,
+    admitted: AdmittedSession,
+    session: crate::foundation::GameSessionId,
+) -> TestResult<AdmittedSession> {
+    let store =
+        crate::durability::fresh_admission::FreshAdmissionStore::from_root(owner.root.clone());
+    let current = store.current_session(session).await?;
+    let previous_actor = admitted.runtime_actor.ok_or("previous purchaser actor")?;
+    let actor = {
+        let mut runtime = owner.runtime.lock().await;
+        runtime
+            .remove_terminal_session(admitted.game_session_id, previous_actor)
+            .map_err(debug)?;
+        let reservation = runtime.reserve_fresh_session(session).map_err(debug)?;
+        let actor = runtime.commit_fresh_session(reservation).map_err(debug)?;
+        runtime
+            .initialize_first_entry_position(actor)
+            .map_err(debug)?;
+        runtime
+            .bind_attacker_lease(actor, session, current.current_character_lease())
+            .map_err(debug)?;
+        actor
+    };
+    deps.initialize_player(owner, actor, session).await;
+    Ok(AdmittedSession {
+        game_session_id: session,
+        runtime_actor: Some(actor),
+        controller: Some(ControllerBinding {
+            account_id: admitted.controller.ok_or("purchaser controller")?.account_id,
+            transport: current.current_transport().ok_or("purchaser transport")?,
+        }),
+        item_fence: Some(
+            crate::gameplay_transport::item_fence_of(current).ok_or("purchaser fence")?,
+        ),
+        continuity: SessionContinuity {
+            selected_capabilities: admitted.continuity.selected_capabilities,
+            ..SessionContinuity::FRESH
+        },
+        ..admitted
+    })
+}
+
 async fn swords(harness: &Harness) -> TestResult<i64> {
     Ok(sqlx::query_scalar(
         "SELECT count(*) FROM game_item_instances WHERE definition_production_key=$1",
@@ -84,6 +139,8 @@ fn scenario() -> TestResult {
 #[derive(Clone, Copy)]
 enum Case {
     Normal,
+    AntidupInterrupted,
+    AntidupRelog,
     Malformed,
     Restored,
     Blessing,
@@ -327,6 +384,7 @@ fn scenario_with_answer(case: Case) -> TestResult {
     run(async |admin| {
         let malformed = matches!(case, Case::Malformed);
         let harness = Harness::create_with_admission_seed(admin, "store_e2e", true, false).await?;
+        let contender = antidup::prepare_session_contender(&harness, matches!(case, Case::AntidupRelog)).await?;
         prepare_current_session(&harness).await?;
         let seal = harness.recovery.seal_current().map_err(debug)?;
         let authority = harness
@@ -585,40 +643,7 @@ fn scenario_with_answer(case: Case) -> TestResult {
                 let session =
                     super::full_world_support::relogin_as(&harness, id(41), account_id, id(111))
                         .await?;
-                let current = store.current_session(session).await?;
-                let actor = {
-                    let mut runtime = owner.runtime.lock().await;
-                    runtime
-                        .remove_terminal_session(admitted.game_session_id, deps.actor)
-                        .map_err(debug)?;
-                    let reservation = runtime.reserve_fresh_session(session).map_err(debug)?;
-                    let actor = runtime.commit_fresh_session(reservation).map_err(debug)?;
-                    runtime
-                        .initialize_first_entry_position(actor)
-                        .map_err(debug)?;
-                    runtime
-                        .bind_attacker_lease(actor, session, current.current_character_lease())
-                        .map_err(debug)?;
-                    actor
-                };
-                deps.initialize_player(&owner, actor, session).await;
-                admitted = crate::gameplay_transport::connection::AdmittedSession {
-                    game_session_id: session,
-                    runtime_actor: Some(actor),
-                    controller: Some(ControllerBinding {
-                        account_id,
-                        transport: current.current_transport().ok_or("purchaser transport")?,
-                    }),
-                    item_fence: Some(
-                        crate::gameplay_transport::item_fence_of(current)
-                            .ok_or("purchaser fence")?,
-                    ),
-                    continuity: SessionContinuity {
-                        selected_capabilities: admitted.continuity.selected_capabilities,
-                        ..SessionContinuity::FRESH
-                    },
-                    ..admitted
-                };
+                admitted = bind_store_successor(&owner, &deps, admitted, session).await?;
             }
             let resume_id = if matches!(case, Case::LegacyCrossCharacter) { 82 } else { 81 };
             let resumed_request = purchase_request(resume_id, SWORD, price)?;
@@ -968,8 +993,59 @@ fn scenario_with_answer(case: Case) -> TestResult {
         assert_eq!(ledger.lock().expect("ledger").purchases, 0);
         assert_eq!(count(&harness, "SELECT count(*) FROM store_purchase_requests").await?, 0);
 
+        if matches!(case, Case::AntidupInterrupted) {
+            let before = antidup::totals(&harness.pool).await?;
+            antidup::interrupt(
+                &harness.pool,
+                DELIVERY_WRITE_LOCK,
+                purchase(&owner, &mut admitted, purchase_request(62, SWORD, 25)?),
+            ).await?;
+            let successor = antidup::relogin(&harness, admitted).await?;
+            assert_eq!(antidup::totals(&harness.pool).await?, before, "relogin changed durable value");
+            assert_eq!(swords(&harness).await?, 0);
+            {
+                let ledger = ledger.lock().expect("ledger after interrupted Store delivery");
+                assert_eq!((ledger.purchases, ledger.balance, ledger.receipts), (1, 35, 0));
+            }
+            let mut successor = bind_store_successor(&owner, &deps, admitted, successor).await?;
+            let request = purchase_request(62, SWORD, 25)?;
+            let recovered = purchase(&owner, &mut successor, request.clone()).await?;
+            assert_eq!(recovered.code, wire::StorePurchaseCode::Accepted);
+            assert_eq!(recovered.order_id, Some(id(121)));
+            assert_eq!(recovered.operation_id, Some(id(101)));
+            for _ in 0..2 {
+                assert_eq!(purchase(&owner, &mut successor, request.clone()).await?, recovered);
+            }
+            assert_eq!(swords(&harness).await?, 1);
+            assert_eq!(count(&harness, "SELECT count(*) FROM store_delivery_receipts").await?, 1);
+            let inbox: i64 = sqlx::query_scalar(
+                "SELECT count(*) FROM game_item_character_inbox_locations l
+                 JOIN game_item_instances i USING(item_instance_id)
+                 WHERE i.definition_production_key = $1 AND l.character_id = encode($2,'hex')::uuid",
+            )
+            .bind(SWORD_ITEM)
+            .bind(id(41).as_slice())
+            .fetch_one(&harness.pool)
+            .await?;
+            assert_eq!(inbox, 1);
+            {
+                let ledger = ledger.lock().expect("ledger after Store recovery");
+                assert_eq!(ledger.debits, [25]);
+                assert_eq!(ledger.balance, 35);
+            }
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            return harness.cleanup().await;
+        }
+
         // Accepted: one debit, one sword in the Inbox, one delivery receipt published.
-        let accepted = purchase(&owner, &mut admitted, purchase_request(62, SWORD, 25)?).await?;
+        let order = purchase(&owner, &mut admitted, purchase_request(62, SWORD, 25)?);
+        let accepted = if let Some(request) = &contender {
+            antidup::with_competing_session(&harness.pool, request, DELIVERY_WRITE_LOCK, order).await?
+        } else {
+            order.await?
+        };
         assert_eq!(accepted.code, wire::StorePurchaseCode::Accepted);
         assert_eq!(accepted.order_id, Some(id(121)));
         assert_eq!(accepted.operation_id, Some(id(101)));
@@ -978,6 +1054,19 @@ fn scenario_with_answer(case: Case) -> TestResult {
         {
             let ledger = ledger.lock().expect("ledger");
             assert_eq!((ledger.purchases, ledger.balance, ledger.receipts), (1, 35, 1));
+        }
+
+        if matches!(case, Case::AntidupRelog) {
+            let after = antidup::totals(&harness.pool).await?;
+            antidup::unchanged_after(&harness.pool, &after, async {
+                antidup::relogin(&harness, admitted).await?;
+                Ok(())
+            }).await?;
+            assert_eq!(ledger.lock().expect("ledger after relog").debits, [25]);
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            return harness.cleanup().await;
         }
 
         // T130: full browse crosses the real route and ranks the durable accepted purchase.

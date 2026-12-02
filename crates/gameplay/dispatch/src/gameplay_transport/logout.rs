@@ -489,7 +489,41 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     }
 }
 
+#[cfg(test)]
+pub(super) type RetryBarrier = std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>;
+
+#[cfg(test)]
+tokio::task_local! {
+    pub(super) static DURABILITY_RETRY_BARRIER:
+        (&'static str, std::cell::Cell<Option<RetryBarrier>>);
+}
+
 impl AdmissionRetryBudget<'_> {
+    /// Retry an aborted preflight after its transaction has returned the holder.
+    pub(super) async fn retry_preflight<T, F, Fut>(
+        &self,
+        stage: &'static str,
+        mut step: F,
+    ) -> Result<T, crate::durability::DurabilityError>
+    where
+        F: FnMut() -> Fut,
+        Fut: std::future::Future<Output = Result<T, crate::durability::DurabilityError>>,
+    {
+        use crate::durability::{DurabilityError, SqlxFailureClass};
+        self.retry_durability(stage, || {
+            let attempt = step();
+            async move {
+                match attempt.await {
+                    Err(DurabilityError::Database(SqlxFailureClass::RetryableStatement)) => {
+                        Err(DurabilityError::RootUnavailable)
+                    }
+                    result => result,
+                }
+            }
+        })
+        .await
+    }
+
     /// Retry only a holder acquisition failure. Storage and ambiguous commit failures
     /// retain their original outcome; neither is evidence that replay is safe.
     /// Each attempt returns its own future, without borrowing mutable callback
@@ -508,6 +542,20 @@ impl AdmissionRetryBudget<'_> {
             match step().await {
                 Ok(value) => return Ok(value),
                 Err(error) => {
+                    #[cfg(test)]
+                    if matches!(error, DurabilityError::RootUnavailable)
+                        && let Ok(Some(barrier)) =
+                            DURABILITY_RETRY_BARRIER.try_with(|(target, barrier)| {
+                                if *target == stage {
+                                    barrier.take()
+                                } else {
+                                    None
+                                }
+                            })
+                    {
+                        barrier.0.notify_one();
+                        barrier.1.notified().await;
+                    }
                     if matches!(error, DurabilityError::RootUnavailable)
                         && self
                             .retries_unavailable(AdmissionRefusal::Unavailable)

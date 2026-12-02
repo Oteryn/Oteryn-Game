@@ -611,11 +611,11 @@ impl<'a> RequiredCapabilities<'a> {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "world_required_capabilities_tests.rs"]
 mod tests;
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod activity_binding_tests {
     use super::*;
 

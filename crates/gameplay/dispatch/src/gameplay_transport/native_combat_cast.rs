@@ -109,7 +109,7 @@ fn wheel_stage_without_owner(
     .map_err(|_| SpellCastDisposition::Rejected)
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod wheel_consumer_tests {
     use super::*;
     #[test]
@@ -524,6 +524,8 @@ pub(in crate::gameplay_transport) use outgoing_charms::{due_candidates, prepare_
 
 #[derive(Debug)]
 pub struct PreparedNativeCombatCast {
+    shield_slam_debuff:
+        Option<oteryn_gameplay_spell_rules::native_actor_states::NextAutoAttackEffect>,
     outgoing_charms: Option<outgoing_charms::PreparedOutgoingCharms>,
     leech_inputs: Vec<item_spell_augments::leech_projection::Target>,
     item_spell_leech: (u32, u32),
@@ -926,6 +928,9 @@ impl PreparedNativeCombatCast {
             checked.owner,
         );
         if result.applied {
+            if let Some(effect) = self.shield_slam_debuff {
+                states.arm_shield_slam(runtime, &self.batch, &result, effect);
+            }
             if let Some(charms) = &self.outgoing_charms {
                 charms.install_fatal_holds(states);
             }
@@ -1524,6 +1529,7 @@ async fn prepare_source_self_from_owners(
         .as_ref()
         .map_or_else(Vec::new, |p| p.player_predecessors());
     Ok(PreparedNativeCombatCast {
+        shield_slam_debuff: None,
         outgoing_charms: None,
         leech_inputs: Vec::new(),
         item_spell_leech: (0, 0),
@@ -1857,12 +1863,26 @@ fn presentation_requests(
 ) -> Result<Vec<super::super::spell_presentations::LocatedCueRequest>, SpellCastDisposition> {
     use super::super::spell_presentations::{CueTarget, LocatedCueRequest, QualifiedCueTile};
     let mut result = Vec::new();
-    let effect = monk_impact
-        .or_else(|| {
-            profile.spell()["execution"]["native_behavior"]["parameters"]["effect_asset_binding"]
-                .as_str()
-        })
-        .ok_or(SpellCastDisposition::Rejected)?;
+    let spell = profile.spell();
+    let cast_cue = || {
+        spell["presentation"]["cast_cue"]
+            .as_str()
+            .map(|binding| LocatedCueRequest {
+                binding: binding.to_owned(),
+                target: CueTarget::Actor(caster),
+            })
+    };
+    let effect = monk_impact.or_else(|| {
+        spell["execution"]["native_behavior"]["parameters"]["effect_asset_binding"].as_str()
+    });
+    let Some(effect) = effect else {
+        // Shield Slam has an authored cast cue and no qualified impact cue.
+        return if spell["identity"]["key"] == monk_equipment::SHIELD_SLAM {
+            Ok(cast_cue().into_iter().collect())
+        } else {
+            reject()
+        };
+    };
     let actor = |id| {
         actors
             .iter()
@@ -1913,12 +1933,7 @@ fn presentation_requests(
             ),
         });
     }
-    if let Some(binding) = profile.spell()["presentation"]["cast_cue"].as_str() {
-        result.push(LocatedCueRequest {
-            binding: binding.to_owned(),
-            target: CueTarget::Actor(caster),
-        });
-    }
+    result.extend(cast_cue());
     Ok(result)
 }
 
@@ -2091,6 +2106,7 @@ async fn prepare_named_failure(
         .positioned_actor_census()
         .map_err(|_| SpellCastDisposition::Rejected)?;
     Ok(PreparedNativeCombatCast {
+        shield_slam_debuff: None,
         outgoing_charms: None,
         leech_inputs: Vec::new(),
         item_spell_leech: (0, 0),
@@ -3158,7 +3174,7 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod tests {
     #![allow(clippy::unwrap_used)]
     use super::*;

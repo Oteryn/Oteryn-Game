@@ -76,6 +76,10 @@ pub enum ItemKey {
     },
     /// An overlay-added volatile item of the map view, by its overlay entry id.
     MapAdded(u64),
+    /// The current Character's read-only depot locker Inbox view.
+    Inbox,
+    /// A handle disclosed by an Inbox container view.
+    InboxEntry([u8; 16]),
     /// An ephemeral tile browse view. It never names a durable item instance.
     BrowseField { x: i32, y: i32, floor: i16 },
 }
@@ -362,6 +366,12 @@ impl ItemHandleTable {
     pub(super) fn resolve_on_map(&self, handle: ItemHandle) -> Option<ItemKey> {
         let slot = &self.slots[*self.by_handle.get(&handle)? as usize];
         (slot.views & (1 << View::Map as usize) != 0).then_some(slot.key)
+    }
+
+    pub(super) fn resolve_for_rotate(&self, handle: ItemHandle) -> Option<ItemKey> {
+        let slot = &self.slots[*self.by_handle.get(&handle)? as usize];
+        let views = (1 << View::Map as usize) | (1 << View::Tree as usize);
+        (slot.views & views != 0).then_some(slot.key)
     }
 
     /// The keys of `view` in key order.
@@ -1083,6 +1093,6 @@ fn advance(revision: &mut u64) -> Result<u64, ItemViewError> {
     Ok(*revision)
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "item_view_tests.rs"]
 mod tests;

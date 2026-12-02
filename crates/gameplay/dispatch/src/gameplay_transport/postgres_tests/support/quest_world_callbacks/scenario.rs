@@ -3468,8 +3468,19 @@ fn scenario_case(
             )
             .await?;
         } else if name == "questpc7-ferumbras" {
-            super::super::questpc7_ferumbras_fixtures::exercise(&mut owner, &mut admitted, &h)
-                .await?;
+            super::super::questpc7_ferumbras_fixtures::exercise(
+                &mut owner,
+                &mut admitted,
+                &h,
+                match variant {
+                    "rift-runner" => Some(super::super::s06_rift_runner_fixtures::ScrollUse::Shortcut),
+                    "rift-runner-inventory" => {
+                        Some(super::super::s06_rift_runner_fixtures::ScrollUse::Inventory)
+                    }
+                    _ => None,
+                },
+            )
+            .await?;
         } else if name == "questpc7-hero" {
             super::super::questpc7_hero_fixtures::exercise(&mut owner, &mut admitted, &h).await?;
         } else if name == "questpc7-hydra" {

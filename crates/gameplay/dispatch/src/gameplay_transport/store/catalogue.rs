@@ -381,7 +381,7 @@ pub(super) const fn currency_text(currency: rules::CurrencyKind) -> &'static str
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod tests {
     use super::*;
     const UTF8: &[u8] = include_bytes!(

@@ -9,11 +9,13 @@
 //! committed switch restores control of the still-present actor and returns the resumed
 //! session. A refused or unproven PREPARE is withdrawn, never left to strand the session.
 
+use super::connection::fast_reconnect_exchange;
 use super::connection::join_recovery::{self, JoinAction};
 use super::connection::{
     AdmissionRefusal, AdmittedSession, ControllerBinding, FreshAdmissionAuthority,
     GraceExpiryResult, ResumeAttempt,
 };
+use super::game_reconnect_key::{GameReconnectKey, ProofSession, VerifiedGameProof, digest};
 use super::world_required_capabilities::{
     AuthenticatedSessionCapabilities, SessionCapabilityError,
 };
@@ -22,25 +24,30 @@ use super::{
     AdmissionRetryBudget, ComposedFreshAdmission, SAME_SESSION_GRACE_SECONDS, canonical_uuid,
 };
 use crate::durability::admission_authority_guards::AdmissionGuardStore;
-use crate::durability::fresh_admission::FreshAdmissionStore;
+use crate::durability::fresh_admission::{
+    FastReconnectAuthorityV1, FastReconnectRefusalV1, FreshAdmissionStore, ReconnectProofDigestV1,
+    ReconnectProofOwnerV1,
+};
 use crate::durability::recovery_evidence_composition::RecoveryEvidenceSubject;
+use crate::foundation::FoundationProtocolError as Error;
 use crate::foundation::admission_authority_publication::{
     AdmissionAuthorityGuardKeyV1, AdmissionAuthorityGuardStateV1,
 };
 use crate::foundation::fnd04_verifier::{
-    RecoveryAccountSecurityObservationV2, RecoveryCurrentEvidence,
-    RecoveryDurabilityEvidenceSourceV2, RecoverySigningTrustObservationV2,
+    Fnd04EvidenceAuthority, Fnd04EvidenceScope, RecoveryAccountSecurityObservationV2,
+    RecoveryCurrentEvidence, RecoveryDurabilityEvidenceSourceV2, RecoverySigningTrustObservationV2,
     VerifiedRecoveryDurabilityFactsV2, fresh_grant_signing_key_id, recovery_source_sealed,
 };
 use crate::foundation::{
-    CommandId, CompleteReconnectAuthorizationV1, CompleteReconnectCompletionSourceV1,
-    CompleteReconnectCompletionV1, CompleteReconnectCurrentV1,
+    AuthorityEvidenceFenceV1, CommandId, CompleteFastReconnectBindingV1,
+    CompleteFastReconnectDigestsV1, CompleteReconnectAuthorizationV1,
+    CompleteReconnectCompletionSourceV1, CompleteReconnectCompletionV1, CompleteReconnectCurrentV1,
     CompleteReconnectDurabilityOperationV1, CompleteReconnectFlowV1, CompleteReconnectOutcomeV1,
     CompleteReconnectProofTransitionV1, CompleteReconnectProofV1, CompleteReconnectRequestKindV1,
     CompleteReconnectSnapshotV1, CompleteReconnectSourceV1, ConnectionGeneration,
     ControlLossEpochRefV1, Fnd02ReconciliationFenceV1, Fnd04EvidenceError, GameSessionState,
-    ReconnectAttemptRef, ReconnectCandidateBindingV1, ReconnectDurabilityErrorV1,
-    ReconnectIdentityV1, StateDomainRevisionV1,
+    ReconnectAttemptRef, ReconnectCandidateBindingV1, ReconnectCompatibilityEvidenceV1,
+    ReconnectDurabilityErrorV1, ReconnectIdentityV1, StateDomainRevisionV1,
 };
 use oteryn_protocol_oteryn::achievement_notices::STATE_DOMAIN_ACCOUNT_ACHIEVEMENT_NOTICES;
 use oteryn_protocol_oteryn::container_tree::STATE_DOMAIN_CONTAINER_VIEWS;
@@ -48,6 +55,7 @@ use oteryn_protocol_oteryn::item_view::{
     STATE_DOMAIN_CHARACTER_INVENTORY, STATE_DOMAIN_OPEN_CONTAINER,
 };
 use oteryn_protocol_oteryn::world_object::STATE_DOMAIN_WORLD_OBJECT_OVERLAY;
+use std::collections::HashSet;
 use std::sync::{Arc, Mutex};
 
 // Scoped to the polled resume future, so concurrent tests cannot share a barrier.
@@ -67,6 +75,7 @@ pub(super) struct PrepareTestBarrier {
 tokio::task_local! {
     pub(super) static PREPARE_TEST_BARRIER: Arc<PrepareTestBarrier>;
     pub(super) static PRE_RESTORE_TEST_BARRIER: Arc<(tokio::sync::Notify, tokio::sync::Notify)>;
+    pub(super) static COMMIT_CAPABILITY_TEST_HOOK: Arc<dyn Fn() -> bool + Send + Sync>;
     pub(super) static LOSS_READ_TEST_BARRIER: Arc<(tokio::sync::Notify, tokio::sync::Notify)>;
 }
 
@@ -79,8 +88,50 @@ const CANDIDATE_LIFETIME_SECONDS: i64 = 5;
 /// revalidates the credential against the registered floors it locks.
 struct ChannelResumeSource {
     current: Mutex<CompleteReconnectCurrentV1>,
+    credential: ResumeSourceCredential,
+}
+
+enum ResumeSourceCredential {
+    Recovery(Box<PlatformRecoverySource>),
+    Fast(Box<FastSource>),
+}
+
+struct PlatformRecoverySource {
     signing: RecoverySigningTrustObservationV2,
     security: RecoveryAccountSecurityObservationV2,
+}
+
+struct FastSource {
+    key: Arc<GameReconnectKey>,
+    session: ProofSession,
+    minimum_generation: u64,
+    material: Box<[u8]>,
+    binding: CompleteFastReconnectBindingV1,
+    account_id: String,
+}
+
+impl Fnd04EvidenceAuthority for FastSource {
+    fn signing_key(
+        &self,
+        _: Fnd04EvidenceScope,
+        _: &str,
+        _: i64,
+    ) -> Result<[u8; 32], Fnd04EvidenceError> {
+        // Game proof verification uses the configured Game key, independent of Platform trust.
+        Err(Fnd04EvidenceError::UnavailableOrStale)
+    }
+
+    fn account_minimum_generation(
+        &self,
+        scope: Fnd04EvidenceScope,
+        account: &str,
+        _: i64,
+    ) -> Result<u64, Fnd04EvidenceError> {
+        if scope == Fnd04EvidenceScope::ExistingActorRecovery && account == self.account_id {
+            return Ok(self.minimum_generation);
+        }
+        Err(Fnd04EvidenceError::UnavailableOrStale)
+    }
 }
 impl recovery_source_sealed::Sealed for ChannelResumeSource {}
 impl RecoveryDurabilityEvidenceSourceV2 for ChannelResumeSource {
@@ -89,20 +140,26 @@ impl RecoveryDurabilityEvidenceSourceV2 for ChannelResumeSource {
         key_id: &str,
         _now: i64,
     ) -> Result<RecoverySigningTrustObservationV2, Fnd04EvidenceError> {
-        if key_id != self.signing.key_id {
-            return Err(Fnd04EvidenceError::UnavailableOrStale);
+        match &self.credential {
+            ResumeSourceCredential::Recovery(source) if key_id == source.signing.key_id => {
+                Ok(source.signing.clone())
+            }
+            _ => Err(Fnd04EvidenceError::UnavailableOrStale),
         }
-        Ok(self.signing.clone())
     }
     fn account_security(
         &self,
         account_id: &str,
         _now: i64,
     ) -> Result<RecoveryAccountSecurityObservationV2, Fnd04EvidenceError> {
-        if account_id != self.security.account_id {
-            return Err(Fnd04EvidenceError::UnavailableOrStale);
+        match &self.credential {
+            ResumeSourceCredential::Recovery(source)
+                if account_id == source.security.account_id =>
+            {
+                Ok(source.security.clone())
+            }
+            _ => Err(Fnd04EvidenceError::UnavailableOrStale),
         }
-        Ok(self.security.clone())
     }
 }
 impl CompleteReconnectSourceV1 for ChannelResumeSource {
@@ -116,6 +173,47 @@ impl CompleteReconnectSourceV1 for ChannelResumeSource {
             .map(|current| current.clone())
             .map_err(|_| ReconnectDurabilityErrorV1::StaleAuthority)
     }
+    fn recovery_v1_authority(&self) -> Option<&dyn Fnd04EvidenceAuthority> {
+        match &self.credential {
+            ResumeSourceCredential::Fast(source) => Some(source.as_ref()),
+            ResumeSourceCredential::Recovery(_) => None,
+        }
+    }
+
+    fn verify_fast_reconnect(
+        &self,
+        identity: &ReconnectIdentityV1,
+        now: i64,
+    ) -> Result<CompleteFastReconnectBindingV1, ReconnectDurabilityErrorV1> {
+        let ResumeSourceCredential::Fast(source) = &self.credential else {
+            return Err(ReconnectDurabilityErrorV1::StaleAuthority);
+        };
+        if source.account_id != identity.account_id()
+            || !source.key.is_current()
+            || source
+                .key
+                .verify(&source.material, source.session, now)
+                .is_none()
+        {
+            return Err(ReconnectDurabilityErrorV1::StaleAuthority);
+        }
+        let mut binding = source.binding.clone();
+        binding.verified_at = now;
+        Ok(binding)
+    }
+
+    fn fast_reconnect_signer_is_current(&self, binding: &CompleteFastReconnectBindingV1) -> bool {
+        let ResumeSourceCredential::Fast(source) = &self.credential else {
+            return false;
+        };
+        binding
+            .compatibility
+            .proof_trust_evidence()
+            .source_revision()
+            == source.key.key_id()
+            && source.key.is_current()
+    }
+
     fn recovery_v2_source(&self) -> Option<&dyn RecoveryDurabilityEvidenceSourceV2> {
         Some(self)
     }
@@ -159,11 +257,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     /// or PREPARE): until then a refusal wrote nothing and the resume may be repeated. After
     /// PREPARE, each durable read and an unissued PREPARE or COMMIT pass is retried on a busy
     /// holder under `retry` (NODEBOOT-1), so a busy holder no longer closes the resume.
-    pub(super) async fn resume_lost(
-        &self,
+    pub(super) async fn resume_lost<'a>(
+        &'a self,
         retry: &AdmissionRetryBudget<'_>,
         attempt: ResumeAttempt<'_>,
         wrote: &mut bool,
+        mut input: Option<&mut Option<super::input_gate::InputPermit<'a>>>,
+        fast_proof: Option<&VerifiedGameProof>,
     ) -> Result<AdmittedSession, AdmissionRefusal> {
         use AdmissionRefusal::{Rejected, Unavailable};
         if self
@@ -197,23 +297,27 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 // not a permanent rejection. Wait for that local publication independently
                 // of the busy-holder admission budget: the session remains reconnectable for
                 // the full grace window, and the loss task does not use this notification.
-                let session = retry
+                let (session, now) = retry
                     .retry_unavailable(async || {
                         FreshAdmissionStore::from_root(self.root.clone())
-                            .current_session(attempt.game_session_id)
+                            .current_session_at(attempt.game_session_id)
                             .await
                             .map_err(resume_read_refusal)
                     })
                     .await?;
+                if fast_proof.is_some() {
+                    check_fast_session(
+                        session.session_state(),
+                        session.current_original_grace_deadline(),
+                        now,
+                    )?;
+                }
                 if session.session_state() != GameSessionState::Reconnectable {
                     return Err(Rejected);
                 }
                 if let Some(durable_deadline) = session
                     .current_original_grace_deadline()
-                    .and_then(|deadline| {
-                        let now = super::unix_seconds()?;
-                        u64::try_from(deadline.saturating_sub(now).max(0)).ok()
-                    })
+                    .and_then(|deadline| u64::try_from(deadline.saturating_sub(now).max(0)).ok())
                     .map(|remaining| {
                         tokio::time::Instant::now() + std::time::Duration::from_secs(remaining)
                     })
@@ -228,6 +332,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let (Some(actor), Some(controller)) = (lost.runtime_actor, lost.controller) else {
             return Err(Rejected);
         };
+        let game_key = fast_proof.map(|proof| Arc::clone(&proof.key));
+        if game_key.is_some()
+            && (self.world_id != lost.world_id || self.channel_id != lost.channel_id)
+        {
+            return Err(invalid_game_proof());
+        }
         if !tokio::time::timeout(std::time::Duration::from_secs(10), async {
             self.recover_pending_soul_war_source_use(actor, lost.game_session_id)
                 .await
@@ -266,7 +376,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return Err(Rejected);
         }
         let token = std::str::from_utf8(attempt.recovery_material).map_err(|_| Rejected)?;
-        let key_id = fresh_grant_signing_key_id(token).ok_or(Rejected)?;
+        let key_id = if game_key.is_some() {
+            None
+        } else {
+            Some(fresh_grant_signing_key_id(token).ok_or(Rejected)?)
+        };
         let account =
             crate::domain::AccountId::from_bytes(controller.account_id).map_err(|_| Rejected)?;
         if retry
@@ -283,7 +397,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let store = FreshAdmissionStore::from_root(self.root.clone())
             .with_house_lifecycle_owner(self.holder);
         let session_id = lost.game_session_id;
-        let (session, _) = retry
+        let (session, initial_now) = retry
             .retry_unavailable(async || {
                 store
                     .current_session_at(session_id)
@@ -291,6 +405,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .map_err(resume_read_refusal)
             })
             .await?;
+        if fast_proof.is_some() {
+            check_fast_session(
+                session.session_state(),
+                session.current_original_grace_deadline(),
+                initial_now,
+            )?;
+        }
         let epoch = session.current_control_loss_epoch().ok_or(Rejected)?;
         if session.session_state() != GameSessionState::Reconnectable {
             return Err(Rejected);
@@ -315,14 +436,42 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return Err(Rejected);
         }
         let account_id = canonical_uuid(&controller.account_id);
-        retry
-            .retry_unavailable(async || {
-                self.evidence
-                    .refresh_recovery(self.root, self.holder, &account_id, &key_id)
-                    .await
-                    .map_err(|_| Unavailable)
-            })
+        let attempt_ref = attempt_ref(&attempt).ok_or(Unavailable)?;
+        let prepare_permit = PreparePermit::acquire(&self.states.reconnect_preparing, session_id)
+            .ok_or_else(|| {
+            fast_or(
+                fast_proof.is_some(),
+                Error::ReconnectPreparedStale,
+                Unavailable,
+            )
+        })?;
+        let budget = retry
+            .retry_unavailable(async || recovery_budget_of(&store, session_id, epoch).await)
             .await?;
+        if budget
+            .check_candidate(attempt_ref, attempt.transport)
+            .is_err()
+            || budget.entries().iter().any(|entry| {
+                entry.disposition
+                    == crate::foundation::RetainedRecoveryAttemptDispositionV1::Prepared
+            })
+        {
+            return Err(fast_or(
+                fast_proof.is_some(),
+                Error::ReconnectPreparedStale,
+                Rejected,
+            ));
+        }
+        if let Some(key_id) = &key_id {
+            retry
+                .retry_unavailable(async || {
+                    self.evidence
+                        .refresh_recovery(self.root, self.holder, &account_id, key_id)
+                        .await
+                        .map_err(|_| Unavailable)
+                })
+                .await?;
+        }
 
         #[cfg(test)]
         if let Ok(barrier) = LOSS_READ_TEST_BARRIER.try_with(Arc::clone) {
@@ -393,17 +542,87 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             map_revision: map_revision.clone(),
             world_policy_revision: world_policy_revision.clone(),
         };
-        let subject = RecoveryEvidenceSubject::new(account_id.clone(), key_id.clone())
+        let subject = key_id
+            .map(|key_id| RecoveryEvidenceSubject::new(account_id.clone(), key_id))
+            .transpose()
             .map_err(|_| Rejected)?;
         let verify = || async {
             self.root
-                .verify_registered_recovery(self.holder, &subject, token, &recovery)
+                .verify_registered_recovery(
+                    self.holder,
+                    subject.as_ref().ok_or(Rejected)?,
+                    token,
+                    &recovery,
+                )
                 .await
                 .map_err(resume_read_refusal)?
                 .map_err(|_| Rejected)
         };
-        let verified: VerifiedRecoveryDurabilityFactsV2 =
-            retry.retry_unavailable(async || verify().await).await?;
+        let verified: Option<VerifiedRecoveryDurabilityFactsV2> = if subject.is_some() {
+            Some(retry.retry_unavailable(async || verify().await).await?)
+        } else {
+            None
+        };
+        let proof_session = ProofSession {
+            session: session_id,
+            character,
+            world: self.world_id,
+            generation: session.current_connection_generation(),
+        };
+        let fast_authority = if let Some(verified) = fast_proof {
+            if proof_session.generation != verified.session.generation
+                || proof_session.character != verified.session.character
+            {
+                return Err(invalid_game_proof());
+            }
+            let owner = ReconnectProofOwnerV1 {
+                session: session_id,
+                account: account_id.clone(),
+                character,
+                world: self.world_id,
+                channel: self.channel_id,
+                generation: proof_session.generation,
+            };
+            let proof = ReconnectProofDigestV1 {
+                digest: digest(attempt.recovery_material),
+                expires_at: verified.expires_at,
+            };
+            retry
+                .retry_unavailable(async || {
+                    self.evidence
+                        .refresh_recovery_account(self.root, self.holder, &account_id)
+                        .await
+                        .map_err(|_| Unavailable)
+                })
+                .await?;
+            let (authority, clock) = retry
+                .retry_unavailable(async || {
+                    // Start the monotonic window before sampling the database clock, so
+                    // holder and network latency can only shorten the peer's wait.
+                    let sampled_at = tokio::time::Instant::now();
+                    let observed = store
+                        .observe_reconnect_proof(self.holder, owner.clone(), proof)
+                        .await
+                        .map_err(resume_read_refusal)?;
+                    Ok(observed.map(|(authority, now_ms)| (authority, (sampled_at, now_ms))))
+                })
+                .await?
+                .map_err(|refusal| {
+                    AdmissionRefusal::Classified(match refusal {
+                        FastReconnectRefusalV1::ProofExpired => Error::ReconnectProofInvalid,
+                        FastReconnectRefusalV1::ProofNoLongerCurrent => {
+                            Error::ReconnectPreparedStale
+                        }
+                        FastReconnectRefusalV1::SecurityDenied => Error::ReconnectNotEligible,
+                        FastReconnectRefusalV1::SecurityUnavailable => {
+                            Error::ReconnectReconciliationUnavailable
+                        }
+                    })
+                })?;
+            Some((authority, proof, clock))
+        } else {
+            None
+        };
         // PREPARE is decided at a durable time sampled after verification, as COMMIT does with
         // `final_now`: the verifier stamps `verified_at` from its own later clock sample and
         // revalidation refuses any earlier `now`, so a sample taken before `verify()` loses the
@@ -420,12 +639,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         // than either only when the wall clock stepped back in between. The Foundation refuses
         // such a time as stale authority; that is readiness, not a rejection of the credential.
         // Nothing is written yet: the caller repeats the attempt from fresh reads.
-        if now < loss_decided_at || now < verified.verified_at() {
+        if now < loss_decided_at
+            || verified
+                .as_ref()
+                .is_some_and(|verified| now < verified.verified_at())
+        {
             return Err(Unavailable);
         }
-        let budget = retry
-            .retry_unavailable(async || recovery_budget_of(&store, session_id, epoch).await)
-            .await?;
         #[cfg(test)]
         if let Ok(barrier) = PREPARE_TEST_BARRIER.try_with(Arc::clone) {
             if barrier.delay {
@@ -489,7 +709,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if facts.control_loss.map(|mark| mark.epoch) != Some(epoch.get()) {
             return Err(Rejected);
         }
-        let attempt_ref = attempt_ref(&attempt).ok_or(Unavailable)?;
         let identity = ReconnectIdentityV1::new(
             session_id,
             attempt_ref,
@@ -501,6 +720,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         .map_err(|_| Rejected)?;
         let predecessor = session.current_connection_generation();
         let successor = predecessor.get().checked_add(1).ok_or(Unavailable)?;
+        let proof_deadline = match (&verified, &fast_authority) {
+            (Some(verified), None) => verified.accepted_deadline(),
+            (None, Some((fast, _, _))) => fast.accepted_deadline,
+            _ => return Err(Rejected),
+        };
         let candidate = ReconnectCandidateBindingV1::new(
             session_id,
             attempt_ref,
@@ -511,7 +735,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             // before `now` was sampled, so `now + 5` can exceed it by a second boundary.
             now.checked_add(CANDIDATE_LIFETIME_SECONDS)
                 .ok_or(Unavailable)?
-                .min(verified.accepted_deadline())
+                .min(proof_deadline)
                 .min(loss.observation.original_grace_deadline),
         )
         .map_err(|_| Rejected)?;
@@ -582,7 +806,67 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             domains,
         )
         .map_err(|_| Unavailable)?;
-        let audit = verified.audit();
+        let mut successor_proof = None;
+        let (credential, proof) = match (verified, game_key, fast_authority) {
+            (Some(verified), None, None) => {
+                let audit = verified.audit();
+                let credential =
+                    ResumeSourceCredential::Recovery(Box::new(PlatformRecoverySource {
+                        signing: audit.signing.clone(),
+                        security: audit.security.clone(),
+                    }));
+                (credential, CompleteReconnectProofV1::V2(Box::new(verified)))
+            }
+            (None, Some(key), Some((authority, predecessor_proof, clock))) => {
+                let issued = key
+                    .issue(
+                        ProofSession {
+                            generation: candidate.connection_generation(),
+                            ..proof_session
+                        },
+                        now,
+                    )
+                    .ok_or(Unavailable)?;
+                let minimum_generation = authority.minimum_generation;
+                let compatibility = fast_compatibility(&recovery, authority, key.key_id())?;
+                let binding = CompleteFastReconnectBindingV1 {
+                    session: session_id,
+                    predecessor,
+                    attempt: attempt_ref,
+                    transport: attempt.transport,
+                    proof_generation: predecessor.get(),
+                    replacement_proof_generation: successor,
+                    verified_at: now,
+                    compatibility,
+                    durable_digests: Some(CompleteFastReconnectDigestsV1 {
+                        channel: self.channel_id,
+                        predecessor_hash: predecessor_proof.digest,
+                        predecessor_expires_at: predecessor_proof.expires_at,
+                        successor_hash: digest(&issued.bytes),
+                        successor_expires_at: issued.expires_at,
+                    }),
+                };
+                successor_proof = Some((issued.bytes, clock));
+                let credential = ResumeSourceCredential::Fast(Box::new(FastSource {
+                    key,
+                    session: proof_session,
+                    minimum_generation,
+                    material: attempt.recovery_material.into(),
+                    binding,
+                    account_id: account_id.clone(),
+                }));
+                (credential, CompleteReconnectProofV1::Fast)
+            }
+            _ => return Err(Rejected),
+        };
+        let fast_attempt = successor_proof.is_some();
+        let missing_capability = if fast_attempt {
+            AdmissionRefusal::Classified(
+                crate::foundation::FoundationProtocolError::ReconnectCapabilityRequired,
+            )
+        } else {
+            AdmissionRefusal::RecoveryCapabilityRequired
+        };
         let grace_deadline = loss.observation.original_grace_deadline;
         let source = Arc::new(ChannelResumeSource {
             current: Mutex::new(CompleteReconnectCurrentV1 {
@@ -621,13 +905,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 },
                 prepared: None,
             }),
-            signing: audit.signing.clone(),
-            security: audit.security.clone(),
+            credential,
         });
         let authorization = CompleteReconnectAuthorizationV1::authorize(
             source.as_ref(),
             identity.clone(),
-            CompleteReconnectProofV1::V2(Box::new(verified)),
+            proof,
             now,
         )
         .map_err(|_| Rejected)?;
@@ -652,9 +935,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 lost.continuity.selected_capabilities,
             )
             .map_err(|error| match error {
-                SessionCapabilityError::MissingSupport(_) => {
-                    AdmissionRefusal::RecoveryCapabilityRequired
-                }
+                SessionCapabilityError::MissingSupport(_) => missing_capability,
                 _ => Unavailable,
             })?;
         capabilities
@@ -671,7 +952,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .any(|id| !lost.continuity.selected_capabilities.contains(*id))
         {
             // Current mandatory requirements cannot widen a retained negotiation.
-            return Err(AdmissionRefusal::RecoveryCapabilityRequired);
+            return Err(missing_capability);
         }
         // CAP-NEG-1: the resumed session keeps its original selection and never widens it; a
         // client that no longer supports a selected capability falls back to fresh admission.
@@ -687,6 +968,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .resumable_with(attempt.supported_capabilities)
         {
             if now >= grace_deadline {
+                return Err(Rejected);
+            }
+            if fast_attempt {
                 return Err(Rejected);
             }
             *wrote = true;
@@ -757,7 +1041,30 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 return Err(refused.err().unwrap_or(Rejected));
             }
         };
+        drop(prepare_permit);
         let committed = async {
+            if let Some((proof, (sampled_at, now_ms))) = successor_proof {
+                let deadline = fast_reconnect_exchange::peer_deadline(
+                    sampled_at,
+                    now_ms,
+                    candidate.prepared_deadline(),
+                    retry.deadline,
+                )
+                .ok_or_else(fast_reconnect_exchange::prepared_expired)?;
+                let input = input.as_deref_mut().ok_or(Rejected)?;
+                drop(input.take());
+                tokio::select! {
+                    biased;
+                    () = self.states.input_gate.closed() => {
+                        let _ = store.abort_complete_reconnect(&identity).await;
+                        return Err(Unavailable);
+                    }
+                    result = fast_reconnect_exchange::prepare(
+                        u64::from_be_bytes(attempt_ref.to_be_bytes()), successor, proof, deadline,
+                    ) => result?,
+                }
+                *input = Some(self.states.input_gate.enter().await.ok_or(Unavailable)?);
+            }
             let budget = retry
                 .retry_unavailable(async || recovery_budget_of(&store, session_id, epoch).await)
                 .await?;
@@ -773,7 +1080,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .map_err(|_| Unavailable)?;
             // COMMIT is reauthorized from a fresh verification at a fresh durable time,
             // never from PREPARE's capability.
-            let fresh = retry.retry_unavailable(async || verify().await).await?;
+            let fresh = if fast_attempt {
+                CompleteReconnectProofV1::Fast
+            } else {
+                CompleteReconnectProofV1::V2(Box::new(
+                    retry.retry_unavailable(async || verify().await).await?,
+                ))
+            };
             let (_, final_now) = retry
                 .retry_unavailable(async || {
                     store
@@ -782,31 +1095,61 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         .map_err(resume_read_refusal)
                 })
                 .await?;
+            if fast_attempt {
+                check_fast_deadlines(final_now, grace_deadline, candidate.prepared_deadline())?;
+            }
+            if let ResumeSourceCredential::Fast(proof) = &source.credential
+                && !proof.key.is_current()
+            {
+                return Err(invalid_game_proof());
+            }
             let authorization = CompleteReconnectAuthorizationV1::reauthorize_history(
                 flow.operation().recovery.clone(),
-                CompleteReconnectProofV1::V2(Box::new(fresh)),
+                fresh,
                 source.as_ref(),
                 final_now,
             )
-            .map_err(|_| Rejected)?;
+            .map_err(|_| fast_or(fast_attempt, Error::ReconnectPreparedStale, Rejected))?;
             // The deciding store will independently resolve and check the locked
             // current runtime again; this immutable support never supplies authority.
             flow.resume_prepared(authorization, source.as_ref(), final_now)
-                .map_err(|_| Rejected)?;
+                .map_err(|_| fast_or(fast_attempt, Error::ReconnectPreparedStale, Rejected))?;
             let commit = Arc::new(
                 flow.take_request(CompleteReconnectRequestKindV1::Commit)
-                    .map_err(|_| Rejected)?,
+                    .map_err(|_| fast_or(fast_attempt, Error::ReconnectPreparedStale, Rejected))?,
             );
             join_recovery::retain_resume_operation(flow.operation());
-            self.decide(
-                retry,
-                &store,
-                commit,
-                source.clone(),
-                flow.operation(),
-                &capabilities,
-            )
-            .await
+            let outcome = self
+                .decide(
+                    retry,
+                    &store,
+                    commit,
+                    source.clone(),
+                    flow.operation(),
+                    &capabilities,
+                )
+                .await?;
+            if outcome == CompleteReconnectOutcomeV1::SigningKeyInactive {
+                return Err(invalid_game_proof());
+            }
+            if fast_attempt && outcome == CompleteReconnectOutcomeV1::Rejected {
+                if let ResumeSourceCredential::Fast(proof) = &source.credential
+                    && !proof.key.is_current()
+                {
+                    return Err(invalid_game_proof());
+                }
+                let (_, now) = retry
+                    .retry_unavailable(async || {
+                        store
+                            .current_session_at(session_id)
+                            .await
+                            .map_err(resume_read_refusal)
+                    })
+                    .await?;
+                check_fast_deadlines(now, grace_deadline, candidate.prepared_deadline())?;
+                return Err(AdmissionRefusal::Classified(Error::ReconnectPreparedStale));
+            }
+            Ok(outcome)
         }
         .await;
         match committed {
@@ -822,7 +1165,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     ..resumed
                 });
             }
-            Err(AdmissionRefusal::Unavailable) => {
+            Err(
+                AdmissionRefusal::Unavailable
+                | AdmissionRefusal::Classified(Error::ReconnectReconciliationUnavailable),
+            ) => {
                 // The COMMIT may have landed without proof. If it did, the session is ACTIVE on
                 // a candidate that will never serve: release it (only that exact transport),
                 // never strand it. If it did not, withdraw the prepared attempt.
@@ -830,7 +1176,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     let _ = self.release_abandoned(resumed).await;
                     let _ = store.abort_complete_reconnect(&identity).await;
                 }
-                return Err(Unavailable);
+                return Err(fast_or(
+                    fast_attempt,
+                    Error::ReconnectReconciliationUnavailable,
+                    Unavailable,
+                ));
             }
             refused => {
                 if !recovery_retained {
@@ -979,6 +1329,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         operation: &CompleteReconnectDurabilityOperationV1,
         capabilities: &AuthenticatedSessionCapabilities,
     ) -> Result<CompleteReconnectOutcomeV1, AdmissionRefusal> {
+        let check = capabilities.current_check();
+        #[cfg(test)]
+        let check = if request.kind() == CompleteReconnectRequestKindV1::Commit
+            && let Ok(hook) = COMMIT_CAPABILITY_TEST_HOOK.try_with(Arc::clone)
+        {
+            Arc::new(move |scope, generation, revision: &str| {
+                check(scope, generation, revision) && hook()
+            })
+        } else {
+            check
+        };
         loop {
             let unissued = match store
                 .clone()
@@ -987,7 +1348,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     self.holder,
                     request.clone(),
                     source.clone(),
-                    capabilities.current_check(),
+                    check.clone(),
                 )
                 .await
             {
@@ -1005,7 +1366,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .await?;
             match reconciled {
                 Some(completion) => return Ok(completion.outcome),
-                None if !unissued => return Err(AdmissionRefusal::Rejected),
+                None if !unissued => {
+                    return Err(fast_or(
+                        request.kind() == CompleteReconnectRequestKindV1::Commit
+                            && matches!(source.credential, ResumeSourceCredential::Fast(_)),
+                        Error::ReconnectReconciliationUnavailable,
+                        AdmissionRefusal::Rejected,
+                    ));
+                }
                 None => {
                     if !retry
                         .retries_unavailable(AdmissionRefusal::Unavailable)
@@ -1017,6 +1385,100 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
         }
     }
+}
+
+/// Serialize evidence refresh and PREPARE on the owning node. After PREPARE
+/// the durable budget excludes other contenders, including while awaiting the echo.
+struct PreparePermit<'a> {
+    preparing: &'a Mutex<HashSet<crate::foundation::GameSessionId>>,
+    session: crate::foundation::GameSessionId,
+}
+
+impl<'a> PreparePermit<'a> {
+    fn acquire(
+        preparing: &'a Mutex<HashSet<crate::foundation::GameSessionId>>,
+        session: crate::foundation::GameSessionId,
+    ) -> Option<Self> {
+        if !preparing.lock().ok()?.insert(session) {
+            return None;
+        }
+        Some(Self { preparing, session })
+    }
+}
+
+impl Drop for PreparePermit<'_> {
+    fn drop(&mut self) {
+        if let Ok(mut preparing) = self.preparing.lock() {
+            preparing.remove(&self.session);
+        }
+    }
+}
+
+pub(super) fn check_fast_session(
+    state: GameSessionState,
+    grace: Option<i64>,
+    now: i64,
+) -> Result<(), AdmissionRefusal> {
+    let refusal = match state {
+        GameSessionState::Active => Error::ReconnectHealthyBindingPresent,
+        GameSessionState::Terminal => Error::ReconnectNotEligible,
+        GameSessionState::Reconnectable if grace.is_some_and(|deadline| now > deadline) => {
+            Error::ReconnectGraceExpired
+        }
+        GameSessionState::Reconnectable => return Ok(()),
+    };
+    Err(AdmissionRefusal::Classified(refusal))
+}
+
+fn check_fast_deadlines(now: i64, grace: i64, candidate: i64) -> Result<(), AdmissionRefusal> {
+    if now > grace {
+        return Err(AdmissionRefusal::Classified(Error::ReconnectGraceExpired));
+    }
+    if now > candidate {
+        return Err(fast_reconnect_exchange::prepared_expired());
+    }
+    Ok(())
+}
+
+fn fast_or(fast: bool, code: Error, fallback: AdmissionRefusal) -> AdmissionRefusal {
+    if fast {
+        AdmissionRefusal::Classified(code)
+    } else {
+        fallback
+    }
+}
+
+pub(super) fn invalid_game_proof() -> AdmissionRefusal {
+    AdmissionRefusal::Classified(crate::foundation::FoundationProtocolError::ReconnectProofInvalid)
+}
+
+fn fast_compatibility(
+    recovery: &RecoveryCurrentEvidence,
+    authority: FastReconnectAuthorityV1,
+    key_id: &str,
+) -> Result<ReconnectCompatibilityEvidenceV1, AdmissionRefusal> {
+    let trust = AuthorityEvidenceFenceV1::new(
+        "game",
+        "game_reconnect_proof",
+        "same_session",
+        key_id,
+        key_id,
+        authority.decided_at,
+    )
+    .map_err(|_| AdmissionRefusal::Rejected)?;
+    ReconnectCompatibilityEvidenceV1::new(
+        1,
+        1,
+        &recovery.ruleset_revision,
+        &recovery.content_revision,
+        &recovery.map_revision,
+        &recovery.world_policy_revision,
+        authority.security_generation,
+        authority.account_security,
+        trust,
+        None,
+    )
+    .map_err(|_| AdmissionRefusal::Rejected)
 }
 
 /// D449: the refusal of a resume refused for the capability mismatch alone. Only a release that
@@ -1043,7 +1505,7 @@ async fn recovery_budget_of(
         .map_err(resume_read_refusal)
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[allow(clippy::expect_used)]
 mod tests {
     use super::*;

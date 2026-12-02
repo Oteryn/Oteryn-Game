@@ -258,9 +258,11 @@ fn endgame_chain_selection_covers_both_chains_without_claiming_progress()
             assert_eq!(panel.fields[0], key);
             let command = request(&mut panel, Intent::Enter).ok_or("entry command")?;
             assert_eq!(command.kind, 178);
+            let room_key =
+                oteryn_client_runtime::boss_encounter::soul_war_room_key(&key).unwrap_or(&key);
             assert_eq!(
                 command.payload,
-                oteryn_client_runtime::boss_encounter::encode_boss_key(&key)
+                oteryn_client_runtime::boss_encounter::encode_boss_key(room_key)
                     .map_err(|error| format!("{error:?}"))?
             );
             let before = panel.clone();
@@ -412,9 +414,11 @@ fn endgame_chain_selection_preserves_confirmed_progress_boundary()
             assert_eq!(panel.fields[0], key);
             let command = request(&mut panel, Intent::Enter).ok_or("entry command")?;
             assert_eq!(command.kind, 178);
+            let room_key =
+                oteryn_client_runtime::boss_encounter::soul_war_room_key(&key).unwrap_or(&key);
             assert_eq!(
                 command.payload,
-                oteryn_client_runtime::boss_encounter::encode_boss_key(&key)
+                oteryn_client_runtime::boss_encounter::encode_boss_key(room_key)
                     .map_err(|error| format!("{error:?}"))?
             );
             let before = panel.clone();
@@ -522,4 +526,42 @@ fn primal_party_refusal_rejects_success_envelopes_without_replacing_confirmed_st
             assert!(!panel.pending);
         }
     }
+}
+
+#[test]
+fn busy_lever_reply_reopens_entry_for_outburst_and_hatred() -> Result<(), Box<dyn std::error::Error>>
+{
+    use oteryn_client_runtime::boss_encounter::{
+        BossActivityRefusal, BossActivityReply, encode_boss_activity_reply,
+    };
+    let refusal = encode_boss_activity_reply(&BossActivityReply::Refused(
+        BossActivityRefusal::ContentUnavailable,
+    ))
+    .map_err(|error| format!("{error:?}"))?;
+    for boss in ["oteryn:boss.outburst", "oteryn:boss.goshnar_s_hatred"] {
+        for (payload, feedback) in [
+            (b"busy".to_vec(), "Arena busy; retry"),
+            (refusal.clone(), "Arena content unavailable"),
+        ] {
+            let mut panel = BossEncounterPanel {
+                selected: true,
+                ..Default::default()
+            };
+            panel.fields[0] = boss.into();
+            let entry = request(&mut panel, Intent::Enter);
+            assert!(entry.is_some());
+            assert!(apply_result(
+                &mut panel,
+                &GatedCommandResult {
+                    command_id: 1,
+                    server_sequence: 1,
+                    status: CommandStatus::Rejected,
+                    payload,
+                }
+            ));
+            assert_eq!(panel.feedback, Some(feedback));
+            assert_eq!(request(&mut panel, Intent::Enter), entry);
+        }
+    }
+    Ok(())
 }

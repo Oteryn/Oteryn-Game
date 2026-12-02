@@ -364,7 +364,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let mut permit = self.spell_lane_permit().await?;
         let mut runtime = self.runtime.lock().await;
         let mut states = self.states.spell_states.lock().await;
-        if states.has_pending_spell_commit(actor, session) {
+        // The paid lever reserves these actors until the encounter owner publishes.
+        if self.source_boss_publishing(session) || states.has_pending_spell_commit(actor, session) {
             return None;
         }
         // Keep the condition timestamp and remaining world window on the same turn.
@@ -535,7 +536,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod standing_fact_tests {
     use super::*;
     #[test]

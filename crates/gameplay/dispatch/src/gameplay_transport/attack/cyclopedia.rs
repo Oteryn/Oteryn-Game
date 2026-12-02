@@ -40,7 +40,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if expected_fence.is_some_and(|expected| expected != fence) {
             return Err(());
         }
-        let Some((effects, armor, defence, _, offence, equipment)) =
+        let Some((effects, armor, defence, _, offence, equipment, _)) =
             self.read_admission_effects(session).await?
         else {
             return Err(());
@@ -600,6 +600,6 @@ fn vocation_key(vocation: crate::spell::Vocation) -> &'static str {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "cyclopedia_tests.rs"]
 mod tests;

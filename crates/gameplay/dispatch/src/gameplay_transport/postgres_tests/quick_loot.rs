@@ -2,12 +2,16 @@
 use super::fixture::{Harness, debug, id, run};
 use super::{Dependencies, TestResult, prepare_current_session};
 use crate::durability::item_mint::*;
+use crate::durability::item_transfer::ItemWeightLookup;
 use crate::foundation::{CommandStatus, MovementLocalPosition};
 use crate::gameplay_transport::capabilities::SelectedCapabilities;
 use crate::gameplay_transport::connection::{
     FirstEntryOutcome, FreshAdmissionAuthority, UseCommand,
 };
+use crate::gameplay_transport::item_ref_admission::NativeItemWeights;
 use oteryn_protocol_oteryn::quick_loot::*;
+
+const PLATINUM_COIN: &str = "oteryn:item.tibia.i3035";
 
 #[test]
 fn quick_loot_postgres_dispatch_assignment_transfer_replay_and_fences() -> TestResult {
@@ -52,18 +56,36 @@ fn quick_loot_postgres_clock_retires_skipped_nested_corpse_contents() -> TestRes
     })
 }
 
+#[test]
+fn quick_loot_postgres_excludes_suspended_featherweight() -> TestResult {
+    super::kill_reward_e2e_fixtures::scenario_thread::run("quick-loot-featherweight", || {
+        scenario_with_loot(LootScenario::Featherweight)
+    })
+}
+
+#[test]
+fn quick_loot_postgres_excludes_featherweight_after_waiting_for_capacity() -> TestResult {
+    super::kill_reward_e2e_fixtures::scenario_thread::run("quick-loot-featherweight-cutoff", || {
+        scenario_with_loot(LootScenario::FeatherweightCutoff)
+    })
+}
+
 #[derive(Clone, Copy)]
 enum LootScenario {
     Ordinary,
     Pouch,
     Nested,
     NestedDecay,
+    Featherweight,
+    FeatherweightCutoff,
 }
 
 fn scenario_with_loot(scenario: LootScenario) -> TestResult {
     let pouch = matches!(scenario, LootScenario::Pouch);
     let nested = matches!(scenario, LootScenario::Nested | LootScenario::NestedDecay);
     let decay = matches!(scenario, LootScenario::NestedDecay);
+    let cutoff = matches!(scenario, LootScenario::FeatherweightCutoff);
+    let featherweight = cutoff || matches!(scenario, LootScenario::Featherweight);
     run(async |admin| {
         let harness = Harness::create_with_admission_seed(admin, "quick_loot", true, false).await?;
         prepare_current_session(&harness).await?;
@@ -151,6 +173,8 @@ fn scenario_with_loot(scenario: LootScenario) -> TestResult {
                         seed,
                         if pouch && seed == 71 {
                             "oteryn:item.tibia.i23721"
+                        } else if featherweight && seed == 71 {
+                            PLATINUM_COIN
                         } else {
                             "oteryn:item.tibia.i2854"
                         },
@@ -375,6 +399,21 @@ fn scenario_with_loot(scenario: LootScenario) -> TestResult {
             .is_some(),
             "pinned move content"
         );
+        if featherweight {
+            quick_loot_suspended_featherweight(
+                &mut owner,
+                admitted,
+                &harness.pool,
+                corpse_id,
+                &items,
+                cutoff,
+            )
+            .await?;
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            return harness.cleanup().await;
+        }
         if nested {
             quick_loot_nested(
                 &owner,
@@ -1023,6 +1062,242 @@ async fn quick_loot_postorder_bounds(pool: &sqlx::PgPool, corpse: [u8; 16]) -> T
     assert_eq!(limited.len(), limit);
     assert_eq!(limited, full[..limit]);
     tx.rollback().await?;
+    Ok(())
+}
+
+async fn quick_loot_suspended_featherweight(
+    owner: &mut crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    mut admitted: crate::gameplay_transport::connection::AdmittedSession,
+    pool: &sqlx::PgPool,
+    corpse: [u8; 16],
+    items: &[[u8; 16]],
+    cutoff: bool,
+) -> TestResult {
+    let native = owner
+        .active_generation
+        .and_then(|active| active.native_gameplay())
+        .ok_or("native")?;
+    let item_fence = admitted.item_fence.ok_or("item fence")?;
+    let weights = NativeItemWeights(native).with_wheel(owner.premium_coordinator);
+    // The entry-room fixture does not offer the bundle-world capacity display.
+    let (capacity, carried) = owner
+        .root
+        .read_inventory_capacity(owner.character, owner.holder, item_fence, None, &weights)
+        .await
+        .map_err(debug)?
+        .ok_or("base capacity")?;
+    let free = capacity.saturating_sub(carried);
+    let gold_ingot = "oteryn:item.tibia.i9058";
+    let weight = |key: &str| {
+        weights
+            .weight_of(&TypedDefinitionRef {
+                family: "Item".into(),
+                production_key: key.into(),
+                revision_ref: "definition-r1".into(),
+            })
+            .map(u64::from)
+            .map_err(debug)
+    };
+    let ingot_weight = weight(gold_ingot)?;
+    let fillers = [
+        (gold_ingot, free / ingot_weight),
+        (PLATINUM_COIN, (free % ingot_weight) / weight(PLATINUM_COIN)?),
+    ];
+    // Ingots supply the bulk weight within the backpack's slot count.
+    let mut tx = pool.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role=replica")
+        .execute(&mut *tx)
+        .await?;
+    let mut ordinal = 2_i64;
+    for (key, mut units) in fillers {
+        while units > 0 {
+            let count = units.min(u64::from(oteryn_gameplay_items::item_transfer::GAMEITEM01_STACK_QUANTITY_MAX));
+            sqlx::query(
+                "WITH minted AS (
+                    INSERT INTO game_item_instances(item_instance_id, world_id, definition_family,
+                        definition_production_key, definition_revision_ref, quantity, lifecycle, minted_transaction_id)
+                    VALUES(game_character_uuid_v7(), encode($1,'hex')::uuid, 'Item', $4,
+                        'definition-r1', $5, 1, game_character_uuid_v7())
+                    RETURNING item_instance_id, world_id, minted_transaction_id
+                )
+                INSERT INTO game_item_container_entries(character_id, parent_item_instance_id,
+                    item_instance_id, world_id, placement_ordinal, placed_transaction_id)
+                SELECT encode($2,'hex')::uuid, encode($3,'hex')::uuid,
+                    item_instance_id, world_id, $6, minted_transaction_id FROM minted",
+            )
+            .bind(id(42).as_slice())
+            .bind(id(41).as_slice())
+            .bind(id(70).as_slice())
+            .bind(key)
+            .bind(i64::try_from(count)?)
+            .bind(ordinal)
+            .execute(&mut *tx)
+            .await?;
+            ordinal += 1;
+            units -= count;
+        }
+    }
+    sqlx::query("INSERT INTO game_item_imbuements(item_instance_id,slot,category,imbuement_key,imbuement_revision,tier,remaining_ms,applying_occurrence_id,applying_transaction_id) VALUES(encode($1,'hex')::uuid,0,8,'oteryn:imbuement.featherweight','r1',1,72000000,game_character_uuid_v7(),game_character_uuid_v7())")
+        .bind(id(70).as_slice()).execute(&mut *tx).await?;
+    tx.commit().await?;
+
+    let session = admitted.game_session_id;
+    let actor = admitted.runtime_actor.ok_or("actor")?;
+    let fence = owner
+        .current_quest_fence(session)
+        .await
+        .map_err(debug)?
+        .ok_or("current fence")?;
+    if cutoff {
+        owner.states.test_owner_time.store(
+            owner.owner_now().get() + 1,
+            std::sync::atomic::Ordering::Relaxed,
+        );
+    }
+    {
+        let _permit = owner.spell_lane_permit().await.ok_or("spell lane")?;
+        assert!(
+            owner
+                .checkpoint_imbuement_equipment(actor, session, fence)
+                .await
+        );
+    }
+    if cutoff {
+        use crate::durability::item_loop_move::QuickLootInput;
+        use oteryn_gameplay_items::imbuement::IMBUEMENT_CHECKPOINT_INTERVAL_MS;
+        use std::sync::atomic::Ordering::Relaxed;
+        use std::time::Duration;
+
+        let time = &owner.states.test_owner_time;
+        time.fetch_add(IMBUEMENT_CHECKPOINT_INTERVAL_MS * 1_000 - 1, Relaxed);
+        let mut lock = pool.begin().await?;
+        sqlx::query("LOCK TABLE game_item_imbuements IN ACCESS EXCLUSIVE MODE")
+            .execute(&mut *lock)
+            .await?;
+        let blocker: i32 = sqlx::query_scalar("SELECT pg_backend_pid()")
+            .fetch_one(&mut *lock)
+            .await?;
+        let release_at_cutoff = async {
+            loop {
+                let waiting: bool = sqlx::query_scalar(
+                    "SELECT EXISTS(SELECT 1 FROM pg_stat_activity
+                      WHERE datname=current_database() AND $1=ANY(pg_blocking_pids(pid)))",
+                )
+                .bind(blocker)
+                .fetch_one(pool)
+                .await?;
+                if waiting {
+                    break;
+                }
+                tokio::task::yield_now().await;
+            }
+            time.fetch_add(1, Relaxed);
+            lock.rollback().await
+        };
+        let loot = owner.execute_quick_loot(
+            admitted,
+            UseCommand {
+                game_session_id: session,
+                command_id: admitted.continuity.next_command_id,
+                item_fence: admitted.item_fence,
+            },
+            QuickLootInput::Legacy(QuickLootRequest {
+                corpse: Some(corpse),
+                ..request(QuickLootAction::Click)
+            }),
+        );
+        let (loot, released) = tokio::time::timeout(Duration::from_secs(5), async {
+            tokio::join!(loot, release_at_cutoff)
+        })
+        .await?;
+        released?;
+        let (status, result) = loot.ok_or("Quick Loot returned no result")?;
+        assert_eq!(status, CommandStatus::Accepted);
+        assert_eq!(
+            decode_quick_loot_result(&result).map_err(debug)?.items,
+            items
+                .iter()
+                .map(|&item| QuickLootItemResult {
+                    item,
+                    accepted: false
+                })
+                .collect::<Vec<_>>(),
+            "the durable positive remainder cannot let the overweight entries through",
+        );
+        return Ok(());
+    }
+    sqlx::raw_sql("CREATE FUNCTION quick_loot_checkpoint_failure() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'checkpoint failure'; END $$;
+        CREATE CONSTRAINT TRIGGER quick_loot_checkpoint_failure AFTER INSERT ON game_item_imbuement_checkpoints DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION quick_loot_checkpoint_failure();")
+        .execute(pool).await?;
+    owner.clock_origin -= std::time::Duration::from_secs(2);
+    {
+        let _permit = owner.spell_lane_permit().await.ok_or("spell lane")?;
+        assert!(
+            !owner
+                .checkpoint_imbuement_equipment(actor, session, fence)
+                .await
+        );
+    }
+    let remaining: i64 = sqlx::query_scalar(
+        "SELECT remaining_ms FROM game_item_imbuements WHERE item_instance_id=encode($1,'hex')::uuid",
+    )
+    .bind(id(70).as_slice()).fetch_one(pool).await?;
+    assert!(
+        remaining > 0,
+        "the failed checkpoint leaves a durable bonus"
+    );
+    let click = QuickLootRequest {
+        corpse: Some(corpse),
+        ..request(QuickLootAction::Click)
+    };
+    let all = request(QuickLootAction::LootAll);
+    let first = admitted.continuity.next_command_id;
+    let refused = QuickLootResult {
+        items: items
+            .iter()
+            .map(|&item| QuickLootItemResult {
+                item,
+                accepted: false,
+            })
+            .collect(),
+    };
+    assert_eq!(
+        wire_requests(owner, &mut admitted, &[(first, click), (first + 1, all)]).await?,
+        [
+            (CommandStatus::Accepted, refused.clone()),
+            (CommandStatus::Accepted, refused)
+        ],
+        "both loot actions must leave the overweight entries on the corpse"
+    );
+
+    sqlx::query("DROP TRIGGER quick_loot_checkpoint_failure ON game_item_imbuement_checkpoints")
+        .execute(pool)
+        .await?;
+    {
+        let _permit = owner.spell_lane_permit().await.ok_or("spell lane")?;
+        assert!(
+            owner
+                .checkpoint_imbuement_equipment(actor, session, fence)
+                .await
+        );
+    }
+    let next = admitted.continuity.next_command_id;
+    assert_eq!(
+        wire_requests(owner, &mut admitted, &[(next, click)]).await?,
+        [(
+            CommandStatus::Accepted,
+            QuickLootResult {
+                items: items
+                    .iter()
+                    .map(|&item| QuickLootItemResult {
+                        item,
+                        accepted: true
+                    })
+                    .collect(),
+            }
+        )],
+        "once Featherweight recovers, both entries fit"
+    );
     Ok(())
 }
 

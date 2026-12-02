@@ -66,7 +66,7 @@ pub(super) async fn enter_with_retry(
     result
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod diagnostic_tests {
     use super::*;
 
