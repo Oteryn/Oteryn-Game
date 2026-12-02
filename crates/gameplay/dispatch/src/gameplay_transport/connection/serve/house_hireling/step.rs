@@ -19,7 +19,7 @@ pub(in crate::gameplay_transport::connection::serve) fn services_completed(
     cadence.reset();
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod tests {
     use super::*;
     use oteryn_protocol_oteryn::{ClientCommandValue, encode_client_command};

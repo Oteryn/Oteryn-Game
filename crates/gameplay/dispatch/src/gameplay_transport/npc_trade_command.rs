@@ -573,7 +573,7 @@ fn step_of(
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[allow(clippy::expect_used, clippy::panic, reason = "test fixtures")]
 #[path = "npc_trade_command_tests.rs"]
 mod tests;

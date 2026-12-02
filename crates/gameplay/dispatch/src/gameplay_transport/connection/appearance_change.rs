@@ -1,5 +1,5 @@
 //! One observer connection's appearance dictionary. Never part of resume continuity.
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod hireling_tests;
 mod mapping_refresh;
 use super::*;

@@ -131,7 +131,7 @@ pub struct ChannelSessionStates {
     pub(super) task_board_catalogue: std::sync::Mutex<Option<super::task_board::CachedCatalogue>>,
     /// Per-owner simulation clock control for native timer scenarios, never SQL time.
     #[cfg(test)]
-    pub(super) test_owner_time: std::sync::atomic::AtomicU64,
+    pub(super) test_owner_time: std::sync::Arc<std::sync::atomic::AtomicU64>,
     /// Advance the test clock once STEP has sampled its preflight time.
     #[cfg(test)]
     pub(super) test_step_commit_time: std::sync::atomic::AtomicU64,
@@ -270,7 +270,7 @@ impl ChannelSessionStates {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[allow(clippy::expect_used)]
 mod tests {
     use super::*;
@@ -326,7 +326,7 @@ mod tests {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod revocation_policy_tests {
     use super::ChannelSessionStates;
 
@@ -345,7 +345,7 @@ mod revocation_policy_tests {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod enforcement_policy_tests {
     use super::ChannelSessionStates;
     #[test]

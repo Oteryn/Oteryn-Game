@@ -3,6 +3,14 @@
   "owner": "crates",
   "events": [
     {
+      "event": "achievement_notice_unknown",
+      "level": "error",
+      "span": false,
+      "fields": [],
+      "codes": [],
+      "note": "Registered by #3679 when the logging scan stopped skipping production code after a test-only item. An earned-achievement grant mapped to no known notice; the client gets the Unknown notice. No player identifiers."
+    },
+    {
       "event": "admission_entry_decision",
       "level": "info",
       "span": false,
@@ -57,6 +65,16 @@
       ],
       "codes": [],
       "note": "GCOREFIX A: one census entity skipped during appearance observation instead of failing the live connection; class is visibility, reason is entity_left_census or companion_snapshot_unavailable. Identity and generation are the opaque wire entity reference (hex), not an account or character name."
+    },
+    {
+      "event": "arena_portal_gate_busy",
+      "level": "info",
+      "span": false,
+      "fields": [
+        "character_id"
+      ],
+      "codes": [],
+      "note": "Registered by #3679 when the logging scan stopped skipping production code after a test-only item. Arena portal step refused because the arena gate is busy; character_id is the connection-trace form, not a raw identity."
     },
     {
       "event": "attack_target_condition_gated",
@@ -241,6 +259,29 @@
       "note": "PR3106: listener control-loss result reported only when it changes; kind is recorded, resumed_history, terminal, unknown, not_applicable or refused. No player identifiers, payloads or raw errors."
     },
     {
+      "event": "exercise_commit_failed",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "kind",
+        "outcome"
+      ],
+      "codes": [],
+      "note": "Registered by #3679 when the logging scan stopped skipping production code after a test-only item. Exercise-weapon training batch commit failed; kind is the failure class, outcome is deferred or disconnect. The pending occurrence and charges are retained."
+    },
+    {
+      "event": "familiar_login_failure",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "stage",
+        "kind",
+        "attempt"
+      ],
+      "codes": [],
+      "note": "Registered by #3679 when the logging scan stopped skipping production code after a test-only item. Familiar restore at login failed at a stage (write, final_fence, ...); kind is the closed error kind, attempt the retry count."
+    },
+    {
       "event": "fresh_admission_pending",
       "level": "warn",
       "span": false,
@@ -369,6 +410,17 @@
       "note": "Join immediately before encoding: total domains, capability-selected map versus included map and domain 1 runtime spatial floor. Correlate map_view_snapshot native origin with spatial_floor using the legacy z conversion."
     },
     {
+      "event": "kill_reward_deferred",
+      "level": "info",
+      "span": false,
+      "fields": [
+        "stage",
+        "corpse_pinned"
+      ],
+      "codes": [],
+      "note": "Registered by #3679 when the logging scan stopped skipping production code after a test-only item. Kill reward drain deferred at a stage; corpse_pinned says whether the corpse projection is still pinned."
+    },
+    {
       "event": "listener_connection_poll_slow",
       "level": "info",
       "span": false,
@@ -471,6 +523,17 @@
       "note": "An expired grace release was put off on this attempt (LOGDBG-C): closed reason set, ms since the grace deadline, generation numbers only; rate-limited per reason."
     },
     {
+      "event": "resume_bootstrap_failed",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "phase",
+        "code"
+      ],
+      "codes": [],
+      "note": "Registered by #3679 when the logging scan stopped skipping production code after a test-only item. Session resume bootstrap failed in a phase (activity_scope); code is the protocol refusal code sent to the client."
+    },
+    {
       "event": "rotten_wave_refused",
       "level": "warn",
       "span": false,
@@ -479,6 +542,16 @@
       ],
       "codes": [],
       "note": "Merged quest mechanics owner refusal; pending obligations are retained."
+    },
+    {
+      "event": "rune_use_condition_gated",
+      "level": "info",
+      "span": false,
+      "fields": [
+        "gate"
+      ],
+      "codes": [],
+      "note": "Registered by #3679 when the logging scan stopped skipping production code after a test-only item. Legacy rune use refused by a condition gate; gate is the closed gate key."
     },
     {
       "event": "serve_command_end",

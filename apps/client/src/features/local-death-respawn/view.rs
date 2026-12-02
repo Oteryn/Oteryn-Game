@@ -1,4 +1,8 @@
 use crate::play::PlayView;
+use oteryn_client_ui::{
+    cyclopedia_character::ItemSummary, localization, skill_progress::SKILL_LABELS,
+};
+use oteryn_session::death_protection::DeathOutcome;
 
 impl PlayView {
     /// Server-confirmed death notice for shared native frontends.
@@ -33,7 +37,10 @@ impl PlayView {
                 ));
             }
             Some(match protection {
-                Some(protection) => format!("{progress}\n{protection}"),
+                Some(protection) => match self.death.loss_notice() {
+                    Some(losses) => format!("{progress}\n{protection}\n{losses}"),
+                    None => format!("{progress}\n{protection}"),
+                },
                 None => progress.into(),
             })
         } else {
@@ -42,5 +49,82 @@ impl PlayView {
                 .as_ref()
                 .map(|receipt| self.death.receipt_notice(receipt))
         }
+    }
+}
+
+pub(super) fn loss_notice(outcome: &DeathOutcome, items: &ItemSummary) -> String {
+    let mut text = if outcome.items.is_empty() {
+        tr!("No items lost").to_string()
+    } else {
+        tr!("Items lost").to_string()
+    };
+    for item in &outcome.items {
+        let name = items.definition_name(&item.item_type);
+        let line = if item.backpack {
+            lfmt!("{} × {} (equipped backpack)", item.count, name)
+        } else {
+            lfmt!("{} × {}", item.count, name)
+        };
+        text.push('\n');
+        text.push_str(&line);
+    }
+    if !outcome.skills.is_empty() {
+        text.push('\n');
+        text.push_str(tr!("Skills lost"));
+    }
+    for skill in &outcome.skills {
+        let progress = skill.progress_bps_lost.map_or_else(
+            || tr!("unknown").to_string(),
+            |bps| format!("{:.2}%", f64::from(bps) / 100.0),
+        );
+        text.push('\n');
+        text.push_str(&lfmt!(
+            "{} · Levels lost {} · Progress lost {}",
+            localization::tr(SKILL_LABELS[usize::from(skill.family)]),
+            skill.levels_lost,
+            progress
+        ));
+    }
+    text
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn death_outcome_localizes_all_skill_families() {
+        use oteryn_client_ui::localization::{Language, with_language};
+        use oteryn_session::death_protection::{DeathOutcome, DeathSkillLoss};
+
+        let outcome = DeathOutcome {
+            skills: (0..8)
+                .map(|family| DeathSkillLoss {
+                    family,
+                    levels_lost: 1,
+                    progress_bps_lost: Some(100),
+                })
+                .collect(),
+            ..Default::default()
+        };
+        let notice = with_language(Language::De, || {
+            super::loss_notice(&outcome, &Default::default())
+        });
+        let labels: Vec<_> = notice
+            .lines()
+            .filter_map(|line| line.split_once(" · "))
+            .map(|(label, _)| label)
+            .collect();
+        assert_eq!(
+            labels,
+            [
+                "Magie",
+                "Faust",
+                "Keule",
+                "Schwert",
+                "Axt",
+                "Distanz",
+                "Schildabwehr",
+                "Angeln"
+            ]
+        );
     }
 }

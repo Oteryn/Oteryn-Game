@@ -462,6 +462,7 @@ impl PlayerBatchPreflight {
                 if aggression {
                     lock.on_aggression(now);
                 }
+                super::super::pvp_live::publish_imbuement_fight(states, actor, session, now);
             }
         }
         for replacement in &mut self.replacements {
@@ -1216,7 +1217,7 @@ pub fn install_owner_batch(
     receipt
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "actor_spell_commit_tests.rs"]
 mod tests;
 

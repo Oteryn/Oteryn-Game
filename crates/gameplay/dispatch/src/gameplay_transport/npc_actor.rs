@@ -162,7 +162,7 @@ impl NpcWalkState {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "npc_actor_tests.rs"]
 mod tests;
 

@@ -1,5 +1,5 @@
 #[allow(clippy::expect_used)]
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod time_profile_aggregate_tests {
     use crate::ability::RevisionSet;
     use crate::ai_think::{

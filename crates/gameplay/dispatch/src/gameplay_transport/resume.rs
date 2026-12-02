@@ -1505,7 +1505,7 @@ async fn recovery_budget_of(
         .map_err(resume_read_refusal)
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[allow(clippy::expect_used)]
 mod tests {
     use super::*;

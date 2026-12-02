@@ -224,6 +224,103 @@ async fn carried(h: &Harness) -> TestResult<Vec<(String, i64)>> {
     .await?)
 }
 
+/// Exercise the durable quest gate independently of the closed shop window.
+async fn assert_rashid_writer_refuses(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &AdmittedSession,
+    intent: &NpcShopIntent,
+) -> TestResult {
+    use crate::content::npc_catalogue::quest_access;
+    use crate::durability::item_mint::TypedDefinitionRef;
+    use crate::durability::npc_trade::{
+        self, NpcTradeCause, NpcTradeCoins, NpcTradeError, NpcTradeRequest,
+    };
+    use crate::foundation::{CommandId, CommandRef};
+    use crate::gameplay_transport::{
+        item_ref_admission::generation_item_facts,
+        npc_command::bank_coin_definitions,
+        npc_trade_command::{derived, occurrence, unix_ms_now},
+    };
+
+    let book = owner.states.chat.npc_talk().ok_or("talk book")?;
+    let offer_index = usize::try_from(intent.offer_index)?;
+    let offer = book
+        .get(RASHID)
+        .and_then(|entry| entry.offers().get(offer_index))
+        .ok_or("Rashid bandana offer")?;
+    let count = offer.count.unwrap_or(1);
+    quest_access::required(RASHID, &offer.item, offer.direction, offer.unit_price, count)?
+        .ok_or("quest-gated bandana offer")?;
+    let session = admitted.game_session_id;
+    let fence = admitted.item_fence.ok_or("item fence")?;
+    let native = owner
+        .active_generation
+        .and_then(|active| active.native_gameplay())
+        .ok_or("native gameplay")?;
+    let item = generation_item_facts(
+        native,
+        &TypedDefinitionRef {
+            family: "Item".into(),
+            production_key: offer.item.key.clone(),
+            revision_ref: offer.item.revision.clone(),
+        },
+    )
+    .map_err(debug)?;
+    let backpack = owner
+        .root
+        .read_character_backpack(owner.character, fence.character_id)
+        .await?
+        .ok_or("main backpack")?;
+    let backpack = generation_item_facts(native, &backpack.backpack.definition).map_err(debug)?;
+    let (gold, platinum, crystal) = {
+        let runtime = owner.runtime.lock().await;
+        bank_coin_definitions(owner, &runtime).ok_or("coin definitions")?
+    };
+    let command_id = 898;
+    let id = |tag: &[u8]| derived(tag, session, command_id);
+    let request = NpcTradeRequest {
+        shopping_bag: None,
+        include_equipped: false,
+        fluid_subtype: None,
+        full_charges: None,
+        cause: NpcTradeCause {
+            npc_key: RASHID.into(),
+            catalogue_revision: intent.catalogue_revision,
+            offer_index: intent.offer_index,
+            side: npc_trade::NpcTradeSide::Sell,
+            occurrence: occurrence(session, command_id, intent.npc_actor),
+        },
+        command: CommandRef::new(session, CommandId::new(command_id).map_err(debug)?),
+        quantity: 1,
+        unit_price: offer.unit_price,
+        offer_count: count,
+        item,
+        transaction_id: id(b"oteryn:npc-trade-transaction:v1"),
+        event_id: id(b"oteryn:npc-trade-event:v1"),
+        occurred_at_unix_ms: unix_ms_now(),
+        output_item_instance_ids: [
+            id(b"oteryn:npc-trade-output-1:v1"),
+            id(b"oteryn:npc-trade-output-2:v1"),
+            id(b"oteryn:npc-trade-output-3:v1"),
+        ],
+        coins: NpcTradeCoins {
+            gold,
+            platinum,
+            crystal,
+        },
+        backpack,
+    };
+    let outcome = owner
+        .root
+        .commit_npc_sell_all(owner.character, owner.holder, fence, request)
+        .await;
+    assert!(
+        matches!(outcome, Err(NpcTradeError::RequirementNotMet)),
+        "{outcome:?}"
+    );
+    Ok(())
+}
+
 pub(super) fn run_shop_scenario(wandering_rashid: bool) -> TestResult {
     scenario_for(if wandering_rashid {
         ShopScenario::Rashid
@@ -454,7 +551,7 @@ pub(super) fn scenario_with_cut(case: ShopScenario, interrupt_commit: Option<boo
             oteryn_protocol_oteryn::npc_service::encode_npc_trade_window_for(&quoted, true).map_err(debug)?;
             return Ok(());
         }
-        // Rashid's captured source buys white cloth at 150 gold, after the quest.
+        // Rashid's captured source buys a bandana at 150 gold, after the quest.
         // Alice retains the synthetic four-gold meat offer for the generic case.
         let sold_item = if wandering_rashid {
             "oteryn:item.tibia.i5917"
@@ -501,15 +598,23 @@ pub(super) fn scenario_with_cut(case: ShopScenario, interrupt_commit: Option<boo
         } else {
             vec![offer.clone()]
         };
-        let book = NpcTalkBook::from_model(&model)
-            .with(
-                TRADER,
-                NpcTalkEntry::new("Alice", Some("Alice trades.")).with_offers(offers),
-            )
-            .with(
-                RASHID,
-                NpcTalkEntry::new("Rashid", Some("Rashid trades.")).with_offers(vec![offer]),
-            );
+        let book = NpcTalkBook::from_model(&model).with(
+            TRADER,
+            NpcTalkEntry::new("Alice", Some("Alice trades.")).with_offers(offers),
+        );
+        let rashid = if wandering_rashid {
+            let entry = book.get(RASHID).ok_or("authored Rashid dialogue")?;
+            let bandana = entry.offers().iter()
+                .find(|row| row.item == offer.item && row.direction == offer.direction
+                    && row.unit_price == offer.unit_price)
+                .cloned()
+                .ok_or("authored bandana offer")?;
+            // Keep the authored replies and isolate the bandana at wire index zero.
+            entry.clone().with_offers(vec![bandana])
+        } else {
+            NpcTalkEntry::new("Rashid", Some("Rashid trades.")).with_offers(vec![offer])
+        };
+        let book = book.with(RASHID, rashid);
         let revision = book.catalogue_revision();
         owner.states.chat.install_npc_talk(Arc::new(book));
         let session = deps.admitted.game_session_id;
@@ -824,6 +929,108 @@ pub(super) fn scenario_with_cut(case: ShopScenario, interrupt_commit: Option<boo
         assert_eq!(carried(&h).await?, seeded);
         let empty = footprint(&h).await?;
 
+        if wandering_rashid {
+            use crate::durability::quest_state::{
+                QuestCause, QuestTransitionOutcome, QuestTransitionRequest,
+            };
+            use oteryn_gameplay_quests::quest::{
+                QuestComparison, QuestEffect, QuestEffectKind, QuestStateCatalogue, QuestTrack,
+                QuestTransition,
+            };
+            let quest = "oteryn:quest.the_travelling_trader_quest";
+            let track = "oteryn:quest-progress/chosen/travelling-trader/stage";
+            let stages = [
+                ("oteryn:quest-transition/fixture/rashid-shop-pending", -1, 12, false),
+                ("oteryn:quest-transition/fixture/rashid-shop-access", 12, 13, true),
+            ];
+            let catalogue = Arc::new(
+                QuestStateCatalogue::new(
+                    "content-1",
+                    vec![QuestTrack {
+                        key: track.into(),
+                        quest: quest.into(),
+                        initial: -1,
+                        min: -1,
+                        max: 13,
+                    }],
+                    stages.into_iter().map(|(key, from, to, completes)| QuestTransition {
+                        world_change: None,
+                        key: key.into(),
+                        quest: quest.into(),
+                        completes,
+                        experience: None,
+                        effects: vec![QuestEffect {
+                            track: track.into(),
+                            from: QuestComparison::Eq(from),
+                            effect: QuestEffectKind::Set(to),
+                        }],
+                    }).collect(),
+                )
+                .map_err(debug)?,
+            );
+            owner.quest_catalogue = Some(Arc::clone(&catalogue));
+            for (index, (key, _, _, completed)) in stages.into_iter().enumerate() {
+                let command_id = 900 + 3 * u64::try_from(index)?;
+                let quest_fence = owner
+                    .current_quest_fence(session)
+                    .await
+                    .map_err(|()| "quest fence")?
+                    .ok_or("quest fence")?;
+                let committed = owner.revision_sequencer.acquire(fence.character_id).await
+                    .commit_quest_transition(
+                        owner.root,
+                        owner.character,
+                        owner.holder,
+                        quest_fence,
+                        QuestTransitionRequest {
+                            transition_key: key.into(),
+                            cause: QuestCause::Command(crate::foundation::CommandRef::new(
+                                session,
+                                crate::foundation::CommandId::new(command_id).map_err(debug)?,
+                            )),
+                        },
+                        Arc::clone(&catalogue),
+                    )
+                    .await
+                    .map_err(debug)?;
+                assert!(matches!(committed, QuestTransitionOutcome::Committed(_)), "{committed:?}");
+                owner.refresh_quest_session(session, true).await;
+                for (id, text) in [(command_id + 1, "hi"), (command_id + 2, "trade")] {
+                    owner.clock_origin = owner.clock_origin.checked_sub(std::time::Duration::from_secs(2)).ok_or("clock")?;
+                    let outcome = owner.npc_talk(
+                        deps.actor,
+                        UseCommand { game_session_id: session, command_id: id, item_fence: Some(fence) },
+                        NpcTalkIntent { npc_actor: npc, text: text.into() },
+                    ).await;
+                    assert_eq!(outcome.disposition, NpcIntentDisposition::Ok);
+                    if text == "trade" {
+                        let window = outcome.window.and_then(|window| window.open);
+                        let lines = outcome.conversation.map(|reply| reply.lines).unwrap_or_default();
+                        if completed {
+                            assert_eq!(window, Some((npc, revision)));
+                            assert_eq!(lines, ["Take all the time you need to decide what you want!"]);
+                        } else {
+                            assert_eq!(window, None, "stage 12 must not open Rashid's shop");
+                            assert_eq!(lines, ["Sorry, but you do not belong to my exclusive customers. I have to make sure that I can trust in the quality of your wares."]);
+                            let refused = owner.npc_shop(
+                                deps.actor,
+                                UseCommand { game_session_id: session, command_id: 899, item_fence: Some(fence) },
+                                intent(NpcShopAction::SellAll),
+                            ).await;
+                            assert_eq!(refused.result().disposition, NpcIntentDisposition::Rejected);
+                            assert_eq!(footprint(&h).await?, empty);
+                            assert_eq!(carried(&h).await?, seeded);
+                            assert_rashid_writer_refuses(
+                                &owner, &admitted, &intent(NpcShopAction::SellAll),
+                            ).await?;
+                            assert_eq!(footprint(&h).await?, empty);
+                            assert_eq!(carried(&h).await?, seeded);
+                        }
+                    }
+                }
+            }
+        }
+
         // LOOK answers the server content description and writes nothing.
         let (status, looked) = exchange(
             &owner,
@@ -843,87 +1050,6 @@ pub(super) fn scenario_with_cut(case: ShopScenario, interrupt_commit: Option<boo
         assert_eq!((looked.sold_units, looked.total_gold_units), (0, 0));
         assert_eq!(footprint(&h).await?, empty);
         assert_eq!(carried(&h).await?, seeded);
-
-        if wandering_rashid {
-            use crate::durability::quest_state::{
-                QuestCause, QuestTransitionOutcome, QuestTransitionRequest,
-            };
-            use oteryn_gameplay_quests::quest::{
-                QuestComparison, QuestEffect, QuestEffectKind, QuestStateCatalogue, QuestTrack,
-                QuestTransition,
-            };
-            let quest = "oteryn:quest.the_travelling_trader_quest";
-            let track = "oteryn:quest-progress/chosen/travelling-trader/stage";
-            let key = "oteryn:quest-transition/fixture/rashid-shop-access";
-            let refused = owner
-                .npc_shop(
-                    deps.actor,
-                    UseCommand {
-                        game_session_id: session,
-                        command_id: 899,
-                        item_fence: Some(fence),
-                    },
-                    intent(NpcShopAction::SellAll),
-                )
-                .await;
-            assert_eq!(refused.result().disposition, NpcIntentDisposition::Rejected);
-            assert_eq!(footprint(&h).await?, empty);
-            assert_eq!(carried(&h).await?, seeded);
-            // Only the prior quest is seeded; shop authority, payment and replay
-            // still run through their production dispatch and locked item owner.
-            let catalogue = Arc::new(
-                QuestStateCatalogue::new(
-                    "content-1",
-                    vec![QuestTrack {
-                        key: track.into(),
-                        quest: quest.into(),
-                        initial: -1,
-                        min: -1,
-                        max: 13,
-                    }],
-                    vec![QuestTransition {
-                        world_change: None,
-                        key: key.into(),
-                        quest: quest.into(),
-                        completes: true,
-                        experience: None,
-                        effects: vec![QuestEffect {
-                            track: track.into(),
-                            from: QuestComparison::Eq(-1),
-                            effect: QuestEffectKind::Set(13),
-                        }],
-                    }],
-                )
-                .map_err(debug)?,
-            );
-            let quest_fence = owner
-                .current_quest_fence(session)
-                .await
-                .map_err(|()| "quest fence")?
-                .ok_or("quest fence")?;
-            let mut slot = owner.revision_sequencer.acquire(fence.character_id).await;
-            let completed = slot
-                .commit_quest_transition(
-                    owner.root,
-                    owner.character,
-                    owner.holder,
-                    quest_fence,
-                    QuestTransitionRequest {
-                        transition_key: key.into(),
-                        cause: QuestCause::Command(crate::foundation::CommandRef::new(
-                            session,
-                            crate::foundation::CommandId::new(900).map_err(debug)?,
-                        )),
-                    },
-                    catalogue,
-                )
-                .await
-                .map_err(debug)?;
-            assert!(
-                matches!(completed, QuestTransitionOutcome::Committed(_)),
-                "{completed:?}"
-            );
-        }
 
         // SELL_ALL sells both stacks, eight units in one durable trade.
         let sell_all = intent(NpcShopAction::SellAll);

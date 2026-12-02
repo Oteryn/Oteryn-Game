@@ -43,7 +43,7 @@ pub(crate) fn probes(intent: &UseIntent) -> bool {
             )))
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod tests {
     use super::*;
     use oteryn_protocol_oteryn::world_object::UseTarget;

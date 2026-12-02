@@ -715,11 +715,11 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
     run.map_err(|end| Box::new(end.finish(admitted)))
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "house_transfer_authority_tests.rs"]
 mod authority_tests;
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "house_transfer_raid_tests.rs"]
 mod raid_tests;
 

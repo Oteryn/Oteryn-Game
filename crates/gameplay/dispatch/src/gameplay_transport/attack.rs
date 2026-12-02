@@ -235,9 +235,23 @@ struct ActorAttack {
     /// SHIELD-DEFENCE-1: the player's block budget, created at the first creature hit.
     defence_blocks: Option<BlockBudget>,
     momentum_tick_us: Option<u64>,
+    imbuement_fight: Option<Arc<super::imbuement_clock::LiveImbuements>>,
 }
 
 impl ActorAttack {
+    fn record_fight(&mut self, at: SemanticTimeMicros, constants: &AttackConstants) {
+        self.state.record_hit(at, constants.in_fight_micros());
+        if let Some(live) = &self.imbuement_fight {
+            live.transition(
+                at.get(),
+                super::imbuement_clock::FightSource::Pve,
+                self.state
+                    .in_fight_until()
+                    .map_or(0, SemanticTimeMicros::get),
+            );
+        }
+    }
+
     fn clear_target(&mut self) {
         self.state.clear_target();
         self.target_ref = None;
@@ -622,6 +636,7 @@ impl ChannelAttackStates {
                     shared_experience_activity: None,
                     defence_blocks: None,
                     momentum_tick_us: None,
+                    imbuement_fight: None,
                 });
                 self.entries.len() - 1
             }
@@ -896,6 +911,35 @@ impl ChannelAttackStates {
         }
     }
 
+    pub(super) fn bind_imbuement_fight(
+        &mut self,
+        runtime: &ChannelRuntimeV1,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        now: SemanticTimeMicros,
+        live: &Arc<super::imbuement_clock::LiveImbuements>,
+    ) {
+        let Some(entry) = self.entry(runtime, actor, session) else {
+            return;
+        };
+        if entry
+            .imbuement_fight
+            .as_ref()
+            .is_some_and(|old| Arc::ptr_eq(old, live))
+        {
+            return;
+        }
+        live.transition(
+            now.get(),
+            super::imbuement_clock::FightSource::Pve,
+            entry
+                .state
+                .in_fight_until()
+                .map_or(0, SemanticTimeMicros::get),
+        );
+        entry.imbuement_fight = Some(live.clone());
+    }
+
     /// A creature hit `actor`: the in-fight deadline runs from `now`.
     pub fn record_hit_taken(
         &mut self,
@@ -919,7 +963,7 @@ impl ChannelAttackStates {
             return;
         };
         if let Some(entry) = self.entry(runtime, actor, session) {
-            entry.state.record_hit(now, constants.in_fight_micros());
+            entry.record_fight(now, constants);
         }
     }
 }
@@ -1471,7 +1515,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "channel_owner_auto_attack_tests.rs"]
 mod tests;
 
@@ -1481,7 +1525,7 @@ pub(super) mod gate_tests;
 
 /// SPELL-TARGET-1: a held target inside the spell range but outside the reference window is
 /// out of sight (`TargetIllegal` in ordinary combat).
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod sees_tests {
     use super::*;
 
@@ -1503,7 +1547,7 @@ mod sees_tests {
 
 /// ATTACK-2: the swing weapon of the production Item policies, and the creature's block,
 /// defence and armor (`player.cpp:405-464`, `creature.cpp:958-990`).
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[allow(clippy::expect_used)]
 mod weapon_tests {
     use super::*;

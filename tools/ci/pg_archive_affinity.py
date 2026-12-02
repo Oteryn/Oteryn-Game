@@ -12,9 +12,9 @@ import shutil
 import tempfile
 
 
-# Keep the 55-worker budget from run 45369833403. Dispatch's 46 slots are
-# spread across six source-size-balanced archives pending six-shard timings.
-SLOTS = {"lib-1": 8, "lib-2": 8, "lib-3": 8, "lib-4": 8, "lib-5": 7, "lib-6": 7, "e2e": 6, "lib": 3}
+# Keep the 55-worker budget and the existing E2E and shared library allocations.
+# Give the three balanced family archives equal shares and reserve slots for the unit archive.
+SLOTS = {"lib-1": 4, "lib-2": 14, "lib-3": 14, "lib-4": 14, "e2e": 6, "lib": 3}
 TOTAL = sum(SLOTS.values())
 
 

@@ -46,11 +46,11 @@ fn native_aim(
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "aim_tests.rs"]
 mod aim_tests;
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "weapon_damage_tests.rs"]
 mod weapon_damage_tests;
 

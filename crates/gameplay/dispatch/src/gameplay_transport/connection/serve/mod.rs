@@ -26,7 +26,7 @@ mod party_skull;
 mod player_trade;
 mod poll;
 mod pvp_expert;
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod recovered_npc_reply_tests;
 mod refresh;
 mod setup;
@@ -650,14 +650,16 @@ where
     }
 }
 
-/// Drive the actual STEP router with a production admission snapshot in dispatch regressions.
+/// Drive the actual STEP router and return its advertised pacing interval.
 #[cfg(test)]
-pub(in crate::gameplay_transport) async fn regression_routed_step<A: FreshAdmissionAuthority>(
+pub(in crate::gameplay_transport) async fn regression_routed_step_with_wait<
+    A: FreshAdmissionAuthority,
+>(
     authority: &A,
     mut admitted: AdmittedSession,
     actor: ExactActorRef,
     direction: StepDirection,
-) -> Result<StepOutcome, &'static str> {
+) -> Result<(StepOutcome, u32), &'static str> {
     let (mut stream, _client) = tokio::io::duplex(1 << 22);
     let baseline = authority.observe(actor).await.ok_or("step baseline")?;
     let mut session = setup::prepare(
@@ -679,7 +681,9 @@ pub(in crate::gameplay_transport) async fn regression_routed_step<A: FreshAdmiss
     };
     loop {
         match route::step(authority, &mut session, command, false).await {
-            route::StepAction::Dispatch(Dispatch::Step(outcome, _)) => return Ok(outcome),
+            route::StepAction::Dispatch(Dispatch::Step(outcome, wait_ms)) => {
+                return Ok((outcome, wait_ms));
+            }
             route::StepAction::Wait(due) => tokio::time::sleep_until(due).await,
             _ => return Err("step router did not dispatch"),
         }

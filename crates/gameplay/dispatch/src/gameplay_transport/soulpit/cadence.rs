@@ -184,7 +184,7 @@ fn log_owner_pass_failure(failure: &SoulpitOwnerPassFailure) {
     ));
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod tests {
     use super::*;
     use std::cell::Cell;

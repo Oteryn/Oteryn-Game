@@ -380,7 +380,7 @@ pub(in crate::gameplay_transport) async fn execute(
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[allow(clippy::expect_used, reason = "unit fixtures construct valid values")]
 mod tests {
     use super::*;

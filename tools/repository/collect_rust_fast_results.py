@@ -15,7 +15,7 @@ import xml.etree.ElementTree as ET
 import zipfile
 
 
-ROLES = {"all", "bins", "lib", *(f"{kind}-{n}" for kind in ("lib", "dispatch") for n in range(1, 7))}
+ROLES = {"all", "bins", "lib", *(f"lib-{n}" for n in range(1, 5)), *(f"dispatch-{n}" for n in range(1, 4))}
 FIELDS = {"head", "base_sha", "role", "shard", "slug", "run_id", "run_attempt", "image", "platform",
           "build_image", "build_platform", "pending_packages", "exit_code", "completed"}
 MAX_RESULT = 64 << 10

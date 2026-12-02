@@ -322,6 +322,6 @@ fn project_in_view(
     page.encode().ok()?;
     Some(page)
 }
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "browse/tests.rs"]
 mod tests;

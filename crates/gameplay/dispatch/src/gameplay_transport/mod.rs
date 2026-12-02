@@ -29,7 +29,7 @@ mod bed_sleep_production;
 mod boss_activity;
 pub mod bulletin;
 mod bundle_chest;
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod bundle_gates_tests;
 mod bundle_ladder;
 mod bundle_map_position;
@@ -41,7 +41,7 @@ mod channel_states;
 mod character_gameplay_fence;
 mod character_home_town;
 mod character_progression_binding;
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod character_progression_binding_tests;
 pub mod charm;
 mod chat_intent;
@@ -61,7 +61,7 @@ mod control_loss_reconciliation;
 mod corpse_decay;
 mod cosmetic_item_use;
 mod creature_field;
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod crystal_map_traversal_tests;
 mod dawnport_departure;
 mod dawnport_trial;
@@ -123,7 +123,7 @@ mod last_position;
 mod level_up_live;
 mod listener;
 mod logout;
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod logout_tests;
 mod loop_move;
 mod loop_training;
@@ -240,7 +240,7 @@ mod spite_global;
 mod spite_step;
 mod stash;
 mod tcp_tls;
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[allow(clippy::expect_used)]
 mod tests;
 mod tibiadrome;

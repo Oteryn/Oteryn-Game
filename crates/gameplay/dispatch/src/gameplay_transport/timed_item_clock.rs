@@ -13,6 +13,7 @@ tokio::task_local! {
         std::sync::Arc<tokio::sync::Notify>,
         std::sync::Arc<tokio::sync::Notify>,
     );
+    pub(super) static FAIL_CLOCK_EFFECTS_REFRESH: ();
 }
 
 impl super::ComposedFreshAdmission<'_, '_, '_> {
@@ -238,30 +239,29 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
         // A retained actor keeps its item clock during reconnect grace. The item reader
         // proves the current active/reconnectable fence independently of a client view.
         let item_fence = fence.item_fence();
+        // Pending imbuement receipts are retried even when the separate equipment
+        // snapshot is unavailable. Live effects consult the clock directly.
+        let imbuements = self
+            .checkpoint_imbuement_equipment_with_snapshot(actor, session, fence)
+            .await;
         let Some(equipment) = self
             .read_clock_equipment(actor, item_fence, native.source_digest(), house)
             .await
         else {
             return false;
         };
-        if !self
-            .checkpoint_imbuement_equipment(actor, session, fence)
-            .await
-        {
-            // IMBUE-FORGE0 §4.3: an unknown checkpoint suspends installed effects.
-            // Keep only the independently fenced equipment projection until replay succeeds.
-            use super::equipment_move::equipment_effects_owner as effects;
-            if let Some(base) = (|| {
-                Some((
-                    effects::equipment_effects(&equipment, native)?,
-                    effects::equipped_armor(&equipment, native)?,
-                    effects::equipped_defence(&equipment, native)?,
-                    effects::equipped_mana_shield(&equipment, native)?,
-                    effects::equipped_offence(&equipment, native)?,
-                    equipment.clone(),
-                ))
-            })() {
-                let runtime = self.runtime.lock().await;
+        if let Err(snapshot) = imbuements {
+            // An unavailable worn read leaves the installed effects in place.
+            if let Some(imbuements) = snapshot
+                && let Ok(projection) =
+                    self.project_equipment_effects(session, equipment, native, imbuements)
+            {
+                let (runtime, states) = self.runtime_with_spell_states().await;
+                if Self::imbuement_fence_scope(&states, &runtime, actor, item_fence) != Some(house)
+                {
+                    return false;
+                }
+                drop(states);
                 if house {
                     let _ = self
                         .install_house_admission_suppressions(
@@ -269,12 +269,12 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
                             actor,
                             session,
                             item_fence,
-                            Some(base),
+                            Some(projection),
                         )
                         .await;
                 } else {
                     let _ = self
-                        .install_admission_suppressions(&runtime, actor, session, Some(base))
+                        .install_admission_suppressions(&runtime, actor, session, Some(projection))
                         .await;
                 }
             }
@@ -581,6 +581,10 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
         fence: CurrentCharacterItemFence,
         house: bool,
     ) -> Result<bool, ()> {
+        #[cfg(test)]
+        if FAIL_CLOCK_EFFECTS_REFRESH.try_with(|()| ()).is_ok() {
+            return Err(());
+        }
         let effects = if house {
             self.read_house_equipment_effects(actor, session, fence, true)
                 .await?

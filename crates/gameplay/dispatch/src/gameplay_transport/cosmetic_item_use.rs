@@ -746,7 +746,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             )
             && matches!(
                 item.definition.production_key.as_str(),
-                "oteryn:item.tibia.i19205" | "oteryn:item.tibia.i19206"
+                "oteryn:item.tibia.i19205"
+                    | "oteryn:item.tibia.i19206"
+                    | "oteryn:item.tibia.i22865"
             )
         {
             return Box::pin(self.use_carried_quest_item(

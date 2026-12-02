@@ -59,7 +59,21 @@ mod serve;
 use crate::gameplay_transport::item_move::CorpsePickupError;
 use routing::Dispatch;
 #[cfg(test)]
-pub(in crate::gameplay_transport) use serve::regression_routed_step;
+pub(in crate::gameplay_transport) use serve::regression_routed_step_with_wait;
+
+/// Drive the actual STEP router with a production admission snapshot in dispatch regressions.
+#[cfg(test)]
+pub(in crate::gameplay_transport) async fn regression_routed_step<A: FreshAdmissionAuthority>(
+    authority: &A,
+    admitted: AdmittedSession,
+    actor: ExactActorRef,
+    direction: StepDirection,
+) -> Result<StepOutcome, &'static str> {
+    regression_routed_step_with_wait(authority, admitted, actor, direction)
+        .await
+        .map(|(outcome, _)| outcome)
+}
+
 #[path = "newhaven_travel_transport.rs"]
 mod newhaven_travel_transport;
 #[path = "server_save_countdown_transport.rs"]
@@ -1970,7 +1984,7 @@ async fn send_error<S: AsyncWrite + Unpin>(
     write_frame(stream, &frame).await
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[allow(clippy::expect_used)]
 mod tests;
 
@@ -1983,7 +1997,7 @@ pub(in crate::gameplay_transport) use visibility_tests::{
     prime_player_status_clock, regression_player_status,
 };
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "item_look_dispatch_tests.rs"]
 mod item_look_dispatch_tests;
 

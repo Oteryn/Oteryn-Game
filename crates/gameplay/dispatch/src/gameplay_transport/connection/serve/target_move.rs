@@ -285,5 +285,5 @@ async fn no_way<S: AsyncWrite + Unpin>(
     .ok_or(ServeEnd::Disconnected)
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod tests;

@@ -234,7 +234,7 @@ impl Drop for Reservation<'_> {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod tests {
     use super::*;
     use crate::content::channel_content_pin::ChannelContentPin;

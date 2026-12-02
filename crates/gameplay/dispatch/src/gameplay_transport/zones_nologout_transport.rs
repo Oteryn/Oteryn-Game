@@ -141,6 +141,6 @@ pub(super) async fn emit_delta<S: AsyncWrite + Unpin>(
     Some(())
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "zones_nologout_raid_tests.rs"]
 mod tests;

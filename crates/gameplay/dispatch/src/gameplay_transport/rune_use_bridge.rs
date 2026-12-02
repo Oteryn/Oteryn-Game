@@ -7,7 +7,7 @@ mod replay;
 #[path = "rune_use_bridge/revision.rs"]
 mod revision;
 pub(super) use replay::bind_batch;
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "rune_use_bridge/source_positions_tests.rs"]
 mod source_positions_tests;
 

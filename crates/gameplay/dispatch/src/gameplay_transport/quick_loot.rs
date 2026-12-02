@@ -139,6 +139,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .await
             .require()
             .is_ok();
+        let weights = super::item_ref_admission::NativeItemWeights(content)
+            .for_pickup(self, fence.game_session_id);
         let result = self
             .root
             .commit_quick_loot(
@@ -146,7 +148,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 self.character,
                 self.holder,
                 fence,
-                &super::item_ref_admission::NativeItemWeights(content).for_admission(self),
+                &weights,
                 QuickLootCommand {
                     command: CommandRef::new(
                         command.game_session_id,

@@ -1140,7 +1140,7 @@ fn movement_failure(error: crate::movement::MovementError) -> (StepOutcome, Opti
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod snowbunny_operation_tests {
     use super::*;
 
@@ -1167,7 +1167,9 @@ mod snowbunny_operation_tests {
 fn nbroute_step_rejections_have_closed_schema_operator_evidence() -> Result<(), &'static str> {
     let source = include_str!("paced_movement.rs");
     let (body, _) = source
-        .split_once("\n#[cfg(test)]\nmod snowbunny_operation_tests")
+        .split_once(
+            "\n#[cfg(all(test, not(oteryn_pg_shard_secondary)))]\nmod snowbunny_operation_tests",
+        )
         .ok_or("production body")?;
     for branch in [
         "dawnport",

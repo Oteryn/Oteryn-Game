@@ -623,5 +623,11 @@
  "That object is not a Forge.": "Det där föremålet är ingen smedja.",
  "The Forge is out of reach.": "Smedjan är utom räckhåll.",
  "The Forge is busy. You may try again.": "Smedjan är upptagen. Du kan försöka igen.",
- "The Forge is unavailable in this session.": "Smedjan är inte tillgänglig i den här sessionen."
+ "The Forge is unavailable in this session.": "Smedjan är inte tillgänglig i den här sessionen.",
+ "No items lost": "Inga föremål förlorades",
+ "Items lost": "Förlorade föremål",
+ "{} × {} (equipped backpack)": "{} × {} (utrustad ryggsäck)",
+ "{} × {}": "{} × {}",
+ "Skills lost": "Förlorade färdigheter",
+ "{} · Levels lost {} · Progress lost {}": "{} · Förlorade nivåer {} · Förlorade framsteg {}"
 }

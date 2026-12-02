@@ -71,7 +71,7 @@ pub(super) fn project(catalogue: &CanonicalCharmCatalogue, after: u16) -> Option
     })
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod tests {
     use super::*;
     #[test]

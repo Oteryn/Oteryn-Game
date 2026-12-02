@@ -257,7 +257,7 @@ pub(super) async fn move_map_item(
                 admission.character,
                 admission.holder,
                 &fence,
-                &NativeItemWeights(native).with_wheel(admission.premium_coordinator),
+                &NativeItemWeights(native).for_pickup(admission, fence.game_session_id),
                 &mut candidate,
                 pickup,
                 request.slot,

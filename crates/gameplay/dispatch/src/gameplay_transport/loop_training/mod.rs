@@ -646,7 +646,7 @@ fn same_training_house(player_house: Option<&str>, dummy_house: Option<&str>) ->
     player_house == dummy_house
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod donor_house_tests {
     use crate::foundation::WorldId;
 
@@ -713,7 +713,7 @@ fn with_training_offer(base: &'static [OfferedCapability]) -> &'static [OfferedC
     offer
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod tests {
     use super::TrainingRuntime;
 

@@ -157,7 +157,7 @@ pub(super) fn cleave_targets(
     targets
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod global_leech_tests {
     use super::*;
     use crate::gameplay_transport::actor_spell::tests::{FACTS, runtime_with_player};

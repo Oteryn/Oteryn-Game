@@ -1206,11 +1206,11 @@ pub(super) fn uuid_bytes(text: &str) -> Option<[u8; 16]> {
     Some(bytes)
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "store/platform_price_list_tests.rs"]
 mod platform_price_list_tests;
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "store/tests.rs"]
 mod tests;
 

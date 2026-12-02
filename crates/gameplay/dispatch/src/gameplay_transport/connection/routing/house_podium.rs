@@ -25,6 +25,6 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
     Some(Dispatch::Reply(CommandStatus::Accepted, reply))
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "house_podium/tests.rs"]
 mod tests;

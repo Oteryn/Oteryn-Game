@@ -392,6 +392,6 @@ pub async fn serve_gameplay(
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "serving/kill_statistics_shutdown_tests.rs"]
 mod kill_statistics_shutdown_tests;

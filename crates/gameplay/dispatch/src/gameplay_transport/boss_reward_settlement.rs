@@ -21,7 +21,7 @@ use oteryn_gameplay_items::loot_plan::{
     LootPlan, LootPlanEntry, LootPlanError, LootTableDefinition, plan_boss_loot_with_bonus,
 };
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[allow(clippy::expect_used, reason = "bounded owner settlement test fixtures")]
 #[path = "boss_reward_settlement_tests.rs"]
 mod tests;

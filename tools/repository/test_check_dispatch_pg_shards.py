@@ -47,16 +47,25 @@ class CheckDispatchPgShardsTests(unittest.TestCase):
                 self.assertTrue(all(multiplicity == 1 for multiplicity in cases.values()))
 
     def test_repository_shards_cover_the_unsharded_inventory(self):
-        check(3)  # Retain the three-shard source budget guard.
-        check(6)
+        check(3)
+
+    def test_units_separate_covers_unsharded_inventory_and_keeps_static_owner_first(self):
+        prefix = "gameplay_transport::monk_save::postgres_tests::"
+        _, tests = inventory([checker.OWNER], True)
+        static_case = next(name for name in tests if name[1] == "first_vocation_vitals")
+        self.assertEqual(check(4, units_separate=True, exact_test=prefix + "::".join(static_case[1:])), "1/4")
+
+    def test_units_separate_requires_a_family_shard(self):
+        with self.assertRaisesRegex(ValueError, "at least two shards"):
+            check(1, units_separate=True)
 
     def test_exact_test_resolver_follows_current_assignment(self):
         name = ("boss_activity", "retained_retry")
         exact = "gameplay_transport::monk_save::postgres_tests::boss_activity::retained_retry"
-        for index in range(6):
-            shards = [Counter() for _ in range(6)]
+        for index in range(3):
+            shards = [Counter() for _ in range(3)]
             shards[index][name] = 1
-            self.assertEqual(checker.resolve_test_shard(exact, shards), f"{index + 1}/6")
+            self.assertEqual(checker.resolve_test_shard(exact, shards), f"{index + 1}/3")
 
     def test_exact_test_resolver_preserves_static_owner_module_paths(self):
         exact = "gameplay_transport::monk_save::postgres_tests::first_vocation_vitals::case"
@@ -80,16 +89,16 @@ class CheckDispatchPgShardsTests(unittest.TestCase):
         exact = ("gameplay_transport::monk_save::postgres_tests::boss_activity::"
                  "boss_activity_postgres_offline_native_death_deadline_retry_keeps_retained_trigger")
         result = subprocess.run(
-            [sys.executable, str(Path(checker.__file__)), "6", "--test", exact],
+            [sys.executable, str(Path(checker.__file__)), "3", "--test", exact],
             capture_output=True, text=True,
         )
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertRegex(result.stdout, r"^[1-6]/6\n$")
+        self.assertRegex(result.stdout, r"^[1-3]/3\n$")
         self.assertIn("zero duplicates", result.stderr)
 
     def test_resolver_cli_rejects_unknown_test_without_a_selection(self):
         result = subprocess.run(
-            [sys.executable, str(Path(checker.__file__)), "6", "--test",
+            [sys.executable, str(Path(checker.__file__)), "3", "--test",
              "gameplay_transport::monk_save::postgres_tests::missing::case"],
             capture_output=True, text=True,
         )

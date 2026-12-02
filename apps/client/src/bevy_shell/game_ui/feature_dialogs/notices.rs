@@ -9,6 +9,8 @@ pub(super) struct DeathOverlay;
 #[derive(Component)]
 pub(super) struct DeathText;
 #[derive(Component)]
+pub(super) struct DeathScroll;
+#[derive(Component)]
 pub(super) struct Banner;
 #[derive(Component)]
 pub(super) struct NoticeOverlay;
@@ -32,10 +34,28 @@ pub(super) fn setup(mut commands: Commands, skins: Res<Skins>) {
         .spawn((
             source::text("", source::font(skins.font.clone(), false)),
             DeathText,
+            Node {
+                flex_shrink: 0.,
+                ..default()
+            },
         ))
         .insert(TextLayout::default())
         .id();
-    commands.entity(panel).add_child(text);
+    let scroll = commands
+        .spawn((
+            ScrollArea,
+            DeathScroll,
+            Node {
+                flex_direction: FlexDirection::Column,
+                overflow: Overflow::scroll_y(),
+                min_height: px(0.),
+                width: percent(100.),
+                ..default()
+            },
+        ))
+        .id();
+    commands.entity(scroll).add_child(text);
+    commands.entity(panel).add_child(scroll);
     commands
         .spawn((
             Banner,
@@ -218,17 +238,28 @@ pub(super) fn project(
     owner: NonSend<HostOwner>,
     mut death: Query<(Entity, &mut Node), (With<DeathOverlay>, Without<NoticeOverlay>)>,
     mut notice: Query<&mut Node, (With<NoticeOverlay>, Without<DeathOverlay>)>,
+    mut death_scroll: Query<&mut ScrollPosition, With<DeathScroll>>,
     mut texts: Query<(&mut Text, Has<DeathText>, Has<Banner>, Has<NoticeText>)>,
     close: Query<(Entity, &CloseNotice, &ChildOf)>,
     mut focus: ResMut<InputFocus>,
-    mut previous: Local<(bool, bool)>,
+    mut previous: Local<(Option<(u64, u64)>, bool)>,
     mut guide: ResMut<super::guide::State>,
 ) {
     guide.session(owner.generation());
-    let dead = owner
+    let (death_id, dead) = owner
         .play
         .as_ref()
-        .and_then(|p| p.view.death_modal_notice());
+        .and_then(|play| {
+            let text = play.view.death_modal_notice()?;
+            Some(((owner.generation(), play.view.death_sequence()), text))
+        })
+        .unzip();
+    let new_death = death_id.is_some() && death_id != previous.0;
+    if new_death {
+        for mut offset in &mut death_scroll {
+            *offset = ScrollPosition::default();
+        }
+    }
     let notices = owner
         .play
         .as_ref()
@@ -239,7 +270,7 @@ pub(super) fn project(
         .as_ref()
         .is_some_and(|p| p.link.server_modal_panel().is_some());
     for (entity, mut node) in &mut death {
-        if dead.is_some() && !previous.0 && !server_modal {
+        if new_death && !server_modal {
             focus.set(entity, FocusCause::Navigated);
         }
         node.display = if dead.is_some() {
@@ -267,10 +298,12 @@ pub(super) fn project(
             focus.set(entity, FocusCause::Navigated);
         }
     }
-    if ((previous.0 && dead.is_none()) || (previous.1 && notices.is_none())) && !server_modal {
+    if ((previous.0.is_some() && dead.is_none()) || (previous.1 && notices.is_none()))
+        && !server_modal
+    {
         focus.clear();
     }
-    *previous = (dead.is_some(), notices.is_some());
+    *previous = (death_id, notices.is_some());
     for (mut text, is_death, is_banner, is_notice) in &mut texts {
         let value = if is_death {
             Some(dead.clone().unwrap_or_default())

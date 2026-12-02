@@ -646,7 +646,7 @@ pub(super) async fn control_loss_lifecycle<A: FreshAdmissionAuthority>(
     let _ = first(lifecycle, shutdown.cancelled()).await;
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod logging_tests {
     use super::*;
 

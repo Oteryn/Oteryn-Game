@@ -607,3 +607,38 @@ fn auto_track_nonconsecutive_receipts_keep_their_arrival_order()
     );
     Ok(())
 }
+
+#[test]
+fn loot_tracker_alerts_once_per_item_per_receipt_and_counts_all_units() {
+    use oteryn_client_runtime::analyser::AnalyserItemCount;
+    use std::num::{NonZeroU16, NonZeroU32};
+
+    let item = NonZeroU32::MIN;
+    let race = Some(NonZeroU32::MIN);
+    let fact = AnalyserFact::KillLoot {
+        race,
+        corpse_items: vec![
+            AnalyserItemCount {
+                item_type: item,
+                count: NonZeroU16::MIN,
+            };
+            2
+        ],
+        gold: 0,
+    };
+    let mut panel = Panel {
+        selected: true,
+        loot_tracked: [item.get()].into(),
+        ..Default::default()
+    };
+    apply_at(&mut panel, &[fact.clone(), fact], 1);
+
+    let alerts: Vec<_> = panel
+        .pending_drop_alerts
+        .iter()
+        .map(|alert| (alert.item, alert.race))
+        .collect();
+    assert_eq!(alerts, [(item.get(), race); 2]);
+    assert_eq!(panel.tracked_loot_receipts, 2);
+    assert_eq!(panel.loot_items, 4);
+}

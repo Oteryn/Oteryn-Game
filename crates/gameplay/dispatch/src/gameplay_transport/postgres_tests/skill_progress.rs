@@ -232,11 +232,33 @@ fn scenario() -> TestResult {
             live.current_levels,
             Some(live.loyalty_levels.map(u32::from))
         );
+        // The durable equipment read is empty while the actor still has installed bonuses.
+        // The display must agree with the live owner when these projections differ.
+        let mut bonuses = [0; 8];
+        bonuses[2] = 4;
+        bonuses[7] = 2;
+        {
+            let runtime = deps.runtime.lock().await;
+            let mut states = owner.states.spell_states.lock().await;
+            states
+                .get_mut(&runtime, deps.actor, admitted.game_session_id)
+                .ok_or("current actor")?
+                .install_equipped_imbuement_bonuses(bonuses, 0);
+        }
+        let (adjusted_status, adjusted_bytes) =
+            exchange(&owner, &mut display_admitted, 6, 640, &[]).await?;
+        assert_eq!(adjusted_status, CommandStatus::Accepted);
+        let adjusted = oteryn_protocol_oteryn::skill_display::SkillDisplay::decode(&adjusted_bytes)
+            .ok_or("adjusted skills")?;
+        let mut expected = live.loyalty_levels.map(u32::from);
+        expected[0] += bonuses[7];
+        expected[3] += bonuses[2];
+        assert_eq!(adjusted.current_levels, Some(expected));
         let mut stale_display = display_admitted;
         stale_display.continuity.connection_generation += 1;
-        assert!(owner.skill_display_page(stale_display, 6).await.is_none());
+        assert!(owner.skill_display_page(stale_display, 7).await.is_none());
         assert_eq!(
-            exchange(&owner, &mut display_admitted, 6, 640, &[0])
+            exchange(&owner, &mut display_admitted, 7, 640, &[0])
                 .await?
                 .0,
             CommandStatus::Rejected
@@ -275,7 +297,7 @@ fn scenario() -> TestResult {
         sqlx::query("UPDATE game_character_build_state SET mana_spent=$1,sword_tries=$2 WHERE character_id=encode($3,'hex')::uuid")
             .bind(i64::try_from(magic_required / 2)?).bind(i64::try_from(sword_required / 4)?).bind(id(41).as_slice()).execute(&mut *tx).await?;
         tx.commit().await?;
-        let (status, bytes) = exchange(&owner, &mut admitted, 7, kind, &[]).await?;
+        let (status, bytes) = exchange(&owner, &mut admitted, 8, kind, &[]).await?;
         assert_eq!(status, CommandStatus::Accepted);
         let trained = SkillProgressSnapshot::decode(&bytes).ok_or("trained progress")?;
         assert_eq!(trained.skills[0].progress, magic_required / 2);
@@ -286,15 +308,15 @@ fn scenario() -> TestResult {
         assert_eq!(trained.skills[3].percent, 2_500);
         let mut stale = admitted;
         stale.continuity.connection_generation += 1;
-        assert!(owner.skill_progress_page(stale, 8).await.is_none());
+        assert!(owner.skill_progress_page(stale, 9).await.is_none());
         let mut stale = admitted;
         let mut stale_fence = stale.item_fence.ok_or("item fence")?;
         stale_fence.character_lease_generation += 1;
         stale.item_fence = Some(stale_fence);
-        assert!(owner.skill_progress_page(stale, 8).await.is_none());
+        assert!(owner.skill_progress_page(stale, 9).await.is_none());
         owner.active_generation = None;
         assert_eq!(
-            exchange(&owner, &mut admitted, 8, kind, &[]).await?.0,
+            exchange(&owner, &mut admitted, 9, kind, &[]).await?.0,
             CommandStatus::Rejected
         );
         let revision: String = sqlx::query_scalar("SELECT character_revision::text FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid").bind(id(41).as_slice()).fetch_one(&h.pool).await?;

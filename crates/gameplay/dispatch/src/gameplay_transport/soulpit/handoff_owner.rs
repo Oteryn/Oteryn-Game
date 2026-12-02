@@ -793,7 +793,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod read_retry_tests {
     use super::*;
     use std::time::Duration;
@@ -872,7 +872,7 @@ mod read_retry_tests {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod clock_contention_tests {
     use super::lock_owner_cycle;
     use crate::domain::soulpit::SoulpitEncounter;

@@ -266,7 +266,7 @@ pub(super) fn slot_bonus_rolls(percent: u16, death: [u8; 16], recipient: &[u8]) 
     (percent / 100 + u16::from(draw < percent % 100)).min(3) as u8
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod slot_loot_tests {
     use super::slot_bonus_rolls;
 
