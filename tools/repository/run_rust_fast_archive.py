@@ -105,7 +105,8 @@ def run(directory, artifact, extract):
         raise ValueError("fast-test archive executable or test bundle is missing")
     nextest.chmod(0o755)
     expression = "|".join(f"package(={name})" for name in result["pending_packages"])
-    if re.fullmatch(r"(?:lib|dispatch)-[23]", result["role"]):
+    role = result["role"]
+    if (role.startswith("lib-") and role != "lib-1") or role in ("dispatch-2", "dispatch-3"):
         expression = f"({expression}) & test(gameplay_transport::monk_save::postgres_tests::)"
     extract.mkdir(parents=True, exist_ok=True)
     configuration = extract.with_suffix(".toml")

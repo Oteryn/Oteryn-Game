@@ -20,6 +20,14 @@ WORKFLOW = ROOT / ".github/workflows/pr-postgres-harness.yml"
 PARTITIONS = ROOT / ".github/workflows/postgres-test-partitions.yml"
 
 
+def current_pg_pins():
+    return {
+        variable: hashlib.sha256((ROOT / "tools/ci" / helper).read_bytes()).hexdigest()
+        for variable, helper in (("PG_PLANNER_SHA", "plan_pg_partitions.py"),
+                                 ("PG_AFFINITY_SHA", "pg_archive_affinity.py"))
+    }
+
+
 def step_script(workflow, name):
     step = workflow.read_text().split(f"      - name: {name}\n", 1)[1]
     lines = step.split("        run: |\n", 1)[1].splitlines(keepends=True)
@@ -38,6 +46,7 @@ def inventory(suites):
 class PostgresLibraryArchiveTests(unittest.TestCase):
     def test_library_builds_archive_every_selected_package_without_dispatch_artifact_reuse(self):
         self.assertNotIn("shared_dispatch_archive.py", PARTITIONS.read_text())
+        layout = step_script(WORKFLOW, "Select PostgreSQL shard layout")
         select = step_script(WORKFLOW, "Select PostgreSQL archive builds")
         build = step_script(PARTITIONS, "Archive PostgreSQL-backed library tests")
         cargo = (
@@ -48,28 +57,41 @@ class PostgresLibraryArchiveTests(unittest.TestCase):
         dispatch = "oteryn-gameplay-dispatch"
         server = "oteryn-game-server"
         durability = "oteryn-gameplay-durability"
-        for mode in ("unsharded", "separate", "separate-with-dispatch-helper"):
+        for mode in ("unsharded", "three-shard", "separate", "separate-with-dispatch-helper"):
             split = mode != "unsharded"
+            shard_count = 4 if mode.startswith("separate") else 3
             for packages in ([dispatch], [durability], [server, dispatch, durability]):
                 with self.subTest(mode=mode, packages=packages), tempfile.TemporaryDirectory() as directory:
                     root = Path(directory)
                     if split:
                         checker = root / "tools/repository/check_dispatch_pg_shards.py"
                         checker.parent.mkdir(parents=True)
-                        checker.write_text("--units-separate")
+                        checker.write_text("--units-separate" if shard_count == 4 else "legacy checker")
                     if mode == "separate-with-dispatch-helper":
                         helper = root / "tools/ci/shared_dispatch_archive.py"
                         helper.parent.mkdir(parents=True)
                         # A lib-k build must never call the dispatch-k helper.
                         helper.write_text('raise SystemExit("dispatch-k archive must not be reused")\n')
+                    layout_output = root / "layout"
+                    subprocess.run(
+                        ["bash", "-c", layout], cwd=root, check=True,
+                        env=dict(os.environ, GITHUB_OUTPUT=str(layout_output)),
+                    )
+                    selected_layout = dict(line.split("=", 1) for line in layout_output.read_text().splitlines())
+                    self.assertEqual(selected_layout["shards"], str(shard_count))
+                    self.assertEqual(selected_layout.get("unsharded") == "true", not split)
+                    if shard_count == 4:
+                        self.assertEqual(selected_layout["planner_sha"], current_pg_pins()["PG_PLANNER_SHA"])
+                        self.assertEqual(selected_layout["affinity_sha"], current_pg_pins()["PG_AFFINITY_SHA"])
                     output = root / "outputs"
                     subprocess.run(
                         ["bash", "-c", select], cwd=root, check=True, capture_output=True, text=True,
-                        env=dict(os.environ, LIB_PACKAGES=json.dumps(packages), GITHUB_OUTPUT=str(output)),
+                        env=dict(os.environ, LIB_PACKAGES=json.dumps(packages), GITHUB_OUTPUT=str(output),
+                                 PG_SHARDS=selected_layout["shards"], PG_UNSHARDED=selected_layout.get("unsharded", "")),
                     )
                     outputs = dict(line.split("=", 1) for line in output.read_text().splitlines())
                     library = sorted(package for package in packages if not split or package != dispatch)
-                    shards = ["lib-1", "lib-2", "lib-3", "lib-4"] if split and dispatch in packages else []
+                    shards = [f"lib-{n}" for n in range(1, shard_count + 1)] if split and dispatch in packages else []
                     library_archives = (["lib"] if library else []) + shards
                     self.assertEqual(json.loads(outputs["library"]), library)
                     self.assertEqual(json.loads(outputs["matrix"]), ["e2e", *library_archives])
@@ -80,6 +102,7 @@ class PostgresLibraryArchiveTests(unittest.TestCase):
                     for archive in library_archives:
                         env = dict(
                             os.environ, RUNNER_TEMP=directory, ARCHIVE=archive, LIB_PACKAGES=outputs["library"],
+                            PG_SHARDS=selected_layout["shards"],
                             OTERYN_DISPATCH_PG_SHARD="2/3", OTERYN_DISPATCH_PG_UNITS="stale", CARGO_BUILD_JOBS="2",
                         )
                         actual = subprocess.check_output(["bash", "-c", cargo + build], cwd=root, env=env, text=True)
@@ -89,7 +112,8 @@ class PostgresLibraryArchiveTests(unittest.TestCase):
                             jobs = "1" if dispatch in library else "2"
                             selected = library
                         else:
-                            shard, units = f"{archive[-1]}/4", "separate"
+                            shard = f"{archive[-1]}/{shard_count}"
+                            units = "separate" if shard_count == 4 else "unset"
                             jobs = "2"
                             selected = [dispatch]
                         actual_shard, actual_units, actual_jobs, *args = actual.splitlines()
@@ -117,7 +141,7 @@ class PostgresLibraryArchiveTests(unittest.TestCase):
                 cwd=root, check=True, env=dict(os.environ, RUNNER_TEMP=directory,
                     GITHUB_OUTPUT=str(output), ARCHIVES=json.dumps(archives),
                     BUILDS=json.dumps(["e2e", *(name for name in archives if name != "e2e")]),
-                    CALIBRATED=str(calibrated).lower()),
+                    CALIBRATED=str(calibrated).lower(), **current_pg_pins()),
             )
             return {name: json.loads(value) for name, value in
                     (line.split("=", 1) for line in output.read_text().splitlines())}
@@ -189,7 +213,8 @@ class PostgresLibraryArchiveTests(unittest.TestCase):
                 actual = Counter()
                 for index in range(total):
                     env = dict(os.environ, RUNNER_TEMP=directory, LABEL=str(index + 1),
-                               JOB_INDEX=str(index), JOB_TOTAL=str(total), PG_AFFINITY="false")
+                               JOB_INDEX=str(index), JOB_TOTAL=str(total), PG_AFFINITY="false",
+                               **current_pg_pins())
                     subprocess.run(["bash", "-c", script], cwd=ROOT, env=env, check=True,
                                    capture_output=True, text=True)
                     for filters in plan.glob("*.filters"):
@@ -223,7 +248,8 @@ class PostgresLibraryArchiveTests(unittest.TestCase):
                 for index, row in enumerate(rows):
                     env = dict(os.environ, RUNNER_TEMP=directory, LABEL=str(row["partition"]),
                                JOB_INDEX=str(index), JOB_TOTAL=str(len(rows)), PG_AFFINITY="true",
-                               ARCHIVE_INDEX=str(row["archive_index"]), ARCHIVE_TOTAL=str(row["archive_total"]))
+                               ARCHIVE_INDEX=str(row["archive_index"]), ARCHIVE_TOTAL=str(row["archive_total"]),
+                               **current_pg_pins())
                     subprocess.run(["bash", "-c", script], cwd=ROOT, env=env, check=True,
                                    capture_output=True, text=True)
                     for filters in plan.glob("*.filters"):
@@ -317,7 +343,8 @@ class PostgresLibraryArchiveTests(unittest.TestCase):
             output = temp / "verify-output"
             env = dict(os.environ, RUNNER_TEMP=directory, BUILD_WORKSPACE=workspace, EXPECTED_SHA=head,
                        EXPECTED_ARCHIVES='["lib-4"]', SELECTED_ARCHIVE="lib-4", GITHUB_WORKSPACE=workspace,
-                       PG_WORKSPACE=workspace, PG_SOURCE=workspace, PG_RUN="env", GITHUB_OUTPUT=str(output))
+                       PG_WORKSPACE=workspace, PG_SOURCE=workspace, PG_RUN="env", GITHUB_OUTPUT=str(output),
+                       **current_pg_pins())
             rejected = subprocess.run(["bash", "-c", verify], env=env | {"LIB_4_SHA256": "0" * 64},
                                       capture_output=True, text=True)
             self.assertNotEqual(rejected.returncode, 0)
@@ -356,7 +383,7 @@ class PostgresLibraryArchiveTests(unittest.TestCase):
                 elif mutation == "wrong label":
                     rows[0]["partition"] = 99
                 env = dict(os.environ, RUNNER_TEMP=directory, GITHUB_WORKSPACE=workspace, EXPECTED_SHA=head,
-                           ARCHIVES=json.dumps(archives), ARCHIVE_LANES=json.dumps(matrix))
+                           ARCHIVES=json.dumps(archives), ARCHIVE_LANES=json.dumps(matrix), **current_pg_pins())
                 downloads = root / "pg-inventories"
                 for name in archives:
                     if mutation == "missing inventory" and name == "lib-1":
@@ -1057,7 +1084,7 @@ print(json.dumps([{"jobs": run["jobs"]}]))
                     result = subprocess.run(
                         ["bash", "-c", run], cwd=checkout, capture_output=True, text=True,
                         env=dict(os.environ, BASE_SHA=base, RUNNER_TEMP=str(temp),
-                                 GITHUB_OUTPUT=str(output)),
+                                 GITHUB_OUTPUT=str(output), PG_SHARDS="4", **current_pg_pins()),
                     )
                     self.assertEqual(git("rev-parse", "HEAD"), revision)
                     self.assertEqual(result.returncode == 0, wanted is not None, result.stdout + result.stderr)

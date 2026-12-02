@@ -80,6 +80,9 @@ sys.exit(code)
         result = self.invoke("run")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(self.manifest()["role"], "lib-4")
+        args = json.loads((self.root / "calls").read_text())
+        self.assertEqual(args[args.index("-E") + 1],
+                         "(package(=crate-a)) & test(gameplay_transport::monk_save::postgres_tests::)")
 
     def test_planned_selection_is_reused_only_on_both_planned_runner_identities(self):
         for changed in ({}, {"ImageVersion": "image-b"}, {"BUILD_IMAGE": "image-b"},

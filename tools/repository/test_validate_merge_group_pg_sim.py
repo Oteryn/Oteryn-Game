@@ -20,7 +20,7 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[2]
 GATE = ROOT / ".github/workflows/merge-group-gate.yml"
 LIFECYCLE = ROOT / "tools/agents/tests/test_governance_lifecycle_discovery.py"
-APPROVED = "21d1699701d775404fc02627078a5b569b5f83ca"
+APPROVED = "6a7f14fda50af0f39d58db38f0ea84ba416c2b30"
 LIFECYCLE_COMMAND = "python tools/agents/tests/test_governance_lifecycle_discovery.py"
 REGISTERED_POSTGRES_TARGETS = (
     ("durability_postgres", "apps/game-server/tests/durability_postgres.rs"),
@@ -429,9 +429,29 @@ def main() -> int:
     for name, target in REGISTERED_POSTGRES_TARGETS:
         marker = f"          run_registered_target {name} {target}"
         assert postgres.count(marker) == 1, marker
-    # The only dynamic matrix selects between two fixed producer sets. E2E
-    # target custody and all route-less unit consumers remain in both.
-    trusted_matrix = """fromJSON(needs.candidate.outputs.postgres == 'false' && '["e2e","lib-1","lib-2","lib-3","lib-4"]' || '["e2e","lib","lib-1","lib-2","lib-3","lib-4"]')"""
+    # The trusted layout step supplies the archive roles. E2E custody and
+    # route-less unit consumers remain in every producer matrix.
+    trusted_matrix = "fromJSON(needs.candidate.outputs.builds)"
+    layout = candidate.split("      - name: Select PostgreSQL shard layout\n", 1)[1]
+    script = textwrap.dedent(layout.split("        run: |\n", 1)[1])
+    with tempfile.TemporaryDirectory() as directory:
+        root = Path(directory)
+        checker = root / "tools/repository/check_dispatch_pg_shards.py"
+        checker.parent.mkdir(parents=True)
+        output = root / "outputs"
+        for count in (3, 4):
+            checker.write_text("--units-separate" if count == 4 else "legacy checker")
+            roles = [f"lib-{shard}" for shard in range(1, count + 1)]
+            for pg in ("true", "false"):
+                output.write_text("")
+                env = dict(os.environ, EXPECTED_SHA="f" * 40, POSTGRES=pg, GITHUB_OUTPUT=str(output))
+                git = 'git() { [[ "$*" == "rev-parse HEAD" ]] && printf "%s\\n" "$EXPECTED_SHA"; }\n'
+                subprocess.run(["bash", "-c", git + script], cwd=root, env=env, check=True)
+                values = dict(line.split("=", 1) for line in output.read_text().splitlines())
+                assert values["shards"] == str(count)
+                assert json.loads(values["archives"]) == ["e2e", "lib", *roles]
+                assert json.loads(values["dispatch"]) == list(range(1, count + 1))
+                assert json.loads(values["builds"]) == (["e2e", "lib", *roles] if pg == "true" else ["e2e", *roles])
     assert postgres.count(trusted_matrix) == 1
     target_routing = postgres.replace(trusted_matrix, "")
     for forbidden in ("glob(", "rglob(", "fnmatch", "TARGETS_JSON", "fromJSON(", "postgres-target-manifest"):

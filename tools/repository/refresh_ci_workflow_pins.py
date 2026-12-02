@@ -31,12 +31,11 @@ REFERENCES = (
     AUDIT,
     ".github/workflows/merge-group-gate.yml",
     ".github/workflows/pr-postgres-harness.yml",
-    ".github/workflows/postgres-test-partitions.yml",
     ".github/workflows/node-boot-qualification.yml",
 )
 SOURCES = {
-    "tools/ci/pg_archive_affinity.py": ("pg_archive_affinity.py", '"$affinity"'),
-    "tools/ci/plan_pg_partitions.py": ("plan_pg_partitions.py", '"$planner"'),
+    "tools/ci/pg_archive_affinity.py": ("current_affinity_sha=",),
+    "tools/ci/plan_pg_partitions.py": ("current_planner_sha=",),
     ".github/workflows/node-boot-build.yml": (".github/workflows/node-boot-build.yml", "$build_workflow"),
     "tools/qualification/node_boot/prebuilt.py": ("tools/qualification/node_boot/prebuilt.py", "$helper"),
 }
@@ -65,7 +64,7 @@ def proposal(root):
     for path in REFERENCES:
         lines = []
         for line in changed[path].splitlines(keepends=True):
-            if "sha256sum -c -" in line:
+            if "sha256sum -c -" in line or line.lstrip().startswith(("current_planner_sha=", "current_affinity_sha=")):
                 for source, markers in SOURCES.items():
                     if any(marker in line for marker in markers):
                         line, count = re.subn(r"\b[0-9a-f]{64}\b", digests[source], line)

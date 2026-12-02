@@ -100,6 +100,11 @@ class RerunArchiveTests(unittest.TestCase):
         self.run_plan(["lib"], [ORDINARY])
         self.assertEqual((self.output / "pg-lib.filters").read_text(), filter_line(ORDINARY))
 
+    def test_catalog_accepts_all_four_library_shards(self):
+        entries = [artifact(f"lib-{shard}", shard) for shard in range(1, 5)]
+        self.assertEqual(artifact_catalog([{"artifacts": entries}], RUN, HEAD, REPO),
+                         {f"pg-lib-{shard}": shard for shard in range(1, 5)})
+
     def test_catalog_rejects_wrong_source_run_and_invalid_archive_inventory(self):
         valid = artifact("lib")
         self.assertEqual(artifact_catalog([{"artifacts": [valid, {"name": "other"}]}], RUN, HEAD, REPO),
