@@ -1,0 +1,97 @@
+{
+  "monster": {
+    "creature": {
+      "identity": {
+        "key": "oteryn:creature.death_reaper",
+        "revision": "definition-r1"
+      },
+      "behavior": {
+        "family": "Behavior",
+        "key": "oteryn:behavior.creature.death_reaper",
+        "revision": "definition-r1"
+      },
+      "presentation": {
+        "family": "Presentation",
+        "key": "oteryn:presentation.creature.death_reaper",
+        "revision": "definition-r1"
+      },
+      "display_name": "death reaper",
+      "name_forms": {
+        "article": "a",
+        "plural": "death reapers"
+      },
+      "summoning": {
+        "summonable": false,
+        "convinceable": false
+      },
+      "flags": {
+        "illusionable": false
+      },
+      "loot": {
+        "family": "Loot",
+        "key": "oteryn:loot.creature.death_reaper",
+        "revision": "definition-r1"
+      }
+    },
+    "behavior": {
+      "identity": {
+        "key": "oteryn:behavior.creature.death_reaper",
+        "revision": "definition-r1"
+      }
+    },
+    "presentation": {
+      "identity": {
+        "key": "oteryn:presentation.creature.death_reaper",
+        "revision": "definition-r1"
+      }
+    },
+    "loot": {
+      "identity": {
+        "key": "oteryn:loot.creature.death_reaper",
+        "revision": "definition-r1"
+      },
+      "algorithm": "IndependentBernoulli",
+      "entries": []
+    }
+  },
+  "dependencies": {
+    "abilities": [],
+    "effects": [],
+    "formulas": [],
+    "documents": [],
+    "items": [],
+    "loot_tables": []
+  },
+  "observations": {
+    "wiki_name": "Death Reaper",
+    "actual_name": "death reaper",
+    "race_id": 1062,
+    "implemented": "10.50",
+    "creatureclass": "The Undead",
+    "primarytype": "Undead Humanoids",
+    "boss": false
+  },
+  "manifest": {
+    "sources": [
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Death Reaper", "page_id": 88550, "revision_id": 906411, "content_sha256": "66e7f2d5ddae5867e532fd713a9f56609624d86fb36e62f9b1b2eff0e1c25a80"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Template:Loot Table", "page_id": 71370, "revision_id": 1051498, "content_sha256": "16663b5e7aeb5ffb52dad1eb2fe3518b6478bc2cf147fe8caecf20d340f2b02e"}
+    ],
+    "entries": [
+      {"source_index": 0, "source_file": "Death Reaper", "source_line": 2, "source_field": "name", "kind": "field", "status": "metadata_only", "destination": "/observations/wiki_name", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Death Reaper", "source_line": 4, "source_field": "actualname", "kind": "field", "status": "metadata_only", "destination": "/observations/actual_name", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Death Reaper", "source_line": 4, "source_field": "actualname", "kind": "field", "status": "mapped", "destination": "/monster/creature/display_name", "resolution": "Archived in-game name. No exact client or TibiaData library match."},
+      {"source_index": 0, "source_file": "Death Reaper", "source_line": 34, "source_field": "race_id", "kind": "field", "status": "metadata_only", "destination": "/observations/race_id", "resolution": "Archived race ID without a client-table match."},
+      {"source_index": 0, "source_file": "Death Reaper", "source_line": 3, "source_field": "article", "kind": "field", "status": "mapped", "destination": "/monster/creature/name_forms/article", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Death Reaper", "source_line": 5, "source_field": "plural", "kind": "field", "status": "mapped", "destination": "/monster/creature/name_forms/plural", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Death Reaper", "source_line": 33, "source_field": "implemented", "kind": "field", "status": "metadata_only", "destination": "/observations/implemented", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Death Reaper", "source_line": 11, "source_field": "creatureclass", "kind": "field", "status": "metadata_only", "destination": "/observations/creatureclass", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Death Reaper", "source_line": 12, "source_field": "primarytype", "kind": "field", "status": "metadata_only", "destination": "/observations/primarytype", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Death Reaper", "source_line": 8, "source_field": "summon", "kind": "field", "status": "mapped", "destination": "/monster/creature/summoning/summonable", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Death Reaper", "source_line": 9, "source_field": "convince", "kind": "field", "status": "mapped", "destination": "/monster/creature/summoning/convinceable", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Death Reaper", "source_line": 10, "source_field": "illusionable", "kind": "field", "status": "mapped", "destination": "/monster/creature/flags/illusionable", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Death Reaper", "source_line": 13, "source_field": "isboss", "kind": "field", "status": "metadata_only", "destination": "/observations/boss", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Death Reaper", "source_line": 39, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries", "resolution": "The archived creature page declares no direct drops."},
+      {"source_index": 1, "source_file": "Template:Loot Table", "source_line": 7, "source_field": "empty table rendering", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries", "resolution": "The template renders an empty table as no loot."}
+    ]
+  }
+}

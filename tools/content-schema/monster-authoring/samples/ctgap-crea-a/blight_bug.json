@@ -1,0 +1,125 @@
+{
+  "monster": {
+    "creature": {
+      "identity": {
+        "key": "oteryn:creature.blight_bug",
+        "revision": "definition-r1"
+      },
+      "behavior": {
+        "family": "Behavior",
+        "key": "oteryn:behavior.creature.blight_bug",
+        "revision": "definition-r1"
+      },
+      "presentation": {
+        "family": "Presentation",
+        "key": "oteryn:presentation.creature.blight_bug",
+        "revision": "definition-r1"
+      },
+      "display_name": "blight bug",
+      "name_forms": {
+        "article": "a",
+        "plural": "blight bug"
+      },
+      "stats": {
+        "max_health": 3700,
+        "experience": 0
+      },
+      "summoning": {
+        "summonable": false,
+        "convinceable": false
+      },
+      "flags": {
+        "illusionable": false
+      },
+      "loot": {
+        "family": "Loot",
+        "key": "oteryn:loot.creature.blight_bug",
+        "revision": "definition-r1"
+      }
+    },
+    "behavior": {
+      "identity": {
+        "key": "oteryn:behavior.creature.blight_bug",
+        "revision": "definition-r1"
+      },
+      "movement": {
+        "pushable": false,
+        "push_items": true
+      },
+      "attacks": [],
+      "defenses": []
+    },
+    "presentation": {
+      "identity": {
+        "key": "oteryn:presentation.creature.blight_bug",
+        "revision": "definition-r1"
+      }
+    },
+    "loot": {
+      "identity": {
+        "key": "oteryn:loot.creature.blight_bug",
+        "revision": "definition-r1"
+      },
+      "algorithm": "IndependentBernoulli",
+      "entries": []
+    }
+  },
+  "dependencies": {
+    "abilities": [],
+    "effects": [],
+    "formulas": [],
+    "documents": [],
+    "items": [],
+    "loot_tables": []
+  },
+  "observations": {
+    "wiki_name": "Blight Bug",
+    "actual_name": "blight bug",
+    "implemented": "13.40.54ea79",
+    "creatureclass": "Invertebrates",
+    "primarytype": "Insects",
+    "spawntype": "Regular",
+    "attacktype": "None",
+    "reported_max_damage": 0,
+    "boss": false,
+    "uses_spells": false,
+    "incoming_healing_percent": {
+      "numerator": 100,
+      "denominator": 1
+    }
+  },
+  "manifest": {
+    "sources": [
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Blight Bug", "page_id": 106935, "revision_id": 1089110, "content_sha256": "129a8ead65c242b4c3c18adb597f3c44abf301aadbd89b3bd64534b938497bdf"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Template:Loot Table", "page_id": 71370, "revision_id": 1051498, "content_sha256": "16663b5e7aeb5ffb52dad1eb2fe3518b6478bc2cf147fe8caecf20d340f2b02e"}
+    ],
+    "entries": [
+      {"source_index": 0, "source_file": "Blight Bug", "source_line": 2, "source_field": "name", "kind": "field", "status": "metadata_only", "destination": "/observations/wiki_name", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Blight Bug", "source_line": 4, "source_field": "actualname", "kind": "field", "status": "metadata_only", "destination": "/observations/actual_name", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Blight Bug", "source_line": 4, "source_field": "actualname", "kind": "field", "status": "mapped", "destination": "/monster/creature/display_name", "resolution": "Archived in-game name. No exact client or TibiaData library match."},
+      {"source_index": 0, "source_file": "Blight Bug", "source_line": 3, "source_field": "article", "kind": "field", "status": "mapped", "destination": "/monster/creature/name_forms/article", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Blight Bug", "source_line": 5, "source_field": "plural", "kind": "field", "status": "mapped", "destination": "/monster/creature/name_forms/plural", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Blight Bug", "source_line": 6, "source_field": "hp", "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/max_health", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Blight Bug", "source_line": 7, "source_field": "exp", "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/experience", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Blight Bug", "source_line": 38, "source_field": "implemented", "kind": "field", "status": "metadata_only", "destination": "/observations/implemented", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Blight Bug", "source_line": 13, "source_field": "creatureclass", "kind": "field", "status": "metadata_only", "destination": "/observations/creatureclass", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Blight Bug", "source_line": 14, "source_field": "primarytype", "kind": "field", "status": "metadata_only", "destination": "/observations/primarytype", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Blight Bug", "source_line": 18, "source_field": "spawntype", "kind": "field", "status": "metadata_only", "destination": "/observations/spawntype", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Blight Bug", "source_line": 24, "source_field": "attacktype", "kind": "field", "status": "metadata_only", "destination": "/observations/attacktype", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Blight Bug", "source_line": 17, "source_field": "maxdmg", "kind": "field", "status": "metadata_only", "destination": "/observations/reported_max_damage", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Blight Bug", "source_line": 10, "source_field": "summon", "kind": "field", "status": "mapped", "destination": "/monster/creature/summoning/summonable", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Blight Bug", "source_line": 11, "source_field": "convince", "kind": "field", "status": "mapped", "destination": "/monster/creature/summoning/convinceable", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Blight Bug", "source_line": 12, "source_field": "illusionable", "kind": "field", "status": "mapped", "destination": "/monster/creature/flags/illusionable", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Blight Bug", "source_line": 19, "source_field": "pushable", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/pushable", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Blight Bug", "source_line": 20, "source_field": "pushobjects", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/push_items", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Blight Bug", "source_line": 15, "source_field": "isboss", "kind": "field", "status": "metadata_only", "destination": "/observations/boss", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Blight Bug", "source_line": 23, "source_field": "usespells", "kind": "field", "status": "metadata_only", "destination": "/observations/uses_spells", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Blight Bug", "source_line": 36, "source_field": "healMod", "kind": "field", "status": "metadata_only", "destination": "/observations/incoming_healing_percent", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Blight Bug", "source_line": 24, "source_field": "attacktype", "kind": "field", "status": "mapped", "destination": "/monster/behavior/attacks", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Blight Bug", "source_line": 23, "source_field": "usespells", "kind": "field", "status": "mapped", "destination": "/monster/behavior/attacks", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Blight Bug", "source_line": 23, "source_field": "usespells", "kind": "field", "status": "mapped", "destination": "/monster/behavior/defenses", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Blight Bug", "source_line": 45, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries", "resolution": "The archived creature page declares no direct drops."},
+      {"source_index": 1, "source_file": "Template:Loot Table", "source_line": 7, "source_field": "empty table rendering", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries", "resolution": "The template renders an empty table as no loot."}
+    ]
+  }
+}

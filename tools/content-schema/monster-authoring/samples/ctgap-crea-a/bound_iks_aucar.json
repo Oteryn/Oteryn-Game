@@ -1,0 +1,137 @@
+{
+  "monster": {
+    "creature": {
+      "identity": {
+        "key": "oteryn:creature.bound_iks_aucar",
+        "revision": "definition-r1"
+      },
+      "behavior": {
+        "family": "Behavior",
+        "key": "oteryn:behavior.creature.bound_iks_aucar",
+        "revision": "definition-r1"
+      },
+      "presentation": {
+        "family": "Presentation",
+        "key": "oteryn:presentation.creature.bound_iks_aucar",
+        "revision": "definition-r1"
+      },
+      "display_name": "bound iks aucar",
+      "name_forms": {
+        "article": "a"
+      },
+      "stats": {
+        "max_health": 1700,
+        "experience": 0
+      },
+      "summoning": {
+        "summonable": false,
+        "convinceable": false
+      },
+      "flags": {
+        "illusionable": false
+      },
+      "immunities": {
+        "conditions": [
+          "paralyze"
+        ]
+      }
+    },
+    "behavior": {
+      "identity": {
+        "key": "oteryn:behavior.creature.bound_iks_aucar",
+        "revision": "definition-r1"
+      },
+      "movement": {
+        "pushable": false,
+        "push_items": true,
+        "field_permissions": {
+          "fire": true,
+          "energy": true,
+          "poison": true
+        }
+      },
+      "targeting": {
+        "sense_invisible": true,
+        "flee_health": 0
+      }
+    },
+    "presentation": {
+      "identity": {
+        "key": "oteryn:presentation.creature.bound_iks_aucar",
+        "revision": "definition-r1"
+      },
+      "appearance": {
+        "asset_binding": "canary.appearance:outfit/1587"
+      }
+    }
+  },
+  "dependencies": {
+    "abilities": [],
+    "effects": [],
+    "formulas": [],
+    "documents": [],
+    "items": [],
+    "loot_tables": []
+  },
+  "observations": {
+    "wiki_name": "Bound Iks Aucar",
+    "actual_name": "bound iks aucar",
+    "appearance": {
+      "look_type": 1587,
+      "client": {
+        "file": "content/assets/files/staticdata-174bb6cf49114cde17fdc1a2e2a3dbdca5521dea086f670f8cbb04954ba1d3d8.dat",
+        "commit": "c48d322a189206c18c027335df843a7b16763c5d",
+        "table": "creatures",
+        "source_id": 2344,
+        "source_index": 699,
+        "record_sha256": "89b3d865c42f3cca4d0bdb930b55ac35272f72a4568f0f7b5d66ca72bcbf304d",
+        "staged_15_30_file": "imports/cipsoft-staticdata/creatures/creatures-00500-00749.json"
+      }
+    },
+    "implemented": "15.10.46b862",
+    "primarytype": "Iks",
+    "spawntype": "Triggered",
+    "attacktype": "Melee",
+    "paralysis_immune": true,
+    "boss": false,
+    "uses_spells": true,
+    "summoned_by": "Tropical Desolator"
+  },
+  "manifest": {
+    "sources": [
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Bound Iks Aucar", "page_id": 109119, "revision_id": 1204032, "content_sha256": "1864c632b676ff1d748bb00e73ed8a10d2c15df4a821b3298761fe1e9b127534"},
+      {"repository": "https://github.com/Oteryn/Oteryn-Game", "revision": "c48d322a189206c18c027335df843a7b16763c5d"},
+      {"repository": "https://github.com/Oteryn/Oteryn-Game", "revision": "2b59f53a31bf25a7de863a20ce16bcc29947fcc9"}
+    ],
+    "entries": [
+      {"source_index": 0, "source_file": "Bound Iks Aucar", "source_line": 2, "source_field": "name", "kind": "field", "status": "metadata_only", "destination": "/observations/wiki_name", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Bound Iks Aucar", "source_line": 4, "source_field": "actualname", "kind": "field", "status": "metadata_only", "destination": "/observations/actual_name", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Bound Iks Aucar", "source_line": 4, "source_field": "actualname", "kind": "field", "status": "mapped", "destination": "/monster/creature/display_name", "resolution": "Archived in-game name. No exact client or TibiaData library match."},
+      {"source_index": 1, "source_file": "content/assets/files/staticdata-174bb6cf49114cde17fdc1a2e2a3dbdca5521dea086f670f8cbb04954ba1d3d8.dat", "source_line": 1, "source_field": "creatures[source_id=2344].look.field_1", "kind": "field", "status": "metadata_only", "destination": "/observations/appearance", "resolution": "Look type decoded from the client appearance submessage."},
+      {"source_index": 2, "source_file": "content/presentations/definitions/presentations-00500-00999.json", "source_line": 1, "source_field": "canary.appearance:outfit/1587", "kind": "field", "status": "mapped", "destination": "/monster/presentation/appearance/asset_binding", "resolution": "Reuses the base presentation binding for the client-backed numeric look type."},
+      {"source_index": 0, "source_file": "Bound Iks Aucar", "source_line": 38, "source_field": "infobox.notes", "kind": "field", "status": "metadata_only", "destination": "/observations/appearance", "resolution": "Wiki identifies the same appearance as iks aucar. The other creature’s identity is independent."},
+      {"source_index": 0, "source_file": "Bound Iks Aucar", "source_line": 3, "source_field": "article", "kind": "field", "status": "mapped", "destination": "/monster/creature/name_forms/article", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Bound Iks Aucar", "source_line": 6, "source_field": "hp", "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/max_health", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Bound Iks Aucar", "source_line": 7, "source_field": "exp", "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/experience", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Bound Iks Aucar", "source_line": 36, "source_field": "implemented", "kind": "field", "status": "metadata_only", "destination": "/observations/implemented", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Bound Iks Aucar", "source_line": 14, "source_field": "primarytype", "kind": "field", "status": "metadata_only", "destination": "/observations/primarytype", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Bound Iks Aucar", "source_line": 15, "source_field": "spawntype", "kind": "field", "status": "metadata_only", "destination": "/observations/spawntype", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Bound Iks Aucar", "source_line": 46, "source_field": "attacktype", "kind": "field", "status": "metadata_only", "destination": "/observations/attacktype", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Bound Iks Aucar", "source_line": 10, "source_field": "summon", "kind": "field", "status": "mapped", "destination": "/monster/creature/summoning/summonable", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Bound Iks Aucar", "source_line": 11, "source_field": "convince", "kind": "field", "status": "mapped", "destination": "/monster/creature/summoning/convinceable", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Bound Iks Aucar", "source_line": 12, "source_field": "illusionable", "kind": "field", "status": "mapped", "destination": "/monster/creature/flags/illusionable", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Bound Iks Aucar", "source_line": 19, "source_field": "pushable", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/pushable", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Bound Iks Aucar", "source_line": 20, "source_field": "pushobjects", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/push_items", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Bound Iks Aucar", "source_line": 24, "source_field": "senseinvis", "kind": "field", "status": "mapped", "destination": "/monster/behavior/targeting/sense_invisible", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Bound Iks Aucar", "source_line": 23, "source_field": "paraimmune", "kind": "field", "status": "metadata_only", "destination": "/observations/paralysis_immune", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Bound Iks Aucar", "source_line": 23, "source_field": "paraimmune", "kind": "field", "status": "mapped", "destination": "/monster/creature/immunities/conditions", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Bound Iks Aucar", "source_line": 16, "source_field": "isboss", "kind": "field", "status": "metadata_only", "destination": "/observations/boss", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Bound Iks Aucar", "source_line": 45, "source_field": "usespells", "kind": "field", "status": "metadata_only", "destination": "/observations/uses_spells", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Bound Iks Aucar", "source_line": 22, "source_field": "walksthrough", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/field_permissions/fire", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Bound Iks Aucar", "source_line": 22, "source_field": "walksthrough", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/field_permissions/energy", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Bound Iks Aucar", "source_line": 22, "source_field": "walksthrough", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/field_permissions/poison", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Bound Iks Aucar", "source_line": 40, "source_field": "runsat", "kind": "field", "status": "mapped", "destination": "/monster/behavior/targeting/flee_health", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Bound Iks Aucar", "source_line": 38, "source_field": "notes", "kind": "field", "status": "metadata_only", "destination": "/observations/summoned_by", "resolution": "Archived field observation."}
+    ]
+  }
+}

@@ -1,0 +1,187 @@
+{
+  "monster": {
+    "creature": {
+      "identity": {
+        "key": "oteryn:creature.despor",
+        "revision": "definition-r1"
+      },
+      "behavior": {
+        "family": "Behavior",
+        "key": "oteryn:behavior.creature.despor",
+        "revision": "definition-r1"
+      },
+      "presentation": {
+        "family": "Presentation",
+        "key": "oteryn:presentation.creature.despor",
+        "revision": "definition-r1"
+      },
+      "display_name": "Despor",
+      "stats": {
+        "max_health": 50000
+      },
+      "summoning": {
+        "summonable": false,
+        "convinceable": false
+      },
+      "flags": {
+        "illusionable": false
+      },
+      "immunities": {
+        "conditions": [
+          "paralyze"
+        ],
+        "damage_types": [
+          "fire"
+        ]
+      },
+      "resistances": [
+        {"damage_type": "physical", "reduction_percent": {"numerator": 0, "denominator": 1}},
+        {"damage_type": "energy", "reduction_percent": {"numerator": 0, "denominator": 1}},
+        {"damage_type": "earth", "reduction_percent": {"numerator": 25, "denominator": 1}},
+        {"damage_type": "fire", "reduction_percent": {"numerator": 100, "denominator": 1}},
+        {"damage_type": "ice", "reduction_percent": {"numerator": 0, "denominator": 1}},
+        {"damage_type": "death", "reduction_percent": {"numerator": 0, "denominator": 1}}
+      ],
+      "loot": {
+        "family": "Loot",
+        "key": "oteryn:loot.creature.despor",
+        "revision": "definition-r1"
+      }
+    },
+    "behavior": {
+      "identity": {
+        "key": "oteryn:behavior.creature.despor",
+        "revision": "definition-r1"
+      },
+      "movement": {
+        "pushable": false,
+        "push_items": true,
+        "field_permissions": {
+          "fire": true,
+          "energy": true,
+          "poison": true
+        }
+      },
+      "targeting": {
+        "sense_invisible": true
+      }
+    },
+    "presentation": {
+      "identity": {
+        "key": "oteryn:presentation.creature.despor",
+        "revision": "definition-r1"
+      }
+    },
+    "loot": {
+      "identity": {
+        "key": "oteryn:loot.creature.despor",
+        "revision": "definition-r1"
+      },
+      "algorithm": "IndependentBernoulli",
+      "entries": []
+    }
+  },
+  "dependencies": {
+    "abilities": [],
+    "effects": [],
+    "formulas": [],
+    "documents": [],
+    "items": [],
+    "loot_tables": []
+  },
+  "observations": {
+    "wiki_name": "Despor",
+    "actual_name": "Despor",
+    "wiki_race_id": 2466,
+    "client_id_conflict": {
+      "name": "Dragon Pack",
+      "file": "content/assets/files/staticdata-174bb6cf49114cde17fdc1a2e2a3dbdca5521dea086f670f8cbb04954ba1d3d8.dat",
+      "commit": "c48d322a189206c18c027335df843a7b16763c5d",
+      "table": "bosses",
+      "source_id": 2466,
+      "source_index": 399,
+      "record_sha256": "cca83ed8d2f62c360dfc9593326f5c7da5208e7a985e649842bef7e1f919faa9",
+      "staged_15_30_file": "imports/cipsoft-staticdata/bosses/bosses-00250-00446.json"
+    },
+    "implemented": "13.30.14423",
+    "primarytype": "Dragons",
+    "spawntype": "Triggered",
+    "attacktype": "Melee",
+    "bosstiaryclass": "Archfoe",
+    "paralysis_immune": true,
+    "boss": true,
+    "uses_spells": true,
+    "incoming_damage_percent": {
+      "physical": {
+        "numerator": 100,
+        "denominator": 1
+      },
+      "energy": {
+        "numerator": 100,
+        "denominator": 1
+      },
+      "earth": {
+        "numerator": 75,
+        "denominator": 1
+      },
+      "fire": {
+        "numerator": 0,
+        "denominator": 1
+      },
+      "ice": {
+        "numerator": 100,
+        "denominator": 1
+      },
+      "death": {
+        "numerator": 100,
+        "denominator": 1
+      }
+    }
+  },
+  "manifest": {
+    "sources": [
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Despor", "page_id": 104175, "revision_id": 1054221, "content_sha256": "3d829839a31d4fa0a91f5fe42a2bb4e9943b898b923615c56e6a84d47a4f1920"},
+      {"repository": "https://github.com/Oteryn/Oteryn-Game", "revision": "c48d322a189206c18c027335df843a7b16763c5d"}
+    ],
+    "entries": [
+      {"source_index": 0, "source_file": "Despor", "source_line": 2, "source_field": "name", "kind": "field", "status": "metadata_only", "destination": "/observations/wiki_name", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Despor", "source_line": 4, "source_field": "actualname", "kind": "field", "status": "metadata_only", "destination": "/observations/actual_name", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Despor", "source_line": 4, "source_field": "actualname", "kind": "field", "status": "mapped", "destination": "/monster/creature/display_name", "resolution": "Archived in-game name. No exact client or TibiaData library match."},
+      {"source_index": 0, "source_file": "Despor", "source_line": 37, "source_field": "race_id", "kind": "field", "status": "metadata_only", "destination": "/observations/wiki_race_id", "resolution": "Wiki attributes the group race ID to this encounter member."},
+      {"source_index": 1, "source_file": "content/assets/files/staticdata-174bb6cf49114cde17fdc1a2e2a3dbdca5521dea086f670f8cbb04954ba1d3d8.dat", "source_line": 1, "source_field": "bosses[source_id=2466]", "kind": "field", "status": "metadata_only", "destination": "/observations/client_id_conflict", "resolution": "The client assigns this ID to Dragon Pack. No standalone Despor record was found."},
+      {"source_index": 0, "source_file": "Despor", "source_line": 5, "source_field": "hp", "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/max_health", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Despor", "source_line": 36, "source_field": "implemented", "kind": "field", "status": "metadata_only", "destination": "/observations/implemented", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Despor", "source_line": 14, "source_field": "primarytype", "kind": "field", "status": "metadata_only", "destination": "/observations/primarytype", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Despor", "source_line": 18, "source_field": "spawntype", "kind": "field", "status": "metadata_only", "destination": "/observations/spawntype", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Despor", "source_line": 15, "source_field": "attacktype", "kind": "field", "status": "metadata_only", "destination": "/observations/attacktype", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Despor", "source_line": 45, "source_field": "bosstiaryclass", "kind": "field", "status": "metadata_only", "destination": "/observations/bosstiaryclass", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Despor", "source_line": 11, "source_field": "summon", "kind": "field", "status": "mapped", "destination": "/monster/creature/summoning/summonable", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Despor", "source_line": 12, "source_field": "convince", "kind": "field", "status": "mapped", "destination": "/monster/creature/summoning/convinceable", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Despor", "source_line": 13, "source_field": "illusionable", "kind": "field", "status": "mapped", "destination": "/monster/creature/flags/illusionable", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Despor", "source_line": 19, "source_field": "pushable", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/pushable", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Despor", "source_line": 20, "source_field": "pushobjects", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/push_items", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Despor", "source_line": 24, "source_field": "senseinvis", "kind": "field", "status": "mapped", "destination": "/monster/behavior/targeting/sense_invisible", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Despor", "source_line": 23, "source_field": "paraimmune", "kind": "field", "status": "metadata_only", "destination": "/observations/paralysis_immune", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Despor", "source_line": 23, "source_field": "paraimmune", "kind": "field", "status": "mapped", "destination": "/monster/creature/immunities/conditions", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Despor", "source_line": 17, "source_field": "isboss", "kind": "field", "status": "metadata_only", "destination": "/observations/boss", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Despor", "source_line": 16, "source_field": "usespells", "kind": "field", "status": "metadata_only", "destination": "/observations/uses_spells", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Despor", "source_line": 25, "source_field": "physicalDmgMod", "kind": "field", "status": "metadata_only", "destination": "/observations/incoming_damage_percent/physical", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Despor", "source_line": 25, "source_field": "physicalDmgMod", "kind": "field", "status": "mapped", "destination": "/monster/creature/resistances/0", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Despor", "source_line": 29, "source_field": "energyDmgMod", "kind": "field", "status": "metadata_only", "destination": "/observations/incoming_damage_percent/energy", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Despor", "source_line": 29, "source_field": "energyDmgMod", "kind": "field", "status": "mapped", "destination": "/monster/creature/resistances/1", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Despor", "source_line": 26, "source_field": "earthDmgMod", "kind": "field", "status": "metadata_only", "destination": "/observations/incoming_damage_percent/earth", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Despor", "source_line": 26, "source_field": "earthDmgMod", "kind": "field", "status": "mapped", "destination": "/monster/creature/resistances/2", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Despor", "source_line": 27, "source_field": "fireDmgMod", "kind": "field", "status": "metadata_only", "destination": "/observations/incoming_damage_percent/fire", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Despor", "source_line": 27, "source_field": "fireDmgMod", "kind": "field", "status": "mapped", "destination": "/monster/creature/resistances/3", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Despor", "source_line": 27, "source_field": "fireDmgMod", "kind": "field", "status": "mapped", "destination": "/monster/creature/immunities/damage_types/0", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Despor", "source_line": 31, "source_field": "iceDmgMod", "kind": "field", "status": "metadata_only", "destination": "/observations/incoming_damage_percent/ice", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Despor", "source_line": 31, "source_field": "iceDmgMod", "kind": "field", "status": "mapped", "destination": "/monster/creature/resistances/4", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Despor", "source_line": 28, "source_field": "deathDmgMod", "kind": "field", "status": "metadata_only", "destination": "/observations/incoming_damage_percent/death", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Despor", "source_line": 28, "source_field": "deathDmgMod", "kind": "field", "status": "mapped", "destination": "/monster/creature/resistances/5", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Despor", "source_line": 22, "source_field": "walksthrough", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/field_permissions/fire", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Despor", "source_line": 22, "source_field": "walksthrough", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/field_permissions/energy", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Despor", "source_line": 22, "source_field": "walksthrough", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/field_permissions/poison", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Despor", "source_line": 43, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries", "resolution": "The archived creature page declares no direct drops."}
+    ]
+  }
+}

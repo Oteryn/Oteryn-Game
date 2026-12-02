@@ -1,0 +1,83 @@
+{
+  "monster": {
+    "creature": {
+      "identity": {
+        "key": "oteryn:creature.drowned_deck_hand",
+        "revision": "definition-r1"
+      },
+      "behavior": {
+        "family": "Behavior",
+        "key": "oteryn:behavior.creature.drowned_deck_hand",
+        "revision": "definition-r1"
+      },
+      "presentation": {
+        "family": "Presentation",
+        "key": "oteryn:presentation.creature.drowned_deck_hand",
+        "revision": "definition-r1"
+      },
+      "display_name": "drowned deck hand",
+      "name_forms": {
+        "article": "a"
+      },
+      "stats": {
+        "max_health": 2000,
+        "experience": 0
+      },
+      "summoning": {
+        "summonable": false,
+        "convinceable": false
+      },
+      "flags": {
+        "illusionable": false
+      }
+    },
+    "behavior": {
+      "identity": {
+        "key": "oteryn:behavior.creature.drowned_deck_hand",
+        "revision": "definition-r1"
+      }
+    },
+    "presentation": {
+      "identity": {
+        "key": "oteryn:presentation.creature.drowned_deck_hand",
+        "revision": "definition-r1"
+      }
+    }
+  },
+  "dependencies": {
+    "abilities": [],
+    "effects": [],
+    "formulas": [],
+    "documents": [],
+    "items": [],
+    "loot_tables": []
+  },
+  "observations": {
+    "wiki_name": "Drowned Deck Hand",
+    "actual_name": "drowned deck hand",
+    "implemented": "15.10.46b862",
+    "spawntype": "Triggered",
+    "attacktype": "Ranged",
+    "boss": false
+  },
+  "manifest": {
+    "sources": [
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Drowned Deck Hand", "page_id": 109126, "revision_id": 1117241, "content_sha256": "496beae856c8c76d644eb0fce88a33e92a9708f190a2a4c68d747d2d8b52fe83"}
+    ],
+    "entries": [
+      {"source_index": 0, "source_file": "Drowned Deck Hand", "source_line": 2, "source_field": "name", "kind": "field", "status": "metadata_only", "destination": "/observations/wiki_name", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Drowned Deck Hand", "source_line": 4, "source_field": "actualname", "kind": "field", "status": "metadata_only", "destination": "/observations/actual_name", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Drowned Deck Hand", "source_line": 4, "source_field": "actualname", "kind": "field", "status": "mapped", "destination": "/monster/creature/display_name", "resolution": "Archived in-game name. No exact client or TibiaData library match."},
+      {"source_index": 0, "source_file": "Drowned Deck Hand", "source_line": 3, "source_field": "article", "kind": "field", "status": "mapped", "destination": "/monster/creature/name_forms/article", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Drowned Deck Hand", "source_line": 6, "source_field": "hp", "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/max_health", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Drowned Deck Hand", "source_line": 7, "source_field": "exp", "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/experience", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Drowned Deck Hand", "source_line": 39, "source_field": "implemented", "kind": "field", "status": "metadata_only", "destination": "/observations/implemented", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Drowned Deck Hand", "source_line": 18, "source_field": "spawntype", "kind": "field", "status": "metadata_only", "destination": "/observations/spawntype", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Drowned Deck Hand", "source_line": 49, "source_field": "attacktype", "kind": "field", "status": "metadata_only", "destination": "/observations/attacktype", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Drowned Deck Hand", "source_line": 10, "source_field": "summon", "kind": "field", "status": "mapped", "destination": "/monster/creature/summoning/summonable", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Drowned Deck Hand", "source_line": 11, "source_field": "convince", "kind": "field", "status": "mapped", "destination": "/monster/creature/summoning/convinceable", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Drowned Deck Hand", "source_line": 12, "source_field": "illusionable", "kind": "field", "status": "mapped", "destination": "/monster/creature/flags/illusionable", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Drowned Deck Hand", "source_line": 19, "source_field": "isboss", "kind": "field", "status": "metadata_only", "destination": "/observations/boss", "resolution": "Archived field observation."}
+    ]
+  }
+}

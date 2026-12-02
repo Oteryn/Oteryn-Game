@@ -1,0 +1,87 @@
+{
+  "monster": {
+    "creature": {
+      "identity": {
+        "key": "oteryn:creature.blight_spitter",
+        "revision": "definition-r1"
+      },
+      "behavior": {
+        "family": "Behavior",
+        "key": "oteryn:behavior.creature.blight_spitter",
+        "revision": "definition-r1"
+      },
+      "presentation": {
+        "family": "Presentation",
+        "key": "oteryn:presentation.creature.blight_spitter",
+        "revision": "definition-r1"
+      },
+      "display_name": "blight spitter",
+      "name_forms": {
+        "article": "a"
+      },
+      "stats": {
+        "experience": 0,
+        "speed": 0
+      },
+      "summoning": {
+        "summonable": false,
+        "convinceable": false
+      },
+      "flags": {
+        "illusionable": false
+      }
+    },
+    "behavior": {
+      "identity": {
+        "key": "oteryn:behavior.creature.blight_spitter",
+        "revision": "definition-r1"
+      },
+      "movement": {
+        "can_walk": false
+      }
+    },
+    "presentation": {
+      "identity": {
+        "key": "oteryn:presentation.creature.blight_spitter",
+        "revision": "definition-r1"
+      }
+    }
+  },
+  "dependencies": {
+    "abilities": [],
+    "effects": [],
+    "formulas": [],
+    "documents": [],
+    "items": [],
+    "loot_tables": []
+  },
+  "observations": {
+    "wiki_name": "Blight Spitter",
+    "actual_name": "blight spitter",
+    "implemented": "15.10.46b862",
+    "spawntype": "Triggered",
+    "attacktype": "Ranged",
+    "boss": false
+  },
+  "manifest": {
+    "sources": [
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Blight Spitter", "page_id": 109127, "revision_id": 1117243, "content_sha256": "61bc711a12a7a3ed4bfc6b5410fddf32e6b9297ed7e9a89486bb2b090f2001cf"}
+    ],
+    "entries": [
+      {"source_index": 0, "source_file": "Blight Spitter", "source_line": 2, "source_field": "name", "kind": "field", "status": "metadata_only", "destination": "/observations/wiki_name", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Blight Spitter", "source_line": 4, "source_field": "actualname", "kind": "field", "status": "metadata_only", "destination": "/observations/actual_name", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Blight Spitter", "source_line": 4, "source_field": "actualname", "kind": "field", "status": "mapped", "destination": "/monster/creature/display_name", "resolution": "Archived in-game name. No exact client or TibiaData library match."},
+      {"source_index": 0, "source_file": "Blight Spitter", "source_line": 3, "source_field": "article", "kind": "field", "status": "mapped", "destination": "/monster/creature/name_forms/article", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Blight Spitter", "source_line": 7, "source_field": "exp", "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/experience", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Blight Spitter", "source_line": 44, "source_field": "speed", "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/speed", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Blight Spitter", "source_line": 39, "source_field": "implemented", "kind": "field", "status": "metadata_only", "destination": "/observations/implemented", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Blight Spitter", "source_line": 18, "source_field": "spawntype", "kind": "field", "status": "metadata_only", "destination": "/observations/spawntype", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Blight Spitter", "source_line": 49, "source_field": "attacktype", "kind": "field", "status": "metadata_only", "destination": "/observations/attacktype", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Blight Spitter", "source_line": 10, "source_field": "summon", "kind": "field", "status": "mapped", "destination": "/monster/creature/summoning/summonable", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Blight Spitter", "source_line": 11, "source_field": "convince", "kind": "field", "status": "mapped", "destination": "/monster/creature/summoning/convinceable", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Blight Spitter", "source_line": 12, "source_field": "illusionable", "kind": "field", "status": "mapped", "destination": "/monster/creature/flags/illusionable", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Blight Spitter", "source_line": 19, "source_field": "isboss", "kind": "field", "status": "metadata_only", "destination": "/observations/boss", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Blight Spitter", "source_line": 44, "source_field": "speed", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/can_walk", "resolution": "The source reports stationary movement speed."}
+    ]
+  }
+}

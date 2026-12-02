@@ -1,0 +1,103 @@
+{
+  "monster": {
+    "creature": {
+      "identity": {
+        "key": "oteryn:creature.bound_cave_spider",
+        "revision": "definition-r1"
+      },
+      "behavior": {
+        "family": "Behavior",
+        "key": "oteryn:behavior.creature.bound_cave_spider",
+        "revision": "definition-r1"
+      },
+      "presentation": {
+        "family": "Presentation",
+        "key": "oteryn:presentation.creature.bound_cave_spider",
+        "revision": "definition-r1"
+      },
+      "display_name": "bound cave spider",
+      "name_forms": {
+        "article": "a"
+      },
+      "stats": {
+        "experience": 0
+      },
+      "summoning": {
+        "summonable": false,
+        "convinceable": false
+      },
+      "flags": {
+        "illusionable": false
+      }
+    },
+    "behavior": {
+      "identity": {
+        "key": "oteryn:behavior.creature.bound_cave_spider",
+        "revision": "definition-r1"
+      }
+    },
+    "presentation": {
+      "identity": {
+        "key": "oteryn:presentation.creature.bound_cave_spider",
+        "revision": "definition-r1"
+      },
+      "appearance": {
+        "asset_binding": "canary.appearance:outfit/1344"
+      }
+    }
+  },
+  "dependencies": {
+    "abilities": [],
+    "effects": [],
+    "formulas": [],
+    "documents": [],
+    "items": [],
+    "loot_tables": []
+  },
+  "observations": {
+    "wiki_name": "Bound Cave Spider",
+    "actual_name": "bound cave spider",
+    "appearance": {
+      "look_type": 1344,
+      "client": {
+        "file": "content/assets/files/staticdata-174bb6cf49114cde17fdc1a2e2a3dbdca5521dea086f670f8cbb04954ba1d3d8.dat",
+        "commit": "c48d322a189206c18c027335df843a7b16763c5d",
+        "table": "creatures",
+        "source_id": 2024,
+        "source_index": 648,
+        "record_sha256": "46fd6cc20813d24a07d386f227e9fcfd0c7857deec64aadcc21d4799ee4255e1",
+        "staged_15_30_file": "imports/cipsoft-staticdata/creatures/creatures-00500-00749.json"
+      }
+    },
+    "implemented": "15.10.46b862",
+    "spawntype": "Triggered",
+    "attacktype": "Melee",
+    "boss": false,
+    "summoned_by": "Tropical Desolator"
+  },
+  "manifest": {
+    "sources": [
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Bound Cave Spider", "page_id": 109117, "revision_id": 1113490, "content_sha256": "d10e1e45482a6b34911d4a9b6fc773c55af31e6a12750b8f8cec9a2481b17929"},
+      {"repository": "https://github.com/Oteryn/Oteryn-Game", "revision": "c48d322a189206c18c027335df843a7b16763c5d"},
+      {"repository": "https://github.com/Oteryn/Oteryn-Game", "revision": "2b59f53a31bf25a7de863a20ce16bcc29947fcc9"}
+    ],
+    "entries": [
+      {"source_index": 0, "source_file": "Bound Cave Spider", "source_line": 2, "source_field": "name", "kind": "field", "status": "metadata_only", "destination": "/observations/wiki_name", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Bound Cave Spider", "source_line": 4, "source_field": "actualname", "kind": "field", "status": "metadata_only", "destination": "/observations/actual_name", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Bound Cave Spider", "source_line": 4, "source_field": "actualname", "kind": "field", "status": "mapped", "destination": "/monster/creature/display_name", "resolution": "Archived in-game name. No exact client or TibiaData library match."},
+      {"source_index": 1, "source_file": "content/assets/files/staticdata-174bb6cf49114cde17fdc1a2e2a3dbdca5521dea086f670f8cbb04954ba1d3d8.dat", "source_line": 1, "source_field": "creatures[source_id=2024].look.field_1", "kind": "field", "status": "metadata_only", "destination": "/observations/appearance", "resolution": "Look type decoded from the client appearance submessage."},
+      {"source_index": 2, "source_file": "content/presentations/definitions/presentations-00500-00999.json", "source_line": 1, "source_field": "canary.appearance:outfit/1344", "kind": "field", "status": "mapped", "destination": "/monster/presentation/appearance/asset_binding", "resolution": "Reuses the base presentation binding for the client-backed numeric look type."},
+      {"source_index": 0, "source_file": "Bound Cave Spider", "source_line": 41, "source_field": "infobox.notes", "kind": "field", "status": "metadata_only", "destination": "/observations/appearance", "resolution": "Wiki identifies the same appearance as exotic cave spider. The other creature’s identity is independent."},
+      {"source_index": 0, "source_file": "Bound Cave Spider", "source_line": 3, "source_field": "article", "kind": "field", "status": "mapped", "destination": "/monster/creature/name_forms/article", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Bound Cave Spider", "source_line": 7, "source_field": "exp", "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/experience", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Bound Cave Spider", "source_line": 39, "source_field": "implemented", "kind": "field", "status": "metadata_only", "destination": "/observations/implemented", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Bound Cave Spider", "source_line": 18, "source_field": "spawntype", "kind": "field", "status": "metadata_only", "destination": "/observations/spawntype", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Bound Cave Spider", "source_line": 49, "source_field": "attacktype", "kind": "field", "status": "metadata_only", "destination": "/observations/attacktype", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Bound Cave Spider", "source_line": 10, "source_field": "summon", "kind": "field", "status": "mapped", "destination": "/monster/creature/summoning/summonable", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Bound Cave Spider", "source_line": 11, "source_field": "convince", "kind": "field", "status": "mapped", "destination": "/monster/creature/summoning/convinceable", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Bound Cave Spider", "source_line": 12, "source_field": "illusionable", "kind": "field", "status": "mapped", "destination": "/monster/creature/flags/illusionable", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Bound Cave Spider", "source_line": 19, "source_field": "isboss", "kind": "field", "status": "metadata_only", "destination": "/observations/boss", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Bound Cave Spider", "source_line": 41, "source_field": "notes", "kind": "field", "status": "metadata_only", "destination": "/observations/summoned_by", "resolution": "Archived field observation."}
+    ]
+  }
+}

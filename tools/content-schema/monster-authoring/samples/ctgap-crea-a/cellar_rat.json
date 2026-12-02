@@ -1,0 +1,88 @@
+{
+  "monster": {
+    "creature": {
+      "identity": {
+        "key": "oteryn:creature.cellar_rat",
+        "revision": "definition-r1"
+      },
+      "behavior": {
+        "family": "Behavior",
+        "key": "oteryn:behavior.creature.cellar_rat",
+        "revision": "definition-r1"
+      },
+      "presentation": {
+        "family": "Presentation",
+        "key": "oteryn:presentation.creature.cellar_rat",
+        "revision": "definition-r1"
+      },
+      "display_name": "cellar rat",
+      "name_forms": {
+        "article": "a"
+      },
+      "stats": {
+        "max_health": 1800,
+        "experience": 0
+      },
+      "summoning": {
+        "summonable": false,
+        "convinceable": false
+      }
+    },
+    "behavior": {
+      "identity": {
+        "key": "oteryn:behavior.creature.cellar_rat",
+        "revision": "definition-r1"
+      },
+      "movement": {
+        "field_permissions": {
+          "fire": false,
+          "energy": false,
+          "poison": false
+        }
+      }
+    },
+    "presentation": {
+      "identity": {
+        "key": "oteryn:presentation.creature.cellar_rat",
+        "revision": "definition-r1"
+      }
+    }
+  },
+  "dependencies": {
+    "abilities": [],
+    "effects": [],
+    "formulas": [],
+    "documents": [],
+    "items": [],
+    "loot_tables": []
+  },
+  "observations": {
+    "wiki_name": "Cellar Rat",
+    "actual_name": "cellar rat",
+    "implemented": "13.30.14423",
+    "boss": false,
+    "quest_behavior": "Killable cellar combatant."
+  },
+  "manifest": {
+    "sources": [
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Cellar Rat", "page_id": 104355, "revision_id": 1046699, "content_sha256": "b3bb96f039d568079832deeeaa61bf6656114c2a20293f120b6c933dcd6f1531"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "20 Years a Cook Quest/Spoiler", "page_id": 104198, "revision_id": 1170839, "content_sha256": "771e70849bf2a7d08009e2eafb69d9d0f3f09a92a7989f56c0d819e26ab6fc12"}
+    ],
+    "entries": [
+      {"source_index": 0, "source_file": "Cellar Rat", "source_line": 2, "source_field": "name", "kind": "field", "status": "metadata_only", "destination": "/observations/wiki_name", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Cellar Rat", "source_line": 4, "source_field": "actualname", "kind": "field", "status": "metadata_only", "destination": "/observations/actual_name", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Cellar Rat", "source_line": 4, "source_field": "actualname", "kind": "field", "status": "mapped", "destination": "/monster/creature/display_name", "resolution": "Archived in-game name. No exact client or TibiaData library match."},
+      {"source_index": 0, "source_file": "Cellar Rat", "source_line": 3, "source_field": "article", "kind": "field", "status": "mapped", "destination": "/monster/creature/name_forms/article", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Cellar Rat", "source_line": 6, "source_field": "hp", "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/max_health", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Cellar Rat", "source_line": 7, "source_field": "exp", "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/experience", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Cellar Rat", "source_line": 42, "source_field": "implemented", "kind": "field", "status": "metadata_only", "destination": "/observations/implemented", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Cellar Rat", "source_line": 10, "source_field": "summon", "kind": "field", "status": "mapped", "destination": "/monster/creature/summoning/summonable", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Cellar Rat", "source_line": 11, "source_field": "convince", "kind": "field", "status": "mapped", "destination": "/monster/creature/summoning/convinceable", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Cellar Rat", "source_line": 22, "source_field": "isboss", "kind": "field", "status": "metadata_only", "destination": "/observations/boss", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Cellar Rat", "source_line": 27, "source_field": "walksaround", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/field_permissions/fire", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Cellar Rat", "source_line": 27, "source_field": "walksaround", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/field_permissions/energy", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Cellar Rat", "source_line": 27, "source_field": "walksaround", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/field_permissions/poison", "resolution": "Archived field observation."},
+      {"source_index": 1, "source_file": "20 Years a Cook Quest/Spoiler", "source_line": 113, "source_field": "encounter description", "kind": "field", "status": "metadata_only", "destination": "/observations/quest_behavior", "resolution": "Archived field observation."}
+    ]
+  }
+}

@@ -1,0 +1,120 @@
+{
+  "monster": {
+    "creature": {
+      "identity": {
+        "key": "oteryn:creature.charged_imp",
+        "revision": "definition-r1"
+      },
+      "behavior": {
+        "family": "Behavior",
+        "key": "oteryn:behavior.creature.charged_imp",
+        "revision": "definition-r1"
+      },
+      "presentation": {
+        "family": "Presentation",
+        "key": "oteryn:presentation.creature.charged_imp",
+        "revision": "definition-r1"
+      },
+      "display_name": "charged imp",
+      "name_forms": {
+        "article": "a"
+      },
+      "stats": {
+        "experience": 0
+      },
+      "summoning": {
+        "summonable": false,
+        "convinceable": false
+      },
+      "resistances": [
+        {"damage_type": "energy", "reduction_percent": {"numerator": 100, "denominator": 1}}
+      ],
+      "immunities": {
+        "damage_types": [
+          "energy"
+        ]
+      },
+      "loot": {
+        "family": "Loot",
+        "key": "oteryn:loot.creature.charged_imp",
+        "revision": "definition-r1"
+      }
+    },
+    "behavior": {
+      "identity": {
+        "key": "oteryn:behavior.creature.charged_imp",
+        "revision": "definition-r1"
+      }
+    },
+    "presentation": {
+      "identity": {
+        "key": "oteryn:presentation.creature.charged_imp",
+        "revision": "definition-r1"
+      }
+    },
+    "loot": {
+      "identity": {
+        "key": "oteryn:loot.creature.charged_imp",
+        "revision": "definition-r1"
+      },
+      "algorithm": "IndependentBernoulli",
+      "entries": []
+    }
+  },
+  "dependencies": {
+    "abilities": [],
+    "effects": [],
+    "formulas": [],
+    "documents": [],
+    "items": [],
+    "loot_tables": []
+  },
+  "observations": {
+    "wiki_name": "Charged Imp",
+    "actual_name": "charged imp",
+    "implemented": "14.10.4e0c16",
+    "reported_max_damage": 0,
+    "boss": false,
+    "incoming_damage_percent": {
+      "energy": {
+        "numerator": 0,
+        "denominator": 1
+      }
+    },
+    "incoming_healing_percent": {
+      "numerator": 100,
+      "denominator": 1
+    },
+    "quest_behavior": "Moves toward the Powercollector. Its death or arrival increments the collector counter.",
+    "abilities": [
+      {"kind": "haste", "name": "Strong Haste"}
+    ]
+  },
+  "manifest": {
+    "sources": [
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Charged Imp", "page_id": 107630, "revision_id": 1084961, "content_sha256": "68db0b36c6fb937a4bc63f5639195b6c5009fc631213537ab6acb6633ac03dfb"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "No Rest for the Wicked Quest/Spoiler", "page_id": 107634, "revision_id": 1177415, "content_sha256": "11a772fc4b0e43ea5a879ad6f439a788d9d91c02701287d9ea0851077ecbf900"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Template:Loot Table", "page_id": 71370, "revision_id": 1051498, "content_sha256": "16663b5e7aeb5ffb52dad1eb2fe3518b6478bc2cf147fe8caecf20d340f2b02e"}
+    ],
+    "entries": [
+      {"source_index": 0, "source_file": "Charged Imp", "source_line": 2, "source_field": "name", "kind": "field", "status": "metadata_only", "destination": "/observations/wiki_name", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Charged Imp", "source_line": 4, "source_field": "actualname", "kind": "field", "status": "metadata_only", "destination": "/observations/actual_name", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Charged Imp", "source_line": 4, "source_field": "actualname", "kind": "field", "status": "mapped", "destination": "/monster/creature/display_name", "resolution": "Archived in-game name. No exact client or TibiaData library match."},
+      {"source_index": 0, "source_file": "Charged Imp", "source_line": 3, "source_field": "article", "kind": "field", "status": "mapped", "destination": "/monster/creature/name_forms/article", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Charged Imp", "source_line": 7, "source_field": "exp", "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/experience", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Charged Imp", "source_line": 45, "source_field": "implemented", "kind": "field", "status": "metadata_only", "destination": "/observations/implemented", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Charged Imp", "source_line": 27, "source_field": "maxdmg", "kind": "field", "status": "metadata_only", "destination": "/observations/reported_max_damage", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Charged Imp", "source_line": 10, "source_field": "summon", "kind": "field", "status": "mapped", "destination": "/monster/creature/summoning/summonable", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Charged Imp", "source_line": 11, "source_field": "convince", "kind": "field", "status": "mapped", "destination": "/monster/creature/summoning/convinceable", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Charged Imp", "source_line": 23, "source_field": "isboss", "kind": "field", "status": "metadata_only", "destination": "/observations/boss", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Charged Imp", "source_line": 38, "source_field": "energyDmgMod", "kind": "field", "status": "metadata_only", "destination": "/observations/incoming_damage_percent/energy", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Charged Imp", "source_line": 38, "source_field": "energyDmgMod", "kind": "field", "status": "mapped", "destination": "/monster/creature/resistances/0", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Charged Imp", "source_line": 38, "source_field": "energyDmgMod", "kind": "field", "status": "mapped", "destination": "/monster/creature/immunities/damage_types/0", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Charged Imp", "source_line": 43, "source_field": "healMod", "kind": "field", "status": "metadata_only", "destination": "/observations/incoming_healing_percent", "resolution": "Archived field observation."},
+      {"source_index": 1, "source_file": "No Rest for the Wicked Quest/Spoiler", "source_line": 122, "source_field": "encounter description", "kind": "field", "status": "metadata_only", "destination": "/observations/quest_behavior", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Charged Imp", "source_line": 25, "source_field": "abilities", "kind": "field", "status": "unresolved_semantics", "destination": "/observations/abilities/0", "resolution": "Ability observation retained. Executable schedule and/or complete effect parameters are missing."},
+      {"source_index": 0, "source_file": "Charged Imp", "source_line": 52, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries", "resolution": "The archived creature page declares no direct drops."},
+      {"source_index": 2, "source_file": "Template:Loot Table", "source_line": 7, "source_field": "empty table rendering", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries", "resolution": "The template renders an empty table as no loot."}
+    ]
+  }
+}
