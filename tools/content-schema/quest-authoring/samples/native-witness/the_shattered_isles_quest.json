@@ -1,0 +1,28 @@
+{
+  "schema": "OTERYN_QUEST_NATIVE_WITNESS/v1",
+  "quest_key": "oteryn:quest.the_shattered_isles_quest",
+  "quest_revision": "quest-r1",
+  "witnesses": [
+    {
+      "subject": {
+        "kind": "quest",
+        "key": "oteryn:quest.the_shattered_isles_quest",
+        "revision": "quest-r1"
+      },
+      "hold": {
+        "code": "quest_native_lowering_missing"
+      },
+      "recipe_digest": "sha256:3c8d5376cbae7c41b72516ac44f812fed4885878ee99913e9212b6646550e51d",
+      "native": {
+        "path": "content/quests/authored-bindings/the-shattered-isles.json",
+        "entry": "s7"
+      },
+      "admitted": {
+        "kind": "event",
+        "id": "oteryn:quest-reward/shattered-isles/s7"
+      },
+      "pg_case": "shattered_isles_full_journey_earns_four_passages",
+      "commit": "PENDING_PG"
+    }
+  ]
+}
