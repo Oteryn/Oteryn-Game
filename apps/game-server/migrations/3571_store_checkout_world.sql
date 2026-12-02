@@ -2,6 +2,27 @@
 ALTER TABLE store_purchase_requests
     ADD COLUMN checkout_world_id UUID CHECK (game_character_is_uuid_v7(checkout_world_id));
 
+-- Backfill legacy checkout Worlds.
+ALTER TABLE store_purchase_requests DISABLE TRIGGER store_purchase_transition;
+WITH checkout_worlds AS (
+    SELECT p.purchase_request_id, COALESCE(
+        (SELECT t.to_world_id FROM game_character_world_transfers t
+         WHERE t.character_id = p.character_id
+           AND t.occurred_at <= extract(epoch FROM p.created_at)
+         ORDER BY t.occurred_at DESC, t.new_revision DESC LIMIT 1),
+        (SELECT c.world_id FROM game_character_creation_receipts c
+         WHERE c.character_id = p.character_id)
+    ) AS world_id
+    FROM store_purchase_requests p
+    WHERE p.state = 1 AND p.checkout_world_id IS NULL
+)
+UPDATE store_purchase_requests p
+SET checkout_world_id = w.world_id
+FROM checkout_worlds w
+WHERE p.purchase_request_id = w.purchase_request_id AND w.world_id IS NOT NULL;
+ALTER TABLE store_purchase_requests ENABLE TRIGGER store_purchase_transition;
+
+-- Extend the immutable purchase binding.
 DO $migration$
 DECLARE
     body TEXT := pg_get_functiondef('game_store_purchase_transition()'::regprocedure);

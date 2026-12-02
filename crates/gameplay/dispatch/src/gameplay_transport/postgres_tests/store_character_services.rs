@@ -114,12 +114,12 @@ fn second_sex_change_after_reconnect_applies() -> TestResult {
 
 #[test]
 fn command_recovery_of_sent_service_refused_after_fence_loss() -> TestResult {
-    let Ok(_admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+    let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
         return Ok(());
     };
-    super::kill_reward_e2e_fixtures::scenario_thread::run("store-service-command-fence", || {
+    super::kill_reward_e2e_fixtures::scenario_thread::run("store-service-command-fence", move || {
         for rename in [true, false] {
-            scenario(rename, Followup::CommandLosesFence)?;
+            scenario_with_admin(rename, Followup::CommandLosesFence, Some(admin.clone()))?;
         }
         Ok(())
     })
@@ -138,8 +138,12 @@ enum Followup {
 }
 
 fn scenario(rename: bool, followup: Followup) -> TestResult {
+    scenario_with_admin(rename, followup, None)
+}
+
+fn scenario_with_admin(rename: bool, followup: Followup, admin_url: Option<String>) -> TestResult {
     run(async move |admin| {
-        let harness = Harness::create_appearance(admin, "store_char_service").await?;
+        let harness = Harness::create_appearance(admin_url.unwrap_or(admin), "store_char_service").await?;
         let result: TestResult = async {
             prepare_current_session(&harness).await?;
             let seal = harness.recovery.seal_current().map_err(debug)?;
@@ -282,7 +286,7 @@ fn scenario(rename: bool, followup: Followup) -> TestResult {
 
             if !matches!(followup, Followup::OriginalRequest | Followup::ReconnectRetry) {
                 assert_eq!(ledger.lock().map_err(|_| "ledger")?.debits, usize::from(balance >= price));
-                let (successor, login) = relogin(&harness, &owner, admitted).await?;
+                let (successor, login) = relogin(&harness, &owner, admitted, 110).await?;
                 if matches!(followup, Followup::LoseFence | Followup::CommandLosesFence) {
                     owner.store = Some(Arc::new(tokio::sync::Mutex::new(StoreClient::new(
                         Box::new(LoseFence {
@@ -306,19 +310,43 @@ fn scenario(rename: bool, followup: Followup) -> TestResult {
                     ).bind(sqlx::types::Uuid::from_bytes(*successor.game_session_id.as_bytes()))
                         .fetch_one(&harness.pool).await?;
                     assert_eq!(generation, "2");
-                    let retained: (i16, Option<Vec<u8>>, i64) = sqlx::query_as(
-                        "SELECT s.state,p.answer,(SELECT count(*) FROM game_store_purchase_history)
-                         FROM game_store_character_service_reservations s
-                         JOIN store_purchase_requests p USING (purchase_request_id)
-                         WHERE s.purchase_request_id=$1",
-                    ).bind(sqlx::types::Uuid::from_bytes(id(62)))
-                        .fetch_one(&harness.pool).await?;
-                    assert_eq!(retained, (1, None, 0));
+                    assert_eq!(reservation(&harness).await?, (1, None, 0));
                     if let Some(status) = command_status {
                         assert_eq!(status, CommandStatus::Rejected);
                     }
                     assert_eq!(root(&harness).await?, before);
                     assert_eq!(receipt_count(&harness).await?, 0);
+                    if followup == Followup::CommandLosesFence {
+                        owner.store = Some(Arc::new(tokio::sync::Mutex::new(StoreClient::new(
+                            Box::new(FakePlatform(ledger.clone())),
+                            "oteryn-game/store-consumer".into(),
+                        ))));
+                        let calls = ledger.lock().map_err(|_| "ledger")?.calls;
+                        let (next, login) = relogin(&harness, &owner, successor, 111).await?;
+                        let entered = Box::pin(owner.finish_channel_entry(next, &login))
+                            .await.map_err(debug)?;
+                        let terminal = reservation(&harness).await?;
+                        let answer: serde_json::Value = serde_json::from_slice(
+                            terminal.1.as_deref().ok_or("recovered Platform answer")?,
+                        )?;
+                        let after = root(&harness).await?;
+                        if rename {
+                            assert_eq!((terminal.0, answer["result"].as_str(), terminal.2),
+                                (3, Some("INSUFFICIENT_BALANCE"), 0));
+                            assert_eq!(after, before);
+                        } else {
+                            assert_eq!((terminal.0, answer["result"].as_str(), terminal.2),
+                                (2, Some("ACCEPTED"), 1));
+                            assert_service_applied(false, &before, &after)?;
+                        }
+                        Box::pin(owner.finish_channel_entry(entered, &login)).await.map_err(debug)?;
+                        assert_eq!(reservation(&harness).await?, terminal);
+                        assert_eq!(root(&harness).await?, after);
+                        assert_eq!(receipt_count(&harness).await?, i64::from(!rename));
+                        let ledger = ledger.lock().map_err(|_| "ledger")?;
+                        assert_eq!((ledger.calls, ledger.debits, ledger.answers.len()),
+                            (calls + 1, usize::from(!rename), 1));
+                    }
                     return Ok(());
                 }
                 let mut entered = Box::pin(owner.finish_channel_entry(successor, &login))
@@ -483,6 +511,7 @@ async fn relogin(
     harness: &Harness,
     owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
     mut admitted: AdmittedSession,
+    successor_seed: u8,
 ) -> TestResult<(AdmittedSession, FreshAdmissionCommitRequestV1)> {
     use crate::durability::fresh_admission::{ExpiredLossReleaseV1, FreshAdmissionStore};
     use crate::gameplay_transport::connection::SessionContinuity;
@@ -500,21 +529,19 @@ async fn relogin(
             .await?,
         ExpiredLossReleaseV1::Released { .. }
     ));
-    let successor = id(110);
-    let request = super::full_world_support::successor_request(
-        &harness.pool,
-        &harness.root,
-        id(41),
-        account,
-        successor,
-        None,
-    )
-    .await?;
+    let successor = id(successor_seed);
+    let session = crate::foundation::GameSessionId::decode(&successor).map_err(debug)?;
+    let request = if successor_seed == 110 {
+        super::full_world_support::successor_request(
+            &harness.pool, &harness.root, id(41), account, successor, None,
+        ).await?
+    } else {
+        next_login(harness, session, account).await?
+    };
     assert!(matches!(
         store.commit(&request).await?,
         crate::foundation::fresh_admission_durability::FreshAdmissionDurableOutcomeV1::Committed(_)
     ));
-    let session = crate::foundation::GameSessionId::decode(&successor).map_err(debug)?;
     let current = store.current_session(session).await?;
     let previous_actor = admitted.runtime_actor.ok_or("previous actor")?;
     let actor = {
@@ -538,6 +565,31 @@ async fn relogin(
         ..SessionContinuity::FRESH
     };
     Ok((admitted, request))
+}
+
+async fn next_login(
+    harness: &Harness,
+    session: crate::foundation::GameSessionId,
+    account: [u8; 16],
+) -> TestResult<FreshAdmissionCommitRequestV1> {
+    use super::fresh_fixture::fresh::Source;
+    use crate::durability::admission_authority_guards::AdmissionGuardStore;
+    use crate::foundation::admission_authority_publication::AdmissionAuthorityGuardStateV1;
+
+    let now = super::chat_world_fixture::clock(harness).await?;
+    let mut current = Source::new(now)?.current;
+    current.account_id = uuid(&account);
+    let mut source = Source::with_current(now, current)?;
+    let keys: Vec<_> = source.rows.iter().map(|row| row.key.clone()).collect();
+    let guards = AdmissionGuardStore::from_root(harness.root.clone());
+    source.rows = guards.load(&keys).await?
+        .into_iter().collect::<Option<_>>().ok_or("current admission guards")?;
+    source.current.character_lease_generation = source.rows.iter().find_map(|row| match row.state {
+        AdmissionAuthorityGuardStateV1::Character { lease_generation, .. } => Some(lease_generation),
+        _ => None,
+    }).ok_or("current lease generation")?;
+    let transport = crate::foundation::AuthenticatedTransportRefV1::decode(&[10; 16]).map_err(debug)?;
+    source.published_runtime_request(session, transport, [10; 32])
 }
 
 struct LoseFence {
@@ -597,6 +649,16 @@ async fn root(harness: &Harness) -> TestResult<(String, i16, String)> {
 
 async fn receipt_count(harness: &Harness) -> TestResult<i64> {
     Ok(sqlx::query_scalar("SELECT count(*) FROM store_delivery_receipts WHERE entitlement_key='store-character-service'")
+        .fetch_one(&harness.pool).await?)
+}
+
+async fn reservation(harness: &Harness) -> TestResult<(i16, Option<Vec<u8>>, i64)> {
+    Ok(sqlx::query_as(
+        "SELECT s.state,p.answer,(SELECT count(*) FROM game_store_purchase_history)
+         FROM game_store_character_service_reservations s
+         JOIN store_purchase_requests p USING (purchase_request_id)
+         WHERE s.purchase_request_id=$1",
+    ).bind(sqlx::types::Uuid::from_bytes(id(62)))
         .fetch_one(&harness.pool).await?)
 }
 

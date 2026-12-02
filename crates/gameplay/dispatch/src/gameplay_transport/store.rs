@@ -899,7 +899,6 @@ async fn purchase_retained_or_new(
             owner.character, owner.holder, service_fence?, journal.clone(),
         ).await.ok()? {
             TwistOfFateCheckout::Unavailable => return Some(refusal(wire::StorePurchaseCode::OfferUnavailable)),
-            TwistOfFateCheckout::Pending => return None,
             TwistOfFateCheckout::Sent(world) => {
                 checkout_world = world;
                 PurchaseRequestState::Sent

@@ -31,7 +31,6 @@ pub struct StoreBlessingDelivery {
 
 pub enum TwistOfFateCheckout {
     Unavailable,
-    Pending,
     Sent([u8; 16]),
     Answered(Vec<u8>),
 }
@@ -71,20 +70,15 @@ impl DurabilityRoot {
             let checkout = match state {
                 Some(PurchaseRequestState::Answered(bytes)) => TwistOfFateCheckout::Answered(bytes),
                 Some(PurchaseRequestState::Sent) => {
-                    // A pre-migration journal can use the current World if the
-                    // Character has stayed there for its entire lifetime.
+                    // If the backfill had no World evidence, try the admitted
+                    // World. Platform checks the exact binding for this ID.
                     let origin: Option<Uuid> = sqlx::query_scalar(
-                        "SELECT COALESCE(p.checkout_world_id, CASE WHEN NOT EXISTS (
-                            SELECT 1 FROM game_character_world_transfers t
-                            WHERE t.character_id=p.character_id
-                         ) THEN $2::uuid END)
-                         FROM store_purchase_requests p WHERE p.purchase_request_id=$1",
+                        "SELECT checkout_world_id FROM store_purchase_requests WHERE purchase_request_id=$1",
                     )
                     .bind(Uuid::from_bytes(request.purchase_request_id))
-                    .bind(world)
                     .fetch_one(&mut *tx)
                     .await?;
-                    origin.map_or(TwistOfFateCheckout::Pending, |id| TwistOfFateCheckout::Sent(*id.as_bytes()))
+                    TwistOfFateCheckout::Sent(*origin.unwrap_or(world).as_bytes())
                 }
                 None => {
                     let policy = super::super::spell_field_policy::read_world_field_policy_in_transaction(
