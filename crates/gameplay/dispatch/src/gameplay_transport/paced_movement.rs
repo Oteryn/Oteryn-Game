@@ -505,7 +505,34 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             } else {
                 None
             };
-            let pass = refusal.map_or_else(|| self.try_issue_field_step_pass(), Err);
+            let pass = refusal.map_or_else(
+                || {
+                    // The fallback field path cannot use a pass for an unknown origin.
+                    // Avoid parking its asynchronous return ahead of the door callback.
+                    let cells = self.movement_cells();
+                    if !crate::movement::source_floor_change::is_source_profile(cells)
+                        && runtime.read_actor_position(actor).is_ok_and(|origin| {
+                            let at = origin.position();
+                            matches!(
+                                cells.spell_tiles().lookup(
+                                    cells.scope(),
+                                    crate::content::LogicalCell {
+                                        x: at.x,
+                                        y: at.y,
+                                        z: i32::from(at.floor),
+                                    },
+                                ),
+                                Err(crate::content::SpellTileLookupError::Unknown)
+                            )
+                        })
+                    {
+                        Err(Rejected)
+                    } else {
+                        self.try_issue_field_step_pass()
+                    }
+                },
+                Err,
+            );
             if refusal.is_some() || !matches!(pass, Err(Unavailable)) {
                 break (permit, runtime, states, objects, pass);
             }

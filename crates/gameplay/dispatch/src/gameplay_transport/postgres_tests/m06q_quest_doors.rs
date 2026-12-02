@@ -75,7 +75,7 @@ fn m06_next_step_releases_lane_between_authored_door_relocations() -> TestResult
         return Ok(());
     };
     closing_case(
-        true,
+        false,
         true,
         DoorInterleave::BusyHolder(DoorContention::BetweenAuthoredItems),
         false,
@@ -418,6 +418,18 @@ fn scenario(
         .await?
         .0;
         let fence = crate::gameplay_transport::item_fence_of(current).ok_or("fence")?;
+        // The fixture installs the actor directly, so bind the durable lease
+        // that normal admission supplies before STEP and item moves.
+        use crate::foundation::{CharacterId, CharacterLease};
+        owner.runtime.lock().await.bind_attacker_lease(
+            deps.actor,
+            fence.game_session_id,
+            CharacterLease::new(
+                CharacterId::decode(fence.character_id.as_bytes()).map_err(debug)?,
+                fence.character_lease_generation,
+            )
+            .map_err(debug)?,
+        ).map_err(debug)?;
         sqlx::query("INSERT INTO game_character_equipment_state(character_id,revision) VALUES(encode($1,'hex')::uuid,1)").bind(id(41).as_slice()).execute(&harness.pool).await?;
         sqlx::query("INSERT INTO game_control_scope_grants VALUES(session_user,encode($1,'hex')::uuid,encode($2,'hex')::uuid,4)").bind(id(42).as_slice()).bind(id(43).as_slice()).execute(&harness.pool).await?;
         sqlx::query("SELECT game_content_record_activation(encode($1,'hex')::uuid,encode($2,'hex')::uuid,1,NULL,$3,$4,$5)").bind(id(42).as_slice()).bind(id(43).as_slice()).bind(pin.identity().server_artifact_digest().as_slice()).bind(pin.identity().client_artifact_digest().as_slice()).bind(frame.as_slice()).execute(&harness.pool).await?;
@@ -911,20 +923,6 @@ fn scenario(
                 item_view::ItemKey,
             };
             use oteryn_protocol_oteryn::world_spatial::StepDirection;
-            if matches!(interleave, DoorInterleave::BusyHolder(_)) {
-                // This fixture installs the actor directly. Bind its durable lease
-                // just as fresh admission does before a player can drop an item.
-                use crate::foundation::{CharacterId, CharacterLease};
-                owner.runtime.lock().await.bind_attacker_lease(
-                    deps.actor,
-                    next.game_session_id,
-                    CharacterLease::new(
-                        CharacterId::decode(fence.character_id.as_bytes()).map_err(debug)?,
-                        fence.character_lease_generation,
-                    )
-                    .map_err(debug)?,
-                ).map_err(debug)?;
-            }
             let item = if with_item {
                 super::item_look_fixtures::seed_main_backpack(&harness, &[("oteryn:item.tibia.i3031", 1)])
                     .await?;
