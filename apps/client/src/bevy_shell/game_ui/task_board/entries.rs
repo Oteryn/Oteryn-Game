@@ -25,6 +25,14 @@ fn entries(panel: &TaskBoardPanel, tab: Tab, confirm: bool) -> Vec<Entry> {
     match tab {
         Tab::Bounty => {
             let b = &r.bounty;
+            if panel.weekly_results_selected {
+                let enabled = b.active.as_ref().map_or(b.elite, |offer| offer.elite);
+                entry(
+                    &mut rows,
+                    if enabled { "Elite: On" } else { "Elite: Off" },
+                    can_toggle_elite(panel).then_some(Kind::Elite(!enabled)),
+                );
+            }
             entry(
                 &mut rows,
                 format!("Reroll Tokens: {} / {}", b.rerolls, model::REROLL_TOKEN_CAP),
@@ -34,14 +42,6 @@ fn entries(panel: &TaskBoardPanel, tab: Tab, confirm: bool) -> Vec<Entry> {
                 claim_daily(&mut rows);
             } else {
                 entry(&mut rows, "Daily tokens: claim at the Daily Reward Wall", None);
-            }
-            if panel.weekly_results_selected {
-                let enabled = b.active.as_ref().map_or(b.elite, |offer| offer.elite);
-                entry(
-                    &mut rows,
-                    if enabled { "Elite: On" } else { "Elite: Off" },
-                    can_toggle_elite(panel).then_some(Kind::Elite(!enabled)),
-                );
             }
             if unopened(b) {
                 entry(&mut rows, "Open bounty", Some(Kind::OpenBounty));
