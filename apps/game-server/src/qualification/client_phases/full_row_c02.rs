@@ -227,7 +227,7 @@ async fn buy(
         .filter(|n| sellers.contains(&n.key))
         .filter_map(|n| {
             let approach = npc::TALK_RANGE_TILES - if n.key == "oteryn:npc.xodet" { 2 } else { 0 };
-            route(world, here, |at| {
+            rat_followup_route(world, here, |at| {
                 n.placements.iter().any(|p| {
                     p.floor == at.floor
                         && u32::from(at.x.abs_diff(p.x).max(at.y.abs_diff(p.y))) <= approach
@@ -237,7 +237,7 @@ async fn buy(
         })
         .min_by_key(|(_, p)| p.len())
         .ok_or_else(|| format!("reachable-seller-absent:item={id}"))?;
-    walk(client, world, &path).await?;
+    walk_town_actions(client, world, &path).await?;
     let player = client.world_spatial().actor_position;
     let actor = client
         .world_entities()

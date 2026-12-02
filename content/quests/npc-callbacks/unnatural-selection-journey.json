@@ -1,0 +1,408 @@
+{
+  "schema": 1,
+  "tracks": [],
+  "callbacks": [
+    {
+      "key": "oteryn:quest-reward/unnatural-selection/crystal-report",
+      "quest": "oteryn:quest.unnatural_selection_quest",
+      "npc": "oteryn:npc.ulala",
+      "keywords": [
+        "mission"
+      ],
+      "msg_contains": true,
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_54/unnatural_selection/questline",
+          "minimum": 11,
+          "maximum": 11,
+          "set": 12
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_54/unnatural_selection/mission05",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 3
+        }
+      ],
+      "reply": [
+        "Thank you for visiting the crystal."
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/ulala.lua:95-99"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/unnatural-selection/crystal-start",
+      "quest": "oteryn:quest.unnatural_selection_quest",
+      "npc": "oteryn:npc.ulala",
+      "keywords": [
+        "mission"
+      ],
+      "msg_contains": true,
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_54/unnatural_selection/questline",
+          "minimum": 9,
+          "maximum": 9,
+          "set": 10
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_54/unnatural_selection/mission05",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "reply": [
+        "Find the crystal of Fasuon."
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/ulala.lua:83-91"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/unnatural-selection/dance-handoff",
+      "quest": "oteryn:quest.unnatural_selection_quest",
+      "npc": "oteryn:npc.lazaran",
+      "keywords": [
+        "yes"
+      ],
+      "msg_contains": true,
+      "topic": 5,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_54/unnatural_selection/questline",
+          "minimum": 4,
+          "maximum": 4,
+          "set": 5
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_54/unnatural_selection/mission03",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "reply": [
+        "Speak with Ulala about the hunt."
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/lazaran.lua:147-151"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/unnatural-selection/dance-start",
+      "quest": "oteryn:quest.unnatural_selection_quest",
+      "npc": "oteryn:npc.ulala",
+      "keywords": [
+        "krunus"
+      ],
+      "msg_contains": true,
+      "topic": 1,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_54/unnatural_selection/questline",
+          "minimum": 5,
+          "maximum": 5,
+          "set": 6
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_54/unnatural_selection/mission03",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 2
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_54/unnatural_selection/dance_status",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "reply": [
+        "You may begin the dance at the altar."
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/ulala.lua:110-115"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/unnatural-selection/sacrifice-return",
+      "quest": "oteryn:quest.unnatural_selection_quest",
+      "npc": "oteryn:npc.ulala",
+      "keywords": [
+        "yes"
+      ],
+      "msg_contains": true,
+      "topic": 2,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_54/unnatural_selection/questline",
+          "minimum": 8,
+          "maximum": 8,
+          "set": 9
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_54/unnatural_selection/mission04",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 2
+        }
+      ],
+      "reply": [
+        "Thank you. I will make the offering."
+      ],
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i10196",
+          "count": 5
+        },
+        {
+          "item": "oteryn:item.tibia.i5878",
+          "count": 5
+        },
+        {
+          "item": "oteryn:item.tibia.i5876",
+          "count": 5
+        }
+      ],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/ulala.lua:117-130"
+      ],
+      "failure_reply": [
+        "Bring all three offerings first."
+      ],
+      "failure_topic": 0
+    },
+    {
+      "key": "oteryn:quest-reward/unnatural-selection/sacrifice-start",
+      "quest": "oteryn:quest.unnatural_selection_quest",
+      "npc": "oteryn:npc.ulala",
+      "keywords": [
+        "mission"
+      ],
+      "msg_contains": true,
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_54/unnatural_selection/questline",
+          "minimum": 7,
+          "maximum": 7,
+          "set": 8
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_54/unnatural_selection/mission04",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "reply": [
+        "Bring five each of orc teeth, minotaur leather, and lizard leather."
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/ulala.lua:71-79"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/unnatural-selection/sightseeing-return",
+      "quest": "oteryn:quest.unnatural_selection_quest",
+      "npc": "oteryn:npc.lazaran",
+      "keywords": [
+        "yes"
+      ],
+      "msg_contains": true,
+      "topic": 4,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_54/unnatural_selection/questline",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 4
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_54/unnatural_selection/mission02",
+          "minimum": 12,
+          "maximum": 12,
+          "set": 13
+        }
+      ],
+      "reply": [
+        "Thank you for showing us the world."
+      ],
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i10159",
+          "count": 1
+        }
+      ],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/lazaran.lua:136-146"
+      ],
+      "failure_reply": [
+        "Visit every viewpoint with the skull before returning."
+      ],
+      "failure_topic": 0
+    },
+    {
+      "key": "oteryn:quest-reward/unnatural-selection/sightseeing-start",
+      "quest": "oteryn:quest.unnatural_selection_quest",
+      "npc": "oteryn:npc.lazaran",
+      "keywords": [
+        "yes"
+      ],
+      "msg_contains": true,
+      "topic": 3,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_54/unnatural_selection/questline",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 3
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_54/unnatural_selection/mission02",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "reply": [
+        "Take the skull with you to each viewpoint."
+      ],
+      "take": [],
+      "give": {
+        "item": "oteryn:item.tibia.i10159",
+        "count": 1,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/lazaran.lua:131-135"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/unnatural-selection/skull-accept",
+      "quest": "oteryn:quest.unnatural_selection_quest",
+      "npc": "oteryn:npc.lazaran",
+      "keywords": [
+        "yes"
+      ],
+      "msg_contains": true,
+      "topic": 1,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_54/unnatural_selection/questline",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_54/unnatural_selection/mission01",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "reply": [
+        "Bring back the skull from the orc fortress."
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/lazaran.lua:114-119"
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/mission03",
+          "minimum": 3,
+          "maximum": 3
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/unnatural-selection/skull-turn-in",
+      "quest": "oteryn:quest.unnatural_selection_quest",
+      "npc": "oteryn:npc.lazaran",
+      "keywords": [
+        "yes"
+      ],
+      "msg_contains": true,
+      "topic": 2,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_54/unnatural_selection/questline",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 2
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_54/unnatural_selection/mission01",
+          "minimum": 1,
+          "maximum": 2,
+          "set": 3
+        }
+      ],
+      "reply": [
+        "Thank you for returning the skull."
+      ],
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i10159",
+          "count": 1
+        }
+      ],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/lazaran.lua:120-130"
+      ],
+      "failure_reply": [
+        "Bring the skull first."
+      ],
+      "failure_topic": 0
+    }
+  ]
+}

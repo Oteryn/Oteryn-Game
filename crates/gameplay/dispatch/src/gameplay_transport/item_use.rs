@@ -726,6 +726,33 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             self.record_crystal_outcome(command, disposition);
             return Ok(disposition);
         }
+        if let Some(mut request) = crystal_request {
+            request.source = source;
+            self.mark_use_receipt(
+                command,
+                Some(super::session_ingress::UseReceipt::CrystalPackage),
+            );
+            let result = self
+                .root
+                .unpack_crystal(
+                    ConsumeTransformFences {
+                        permit: &permit,
+                        recovery: self.character,
+                        node: self.holder,
+                        item: fence,
+                    },
+                    request,
+                    native,
+                    &super::item_ref_admission::NativeItemWeights(native),
+                    false,
+                )
+                .await
+                .map_err(|_| UseDisposition::Rejected)?;
+            let disposition =
+                result.map_or(UseDisposition::Rejected, |receipt| receipt.disposition);
+            self.record_crystal_outcome(command, disposition);
+            return Ok(disposition);
+        }
         let backpack = inventory
             .backpack
             .as_ref()

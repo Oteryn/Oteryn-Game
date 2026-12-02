@@ -54,6 +54,25 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     ));
 }
 
+pub(super) fn oven_placements(bytes: &[u8]) -> TestResult<BTreeMap<TilePos, u8>> {
+    let mut ovens = BTreeMap::new();
+    oteryn_world_bundle::bundle::visit(bytes, |manifest, sector| {
+        for tile in sector.tiles {
+            for (ordinal, item) in tile.items.iter().filter(|item| item.depth == 0).enumerate() {
+                if OVENS.contains(&manifest.palette[item.palette as usize].key.as_str()) {
+                    ovens.entry(TilePos { x: tile.x, y: tile.y, floor: sector.floor }).or_insert(
+                        u8::try_from(ordinal).map_err(|_| {
+                            oteryn_world_bundle::Error::Limit("I11 oven ordinal".into())
+                        })?,
+                    );
+                }
+            }
+        }
+        Ok(())
+    })?;
+    Ok(ovens)
+}
+
 async fn journey(clients: &SeamClients<'_>) -> TestResult {
     let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
     let pin = serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?;
@@ -63,29 +82,14 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         WorldId::decode(&clients.world)?,
         ChannelId::decode(&clients.channel)?,
     )?;
-    let mut oven = None;
-    oteryn_world_bundle::bundle::visit(&bytes, |manifest, sector| {
-        for tile in sector.tiles {
-            for (ordinal, item) in tile.items.iter().filter(|item| item.depth == 0).enumerate() {
-                if OVENS.contains(&manifest.palette[item.palette as usize].key.as_str()) {
-                    oven.get_or_insert((
-                        TilePos { x: tile.x, y: tile.y, floor: sector.floor },
-                        u8::try_from(ordinal).map_err(|_| {
-                            oteryn_world_bundle::Error::Limit("I11 oven ordinal".into())
-                        })?,
-                    ));
-                }
-            }
-        }
-        Ok(())
-    })?;
-    let (oven, ordinal) = oven.ok_or("step-1_observed=no-compiled-world-oven")?;
+    let ovens = oven_placements(&bytes)?;
+    if ovens.is_empty() {
+        return Err("step-1_observed=no-compiled-world-oven".into());
+    }
     let mut client = connect_character(clients, 0xb8, 0).await?;
     let here = tile(client.world_spatial().actor_position)?;
-    let path = route(world, here, |at| {
-        at.floor == oven.floor && at.x.abs_diff(oven.x).max(at.y.abs_diff(oven.y)) <= 1
-    })
-    .ok_or("step-1_observed=no-walk-route-to-oven")?;
+    let ((oven, ordinal), path) = route_near_placement(world, here, &ovens, 0, 1)
+        .ok_or("step-1_observed=no-walk-route-to-oven")?;
     walk(&mut client, world, &path).await?;
 
     let index = provisioning::item_index()?;

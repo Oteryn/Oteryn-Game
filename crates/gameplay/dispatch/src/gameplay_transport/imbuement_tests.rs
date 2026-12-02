@@ -277,6 +277,41 @@ fn imbuement_shrine_keys_are_sorted_for_binary_search() {
 }
 
 #[test]
+fn imbuement_scroll_use_applies_imbuement() {
+    let target = two_slots();
+    // Crystal 201189f8 data/XML/imbuements.xml maps 53769 to Basic Strike.
+    let recipe = imbuement_recipe(1, 1).expect("Basic Strike");
+    assert!(matches!(
+        imbuement_item_write(53_769, Some(&target), &[row(0, 10)]),
+        Ok(Some(ImbuementItemWrite::ApplyScroll {
+            slot: 1,
+            category: 0,
+            tier: 1,
+            imbuement_key,
+            imbuement_revision,
+        })) if imbuement_key == recipe.key && imbuement_revision == IMBUEMENT_CATALOGUE_REVISION
+    ));
+    assert!(matches!(
+        imbuement_item_write(53_769, Some(&target), &[row(0, 0)]),
+        Err(UseDisposition::NothingToUse)
+    ));
+}
+
+#[test]
+fn unsupported_basic_imbuement_scrolls_have_no_use_with_write() {
+    for id in [53_751, 53_752, 53_753, 53_758, 53_759, 53_762, 53_763, 53_767, 53_770] {
+        let scroll = imbuement_scroll(id).expect("registered Basic scroll");
+        let mut target = two_slots();
+        target.offers[0].family = scroll.family;
+        target.offers[0].tier = scroll.tier;
+        assert!(matches!(
+            imbuement_item_write(id, Some(&target), &[]),
+            Err(UseDisposition::NothingToUse)
+        ), "{id}");
+    }
+}
+
+#[test]
 fn filled_scroll_bypasses_access_but_keeps_target_slot_and_category_rules() {
     let allowance = allowance(&content(
         ReferenceItemField::Known(2),

@@ -626,7 +626,7 @@
  "The Forge is unavailable in this session.": "Smedjan är inte tillgänglig i den här sessionen.",
  "No items lost": "Inga föremål förlorades",
  "Items lost": "Förlorade föremål",
- "{} × {} (from main backpack)": "{} × {} (från huvudryggsäcken)",
+ "{} × {} (equipped backpack)": "{} × {} (utrustad ryggsäck)",
  "{} × {}": "{} × {}",
  "Skills lost": "Förlorade färdigheter",
  "{} · Levels lost {} · Progress lost {}": "{} · Förlorade nivåer {} · Förlorade framsteg {}"

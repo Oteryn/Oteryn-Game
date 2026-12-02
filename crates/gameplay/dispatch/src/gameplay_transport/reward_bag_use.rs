@@ -2,6 +2,7 @@
 //! Outer None delegates an ordinary item; inner None is an unknown outcome.
 use super::connection::{UseCommand, UseOutcome};
 use super::item_ref_admission::NativeItemWeights;
+use super::session_ingress::UseReceipt;
 use super::{ComposedFreshAdmission, item_view::ItemKey};
 use crate::durability::item_craft::{
     BLUE_PRESENT, EventContainerReplaySource, ItemCraftRequest, REWARD_BAG_INSTANCE_INTENT_TAG,
@@ -85,7 +86,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             id
         };
         match self
-            .use_reward_bag_request(actor, command, id, encoded)
+            .use_reward_bag_request(actor, command, id, encoded, UseReceipt::Craft)
             .await
         {
             Some(Some(outcome)) => Ok(Some(outcome)),
@@ -108,6 +109,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             command,
             id,
             [REWARD_BAG_INSTANCE_INTENT_TAG, id.as_slice()].concat(),
+            UseReceipt::RewardBag(id),
         )
         .await
     }
@@ -120,6 +122,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         command: UseCommand,
         id: [u8; 16],
         intent: Vec<u8>,
+        receipt: UseReceipt,
     ) -> Option<Option<UseOutcome>> {
         let native = self.active_generation?.native_gameplay()?;
         let fence = command.item_fence?;
@@ -201,6 +204,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return outcome(UseDisposition::Rejected);
         }
+        // Retain the exact craft binding before the carried source can be consumed.
+        self.mark_use_receipt(command, Some(receipt));
         // If the acknowledgement is lost after COMMIT, the next map read still
         // rebuilds its overlay and the craft receipt owns the exact retry.
         let _ground_change =

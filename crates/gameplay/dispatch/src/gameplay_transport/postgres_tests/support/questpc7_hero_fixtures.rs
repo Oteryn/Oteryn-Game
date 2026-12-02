@@ -10,13 +10,15 @@ const KILLS: &str = "oteryn:quest-progress/questpc7/hero/constructs";
 
 const BOSS: &str = "oteryn:quest-progress/questpc7/hero/maxxen";
 
-async fn reward_quantities(h: &Harness) -> TestResult<[i64; 3]> {
+async fn reward_quantities(h: &Harness) -> TestResult<[i64; 5]> {
     use super::questpc7_outfit_items_fixtures::quantity;
 
     Ok([
         quantity(h, 21897).await?,
         quantity(h, 21203).await?,
         quantity(h, 3035).await?,
+        quantity(h, 9058).await?,
+        quantity(h, 836).await?,
     ])
 }
 
@@ -310,8 +312,8 @@ pub(super) async fn exercise(
         1,
         "native dungeon-door access is earned with completion"
     );
-    let [blueprints, bags, coins] = before_reward;
-    let after_reward = [blueprints + 1, bags + 4, coins + 5];
+    let [blueprints, bags, coins, ingots, walnuts] = before_reward;
+    let after_reward = [blueprints + 1, bags + 5, coins + 4, ingots + 1, walnuts + 1];
     assert_eq!(reward_quantities(h).await?, after_reward);
     assert_eq!(professor_grants(h).await?, 1, "Maxxen's chest grants the achievement");
     let completed:bool=sqlx::query_scalar("SELECT completed_character_revision IS NOT NULL FROM game_character_quest_states WHERE character_id=encode($1,'hex')::uuid AND quest_key='oteryn:quest.hero_of_rathleton_quest'").bind(super::fixture::id(41).as_slice()).fetch_one(&h.pool).await?;

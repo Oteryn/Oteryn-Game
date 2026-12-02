@@ -2,6 +2,7 @@ use super::*;
 type Result = std::result::Result<(), Box<dyn std::error::Error>>;
 type Fixture = (
     App,
+    crate::play::Outbox,
     tokio::sync::mpsc::UnboundedReceiver<crate::combat_input::PlayCommand>,
 );
 fn fixture() -> std::result::Result<Fixture, Box<dyn std::error::Error>> {
@@ -25,26 +26,31 @@ fn fixture() -> std::result::Result<Fixture, Box<dyn std::error::Error>> {
     install(&mut app);
     app.update();
     for (sequence, health) in [(1, 0), (2, 100)] {
-        outbox.push(vec![oteryn_session::SessionEvent::ActorVitals(
-            oteryn_session::AppliedDelta {
-                server_sequence: sequence,
-                base_revision: sequence - 1,
-                new_revision: sequence,
-                value: oteryn_session::ActorVitals {
-                    health,
-                    max_health: 100,
-                    ..default()
-                },
-            },
-        )]);
-        {
-            let mut owner = app.world_mut().non_send_mut::<HostOwner>();
-            let play = owner.play.as_mut().ok_or("play")?;
-            play.view.tick(&play.link).map_err(|e| format!("{e:?}"))?;
-        }
-        app.update();
+        publish_health(&mut app, &outbox, sequence, health)?;
     }
-    Ok((app, receiver))
+    Ok((app, outbox, receiver))
+}
+fn publish_health(
+    app: &mut App,
+    outbox: &crate::play::Outbox,
+    sequence: u64,
+    health: u32,
+) -> Result {
+    outbox.push(vec![oteryn_session::SessionEvent::ActorVitals(
+        oteryn_session::AppliedDelta {
+            server_sequence: sequence,
+            base_revision: sequence - 1,
+            new_revision: sequence,
+            value: oteryn_session::ActorVitals {
+                health,
+                max_health: 100,
+                ..default()
+            },
+        },
+    )]);
+    tick(app)?;
+    app.update();
+    Ok(())
 }
 fn tick(app: &mut App) -> Result {
     let mut owner = app.world_mut().non_send_mut::<HostOwner>();
@@ -54,7 +60,7 @@ fn tick(app: &mut App) -> Result {
 }
 #[test]
 fn death_continue_and_leave_are_mouse_accessible() -> Result {
-    let (mut app, mut receiver) = fixture()?;
+    let (mut app, _, mut receiver) = fixture()?;
     let mut buttons = Vec::new();
     for caption in ["Continue", "Leave"] {
         let label = app
@@ -86,7 +92,7 @@ fn death_continue_and_leave_are_mouse_accessible() -> Result {
 #[test]
 fn death_leave_and_escape_use_safe_logout_and_keypad_enter_acknowledges() -> Result {
     for key in [None, Some(KeyCode::Escape), Some(KeyCode::NumpadEnter)] {
-        let (mut app, mut receiver) = fixture()?;
+        let (mut app, _, mut receiver) = fixture()?;
         if let Some(key_code) = key {
             app.world_mut()
                 .write_message(bevy::input::keyboard::KeyboardInput {
@@ -130,5 +136,58 @@ fn death_leave_and_escape_use_safe_logout_and_keypad_enter_acknowledges() -> Res
             ));
         }
     }
+    Ok(())
+}
+
+#[test]
+fn death_scroll_resets_when_the_next_report_opens() -> Result {
+    let (mut app, outbox, _) = fixture()?;
+    let text = app
+        .world_mut()
+        .query_filtered::<Entity, With<DeathText>>()
+        .single(app.world())?;
+    let scroll = app
+        .world()
+        .get::<ChildOf>(text)
+        .ok_or("scroll parent")?
+        .parent();
+    app.world_mut()
+        .entity_mut(scroll)
+        .insert(ScrollPosition(Vec2::new(0., 180.)));
+    app.update();
+    assert_eq!(
+        app.world()
+            .get::<ScrollPosition>(scroll)
+            .map(|offset| offset.y),
+        Some(180.)
+    );
+
+    let label = app
+        .world_mut()
+        .query::<(Entity, &Text)>()
+        .iter(app.world())
+        .find_map(|(entity, text)| (text.0 == "Continue").then_some(entity))
+        .ok_or("Continue")?;
+    let button = app.world().get::<ChildOf>(label).ok_or("button")?.parent();
+    app.world_mut().trigger(Activate { entity: button });
+    assert!(
+        app.world()
+            .non_send::<HostOwner>()
+            .play
+            .as_ref()
+            .ok_or("play")?
+            .view
+            .death_modal_notice()
+            .is_none()
+    );
+
+    // The next report can arrive before projection observes a hidden modal.
+    publish_health(&mut app, &outbox, 3, 0)?;
+    assert_eq!(
+        app.world()
+            .get::<ScrollPosition>(scroll)
+            .map(|offset| offset.y),
+        Some(0.)
+    );
     Ok(())
 }

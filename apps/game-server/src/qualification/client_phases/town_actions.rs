@@ -1,0 +1,257 @@
+//! Player interactions that connect otherwise disjoint STEP routes in the town bundle.
+use super::*;
+use crate::map::view::MapFacts;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum TownAction {
+    Step(StepDirection),
+    OpenDoor { key: u64, step: StepDirection },
+    ChangeFloor { key: u64, landing: TilePos },
+}
+
+pub(super) const CARDINAL_STEPS: [StepDirection; 4] = [
+    StepDirection::North,
+    StepDirection::East,
+    StepDirection::South,
+    StepDirection::West,
+];
+
+pub(super) fn town_action_route(
+    world: &BundleWorld,
+    from: TilePos,
+    goal: impl Fn(TilePos) -> bool,
+    allow_floor_uses: bool,
+) -> Option<Vec<TownAction>> {
+    town_action_route_avoiding(world, from, goal, allow_floor_uses, |_| true)
+}
+
+pub(super) fn town_action_route_avoiding(
+    world: &BundleWorld,
+    from: TilePos,
+    goal: impl Fn(TilePos) -> bool,
+    allow_floor_uses: bool,
+    available: impl Fn(TilePos) -> bool,
+) -> Option<Vec<TownAction>> {
+    let available = &available;
+    find_route_with_edges(from, goal, |at| {
+        let steps = CARDINAL_STEPS.into_iter().filter_map(move |direction| {
+            if let Some(next) = destination(world, at, direction) {
+                return Some((next, TownAction::Step(direction)));
+            }
+            let (dx, dy) = direction.delta();
+            let next = offset(at, dx as i16, dy as i16)?;
+            let key = world.qualification_door_to_open(next)?;
+            // Opening and entering a doorway is only a simple STEP edge when the
+            // door tile itself is the landing.
+            if world.floors().contains(next) || world.floors().teleport(next).is_some() {
+                return None;
+            }
+            Some((
+                next,
+                TownAction::OpenDoor {
+                    key,
+                    step: direction,
+                },
+            ))
+        });
+        let floor_uses = (-1..=1).flat_map(move |dy| {
+            (-1..=1).filter_map(move |dx| {
+                if !allow_floor_uses {
+                    return None;
+                }
+                let object = offset(at, dx, dy)?;
+                sewer_descent(world, object).or_else(|| ladder_ascent(world, object))
+            })
+        });
+        steps
+            .chain(floor_uses)
+            .filter(move |(next, _)| map_journey::in_town(*next, from) && available(*next))
+    })
+    .ok()
+}
+
+pub(super) fn route_near_placement<T: Copy>(
+    world: &BundleWorld,
+    from: TilePos,
+    placements: &BTreeMap<TilePos, T>,
+    min_range: i16,
+    max_range: i16,
+) -> Option<((TilePos, T), Vec<StepDirection>)> {
+    if placements.is_empty() {
+        return None;
+    }
+    let selected = std::cell::Cell::new(None);
+    let path = route(world, from, |at| {
+        let target = (-max_range..=max_range)
+            .flat_map(|dy| {
+                (-max_range..=max_range)
+                    .filter(move |dx| dx.abs().max(dy.abs()) >= min_range)
+                    .filter_map(move |dx| offset(at, dx, dy))
+            })
+            .find_map(|pos| placements.get(&pos).map(|&value| (pos, value)));
+        selected.set(target);
+        target.is_some()
+    })?;
+    Some((selected.get()?, path))
+}
+
+fn offset(at: TilePos, dx: i16, dy: i16) -> Option<TilePos> {
+    Some(TilePos {
+        x: at.x.checked_add_signed(dx)?,
+        y: at.y.checked_add_signed(dy)?,
+        ..at
+    })
+}
+
+fn map_object_key(
+    world: &BundleWorld,
+    pos: TilePos,
+    matches: impl Fn(crate::map::view::EntryFacts) -> bool,
+) -> Option<u64> {
+    let cell = world.base().tile(pos.x, pos.y, pos.floor)?;
+    cell.ids()
+        .iter()
+        .zip(cell.depths())
+        .filter(|(_, depth)| **depth == 0)
+        .enumerate()
+        .find_map(|(ordinal, (&id, _))| {
+            let ordinal = u8::try_from(ordinal).ok()?;
+            matches(world.facts().base_entry(pos, ordinal, id)?)
+                .then(|| crate::map::view::placement_key(pos, ordinal))
+                .flatten()
+        })
+}
+
+fn sewer_descent(world: &BundleWorld, sewer: TilePos) -> Option<(TilePos, TownAction)> {
+    // The server's sewer USE handler (objects/dropdown.rs) owns this descent.
+    let key = map_object_key(world, sewer, |entry| entry.appearance_id == 435)?;
+    let landing = TilePos {
+        floor: sewer.floor.checked_sub(1).filter(|floor| *floor >= -15)?,
+        ..sewer
+    };
+    if world.facts().house_tile(sewer)
+        || world.qualification_step_ground(landing) != crate::map::floor::Ground::Walkable
+    {
+        return None;
+    }
+    // Qualification characters are reused. Select a grate with a usable
+    // return ladder instead of dropping the character into a dead end.
+    ladder_ascent(world, landing)?;
+    Some((landing, TownAction::ChangeFloor { key, landing }))
+}
+
+fn ladder_ascent(world: &BundleWorld, ladder: TilePos) -> Option<(TilePos, TownAction)> {
+    let key = map_object_key(world, ladder, |entry| {
+        !entry.bound
+            && !entry.pickupable
+            && crate::map::floor::is_ladder_appearance(entry.appearance_id)
+    })?;
+    if world.facts().house_tile(ladder) {
+        return None;
+    }
+    let landing = world.qualification_ladder_landing(ladder)?;
+    Some((landing, TownAction::ChangeFloor { key, landing }))
+}
+
+fn observed_object(
+    client: &mut oteryn_dev_client::DevClientSession,
+    world: &BundleWorld,
+    pos: TilePos,
+    ordinal: u8,
+) -> TestResult<(u16, u64)> {
+    use oteryn_protocol_oteryn::world_map::MapOrigin;
+
+    let map = client
+        .session_mut()
+        .world_map_snapshot()
+        .ok_or("town route has no live map")?;
+    if map.header.bundle_digest != world.base().digest() {
+        return Err("town route and live map use different bundles".into());
+    }
+    map.tiles
+        .iter()
+        .find(|cell| tile(cell.position).ok() == Some(pos))
+        .and_then(|cell| {
+            cell.items.iter().find_map(|item| match item.origin {
+                MapOrigin::BaseOrdinal {
+                    ordinal: seen,
+                    object_revision,
+                } if seen == ordinal => Some((item.appearance_id, object_revision)),
+                _ => None,
+            })
+        })
+        .ok_or_else(|| format!("town route object at {pos:?} ordinal {ordinal} not visible").into())
+}
+
+pub(super) async fn walk_town_actions(
+    client: &mut oteryn_dev_client::DevClientSession,
+    world: &BundleWorld,
+    actions: &[TownAction],
+) -> TestResult {
+    let mut steps = Vec::new();
+    for action in actions {
+        if let TownAction::Step(direction) = *action {
+            steps.push(direction);
+            continue;
+        }
+        walk(client, world, &steps).await?;
+        steps.clear();
+        if let Some((direction, landing)) = use_town_action(client, world, *action).await? {
+            walk_with_landings(client, &[direction], |_, _| Some(landing)).await?;
+        }
+        client.take_events();
+    }
+    walk(client, world, &steps).await
+}
+
+pub(super) async fn use_town_action(
+    client: &mut oteryn_dev_client::DevClientSession,
+    world: &BundleWorld,
+    action: TownAction,
+) -> TestResult<Option<(StepDirection, TilePos)>> {
+    use oteryn_protocol_oteryn::world_object::UseDisposition;
+
+    let (key, after) = match action {
+        TownAction::OpenDoor { key, step } => (key, Ok(step)),
+        TownAction::ChangeFloor { key, landing } => (key, Err(landing)),
+        TownAction::Step(_) => return Err("STEP does not have a map USE target".into()),
+    };
+    let (object, ordinal) = crate::map::view::placement_of(key).ok_or("town route placement")?;
+    let (appearance, revision) = observed_object(client, world, object, ordinal)?;
+    let already_open = after.is_ok()
+        && world
+            .base()
+            .tile(object.x, object.y, object.floor)
+            .and_then(|cell| {
+                cell.ids()
+                    .iter()
+                    .zip(cell.depths())
+                    .filter(|(_, depth)| **depth == 0)
+                    .nth(usize::from(ordinal))
+                    .and_then(|(&id, _)| world.facts().base_entry(object, ordinal, id))
+            })
+            .and_then(|entry| crate::map::door::open_of(u32::from(entry.appearance_id)))
+            == Some(u32::from(appearance));
+    if !already_open {
+        let mut placement = world.base().digest().to_vec();
+        placement.extend_from_slice(&key.to_be_bytes());
+        let result = client.use_object(&placement, revision).await?;
+        if result.disposition != UseDisposition::Committed {
+            return Err(format!("town route {action:?} USE refused: {result:?}").into());
+        }
+    }
+    match after {
+        Ok(step) => Ok(Some((step, object))),
+        Err(landing) => {
+            // USE can publish a separate spatial frame after its result.
+            let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+            while tile(client.world_spatial().actor_position)? != landing {
+                if tokio::time::Instant::now() >= deadline {
+                    return Err(format!("town floor USE did not land on {landing:?}").into());
+                }
+                client.service_liveness(Duration::from_millis(50)).await?;
+            }
+            Ok(None)
+        }
+    }
+}

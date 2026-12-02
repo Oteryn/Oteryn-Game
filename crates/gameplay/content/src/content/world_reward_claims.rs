@@ -1521,6 +1521,19 @@ mod container_tests {
     }
 
     #[test]
+    fn power_ring_quest_first_chest_resolves_to_the_global_ring() -> Result<(), String> {
+        let source = authored("kv.powerring1").ok_or("Power Ring Quest first box")?;
+        let claim = candidate(source.as_object().ok_or("claim definition")?, &|_| true)
+            .map_err(|error| format!("{error:?}"))?
+            .map_err(|reason| format!("{reason:?}"))?;
+        assert_eq!(claim.placements.len(), 1);
+        let placement = &claim.placements[0];
+        assert_eq!(placement.item.key().as_str(), "oteryn:item.tibia.i3050");
+        assert_eq!(placement.count, 1);
+        Ok(())
+    }
+
+    #[test]
     fn source_selected_fluid_projections_require_the_exact_subtype() -> Result<(), String> {
         for (key, child_index, count, subtype) in [
             ("quest.u7_9.dreamers_challenge.chests_wine", 1, 4, 2),

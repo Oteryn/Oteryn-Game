@@ -60,6 +60,31 @@ def row(item, operand, fixed, messages):
                                     'differences': []}}, 'fields': []}
 
 
+def consecration_row(item, operand, fixed, messages):
+    """Crystal 201189f8 actions_holy_water.lua:41–55,141."""
+    return {
+        'kind': 'item_conversion',
+        'identity': {'key': 'oteryn:item-conversion.tainted-souls-sacred-antler-talisman',
+                     'revision': 'craft-r1'},
+        'recipe': {
+            'input_item': item(133), 'target': {'kind': 'carried'},
+            'operands': [operand('USED', 133, 'CONSUME'),
+                         operand('TARGET', 22008, 'TRANSFORM_TO', output=22009)],
+            'outputs': fixed(), 'tool': 'none', 'capacity_check': True,
+            'result_message': {**messages, 'success':
+                'You besprinkle the antler talisman with holy water. It glitters faintly.'},
+            'source': {
+                'repository': 'zimbadev/crystalserver', 'revision': REVISION,
+                'path': 'data-global/scripts/quests/others/actions_holy_water.lua',
+                'sha256': '464b7766160ab76a99d28ff1e87c8e1d870caffff69c7757171c50511c5fcffa',
+                'lines': 142, 'line_start': 41, 'line_end': 141,
+                'evidence': 'OtsHypothesisOnly', 'differences': [],
+            },
+        },
+        'fields': [],
+    }
+
+
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--script', type=Path, required=True)
