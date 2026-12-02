@@ -2172,6 +2172,9 @@ def _outputs(
     import native_item_consumer_facts
 
     native_item_consumer_facts.apply(root, items, loot_admissions)
+    # Source owners qualify their donor weights before Global client weights
+    # take precedence in the published provider and its SRX-1 overlay.
+    apply_profile_weights(items["records"], root)
     # The complete source closure must fit native_gameplay's Item-profile input
     # bound. Only the final active serialization is compact;
     # record order/values are unchanged and donor captures stay readable.

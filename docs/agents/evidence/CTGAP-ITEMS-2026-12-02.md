@@ -126,11 +126,11 @@ python tools/content-schema/item-authoring/lower_global_item_admissions.py --lis
 
 | Cohort | Before | After Item tree regeneration | Delta |
 | --- | ---: | ---: | ---: |
-| Canonical materializable definitions | 1,159 | 4,880 | +3,721 |
-| Canonical held definitions | 32,980 | 29,259 | −3,721 |
-| Held definition in the Global capture | 5,271 | 1,581 | −3,690 |
-| Archive IDs without materializable definitions | 12,830 | 9,138 | −3,692 |
-| Gap IDs present in Global | 5,301 | 1,635 | −3,666 |
+| Canonical materializable definitions | 1,159 | 4,889 | +3,730 |
+| Canonical held definitions | 32,980 | 29,250 | −3,730 |
+| Held definition in the Global capture | 5,271 | 1,572 | −3,699 |
+| Archive IDs without materializable definitions | 12,830 | 9,129 | −3,701 |
+| Gap IDs present in Global | 5,301 | 1,626 | −3,675 |
 
 The real `--items-only` regression for i282 failed before wiring. It then
 passed with a `StackCapable` header and the proven maximum of 100. The writer
@@ -148,9 +148,8 @@ preserves native container, blocking, text and use facts.
 | Nonportable appearance outside existing routes | 5,744 | Preserve map or nonportable ownership. A custody change needs a qualifying appearance. |
 | Portable appearance without a native profile | 1,829 | Register an exact native profile and resolve specialized instance requirements where present. |
 | Sealed navigation-only header | 42 | Requalify the navigation proof with the owning taxonomy producer. |
-| Sealed owner row or header | 146 | Requalify the affected row or header with its existing owner. |
+| Sealed owner row or header | 152 | Requalify the affected row or header with its existing owner. |
 | Existing native profile lacks inventory admission | 1 | Resolve its owner and legal destinations. |
-| Native weight disagrees with corrected Global measurement | 15 | Resolve and replay the native weight source first. |
 | Retained Reference physical facts conflict | 21 | Reconcile the retained facts with source-backed native custody. |
 | Retained Reference stack facts conflict | 1 | Resolve the stack conflict with the owning source. |
 
@@ -162,7 +161,7 @@ XML identify 27 containers, 12 charged Items, 390 timed or transforming forms,
 2 fluid Items and 441 equipment profiles in this group. Those counts overlap
 and identify where the corresponding instance or behavior owner must qualify
 the remaining facts. Even the bound additions need a server resource decision.
-All 3,721 newly materializable Items already have native profiles. The
+All 3,730 newly materializable Items already have native profiles. The
 1,829 remaining portable candidates without a profile are for the resource
 owner. Content train 9 set `MAX_ITEM_RECORDS` to 10,786 for the 10,770 base
 profiles, six SRX1 identities and ten starter loadout profiles. The loader
@@ -201,15 +200,69 @@ input digest in the two dated reports. [Prey model input](../../../tools/content
 - Cargo formatting and both world-bundle pin commands passed. The
   world pin remains
   `3d4ea0e32cc99737b770e8fd69b2417a0e0ff0348694d939b3f44a6b7b043428`.
-- Nine of ten Global import tests passed. The remaining failure reproduced
-  all 15 stale weights from the baseline. The affected IDs are 4864, 4865,
+- Before the weight fix, nine of ten Global import tests passed. The failure
+  reproduced all 15 stale weights from the baseline. The affected IDs are 4864, 4865,
   4866, 4868, 4869, 4870, 46628, 48424, 49891, 49892, 49893, 49909, 50054,
   50055 and 53005. All 15 native weights match the pinned Crystal XML.
   Native owners explicitly admit these donor weights for the Explorer
   Society samples and the Pegasus Feather. The existing late Global stats
   replay handles the display panel fields without replaying weights across
-  the composed provider. In-memory replay corrected all 15 weights and kept
-  the composed profile count at 10,786. Nine Items then passed the writer's
-  rule. The six Explorer Society samples stayed with their callback owner.
-  A durable source fix needs that replay in the native registrar
-  after the source owners qualify their inputs. [Weight test](../../../tools/content-migration/test_import_cyclopedia_global.py#L81-L91) · [Explorer source weights](../../../tools/content-migration/quest_callback_profiles.py#L54-L65) · [Pegasus source weight](../../../tools/content-migration/pegasus_feather_item_profile.py#L25-L31) · [Late Global stats replay](../../../tools/content-migration/register_spell_families.py#L2109-L2121) · [Global weight helper](../../../tools/content-migration/import_cyclopedia_global.py#L134-L138)
+  the composed provider. After the registrar replay and Item tree regeneration,
+  all ten Global import tests passed. [Weight test](../../../tools/content-migration/test_import_cyclopedia_global.py#L81-L91) · [Explorer source weights](../../../tools/content-migration/quest_callback_profiles.py#L54-L65) · [Pegasus source weight](../../../tools/content-migration/pegasus_feather_item_profile.py#L25-L31)
+
+## Global weight replay
+
+The native registrar now replays the Global weights after the equipment, loot
+and consumer source owners qualify their donor facts, before serializing the
+published Item provider and composing the SRX-1 overlay. Nine already-profiled
+Items passed the Reference writer's rule, bringing the published count from
+4,880 to 4,889. The six Explorer Society samples retain their authored callback
+headers, which accounts for the increase from 146 to 152 owner holds. All 15
+weights below come directly from the corresponding `basic.Weight` on the
+official client's Cyclopedia Basic panel. The native unit is one hundredth of
+an ounce. [Registrar replay](../../../tools/content-migration/register_spell_families.py#L2171-L2181) · [Weight helper](../../../tools/content-migration/import_cyclopedia_global.py#L114-L138) · [Client capture and units](../../reference/content-prep/item-cyclopedia-capture-1/README.md)
+
+The generated native provider diff contains only the 15 weight leaves. The
+Item writer's admission of i46628 also removed the explicit false stackable
+flag from its loot row. The existing loader default and exact native profile
+still supply nonstackable behavior. The resulting loot digest changed the
+Prey input pin. The source simulation completed all 15 cases and reproduced
+all 777 creature rates, so the generated Prey values and reports changed
+only in their input digests. [Loot stack default](../../../crates/gameplay/content/src/content/creature_reward.rs#L311-L325) · [Active Item stack policy](../../../crates/gameplay/content/src/content/native_gameplay.rs#L563-L604)
+
+| Item | Crystal weight (oz) | Global weight (oz) | Global capture row |
+| --- | ---: | ---: | --- |
+| i4864 | 8.00 | 7.00 | [971](../../reference/content-prep/item-cyclopedia-capture-1/items.jsonl#L971) |
+| i4865 | 8.00 | 7.00 | [972](../../reference/content-prep/item-cyclopedia-capture-1/items.jsonl#L972) |
+| i4866 | 8.00 | 7.00 | [973](../../reference/content-prep/item-cyclopedia-capture-1/items.jsonl#L973) |
+| i4868 | 20.00 | 18.00 | [975](../../reference/content-prep/item-cyclopedia-capture-1/items.jsonl#L975) |
+| i4869 | 20.00 | 18.00 | [976](../../reference/content-prep/item-cyclopedia-capture-1/items.jsonl#L976) |
+| i4870 | 20.00 | 18.00 | [977](../../reference/content-prep/item-cyclopedia-capture-1/items.jsonl#L977) |
+| i46628 | 0.30 | 3.00 | [4947](../../reference/content-prep/item-cyclopedia-capture-1/items.jsonl#L4947) |
+| i48424 | 1.00 | 0.10 | [5619](../../reference/content-prep/item-cyclopedia-capture-1/items.jsonl#L5619) |
+| i49891 | 19.00 | 1.70 | [5828](../../reference/content-prep/item-cyclopedia-capture-1/items.jsonl#L5828) |
+| i49892 | 19.00 | 1.85 | [5829](../../reference/content-prep/item-cyclopedia-capture-1/items.jsonl#L5829) |
+| i49893 | 19.00 | 1.60 | [5830](../../reference/content-prep/item-cyclopedia-capture-1/items.jsonl#L5830) |
+| i49909 | 0.60 | 1.90 | [5833](../../reference/content-prep/item-cyclopedia-capture-1/items.jsonl#L5833) |
+| i50054 | 0.60 | 6.50 | [5837](../../reference/content-prep/item-cyclopedia-capture-1/items.jsonl#L5837) |
+| i50055 | 0.60 | 1.90 | [5838](../../reference/content-prep/item-cyclopedia-capture-1/items.jsonl#L5838) |
+| i53005 | 0.90 | 1.20 | [6210](../../reference/content-prep/item-cyclopedia-capture-1/items.jsonl#L6210) |
+
+## Capacity for portable candidates
+
+**Zero of the 1,829 candidates fit under the current count bound.** The
+composed Item provider uses 10,786 of 10,786 slots. Admitting every candidate
+while retaining the current profiles requires a composed bound of at least
+12,615 distinct Item identities. The separate 20 MiB Item section limit also
+applies to the base provider plus supplements. [Record and byte bounds](../../../crates/gameplay/content/src/content/native_gameplay.rs#L92-L103) · [Count rejection](../../../crates/gameplay/content/src/content/native_gameplay.rs#L1387-L1395)
+
+A future resource amendment would need to explicitly authorize the 1,829
+additional identities and specify the new composed count limit. Measurements
+of the full encoded and composed provider would need to justify retaining the
+20 MiB limit or adopting a measured replacement. Section 6 also calls for
+accepted limits and failure behavior for
+the affected parse, qualification, allocation and retention work. The
+release qualification would need to show that the full cohort fits those
+limits, that over-limit input is rejected before staging or readiness, and
+that the prior generation stays intact. Item identity and custody proofs
+remain prerequisites for each entry. [Resource clause, lines 141–147](../../architecture/OTERYN_WORLD_PROJECT_SOURCE_PROFILE_V2_NATIVE_ENTRY_QUALIFICATION_AMENDMENT_01.md#L141-L147) · [Boundary and failure tests, lines 151–155](../../architecture/OTERYN_WORLD_PROJECT_SOURCE_PROFILE_V2_NATIVE_ENTRY_QUALIFICATION_AMENDMENT_01.md#L151-L155)
