@@ -1,0 +1,72 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "oteryn:schema/quest-native-witness/v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "quest_key", "quest_revision", "witnesses"],
+  "properties": {
+    "schema": {"const": "OTERYN_QUEST_NATIVE_WITNESS/v1"},
+    "quest_key": {"type": "string", "pattern": "^oteryn:quest\\.[a-z0-9_.-]+$"},
+    "quest_revision": {"$ref": "#/$defs/nonempty"},
+    "witnesses": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/witness"}}
+  },
+  "$defs": {
+    "nonempty": {"type": "string", "minLength": 1},
+    "hold": {
+      "type": "object",
+      "required": ["code"],
+      "additionalProperties": false,
+      "properties": {
+        "code": {"enum": ["quest_native_lowering_missing", "authored_trigger_and_delivery_bindings_missing", "claim_native_lowering_missing"]},
+        "source_key": {"$ref": "#/$defs/nonempty"}
+      },
+      "if": {"properties": {"code": {"const": "claim_native_lowering_missing"}}},
+      "then": {"required": ["source_key"]},
+      "else": {"not": {"required": ["source_key"]}}
+    },
+    "witness": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["subject", "hold", "recipe_digest", "native", "admitted", "pg_case", "commit"],
+      "properties": {
+        "subject": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind", "key", "revision"],
+          "properties": {
+            "kind": {"enum": ["quest", "stage", "claim"]},
+            "key": {"$ref": "#/$defs/nonempty"},
+            "revision": {"$ref": "#/$defs/nonempty"}
+          }
+        },
+        "hold": {"$ref": "#/$defs/hold"},
+        "recipe_digest": {"type": "string", "pattern": "^sha256:[a-f0-9]{64}$"},
+        "native": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["path", "entry"],
+          "properties": {
+            "path": {"type": "string", "pattern": "^content/quests/(?!\\.{1,2}/)[a-zA-Z0-9_.-]+/r4_[a-zA-Z0-9_.-]+\\.json$"},
+            "entry": {"$ref": "#/$defs/nonempty"}
+          }
+        },
+        "admitted": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind", "id"],
+          "properties": {
+            "kind": {"enum": ["event", "delivery"]},
+            "id": {"$ref": "#/$defs/nonempty"}
+          }
+        },
+        "pg_case": {"type": "string", "pattern": "^[a-zA-Z_][a-zA-Z0-9_]*$"},
+        "commit": {
+          "oneOf": [
+            {"type": "string", "minLength": 40, "maxLength": 40, "pattern": "^[a-f0-9]{40}$"},
+            {"const": "PENDING_PG"}
+          ]
+        }
+      }
+    }
+  }
+}

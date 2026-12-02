@@ -15,7 +15,8 @@ COUNTERS = {'interactions_with_gaps', 'unresolved_items'}
 COMPILER_BASELINE = DIRECTORY + 'compiler-baseline/'
 COMPILER_SNAPSHOTS = {
     'tools/content-schema/quest-authoring/' + name: COMPILER_BASELINE + name + '.txt'
-    for name in ('quest_tree_authoring.py', 'source_fix_guard.py', 'test_source_fix_guard.py')
+    for name in ('quest_tree_authoring.py', 'source_fix_guard.py', 'test_source_fix_guard.py',
+                 'authored_quest_authoring.py')
 }
 
 
