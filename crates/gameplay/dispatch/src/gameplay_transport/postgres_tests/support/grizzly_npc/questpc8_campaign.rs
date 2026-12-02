@@ -13,7 +13,8 @@ pub(in super::super) enum Part {
     FirstRound = 1,
     SecondRound,
     ThirdRound,
-    Finale,
+    HydraProgress,
+    HydraCompletion,
     Journey,
 }
 
@@ -117,7 +118,7 @@ pub(super) async fn exercise(
         Part::FirstRound => 0,
         Part::SecondRound => 1,
         Part::ThirdRound => 2,
-        Part::Finale | Part::Journey => 3,
+        Part::HydraProgress | Part::HydraCompletion | Part::Journey => 3,
     };
     for repetition in 0..=round.min(2) {
         let verify = repetition == round || part == Part::Journey;
@@ -208,7 +209,7 @@ pub(super) async fn exercise(
             return Ok(());
         }
         // Replay the promotion to reach phase 7 and earn the Huntsman achievement.
-        Part::Finale | Part::Journey => {
+        Part::HydraProgress | Part::HydraCompletion | Part::Journey => {
             say(owner, admitted, npc, &mut command, &["hi", "promotion"]).await?;
         }
     }
@@ -221,20 +222,99 @@ pub(super) async fn exercise(
         value(owner, authority, quest::QUEST_STORAGE_BASE + 32).await?,
         1
     );
+    const HYDRA: &str = "oteryn:creature.hydra";
+    const HYDRA_TOTAL: u32 = 650;
+    const HYDRA_CHECKPOINT: u32 = HYDRA_TOTAL / 2;
+    let hydra_kill_track = quest::KILL_COUNTER_BASE + 32;
+    let hydra = owner
+        .active_generation
+        .and_then(|active| active.native_gameplay())
+        .ok_or("native campaign content")?
+        .reward_table()
+        .row(HYDRA)
+        .map_err(debug)?;
+    let race = hydra.race.as_ref().ok_or("Hydra Bestiary race")?;
+    assert_eq!(race.kill_thresholds(), [50, 500, 1000]);
+    let checkpoint_award =
+        hydra_experience(h, owner, admitted, hydra.xp_amount.get()).await?
+            * i64::from(HYDRA_CHECKPOINT);
+    let checkpoint_experience = experience(h).await? + checkpoint_award;
+    let binding = owner
+        .progression_binding(admitted.game_session_id)
+        .ok_or("Hydra progression policy")?;
+    let checkpoint_level = binding
+        .policy
+        .thresholds
+        .iter()
+        .rev()
+        .find(|row| row.minimum_experience.get() <= checkpoint_experience)
+        .ok_or("Hydra checkpoint level")?
+        .level;
+    if part == Part::HydraCompletion {
+        // Seed the Bestiary receipts and their revisions before awarding the
+        // hunt XP through the normal progression owner.
+        super::super::character_title_sources_fixtures::seed_bestiary_kill_history(
+            h,
+            [(race, HYDRA_CHECKPOINT)],
+        )
+        .await?;
+        let checkpoint = i64::from(HYDRA_CHECKPOINT);
+        super::super::qengine_outfit_stories_fixtures::seed_quest_prerequisites_with_experience(
+            h,
+            owner,
+            admitted,
+            &[
+                (quest::storage_track(hydra_kill_track), checkpoint),
+                (quest::campaign::COUNT.into(), checkpoint),
+            ],
+            206,
+            checkpoint_award,
+        )
+        .await?;
+        assert_hydra_checkpoint(h, race, HYDRA_CHECKPOINT, checkpoint_experience, checkpoint_level)
+            .await?;
+        owner
+            .refresh_quest_session(admitted.game_session_id, false)
+            .await;
+    }
     hunt_with_decay(
         owner,
         admitted,
-        "oteryn:creature.hydra",
-        650,
+        HYDRA,
+        if part == Part::HydraProgress {
+            HYDRA_CHECKPOINT
+        } else {
+            HYDRA_TOTAL - HYDRA_CHECKPOINT
+        },
         command,
         Some(h),
         HunterRefresh::OncePerHunt,
     )
     .await?;
-    assert_eq!(
-        value(owner, authority, quest::KILL_COUNTER_BASE + 32).await?,
-        650
-    );
+    if part == Part::HydraProgress {
+        let checkpoint = i64::from(HYDRA_CHECKPOINT);
+        assert_eq!(value(owner, authority, hydra_kill_track).await?, checkpoint);
+        let campaign_count: i64 = sqlx::query_scalar("SELECT value FROM game_character_quest_tracks WHERE character_id=encode($1,'hex')::uuid AND track_key=$2")
+            .bind(id(41).as_slice()).bind(quest::campaign::COUNT).fetch_one(&h.pool).await?;
+        assert_eq!(campaign_count, checkpoint);
+        assert_hydra_checkpoint(h, race, HYDRA_CHECKPOINT, checkpoint_experience, checkpoint_level)
+            .await?;
+        return Ok(());
+    }
+    assert_eq!(value(owner, authority, hydra_kill_track).await?, 650);
+    let bestiary_kills = bestiary_kills(h, race.key()).await?;
+    assert_eq!(bestiary_kills, HYDRA_TOTAL);
+    assert_eq!(oteryn_gameplay_progression::bestiary::bestiary_stage(race, bestiary_kills).get(), 2);
+    let milestone: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM game_character_bestiary_kill_receipts
+         WHERE character_id=encode($1,'hex')::uuid AND race_key=$2
+           AND kill_count_before=499 AND kill_count_after=500",
+    )
+    .bind(id(41).as_slice())
+    .bind(race.key())
+    .fetch_one(&h.pool)
+    .await?;
+    assert_eq!(milestone, 1);
     journal_count(owner, admitted, journal, "Hydras", 650).await?;
     eprintln!("HUNTING_CAMPAIGN hydras=650 journal_verified=true");
     let before_xp = experience(h).await?;
@@ -332,6 +412,77 @@ pub(super) async fn exercise(
         receipts, 1,
         "fresh-command replay cannot mint currency twice"
     );
+    Ok(())
+}
+
+async fn hydra_experience(
+    h: &Harness,
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &AdmittedSession,
+    base: i64,
+) -> TestResult<i64> {
+    use oteryn_gameplay_foundation::scheduled_events::{current_rates, scale_gain};
+
+    let actor = admitted.runtime_actor.ok_or("hunter")?;
+    let (premium, live_stamina) = {
+        let runtime = owner.runtime.lock().await;
+        let states = owner.states.spell_states.lock().await;
+        let state = states
+            .get(&runtime, actor, admitted.game_session_id)
+            .ok_or("hunting XP state")?;
+        (
+            state.hunting_premium_current(owner.owner_now().get()),
+            states.live_stamina(actor, admitted.game_session_id),
+        )
+    };
+    let durable_stamina: Option<i32> = sqlx::query_scalar(
+        "SELECT stamina_minutes FROM game_character_build_state
+         WHERE character_id=encode($1,'hex')::uuid",
+    )
+    .bind(id(41).as_slice())
+    .fetch_optional(&h.pool)
+    .await?;
+    let durable_stamina = durable_stamina.unwrap_or(2520);
+    let stamina = live_stamina.map_or(durable_stamina, |live| durable_stamina.min(i32::from(live)));
+    // Only the hunter contributes damage. This fixture has no XP boosts, Prey,
+    // Animus mastery, or world buff. The level-130 hunter gets no low-level bonus.
+    let share = i64::try_from(scale_gain(u64::try_from(base)?, current_rates().experience))?;
+    oteryn_gameplay_characters::hunting_experience::hunting_experience(
+        share, 0, 0, stamina, premium, 130,
+    )
+    .map_err(|error| format!("Hydra hunting experience: {error:?}").into())
+}
+
+async fn bestiary_kills(h: &Harness, race_key: &str) -> TestResult<u32> {
+    let count: i64 = sqlx::query_scalar(
+        "SELECT kill_count FROM game_character_bestiary_progress
+         WHERE character_id=encode($1,'hex')::uuid AND race_key=$2",
+    )
+    .bind(id(41).as_slice())
+    .bind(race_key)
+    .fetch_one(&h.pool)
+    .await?;
+    Ok(u32::try_from(count)?)
+}
+
+async fn assert_hydra_checkpoint(
+    h: &Harness,
+    race: &crate::domain::bestiary::BestiaryRace,
+    kills: u32,
+    experience: i64,
+    level: u32,
+) -> TestResult {
+    let bestiary_kills = bestiary_kills(h, race.key()).await?;
+    assert_eq!(bestiary_kills, kills);
+    assert_eq!(oteryn_gameplay_progression::bestiary::bestiary_stage(race, bestiary_kills).get(), 1);
+    let progression: (i64, i64) = sqlx::query_as(
+        "SELECT total_experience,level FROM game_character_progression_state
+         WHERE character_id=encode($1,'hex')::uuid",
+    )
+    .bind(id(41).as_slice())
+    .fetch_one(&h.pool)
+    .await?;
+    assert_eq!(progression, (experience, i64::from(level)));
     Ok(())
 }
 

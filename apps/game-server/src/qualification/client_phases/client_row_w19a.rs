@@ -70,7 +70,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         })
         .collect::<TestResult<BTreeMap<_, _>>>()?;
     if !client.inventory().is_some_and(|inventory| inventory.entries.iter().any(|item| item.item_definition_ref == bag_ref)) {
-        super::full_row_w19a::acquire_bundles(&mut client, clients).await?;
+        (client, _) = super::full_row_w19a::acquire_bundles(client, clients).await?;
     }
     let before = client.inventory().cloned().ok_or("step=inventory snapshot absent")?;
     let bag = before

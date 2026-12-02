@@ -12,8 +12,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-if __name__ == "__main__":
-    sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(ROOT / "tools/content-schema/native-gameplay"))
 import build_source_item_profiles as source
 import grizzly_shop_profiles as accepted
@@ -501,6 +500,20 @@ XML_SHA = "1cf2992cdd7cc5b97bcf930b8c89676ec1627170008e995fd2576110e26022f2"
 CLIENT_SHA = "2dfa943b548472a1ddc7bc5afe97945bc75e14f1f41d74f728f8e622f5dae7e2"
 CLIENT = f"content/assets/files/appearances-{CLIENT_SHA}.dat"
 
+# Reviewed Wiki weights in hundredths of an oz and client stack classes.
+# See t3-taming-item-evidence.md for the two wiki and donor citations.
+TAMING_CUSTODY = {
+    12519: (200, "NonStackable"),
+    12547: (200, "NonStackable"),
+    12550: (200, "NonStackable"),
+    14143: (200, "StackCapable"),
+    17858: (200, "NonStackable"),
+    19136: (200, "NonStackable"),
+    21439: (200, "NonStackable"),
+    31576: (3400, "NonStackable"),
+    39548: (100, "NonStackable"),
+}
+
 
 # (Accepted canonical weight, retained source weight).
 CANONICAL_WEIGHTS = {
@@ -517,6 +530,8 @@ CANONICAL_WEIGHTS = {
     23677: (2700, 200),
     # Crystal ordinary loot uses this same physical-profile admission path.
     23729: (10, 0),
+    # Both TibiaWiki observations and the canonical Regalia row give 34.00 oz.
+    31576: (3400, 850),
     36706: (100, 30),
     32228: (20, 250),
     34210: (6660, 6659),
@@ -802,6 +817,14 @@ def capture(root=ROOT, ids=None, *, item_ids=None):
             record = questpc7_physical_custody_join.observation(
                 prior, record, accepted.accepted_first
             )
+            if item_id == 3456:
+                # The mining owner already has the pick's attributes. Preserve
+                # its omitted defaults without discarding observed physical facts.
+                record["attributes"] = {
+                    key: value
+                    for key, value in record["attributes"].items()
+                    if key in prior["attributes"] or value is not None
+                }
         # Older native profiles inferred a combat kind from the replica's equip slot.
         # Replay the canonical field so recapture cannot feed that inference back in.
         if item_id == 25982:
@@ -920,6 +943,38 @@ def reconcile(existing, observed):
     if compact_item_profile(merged) == compact_item_profile(existing):
         return dict(existing)
     return merged
+
+
+def capture_taming_custody(root):
+    """Qualify the carried items for already authored single-item creature rules."""
+    rules = json.loads((root / "content/cosmetics/taming-native.json").read_bytes())
+    regalia = next(rule for rule in rules if rule["item_key"] == "oteryn:item.tibia.i31576")
+    if regalia.get("required_equipment") != "oteryn:item.tibia.i31369":
+        raise ValueError("TAMING_REGALIA_MASK_REQUIREMENT_DRIFT")
+    creature_items = {
+        rule["item_key"]
+        for rule in rules
+        if rule["creature_key"] and len(rule.get("required_items", [])) <= 1
+    }
+    records = capture(root, ids=TAMING_CUSTODY)["records"]
+    for record in records:
+        item_id = int(record["production_binding"]["external_id"])
+        weight, stack_class = TAMING_CUSTODY[item_id]
+        if (
+            record["production_definition"]["production_key"] not in creature_items
+            or record["semantics"]["physical"] != source.K({
+                "weight": source.K(weight),
+                "movable": source.K(True),
+                "pickupable": source.K(True),
+            })
+            or record["admission"] != {
+                "materializable": True,
+                "stack_class": stack_class,
+                "legal_destinations": ["CharacterInventory", "Ground"],
+            }
+        ):
+            raise ValueError(f"TAMING_CUSTODY_SOURCE_DRIFT:{item_id}")
+    return records
 
 
 def admit(root, generated, profile_path, manifest_path, order, canonical):
@@ -1071,14 +1126,36 @@ if __name__ == "__main__":
     mode.add_argument("--check-taming-custody", action="store_true")
     mode.add_argument("--write-taming-custody", action="store_true")
     args = parser.parse_args()
-    if args.check_taming_custody or args.write_taming_custody:
+    if args.write_taming_custody:
         expected = taming_custody(ROOT)
         path = ROOT / "content/cosmetics/taming-native.json"
-        if args.write_taming_custody:
-            path.write_text(expected)
-        elif path.read_text() != expected:
-            raise SystemExit("QENGINE native taming rules are stale")
+        path.write_text(expected)
         print("Verified 2 world-machine taming custody pairs")
+        raise SystemExit(0)
+    if args.check_taming_custody:
+        if (ROOT / "content/cosmetics/taming-native.json").read_text() != taming_custody(ROOT):
+            raise SystemExit("QENGINE native taming rules are stale")
+        records = capture_taming_custody(ROOT)
+        profile_path, manifest_path = PROFILE, "content/spells.manifest.json"
+        generated = {
+            path: (ROOT / path).read_bytes() for path in (profile_path, manifest_path)
+        }
+        from import_spell_families import canonical_bytes
+        from register_spell_families import provider_order
+
+        admit_records(
+            ROOT, generated, profile_path, manifest_path, provider_order, canonical_bytes,
+            records,
+        )
+        emitted = {
+            row["production_definition"]["production_key"]: row
+            for row in json.loads(generated[profile_path])["records"]
+        }
+        for expected in records:
+            key = expected["production_definition"]["production_key"]
+            if emitted[key]["admission"] != expected["admission"]:
+                raise SystemExit(f"Taming Item has no carried admission: {key}")
+        print(f"Taming custody: verified {len(records)} native Item profiles")
         raise SystemExit(0)
     expected = json.dumps(capture(), ensure_ascii=False, indent=2) + "\n"
     path = ROOT / PROOF

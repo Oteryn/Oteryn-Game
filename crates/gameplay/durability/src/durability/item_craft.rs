@@ -77,12 +77,12 @@ enum CraftVariant<'a, 'attempt> {
 }
 
 #[cfg(feature = "test-support")]
-tokio::task_local! { static LOSE_GROUND_SCULPTURE_ACK: (); }
+tokio::task_local! { static LOSE_ITEM_CRAFT_ACK: (); }
 
-/// Simulate an acknowledgement lost after the real sculpture COMMIT.
+/// Simulate an acknowledgement lost after a fresh craft COMMIT.
 #[cfg(feature = "test-support")]
-pub async fn lose_ground_sculpture_ack<T>(craft: impl std::future::Future<Output = T>) -> T {
-    LOSE_GROUND_SCULPTURE_ACK.scope((), craft).await
+pub async fn lose_item_craft_ack<T>(craft: impl std::future::Future<Output = T>) -> T {
+    LOSE_ITEM_CRAFT_ACK.scope((), craft).await
 }
 
 impl DurabilityRoot {
@@ -295,7 +295,7 @@ impl DurabilityRoot {
                 } else {
                     tx.commit(deadline).await?;
                     #[cfg(feature = "test-support")]
-                    if ground.is_some() && LOSE_GROUND_SCULPTURE_ACK.try_with(|()| ()).is_ok() {
+                    if LOSE_ITEM_CRAFT_ACK.try_with(|()| ()).is_ok() {
                         return Err(DurabilityError::CommitOutcomeUnknown);
                     }
                 }

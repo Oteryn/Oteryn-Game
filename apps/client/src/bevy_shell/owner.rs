@@ -255,6 +255,7 @@ impl HostOwner {
         config.preference_path.clone_from(&self.preferences_path);
         config.session_options = Some(self.settings.preferences.miscellaneous);
         config.select_character = self.selector.clone();
+        let explicit_character = !config.character_id.is_empty();
         self.services.configure(&mut config);
         self.selection.cancel();
         self.services.cancel();
@@ -263,6 +264,9 @@ impl HostOwner {
             .as_mut()
             .is_some_and(|entry| entry.configure(config) && entry.request())
         {
+            if explicit_character {
+                self.selection.submit_preselection_on_login();
+            }
             self.cancel();
             self.phase = Phase::Entering;
             self.status = "Signing in — waiting for native admission.".into();

@@ -141,6 +141,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     runtime.read_actor_position(actor).is_ok_and(|at| !in_pit(at.position(), pit))
                 })
             };
+            self.recover_arena_journal(session, &state);
             resumed.push(session);
             if matches!(state.phase, 1 | 2) && now_ms >= state.deadline_ms {
                 drop(permit);

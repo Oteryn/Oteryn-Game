@@ -224,6 +224,8 @@ fn bundle_bytes(
             project_format_version: "OTERYN_WORLD_PROJECT/v2".into(),
             world_schema_version: "world-schema-1".into(),
             content_revision: "rev-1".into(),
+            // The seeded wire recordings use the pre-weighted-spawn fixture identity.
+            min_runtime_version: "4".into(),
             ..Identity::default()
         },
         world: Extent {
@@ -1461,8 +1463,8 @@ fn seeded_walks_send_the_bytes_recorded_before_the_viewport_optimisation() {
 // Re-recorded for bundle format v5 (SUBAREA-ADMIT-1): the fixture bundles' digests changed, and
 // a byte-by-byte comparison showed that only the 32-byte `MapViewHeaderV1.bundle_digest` of
 // the 283 payload-carrying updates differs from the v4 recording; update count and length are
-// unchanged. Re-recorded again for runtime compatibility 3 (BOSS-SPAWN-1): the fixture bundles'
-// default `identity.min_runtime_version` is `RUNTIME_VERSION`, so only their digest (and with it
+// unchanged. Re-recorded again for runtime compatibility 3 (BOSS-SPAWN-1): the fixture bundles
+// then used `RUNTIME_VERSION` as `identity.min_runtime_version`, so only their digest (and with it
 // `MapViewHeaderV1.bundle_digest`) changed; update count and length are unchanged.
 // Re-recorded for bundle format v6 and runtime compatibility 4 (C20d-W23). Comparing
 // all 324 recorded updates with the v5/runtime-3 fixture proved that only the 32-byte

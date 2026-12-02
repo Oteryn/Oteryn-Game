@@ -72,6 +72,43 @@ fn drome_text(result: &DromeResult) -> String {
     )
 }
 
+fn drome_enter_refused(before: DromeResult, entered: DromeResult) -> bool {
+    // The handler returns Ineligible (3) for a refused Enter. Compare the player's
+    // progress and run state independently of countdowns and rotation standings.
+    entered.disposition == 3
+        && entered.level == before.level
+        && entered.start == before.start
+        && entered.points == before.points
+        && entered.phase == before.phase
+        && entered.wave == before.wave
+}
+
+#[test]
+fn drome_enter_refusal_preserves_progress_and_run_state() {
+    let before = DromeResult {
+        disposition: 1,
+        level: 5,
+        start: 3,
+        points: 20,
+        cooldown: 10,
+        rank: 2,
+        ..DromeResult::default()
+    };
+    let refused = DromeResult {
+        disposition: 3,
+        ..before
+    };
+
+    assert!(drome_enter_refused(before, refused));
+    assert!(drome_enter_refused(
+        before,
+        DromeResult { cooldown: 9, rank: 3, ..refused }
+    ));
+    assert!(!drome_enter_refused(before, DromeResult { disposition: 1, ..refused }));
+    assert!(!drome_enter_refused(before, DromeResult { points: 0, ..refused }));
+    assert!(!drome_enter_refused(before, DromeResult { phase: 1, ..refused }));
+}
+
 async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     let mut client = connect_world(clients, 0x8d).await?;
     if !client.selected_capabilities().contains(&wire::CAPABILITY_ARENA_V1) {
@@ -103,7 +140,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         if left.disposition != 1 {
             return Err(format!("step=drome-leave observed={left:?}").into());
         }
-    } else if entered.disposition != 3 || entered != before {
+    } else if !drome_enter_refused(before, entered) {
         return Err(format!("step=drome-enter before={before:?} observed={entered:?}").into());
     }
     let mut expected = String::new();

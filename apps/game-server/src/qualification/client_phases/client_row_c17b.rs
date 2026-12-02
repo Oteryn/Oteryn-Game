@@ -67,6 +67,35 @@ fn write_capture(name: &str, bytes: &[u8]) {
     }
 }
 
+pub(super) fn observer_route(
+    world: &BundleWorld,
+    from: TilePos,
+    caster: TilePos,
+    caster_available: impl Fn(TilePos) -> bool,
+) -> Option<(Option<StepDirection>, Vec<TownAction>)> {
+    let approach = |caster: TilePos| {
+        town_action_route_avoiding(
+            world,
+            from,
+            |at| at.floor == caster.floor && at.x.abs_diff(caster.x).max(at.y.abs_diff(caster.y)) == 1,
+            true,
+            |at| at != caster,
+        )
+    };
+    if let Some(path) = approach(caster) {
+        return Some((None, path));
+    }
+    // The caster can be standing on the only sewer landing. Move aside on
+    // the same floor before the observer uses the grate.
+    CARDINAL_STEPS.into_iter().find_map(|step| {
+        let next = destination(world, caster, step)?;
+        if next.floor != caster.floor || !caster_available(next) {
+            return None;
+        }
+        approach(next).map(|path| (Some(step), path))
+    })
+}
+
 async fn journey(clients: &SeamClients<'_>) -> TestResult {
     let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
     let metadata = oteryn_world_bundle::bundle::visit(&bytes, |_, _| Ok(()))?;
@@ -80,17 +109,18 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     let mut caster = connect_character(clients, 0xc1, 1).await?;
     let mut observer = connect_character(clients, 0xc2, 0).await?;
     travel_to_spawn(&mut caster, world, &metadata.spawns, "oteryn:creature.rat").await?;
-    let caster_position = tile(caster.world_spatial().actor_position)?;
-    let path = route(
+    let occupied = visible_blocking_tiles(&caster);
+    let (step, path) = observer_route(
         world,
         tile(observer.world_spatial().actor_position)?,
-        |at| {
-            at.floor == caster_position.floor
-                && at.x.abs_diff(caster_position.x).max(at.y.abs_diff(caster_position.y)) <= 1
-        },
+        tile(caster.world_spatial().actor_position)?,
+        |at| !occupied.contains(&at),
     )
     .ok_or("C17b.client observer cannot reach caster")?;
-    walk(&mut observer, world, &path).await?;
+    if let Some(step) = step {
+        walk(&mut caster, world, &[step]).await?;
+    }
+    walk_town_actions(&mut observer, world, &path).await?;
     let caster_ref = own(&caster)?;
     let entities = observer
         .world_entities()

@@ -22,10 +22,8 @@ pub(super) async fn exchange_item_uncertain(
     admitted: AdmittedSession,
     payload: &[u8],
     current_source: std::num::NonZeroU32,
-) -> TestResult {
-    exchange_uncertain_inner(owner, admitted, payload, Some(current_source))
-        .await
-        .map(|_| ())
+) -> TestResult<AdmittedSession> {
+    exchange_uncertain_inner(owner, admitted, payload, Some(current_source)).await
 }
 
 async fn exchange_uncertain_inner(
