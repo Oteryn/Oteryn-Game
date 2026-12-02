@@ -14,6 +14,7 @@
 use std::collections::{HashMap, VecDeque};
 use std::sync::Mutex;
 
+use oteryn_gameplay_entities::rashid_schedule::RASHID_NPC_KEY;
 use oteryn_gameplay_npc::npc_talk::asks_to_trade_for;
 use oteryn_protocol_oteryn::npc_service::{
     NpcConversation, NpcConversationState, NpcIntentDisposition, NpcTalkIntent, NpcTradeIntent,
@@ -431,9 +432,13 @@ impl NpcConversations {
         if let Some(refusal) = self.rate_refusal(chat, session, now) {
             return refusal;
         }
-        self.talk_admitted(chat, runtime, actor, session, intent, items)
+        self.talk_admitted(chat, runtime, actor, session, intent, items, || false)
     }
 
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "the shop entitlement is checked while qualifying the focused NPC request"
+    )]
     fn talk_admitted(
         &self,
         chat: &ChatRuntime,
@@ -442,6 +447,7 @@ impl NpcConversations {
         session: GameSessionId,
         intent: &NpcTalkIntent,
         items: Option<&ItemDefinitionIndex>,
+        rashid_trade_allowed: impl FnOnce() -> bool,
     ) -> NpcTalkOutcome {
         let prior_focus = chat.engaged(session);
         let mut outcome = self.converse(chat, runtime, actor, session, intent);
@@ -475,6 +481,13 @@ impl NpcConversations {
                 })
             {
                 return None;
+            }
+            if npc.key == RASHID_NPC_KEY && !rashid_trade_allowed() {
+                outcome = Self::bank_reply(
+                    intent,
+                    "Sorry, but you do not belong to my exclusive customers. I have to make sure that I can trust in the quality of your wares.".into(),
+                );
+                return self.close_window(session, None);
             }
             let selection = if let Some(category) = category {
                 outcome.conversation = Some(NpcConversation {
@@ -1015,6 +1028,31 @@ pub(super) async fn npc_bank_talk(
         session,
         &intent,
         super::item_ref_admission::pinned_index(&runtime, admission.active_generation),
+        || {
+            let Ok(Some(rule)) = crate::content::npc_catalogue::quest_access::rule(RASHID_NPC_KEY)
+            else {
+                return false;
+            };
+            admission
+                .states
+                .quest_sessions
+                .lock()
+                .ok()
+                .is_some_and(|sessions| {
+                    sessions
+                        .get(&session)
+                        .and_then(|state| state.copy.as_ref())
+                        .is_some_and(|copy| {
+                            copy.tracks()
+                                .get(&rule.track)
+                                .is_some_and(|value| (rule.minimum..=rule.maximum).contains(value))
+                                && copy
+                                    .states()
+                                    .get(&rule.quest)
+                                    .is_some_and(|state| state.completed)
+                        })
+                })
+        },
     );
     if ordinary.disposition != NpcIntentDisposition::Ok {
         admission.states.npc_conversations.cancel_bank(session);

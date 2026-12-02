@@ -629,14 +629,19 @@ fn rashid_first_trade_opens_window_and_sends_authored_line() {
     let index = shop_index(&[5917]);
     let conversations = NpcConversations::default();
     let say = |text, now| {
-        conversations.talk_in(
+        assert!(
+            conversations
+                .rate_refusal(&chat, session, at(now))
+                .is_none()
+        );
+        conversations.talk_admitted(
             &chat,
             &runtime,
             actor,
             session,
             &intent(npc, text),
-            at(now),
             Some(&index),
+            || true,
         )
     };
 

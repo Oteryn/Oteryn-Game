@@ -276,8 +276,13 @@ fn s10_rapanaio_departure_requires_mission06_and_final_confirmation() -> Result<
     let questline = format!("{}questline", isle_of_evil::PREFIX);
     let inventory = NpcInventorySnapshot::default();
     let outfits = BTreeMap::new();
-    let plan = |topic, stage| {
-        let tracks = BTreeMap::from([(mission.clone(), stage), (questline.clone(), 12)]);
+    let access = format!("{}rapanaio-travel", isle_of_evil::KV_PREFIX);
+    let plan = |topic, stage, repeat_access| {
+        let tracks = BTreeMap::from([
+            (mission.clone(), stage),
+            (questline.clone(), 12),
+            (access.clone(), repeat_access),
+        ]);
         catalogue.plan_storage_teleport(&NpcRuleInput {
             player_name: None,
             npc,
@@ -296,10 +301,10 @@ fn s10_rapanaio_departure_requires_mission06_and_final_confirmation() -> Result<
         })
     };
     for (topic, stage) in [(7, 1), (8, 0), (8, 2), (9, 1)] {
-        assert!(plan(topic, stage)?.is_none());
+        assert!(plan(topic, stage, 0)?.is_none());
     }
     let departure =
-        plan(8, 1)?.ok_or_else(|| NpcRuleError::Invalid("Rapanaio departure missing".into()))?;
+        plan(8, 1, 0)?.ok_or_else(|| NpcRuleError::Invalid("Rapanaio departure missing".into()))?;
     assert_eq!(
         departure.destination,
         NpcRulePosition {
@@ -318,5 +323,12 @@ fn s10_rapanaio_departure_requires_mission06_and_final_confirmation() -> Result<
             .collect::<BTreeMap<_, _>>(),
         BTreeMap::from([(mission.as_str(), (1, 2)), (questline.as_str(), (12, 13))])
     );
+    let repeat = plan(9, 2, 1)?
+        .ok_or_else(|| NpcRuleError::Invalid("Rapanaio repeat departure missing".into()))?;
+    assert_eq!(repeat.destination, departure.destination);
+    assert_eq!(repeat.source.next_topic, 0);
+    assert!(repeat.source.track_changes.is_empty());
+    assert!(repeat.source.reply.is_empty());
+    assert_eq!(repeat.magic, departure.magic);
     Ok(())
 }

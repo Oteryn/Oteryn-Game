@@ -109,7 +109,12 @@ pub(super) async fn exercise_rapanaio(
     };
     use std::sync::Arc;
 
-    let [captain] = install(owner, admitted, ["oteryn:npc.rapanaio_boat"]).await?;
+    let [captain, island] = install(
+        owner,
+        admitted,
+        ["oteryn:npc.rapanaio_boat", "oteryn:npc.rapanaio_isle_of_evil"],
+    )
+    .await?;
     let book = isle::load()?;
     talk(owner, admitted, captain, 6400, "hi").await?;
     assert_eq!(
@@ -203,6 +208,43 @@ pub(super) async fn exercise_rapanaio(
         sqlx::query_scalar::<_, i64>("SELECT count(*) FROM game_quest_npc_teleport_receipts")
             .fetch_one(&h.pool).await?,
         1
+    );
+    talk(owner, admitted, captain, 6412, "bye").await?;
+    talk(owner, admitted, island, 6413, "hi").await?;
+    assert_eq!(
+        talk(owner, admitted, island, 6414, "mission").await?,
+        book.reply("rapanaio_isle_of_evil:85").ok_or("start Mission 7")?.lines
+    );
+    let mission_seven = format!("{}mission07", isle::PREFIX);
+    let repeat_access = format!("{}rapanaio-travel", isle::KV_PREFIX);
+    assert_eq!(progress(owner, admitted, authority, &mission_seven).await?, 1);
+    assert_eq!(progress(owner, admitted, authority, &repeat_access).await?, 1);
+    assert_eq!(progress(owner, admitted, authority, &questline).await?, 14);
+
+    // The compact fixture brings the player back to the boat after Mission 7 starts.
+    talk(owner, admitted, island, 6415, "bye").await?;
+    owner.runtime.lock().await
+        .relocate_arena_player(actor, session, placed, origin.position())
+        .map_err(debug)?;
+    talk(owner, admitted, captain, 6416, "hi").await?;
+    assert_eq!(
+        talk(owner, admitted, captain, 6417, "evil isle").await?,
+        book.reply("rapanaio_boat:79").ok_or("repeat offer")?.lines
+    );
+    talk(owner, admitted, captain, 6418, "yes").await?;
+    assert_eq!(
+        owner.runtime.lock().await.read_actor_position(actor).map_err(debug)?.position(),
+        at,
+        "the offered repeat voyage must depart"
+    );
+    assert_eq!(progress(owner, admitted, authority, &mission).await?, 2);
+    assert_eq!(progress(owner, admitted, authority, &questline).await?, 14);
+    assert_eq!(progress(owner, admitted, authority, &mission_seven).await?, 1);
+    assert_eq!(progress(owner, admitted, authority, &repeat_access).await?, 1);
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM game_quest_npc_teleport_receipts")
+            .fetch_one(&h.pool).await?,
+        2
     );
     Ok(())
 }
