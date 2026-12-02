@@ -46,6 +46,17 @@ to the coordinator.
 
 The references point here instead of repeating these.
 
+- Code is written by Codex Cloud (owner 2026-12-02). Claude sessions plan,
+  write packets, review, integrate and push. They do not write product code,
+  tests or content themselves unless it is truly needed: a Codex Cloud
+  provisioning outage, a merge-conflict resolution, a generator run or a
+  one-line mechanical edit. Light checks only in Codex Cloud; heavy and
+  PostgreSQL suites run in CI.
+- Review first, CI last (owner 2026-12-02). Push a finished train or fix to a
+  side branch `claude/happy-davinci-ijz3wy-<tag>-rv`, which has no PR and so no
+  CI, and send READY with that SHA. The Codex review runs on it; lanes fix every
+  P0/P1 on the same branch, with a delta review after a substantial repair.
+  Only a reviewed SHA goes to the PR branch (or opens the PR), so CI runs once.
 - A mechanic is DONE as the mechanics ledger defines it (the file
   `docs/agents/tasks/MECHANICS_STATUS.md` points to); anything less is
   "slice done" / PARTIAL. Report progress from the ledger's totals. Mechanic
