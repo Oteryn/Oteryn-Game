@@ -1,5 +1,5 @@
 use super::fixture::{Harness, debug, id, run};
-use super::{Dependencies, TestResult, prepare_current_session};
+use super::{Dependencies, TestResult, prepare_current_session, training_world_fixture as world};
 use crate::durability::fresh_admission::FreshAdmissionStore;
 use crate::foundation::{ChannelRuntimeV1, MovementLocalPosition, NodeId};
 use crate::gameplay_transport::{
@@ -18,9 +18,6 @@ use oteryn_protocol_oteryn::world_object::{
     WorldObjectTarget, decode_use_result_with_gate, encode_use_intent,
 };
 use std::time::Duration;
-
-#[path = "support/training_world_fixture.rs"]
-mod world;
 
 #[test]
 fn multi_offline_training_statue_use_opens_picker_without_logging_out() -> TestResult {

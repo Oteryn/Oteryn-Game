@@ -5,7 +5,10 @@ use crate::map::facts::ItemDefinition;
 use crate::map::overlay::TilePos;
 use oteryn_world_bundle::writer::*;
 
-
+#[allow(
+    dead_code,
+    reason = "the support module is auto-mounted even in shards without either training scenario"
+)]
 pub(super) fn training_world(
     index: &ItemDefinitionIndex,
     admitted: crate::gameplay_transport::connection::AdmittedSession,
