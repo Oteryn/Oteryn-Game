@@ -508,3 +508,73 @@ pins for the packets and live compiler files when packets are present. The
 output is byte-identical without packets. The historical compiler bytes for
 files shared with the overlay live in `samples/completion242/compiler-baseline/`
 and are checked against their reviewed SHA-256 hashes.
+
+## Native lowering witnesses
+
+Place one `OTERYN_QUEST_NATIVE_WITNESS/v1` packet per quest in
+`samples/native-witness/<key suffix>.json`. The suffix omits `oteryn:quest.`.
+Use the full canonical quest key and its exact revision in the packet. See the
+[packet schema](quest_native_witness.schema.json).
+
+```json
+{
+  "schema": "OTERYN_QUEST_NATIVE_WITNESS/v1",
+  "quest_key": "oteryn:quest.example",
+  "quest_revision": "quest-r1",
+  "witnesses": [
+    {
+      "subject": {"kind": "quest", "key": "oteryn:quest.example", "revision": "quest-r1"},
+      "hold": {"code": "quest_native_lowering_missing"},
+      "recipe_digest": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+      "native": {"path": "content/quests/authored-bindings/r4_example.json", "entry": "oteryn:quest.example"},
+      "admitted": {"kind": "event", "id": "example-complete"},
+      "pg_case": "example_journey_uses_native_events",
+      "commit": "PENDING_PG"
+    }
+  ]
+}
+```
+
+- Copy the entire `missing_data` object into `hold`. A donor quest witness
+  clears `quest_native_lowering_missing`. A donor claim witness uses the
+  canonical RewardClaim key and revision and clears only its
+  `claim_native_lowering_missing` row with the matching donor `source_key`.
+  Stage evidence for a donor quest is recorded as coverage for that stage.
+  The quest hold requires a quest-level witness.
+- Use the selected recipe printed in the canonical definition. It is
+  `oteryn_recipe.payload.recipe` for donor quests and `recipe` for authored
+  quests. Hash the recipe object as UTF-8 JSON with sorted keys, no
+  whitespace between tokens, and unescaped Unicode, and prefix the hex
+  digest with `sha256:`.
+- A stage subject uses its recipe stage key such as `s1` and the enclosing
+  quest revision. For an authored reward, use a claim subject with the
+  zero-based recipe pointer `/reward_intents/<index>` and the enclosing
+  quest revision. For authored stage and reward witnesses, copy either
+  authored native hold from the definition. Both authored holds clear
+  together after every stage (including completion) and every reward has
+  a PG-qualified witness. A `none` intent represents no delivery.
+- Set `native.path` to the repository-relative `content/quests/<dir>/r4_*.json`
+  and `native.entry` to the exact entry identifier (an object key or an
+  entry's `id`, `key`, `entry`, `quest`, or `claim` field). Name the
+  admitted event or delivery in `admitted`, the PostgreSQL test function
+  in `pg_case`, and the full qualifying Git SHA in `commit`. Reviewers
+  verify that the cited case exercised the declared scope.
+- Use `PENDING_PG` while the case awaits qualification. The generator checks
+  the subject, hold, digest, and native entry and records the row as
+  `pending`. Pending rows preserve holds and cannot satisfy authored
+  coverage. Qualified rows that have yet to discharge a hold are recorded
+  as `recorded`. Rows that discharge holds are recorded as `applied`.
+- The generator rejects unknown identities or revisions, missing or mismatched
+  holds, missing native paths or entries, recipe digest drift, and duplicate
+  quest packets or subject/hold pairs. It validates the whole batch before
+  projecting any changes.
+
+Run `python quest_tree_authoring.py content` and
+`python quest_tree_authoring.py content --check`. The generator first verifies
+the historical 242-key SOURCE selection and applies reviewed data
+reconciliation, then projects native witnesses. Only definitions with zero
+remaining holds become `definition_ready`. The canonical definition records
+witness provenance and prior holds, and the index records witness status
+counts and input digests. The SOURCE snapshots and runtime admission fields
+retain their existing meanings. With no witness packets, the generator emits
+the same bytes as before.

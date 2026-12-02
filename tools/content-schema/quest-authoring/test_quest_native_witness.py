@@ -1,0 +1,181 @@
+"""Fixture-only tests for the post-SOURCE native witness projection."""
+import copy
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+import quest_tree_authoring as tree
+from quest_completion_authoring import digest
+from test_quest_tree_authoring import source_claim, source_quest
+
+QUEST_HOLD = {'code': 'quest_native_lowering_missing'}
+AUTHORED_HOLD = {'code': 'authored_trigger_and_delivery_bindings_missing'}
+NATIVE = 'content/quests/authored-bindings/r4_fixture.json'
+HERE = Path(__file__).resolve().parent
+
+
+class NativeWitnessTests(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+        self.packets = self.root / 'fixtures'
+        self.packets.mkdir()
+        native = self.root / NATIVE
+        native.parent.mkdir(parents=True)
+        native.write_text('{"entries":[{"id":"fixture-entry"}]}', encoding='utf-8')
+        quest = source_quest()
+        quest['kind'] = 'script_only'
+        self.claim = source_claim()
+        self.claim['readiness'] = 'waiting_implementation'
+        self.rows = tree.build_records([quest], [self.claim])
+        self.definition = self.rows[0]['definition']
+        self.recipe = {'stages': [{'key': 's1'}], 'reward_intents': []}
+        self.definition['oteryn_recipe'] = {'payload': {'recipe': self.recipe}}
+        self.claim_hold = {'code': 'claim_native_lowering_missing',
+                           'source_key': self.claim['provenance']['pilot_key']}
+
+    def witness(self, kind='quest', identity=None, hold=None):
+        return {
+            'subject': {'kind': kind, **(identity or self.definition['identity'])},
+            'hold': QUEST_HOLD if hold is None else hold,
+            'recipe_digest': 'sha256:' + digest(self.recipe),
+            'native': {'path': NATIVE, 'entry': 'fixture-entry'},
+            'admitted': {'kind': 'delivery' if kind == 'claim' else 'event', 'id': 'fixture'},
+            'pg_case': 'test_fixture_pg',
+            'commit': 'a' * 40,
+        }
+
+    def write(self, *witnesses, **overrides):
+        identity = self.definition['identity']
+        suffix = identity['key'].removeprefix('oteryn:quest.')
+        packet = {
+            'schema': 'OTERYN_QUEST_NATIVE_WITNESS/v1', 'quest_key': identity['key'],
+            'quest_revision': identity['revision'], 'witnesses': witnesses,
+        }
+        (self.packets / f'{suffix}.json').write_text(
+            json.dumps(packet | overrides), encoding='utf-8')
+
+    def apply(self):
+        from quest_native_witness import apply
+        return apply(self.root, self.rows, [self.claim], directory=self.packets)
+
+    def validate_projected_shard(self):
+        tree.tree_validator().validate({
+            'schema': 'OTERYN_QUEST_TREE_SHARD/v1', 'family': 'Quest',
+            'shard': {'index': 0, 'start': 0, 'end': 0, 'count': 1}, 'records': self.rows,
+        })
+
+    def test_quest_hold_clears_and_source_projection_restores_it(self):
+        before = copy.deepcopy(self.rows)
+        witness = self.witness()
+        self.write(witness)
+        self.apply()
+        self.assertEqual(self.definition['missing_data'], [self.claim_hold])
+        self.assertEqual(self.definition['readiness'], 'waiting_data')
+        self.assertEqual(self.definition['native_witness']['witnesses'],
+                         [witness | {'status': 'applied'}])
+        self.assertEqual(tree.source_projection(self.root, self.rows), before)
+
+    def test_claim_hold_clears_and_promotes_when_last_hold(self):
+        self.definition['missing_data'] = [self.claim_hold]
+        self.write(self.witness('claim', self.claim['identity'], self.claim_hold))
+        self.apply()
+        self.assertEqual(self.definition['missing_data'], [])
+        self.assertEqual(self.definition['readiness'], 'definition_ready')
+
+    def test_pending_pg_records_provenance_and_keeps_hold(self):
+        self.definition['missing_data'] = [QUEST_HOLD]
+        witness = self.witness() | {'commit': 'PENDING_PG'}
+        self.write(witness)
+        self.apply()
+        self.assertEqual(self.definition['missing_data'], [QUEST_HOLD])
+        self.assertEqual(self.definition['readiness'], 'waiting_data')
+        self.assertEqual(self.definition['native_witness']['witnesses'],
+                         [witness | {'status': 'pending'}])
+
+    def test_pending_pg_still_validates_native_entry(self):
+        self.write(self.witness() | {
+            'commit': 'PENDING_PG', 'native': {'path': NATIVE, 'entry': 'absent'},
+        })
+        with self.assertRaisesRegex(ValueError, 'native entry missing'):
+            self.apply()
+
+    def test_stage_witness_preserves_donor_quest_hold(self):
+        stage = {'key': 's1', 'revision': self.definition['identity']['revision']}
+        self.write(self.witness('stage', stage))
+        self.apply()
+        self.assertIn(QUEST_HOLD, self.definition['missing_data'])
+        self.assertEqual(self.definition['native_witness']['witnesses'][0]['status'], 'recorded')
+
+    def test_promoted_donor_with_no_claims_validates_as_canonical_content(self):
+        root = HERE.parents[2]
+        index = tree.read(root, tree.DIRECTORY + 'index.json')
+        row = next(row for path in index['shards'] for row in tree.read(root, path)['records']
+                   if row['definition']['missing_data'] == [QUEST_HOLD]
+                   and not row['definition'].get('claims')
+                   and 'oteryn_recipe' in row['definition'])
+        self.rows = [row]
+        self.definition = row['definition']
+        self.recipe = self.definition['oteryn_recipe']['payload']['recipe']
+        self.write(self.witness())
+        self.apply()
+        self.assertEqual(self.definition['readiness'], 'definition_ready')
+        self.validate_projected_shard()
+
+    def test_authored_requires_every_stage_and_reward(self):
+        from authored_quest_authoring import build_records
+        original = next(row for row in build_records(HERE.parents[2])
+                        if len(row['definition']['recipe']['reward_intents']) > 1)
+        for omission in ('stage', 'claim', 'pending', None):
+            with self.subTest(omission=omission):
+                self.rows = [copy.deepcopy(original)]
+                self.definition = self.rows[0]['definition']
+                self.recipe = self.definition['recipe']
+                revision = self.definition['identity']['revision']
+                stages = [self.witness('stage', {'key': stage['key'], 'revision': revision}, AUTHORED_HOLD)
+                          for stage in self.recipe['stages']]
+                rewards = [
+                    self.witness('claim', {'key': f'/reward_intents/{index}', 'revision': revision}, AUTHORED_HOLD)
+                    for index, reward in enumerate(self.recipe['reward_intents']) if reward['kind'] != 'none'
+                ]
+                if omission == 'stage':
+                    stages.pop()
+                elif omission == 'claim':
+                    rewards.pop()
+                elif omission == 'pending':
+                    rewards[-1]['commit'] = 'PENDING_PG'
+                self.write(self.witness(), *stages, *rewards)
+                self.apply()
+                self.assertEqual(self.definition['missing_data'],
+                                 [QUEST_HOLD, AUTHORED_HOLD] if omission else [])
+                self.assertEqual(self.definition['readiness'],
+                                 'waiting_native_bindings' if omission else 'definition_ready')
+                self.validate_projected_shard()
+
+    def test_refuses_invalid_witness_without_mutating_records(self):
+        cases = (
+            ('unknown subject', {'subject': {'kind': 'stage', 'key': 's2', 'revision': 'quest-r1'}}),
+            ('unknown subject', {'subject': {'kind': 'quest', **self.definition['identity'], 'revision': 'quest-r0'}}),
+            ('hold not present', {'hold': {'code': 'authored_trigger_and_delivery_bindings_missing'}}),
+            ('native path missing', {'native': {'path': NATIVE.replace('fixture', 'absent'), 'entry': 'fixture-entry'}}),
+            ('native entry missing', {'native': {'path': NATIVE, 'entry': 'absent'}}),
+            ('recipe digest mismatch', {'recipe_digest': 'sha256:' + '0' * 64}),
+        )
+        before = copy.deepcopy(self.rows)
+        for message, change in cases:
+            with self.subTest(change=change):
+                self.write(self.witness() | change)
+                with self.assertRaisesRegex(ValueError, message):
+                    self.apply()
+                self.assertEqual(self.rows, before)
+        self.write(self.witness(), self.witness())
+        with self.assertRaisesRegex(ValueError, 'duplicate'):
+            self.apply()
+        self.assertEqual(self.rows, before)
+
+    def test_refuses_mismatched_packet_revision(self):
+        self.write(self.witness(), quest_revision='quest-r0')
+        with self.assertRaisesRegex(ValueError, 'unknown quest key or revision'):
+            self.apply()

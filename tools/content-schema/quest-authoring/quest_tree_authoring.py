@@ -413,7 +413,11 @@ def reconcile_botany_claim(root, definition, claims):
 
 def restore_source_holds(definition):
     from quest_data_reconcile import restore
+    from quest_native_witness import restore as restore_native_witness
+    restore_native_witness(definition)
     restore(definition)
+    if definition.get('definition_profile') == 'oteryn_authored_v1':
+        return
     restore_source_claim_holds(definition)
     key = definition['identity']['key']
     if key == OUTLAW_QUEST:
@@ -531,7 +535,7 @@ def tree_validator():
     for schema in (derived_completion_schema(completion),
                    json.loads((here / 'quest_donor_attachment.schema.json').read_text(encoding='utf-8'))):
         registry = registry.with_resource(schema['$id'], Resource.from_contents(schema))
-    for name in ('quest_content', 'quest_progress', 'interaction', 'quest_bundle', 'quest_authored', 'quest_completion'):
+    for name in ('quest_content', 'quest_progress', 'interaction', 'quest_bundle', 'quest_completion'):
         schema = json.loads((here / (name + '.schema.json')).read_text(encoding='utf-8'))
         if name == 'quest_completion':
             schema = extend_completion_schema(here, schema)
@@ -541,6 +545,12 @@ def tree_validator():
     registry = registry.with_resource(reconciliation['$id'], Resource.from_contents(reconciliation))
     schema = json.loads((here / 'quest_tree.schema.json').read_text(encoding='utf-8'))
     extend_schema(schema)
+    import quest_native_witness
+    authored = json.loads((here / 'quest_authored.schema.json').read_text(encoding='utf-8'))
+    witness = quest_native_witness.source_schema()
+    quest_native_witness.extend_schemas(schema, authored, witness)
+    for resource in (authored, witness):
+        registry = registry.with_resource(resource['$id'], Resource.from_contents(resource))
     return jsonschema.Draft202012Validator(schema, registry=registry)
 
 
@@ -750,8 +760,10 @@ def expected_files(root, include_registration=False):
     reconcile_botany_claim(root, botany, claims)
     # SOURCE selection and core digests were verified by attach() above.
     from quest_data_reconcile import apply as reconcile_data, SCHEMA_PATH, TOOLS
+    import quest_native_witness
     from source_fix_guard import frozen_compiler_path
     reconciliation_inputs = reconcile_data(root, records)
+    witness_inputs = quest_native_witness.apply(root, records, claims)
     files, shards = {'content/quests/item-key-resolution.json': compact(resolution)}, []
     for number, start in enumerate(range(0, len(records), SHARD_SIZE)):
         chunk = records[start:start + SHARD_SIZE]
@@ -858,13 +870,23 @@ def expected_files(root, include_registration=False):
         'source_refs': read(root, MANIFEST)['sources'],
         'contract': 'docs/architecture/OTERYN_FULL_GAME_CONTENT_AND_RULESET_TREE_V1.md',
     }
-    if reconciliation_inputs:
+    if reconciliation_inputs or witness_inputs:
         for source in index['authoring_sources']:
             source['path'] = frozen_compiler_path(root, source['path'])
-        active_paths = (TOOLS + 'quest_tree_authoring.py', TOOLS + 'source_fix_guard.py',
-                        TOOLS + 'quest_data_reconcile.py', SCHEMA_PATH)
+        active_paths = [TOOLS + 'quest_tree_authoring.py', TOOLS + 'source_fix_guard.py']
+        if reconciliation_inputs:
+            active_paths.extend((TOOLS + 'quest_data_reconcile.py', SCHEMA_PATH))
+        if witness_inputs:
+            active_paths.extend((TOOLS + 'authored_quest_authoring.py',
+                                 TOOLS + 'quest_native_witness.py', quest_native_witness.SCHEMA_PATH))
         index['authoring_sources'].extend({'path': path, 'sha256': digest(root, path)} for path in active_paths)
         index['authoring_sources'].extend(reconciliation_inputs)
+        index['authoring_sources'].extend(witness_inputs)
+    if witness_inputs:
+        index['native_witnesses'] = dict(sorted(Counter(
+            witness['status'] for row in records
+            for witness in row['definition'].get('native_witness', {}).get('witnesses', [])
+        ).items()))
     files[DIRECTORY + 'index.json'] = compact(index)
     if include_registration:
         values = registered(read(root, 'content/project.json'), read(root, 'content/manifest.json'), read(root, 'content/content.lock.json'), len(records), [path for path in files if path.startswith(DIRECTORY)])
