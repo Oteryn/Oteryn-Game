@@ -68,8 +68,8 @@ selected. Production clock assurance remains a deployment prerequisite.
 Refusals use the closed §5 codes. A same-comparison-key rename uses
 `CHAR_CMD_NAME_UNAVAILABLE`: the closed vocabulary has no separate no-op code.
 A mismatched deletion generation uses `CHAR_CMD_STALE_PRECONDITION`. A second
-schedule uses `CHAR_CMD_LIFECYCLE_CONFLICT`. Reserved sex/world commands are
-`CHAR_CMD_UNSUPPORTED` and cannot mutate state. Definite refusals store only
+schedule uses `CHAR_CMD_LIFECYCLE_CONFLICT`. The reserved sex command returns
+`CHAR_CMD_UNSUPPORTED`. Definite refusals store only
 REJECTED facts; dependencies and ambiguous database outcomes store no refusal.
 Exact replay publishes the original bytes; contradictory binding cannot overwrite it.
 
@@ -77,6 +77,20 @@ Detailed bindings are retained while financial/restore resolution is unknown;
 no automatic premature GC is introduced. As required by §8, the configured
 backup retention/restore horizon must be pinned before activation. No production
 activation or certificate allocation is authorized.
+
+## Standard World transfer
+
+The existing `TransferCharacterWorld` intent requests standard transfer. The
+session and portfolio fences cover the source World and revision check, the
+eligibility decision, the root and progression revision advance, the offline
+admission guard rebind, both projections, and the immutable receipt. The
+committed change's timestamp begins a six-calendar-month cooldown in UTC.
+The destination must have a ready channel with a current assignment and a
+published PvP policy. Open and Optional Worlds accept both transfer directions
+by owner decision. Only Hardcore Worlds can send characters to Hardcore Worlds.
+World-bound item custody and unresolved source obligations defer eligibility
+until their owners provide a safe disposition. Payment and express transfer
+remain Platform concerns.
 
 ## Consumer and configuration
 
