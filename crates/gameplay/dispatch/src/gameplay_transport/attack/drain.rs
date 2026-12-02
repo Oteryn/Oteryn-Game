@@ -2355,6 +2355,9 @@ pub(super) fn select_swing(
         && facts.attackable_kind
         && facts.alive
     {
+        if character_facts.level < u32::from(ranged.projectile_min_level) {
+            return None;
+        }
         ranged
             .ready(
                 facts.distance,
