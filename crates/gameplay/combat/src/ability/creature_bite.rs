@@ -257,7 +257,7 @@ pub trait CreatureBiteVitals {
         _target: ExactActorRef,
         _session: GameSessionId,
         _base_damage: u32,
-        _now: SemanticTimeMicros,
+        _occurrence: &str,
     ) -> bool {
         false
     }
@@ -512,7 +512,7 @@ fn resolve_and_apply(
         intent.target,
         intent.target_session,
         magnitude,
-        now,
+        plan.occurrence().id().as_str(),
     ) {
         let hit = vitals
             .apply_creature_damage(runtime, intent.target, intent.target_session, 0, now)
