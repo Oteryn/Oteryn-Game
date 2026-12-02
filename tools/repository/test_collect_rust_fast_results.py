@@ -355,6 +355,27 @@ class CollectRustFastResultsTests(unittest.TestCase):
                                        clock=lambda: now[0], sleep=sleep)
         self.assertEqual(api.downloads, [])
 
+    def test_job_first_visible_during_the_wait_reaches_the_strict_check(self):
+        api = self.api()
+        late = api.jobs.pop(1)
+        api.jobs[0]["steps"][0].update({"status": "in_progress", "conclusion": None,
+                                        "completed_at": None})
+        final = copy.deepcopy(late)
+        now = [0.0]
+
+        def sleep(seconds):
+            now[0] += seconds
+            api.jobs[0]["steps"][0].update({"status": "completed", "conclusion": "success",
+                                            "completed_at": api.jobs[0]["completed_at"]})
+            api.jobs.append(final)
+
+        directory = self.root / "downloaded"
+        attempts = collector.download_reports(directory, self.env, api=api,
+                                              clock=lambda: now[0], sleep=sleep)
+        self.assertEqual(collector.collect(directory, self.archives, self.extract, self.env,
+                                           attempts=attempts), (0, True))
+        self.assertEqual(api.downloads, [201, 202])
+
     def test_step_wait_never_exceeds_or_accepts_data_after_the_deadline(self):
         api = self.api()
         steps = api.jobs[0]["steps"]
@@ -364,9 +385,11 @@ class CollectRustFastResultsTests(unittest.TestCase):
         original = api.json
 
         def json(path):
-            if "/jobs?" in path and len(sleeps) == 60:
-                # This read finishes after the deadline with final evidence.
-                now[0] += 2
+            if "/jobs?" in path and len(sleeps) == 59:
+                # This read starts before the deadline and finishes after it
+                # with final evidence, which must be discarded.
+                self.assertLess(now[0], collector.STEP_SETTLE_TIMEOUT)
+                now[0] += 10
                 api.jobs[0]["steps"] = final
             return original(path)
 

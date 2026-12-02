@@ -162,7 +162,7 @@ def unsettled_steps(jobs):
 
 
 def job_identities(jobs):
-    return sorted((job.get("id"), job.get("run_attempt"), job.get("name")) for job in jobs)
+    return {job.get("id"): (job.get("run_attempt"), job.get("name")) for job in jobs}
 
 
 def download_reports(reports, env, *, api=None, clock=time.monotonic, sleep=time.sleep):
@@ -182,11 +182,12 @@ def download_reports(reports, env, *, api=None, clock=time.monotonic, sleep=time
         raise ValueError("result workflow run or current attempt mismatch")
     # GitHub can finalize step records after the job itself completes; wait a
     # bounded time for them, then apply the unchanged strict evidence check.
-    # Job identities are pinned from the first read and any drift fails
-    # closed; a read that finishes after the deadline is discarded.
+    # A job seen once must stay with the same attempt and name, or the wait
+    # fails closed; newly visible jobs go on to the strict check. A read that
+    # finishes after the deadline is discarded.
     deadline = clock() + STEP_SETTLE_TIMEOUT
     jobs = api_pages(api, base + "/jobs?filter=all", "jobs")
-    pinned = job_identities(job for role in roles for job in role_jobs(jobs, role, expected["shard"]))
+    seen = job_identities(job for role in roles for job in role_jobs(jobs, role, expected["shard"]))
     while unsettled_steps(job for role in roles for job in role_jobs(jobs, role, expected["shard"])):
         remaining = deadline - clock()
         if remaining <= 0:
@@ -198,8 +199,10 @@ def download_reports(reports, env, *, api=None, clock=time.monotonic, sleep=time
         if clock() > deadline:
             break
         current = [job for role in roles for job in role_jobs(refreshed, role, expected["shard"])]
-        if job_identities(current) != pinned:
+        identities = job_identities(current)
+        if any(identities.get(job_id) != identity for job_id, identity in seen.items()):
             raise ValueError("archive-shard job inventory changed while awaiting step evidence")
+        seen.update(identities)
         jobs = refreshed
     selected = {}
     for role in roles:
