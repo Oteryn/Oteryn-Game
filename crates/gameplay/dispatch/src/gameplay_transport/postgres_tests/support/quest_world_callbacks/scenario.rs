@@ -3522,6 +3522,11 @@ fn scenario_case(
                 &mut owner, &mut admitted, &h,
             ))
             .await?;
+        } else if name == "token-exchanges" && variant.starts_with("banner-return-") {
+            Box::pin(super::super::banner_return_fixtures::exercise(
+                &mut owner, &mut admitted, &h, variant,
+            ))
+            .await?;
         } else if name == "token-exchanges" {
             if matches!(variant, "train-save" | "published-save") {
                 super::super::token_exchanges_fixtures::seed_unfinished_exchanges(&h, variant)
