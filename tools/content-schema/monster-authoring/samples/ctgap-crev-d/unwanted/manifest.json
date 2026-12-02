@@ -1,0 +1,788 @@
+{
+  "sources": [
+    {
+      "kind": "mediawiki",
+      "api": "https://tibia.fandom.com/api.php",
+      "title": "Unwanted",
+      "page_id": 96089,
+      "revision_id": 929617,
+      "content_sha256": "548a885f2edee5b0f65f6dd209ace3228283e0fb3d90df99ced253300b70a1ad"
+    },
+    {
+      "kind": "mediawiki",
+      "api": "https://tibia.fandom.com/api.php",
+      "title": "Loot Statistics:Unwanted",
+      "page_id": 96095,
+      "revision_id": 989246,
+      "content_sha256": "a3a8364d55179c5381839d40c6519250200d2bce43d10b3d9a0db420e3712d13"
+    },
+    {
+      "kind": "mediawiki",
+      "api": "https://tibia.fandom.com/api.php",
+      "title": "Special Fx Box",
+      "page_id": 95936,
+      "revision_id": 1058797,
+      "content_sha256": "8c21e728ab8262ec1de9b9ce592ddb96386349c416d6311efe44c78db07cb2b5"
+    },
+    {
+      "kind": "mediawiki",
+      "api": "https://tibia.fandom.com/api.php",
+      "title": "Platinum Coin",
+      "page_id": 2828,
+      "revision_id": 1113898,
+      "content_sha256": "7dd36688e6b7130e609935e3bf84228673b6c73da350d0cee7590af940abb279"
+    },
+    {
+      "kind": "mediawiki",
+      "api": "https://tibia.fandom.com/api.php",
+      "title": "Candy Floss (Large)",
+      "page_id": 96212,
+      "revision_id": 1008864,
+      "content_sha256": "4baf74801af2b91541be30c703539ce376e7dd24f28cc2809940d962f81ecf1f"
+    },
+    {
+      "kind": "mediawiki",
+      "api": "https://tibia.fandom.com/api.php",
+      "title": "Ice Cream Cone (Sprinkles)",
+      "page_id": 96214,
+      "revision_id": 1012441,
+      "content_sha256": "36aa7be36c3c397d0ca844e1138837adaabc6aa8b24c76e3da1e04ec2588adc2"
+    },
+    {
+      "repository": "Oteryn/Oteryn-Game",
+      "revision": "2b59f53a31bf25a7de863a20ce16bcc29947fcc9"
+    },
+    {
+      "repository": "Oteryn/Oteryn-Game",
+      "revision": "c48d322a189206c18c027335df843a7b16763c5d"
+    }
+  ],
+  "entries": [
+    {
+      "source_index": 0,
+      "source_file": "Unwanted",
+      "source_line": 4,
+      "source_field": "actualname",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/creature/display_name",
+      "resolution": "Exact archived name, preferring actualname when present."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Unwanted",
+      "source_line": 3,
+      "source_field": "article",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/creature/name_forms/article",
+      "resolution": "Exact archived name form."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Unwanted",
+      "source_line": 14,
+      "source_field": "isboss",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "observations.json#/boss. Creature boss classification. This does not imply reward-chest eligibility."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Unwanted",
+      "source_line": 5,
+      "source_field": "hp",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/creature/stats/max_health",
+      "resolution": "Exact archived integer."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Unwanted",
+      "source_line": 6,
+      "source_field": "exp",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/creature/stats/experience",
+      "resolution": "Exact archived integer."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Unwanted",
+      "source_line": 25,
+      "source_field": "earthDmgMod",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "observations.json#/damage_taken_percent/earth. Exact incoming percent stated in the infobox."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Unwanted",
+      "source_line": 25,
+      "source_field": "earthDmgMod",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/creature/immunities/damage_types/0",
+      "resolution": "The infobox lists a 0% incoming damage modifier as a damage immunity."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Unwanted",
+      "source_line": 26,
+      "source_field": "fireDmgMod",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "observations.json#/damage_taken_percent/fire. Exact incoming percent stated in the infobox."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Unwanted",
+      "source_line": 26,
+      "source_field": "fireDmgMod",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/creature/resistances/0",
+      "resolution": "Schema reduction percent = 100 minus the stated incoming percent."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Unwanted",
+      "source_line": 28,
+      "source_field": "energyDmgMod",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "observations.json#/damage_taken_percent/energy. Exact incoming percent stated in the infobox."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Unwanted",
+      "source_line": 28,
+      "source_field": "energyDmgMod",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/creature/resistances/1",
+      "resolution": "Schema reduction percent = 100 minus the stated incoming percent."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Unwanted",
+      "source_line": 29,
+      "source_field": "holyDmgMod",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "observations.json#/damage_taken_percent/holy. Exact incoming percent stated in the infobox."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Unwanted",
+      "source_line": 10,
+      "source_field": "illusionable",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/creature/flags/illusionable",
+      "resolution": "Explicit infobox flag."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Unwanted",
+      "source_line": 8,
+      "source_field": "summon",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/creature/summoning/summonable",
+      "resolution": "The archived Infobox Creature template renders -- as not possible."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Unwanted",
+      "source_line": 9,
+      "source_field": "convince",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/creature/summoning/convinceable",
+      "resolution": "The archived Infobox Creature template renders -- as not possible."
+    },
+    {
+      "source_index": 1,
+      "source_file": "Loot Statistics:Unwanted",
+      "source_line": 5,
+      "source_field": "kills",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/creature/flags/attackable",
+      "resolution": "The archive records killing this creature or tells players to kill it."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Unwanted",
+      "source_line": 35,
+      "source_field": "implemented",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "observations.json#/infobox/implemented. Archived infobox entry."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Unwanted",
+      "source_line": 11,
+      "source_field": "creatureclass",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "observations.json#/infobox/creatureclass. Archived infobox entry."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Unwanted",
+      "source_line": 12,
+      "source_field": "primarytype",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "observations.json#/infobox/primarytype. Archived infobox entry."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Unwanted",
+      "source_line": 45,
+      "source_field": "status",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "observations.json#/infobox/status. Archived infobox entry."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Unwanted",
+      "source_line": 38,
+      "source_field": "location",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "observations.json#/archived_place. Historical place reference."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Unwanted",
+      "source_line": 40,
+      "source_field": "loot / Special Fx Box",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "observations.json#/loot/0. Exact archived loot entry."
+    },
+    {
+      "source_index": 2,
+      "source_file": "Special Fx Box",
+      "source_line": 5,
+      "source_field": "itemid",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "observations.json#/loot/0/item_id. Exact Wiki item ID resolved in content/items/definitions/items-22500-22999.json."
+    },
+    {
+      "source_index": 1,
+      "source_file": "Loot Statistics:Unwanted",
+      "source_line": 10,
+      "source_field": "Special Fx Box / times, amount",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "observations.json#/loot/0/sample. Observed kill sample. A sample bound is not an exact Global drop-table bound."
+    },
+    {
+      "source_index": 1,
+      "source_file": "Loot Statistics:Unwanted",
+      "source_line": 10,
+      "source_field": "Special Fx Box / times, kills",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "observations.json#/loot/0/sample/estimated_probability_ppm. D15 estimate, drops divided by sampled kills, nearest ppm half-even. It is not an exact drop probability."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Unwanted",
+      "source_line": 41,
+      "source_field": "loot / Platinum Coin",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "observations.json#/loot/1. Exact archived loot entry."
+    },
+    {
+      "source_index": 3,
+      "source_file": "Platinum Coin",
+      "source_line": 6,
+      "source_field": "itemid",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "observations.json#/loot/1/item_id. Exact Wiki item ID resolved in content/items/definitions/items-17500-17999.json."
+    },
+    {
+      "source_index": 1,
+      "source_file": "Loot Statistics:Unwanted",
+      "source_line": 8,
+      "source_field": "Platinum Coin / times, amount",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "observations.json#/loot/1/sample. Observed kill sample. A sample bound is not an exact Global drop-table bound."
+    },
+    {
+      "source_index": 1,
+      "source_file": "Loot Statistics:Unwanted",
+      "source_line": 8,
+      "source_field": "Platinum Coin / times, kills",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "observations.json#/loot/1/sample/estimated_probability_ppm. D15 estimate, drops divided by sampled kills, nearest ppm half-even. It is not an exact drop probability."
+    },
+    {
+      "source_index": 3,
+      "source_file": "Platinum Coin",
+      "source_line": 6,
+      "source_field": "itemid",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/loot/entries/0/item",
+      "resolution": "Exact matching materializable item identity."
+    },
+    {
+      "source_index": 1,
+      "source_file": "Loot Statistics:Unwanted",
+      "source_line": 8,
+      "source_field": "Platinum Coin / times, amount",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/loot/entries/0",
+      "resolution": "D15 and D32 base-loot estimate from an exact count sample. Probability is rounded half-even to 1 ppm. There is one ordered entry per item."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Unwanted",
+      "source_line": 42,
+      "source_field": "loot / Candy Floss (Large)",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "observations.json#/loot/2. Exact archived loot entry."
+    },
+    {
+      "source_index": 4,
+      "source_file": "Candy Floss (Large)",
+      "source_line": 4,
+      "source_field": "itemid",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "observations.json#/loot/2/item_id. Exact Wiki item ID resolved in content/items/definitions/items-22500-22999.json."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Unwanted",
+      "source_line": 43,
+      "source_field": "loot / Ice Cream Cone (Sprinkles)",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "observations.json#/loot/3. Exact archived loot entry."
+    },
+    {
+      "source_index": 5,
+      "source_file": "Ice Cream Cone (Sprinkles)",
+      "source_line": 6,
+      "source_field": "itemid",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "observations.json#/loot/3/item_id. Exact Wiki item ID resolved in content/items/definitions/items-22500-22999.json."
+    },
+    {
+      "source_index": 1,
+      "source_file": "Loot Statistics:Unwanted",
+      "source_line": 9,
+      "source_field": "Ice Cream Cone (Sprinkles) / times, amount",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "observations.json#/loot/3/sample. Observed kill sample. A sample bound is not an exact Global drop-table bound."
+    },
+    {
+      "source_index": 1,
+      "source_file": "Loot Statistics:Unwanted",
+      "source_line": 9,
+      "source_field": "Ice Cream Cone (Sprinkles) / times, kills",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "observations.json#/loot/3/sample/estimated_probability_ppm. D15 estimate, drops divided by sampled kills, nearest ppm half-even. It is not an exact drop probability."
+    },
+    {
+      "source_index": 5,
+      "source_file": "Ice Cream Cone (Sprinkles)",
+      "source_line": 6,
+      "source_field": "itemid",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/loot/entries/1/item",
+      "resolution": "Exact matching materializable item identity."
+    },
+    {
+      "source_index": 1,
+      "source_file": "Loot Statistics:Unwanted",
+      "source_line": 9,
+      "source_field": "Ice Cream Cone (Sprinkles) / times, amount",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/loot/entries/1",
+      "resolution": "D15 and D32 base-loot estimate from an exact count sample. Probability is rounded half-even to 1 ppm. There is one ordered entry per item."
+    },
+    {
+      "source_index": 6,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1169,
+      "source_field": "Independent base loot and unique-item entries",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/loot/algorithm",
+      "resolution": "D15 applies the observed marginal probabilities to the existing independent base-loot schema."
+    },
+    {
+      "source_index": 6,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 921,
+      "source_field": "speed",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/creature/stats/speed",
+      "resolution": "Required Oteryn converter default. The archived creature does not specify this value."
+    },
+    {
+      "source_index": 6,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 922,
+      "source_field": "armor",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/creature/stats/armor",
+      "resolution": "Required Oteryn converter default. The archived creature does not specify this value."
+    },
+    {
+      "source_index": 6,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 922,
+      "source_field": "defense",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/creature/stats/defense",
+      "resolution": "Required Oteryn converter default. The archived creature does not specify this value."
+    },
+    {
+      "source_index": 6,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 923,
+      "source_field": "critical_chance_percent",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/creature/stats/critical_chance_percent",
+      "resolution": "Required Oteryn converter default. The archived creature does not specify this value."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Unwanted",
+      "source_line": 5,
+      "source_field": "hp",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/creature/stats/initial_health",
+      "resolution": "D44 uses Wiki HP for both max and initial health."
+    },
+    {
+      "source_index": 6,
+      "source_file": "tools/content-schema/monster-authoring/wiki_authored.py",
+      "source_line": 38,
+      "source_field": "Description from name forms",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/creature/inspection/description",
+      "resolution": "D44 combines the archived name article, when present, and the authoritative display name."
+    },
+    {
+      "source_index": 6,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 931,
+      "source_field": "damage_reflection",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/creature/damage_reflection",
+      "resolution": "Required Oteryn converter default. The archived creature does not specify this value."
+    },
+    {
+      "source_index": 6,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 931,
+      "source_field": "healing_from_damage",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/creature/healing_from_damage",
+      "resolution": "Required Oteryn converter default. The archived creature does not specify this value."
+    },
+    {
+      "source_index": 6,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 924,
+      "source_field": "conditions",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/creature/immunities/conditions",
+      "resolution": "Required Oteryn converter default. The archived creature does not specify this value."
+    },
+    {
+      "source_index": 6,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 926,
+      "source_field": "health_hidden",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/creature/flags/health_hidden",
+      "resolution": "Required Oteryn converter default. The archived creature does not specify this value."
+    },
+    {
+      "source_index": 6,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 928,
+      "source_field": "is_familiar",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/creature/summoning/is_familiar",
+      "resolution": "Required Oteryn converter default. The archived creature does not specify this value."
+    },
+    {
+      "source_index": 6,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1048,
+      "source_field": "can_walk",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/behavior/movement/can_walk",
+      "resolution": "Required Oteryn converter default. The archived creature does not specify this value."
+    },
+    {
+      "source_index": 6,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1048,
+      "source_field": "pass_through",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/behavior/movement/pass_through",
+      "resolution": "Required Oteryn converter default. The archived creature does not specify this value."
+    },
+    {
+      "source_index": 6,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1048,
+      "source_field": "pushable",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/behavior/movement/pushable",
+      "resolution": "Required Oteryn converter default. The archived creature does not specify this value."
+    },
+    {
+      "source_index": 6,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1049,
+      "source_field": "push_items",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/behavior/movement/push_items",
+      "resolution": "Required Oteryn converter default. The archived creature does not specify this value."
+    },
+    {
+      "source_index": 6,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1049,
+      "source_field": "push_creatures",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/behavior/movement/push_creatures",
+      "resolution": "Required Oteryn converter default. The archived creature does not specify this value."
+    },
+    {
+      "source_index": 6,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1049,
+      "source_field": "energy",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/behavior/movement/field_permissions/energy",
+      "resolution": "Required Oteryn converter default. The archived creature does not specify this value."
+    },
+    {
+      "source_index": 6,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1049,
+      "source_field": "fire",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/behavior/movement/field_permissions/fire",
+      "resolution": "Required Oteryn converter default. The archived creature does not specify this value."
+    },
+    {
+      "source_index": 6,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1050,
+      "source_field": "poison",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/behavior/movement/field_permissions/poison",
+      "resolution": "Required Oteryn converter default. The archived creature does not specify this value."
+    },
+    {
+      "source_index": 6,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1052,
+      "source_field": "hostile",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/behavior/targeting/hostile",
+      "resolution": "Required Oteryn converter default. The archived creature does not specify this value."
+    },
+    {
+      "source_index": 6,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1052,
+      "source_field": "can_target",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/behavior/targeting/can_target",
+      "resolution": "Required Oteryn converter default. The archived creature does not specify this value."
+    },
+    {
+      "source_index": 6,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1052,
+      "source_field": "sense_invisible",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/behavior/targeting/sense_invisible",
+      "resolution": "Required Oteryn converter default. The archived creature does not specify this value."
+    },
+    {
+      "source_index": 6,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1053,
+      "source_field": "target_distance_tiles",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/behavior/targeting/target_distance_tiles",
+      "resolution": "Required Oteryn converter default. The archived creature does not specify this value."
+    },
+    {
+      "source_index": 6,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1054,
+      "source_field": "static_attack_chance_percent",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/behavior/targeting/static_attack_chance_percent",
+      "resolution": "Required Oteryn converter default. The archived creature does not specify this value."
+    },
+    {
+      "source_index": 6,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1055,
+      "source_field": "flee_health",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/behavior/targeting/flee_health",
+      "resolution": "Required Oteryn converter default. The archived creature does not specify this value."
+    },
+    {
+      "source_index": 6,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1056,
+      "source_field": "attacks",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/behavior/attacks",
+      "resolution": "Required Oteryn converter default. The archived creature does not specify this value."
+    },
+    {
+      "source_index": 6,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1056,
+      "source_field": "defenses",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/behavior/defenses",
+      "resolution": "Required Oteryn converter default. The archived creature does not specify this value."
+    },
+    {
+      "source_index": 6,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1056,
+      "source_field": "event_bindings",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/behavior/event_bindings",
+      "resolution": "Required Oteryn converter default. The archived creature does not specify this value."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Unwanted",
+      "source_line": 36,
+      "source_field": "notes",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/presentation/appearance/asset_binding",
+      "resolution": "D44 comparison uses the creature that the archived notes explicitly compare."
+    },
+    {
+      "source_index": 7,
+      "source_file": "content/assets/files/staticdata-174bb6cf49114cde17fdc1a2e2a3dbdca5521dea086f670f8cbb04954ba1d3d8.dat",
+      "source_line": 1,
+      "source_field": "creatures source_id 38 / look",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/presentation/appearance/asset_binding",
+      "resolution": "Comparator appearance from client. The matching asset is not confirmed for the event variant."
+    },
+    {
+      "source_index": 6,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1144,
+      "source_field": "palette_bindings",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/presentation/appearance/palette_bindings",
+      "resolution": "Required Oteryn converter default. The archived creature does not specify this value."
+    },
+    {
+      "source_index": 6,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1145,
+      "source_field": "attachment_bindings",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/presentation/appearance/attachment_bindings",
+      "resolution": "Required Oteryn converter default. The archived creature does not specify this value."
+    },
+    {
+      "source_index": 6,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1145,
+      "source_field": "visual_effect_bindings",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/presentation/appearance/visual_effect_bindings",
+      "resolution": "Required Oteryn converter default. The archived creature does not specify this value."
+    },
+    {
+      "source_index": 6,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1146,
+      "source_field": "light",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/presentation/light",
+      "resolution": "Required Oteryn converter default. The archived creature does not specify this value."
+    },
+    {
+      "source_index": 6,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1146,
+      "source_field": "audio",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/presentation/audio",
+      "resolution": "Required Oteryn converter default. The archived creature does not specify this value."
+    }
+  ]
+}
