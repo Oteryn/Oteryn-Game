@@ -1449,7 +1449,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         } else {
             Vec::new()
         };
-        let level = {
+        let level = if quiver_entries.is_empty() {
+            0
+        } else {
             let runtime = self.runtime.lock().await;
             let Ok(states) = self.states.spell_states.try_lock() else {
                 return;
