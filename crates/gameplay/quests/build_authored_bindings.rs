@@ -114,14 +114,15 @@ pub fn generate_r4_entries(
     for directory in directories {
         let path = quests.join(directory).canonicalize()?;
         watch(&path);
-        let generated = render_r4_entries(&path, directory)?;
+        let (lengths, data) = pack_r4_entries(&path)?;
         let stem = directory.replace('-', "_");
-        std::fs::write(out.join(format!("r4_{stem}.rs")), generated)?;
+        std::fs::write(out.join(format!("r4_{stem}.lengths")), lengths)?;
+        std::fs::write(out.join(format!("r4_{stem}.txt")), data)?;
     }
     Ok(())
 }
 
-fn render_r4_entries(path: &Path, directory: &str) -> Result<String, Box<dyn std::error::Error>> {
+fn pack_r4_entries(path: &Path) -> Result<(Vec<u8>, String), Box<dyn std::error::Error>> {
     let mut entries = BTreeMap::new();
     for entry in std::fs::read_dir(path)? {
         let entry = entry?;
@@ -146,19 +147,19 @@ fn render_r4_entries(path: &Path, directory: &str) -> Result<String, Box<dyn std
             return Err(format!("duplicate train-4 quest input: {name}").into());
         }
     }
-    let symbol = directory.replace('-', "_").to_ascii_uppercase();
-    let mut generated = format!(
-        "// consumed by train-4 Phase A loaders (A2-A5)\n\
-         #[allow(dead_code)]\n\
-         pub(crate) static R4_{symbol}: &[(&str, &str)] = &[\n"
-    );
+    // Embed data rather than generated Rust. The index stores two little-endian
+    // u32 byte lengths per entry, for its filename and JSON in the text file.
+    let mut lengths = Vec::new();
+    let mut data = String::new();
     for (name, path) in entries {
-        let absolute = path.to_str().ok_or("non-UTF-8 train-4 quest input path")?;
-        // include_str! reads the document and rejects invalid UTF-8 at compile time.
-        writeln!(generated, "    ({name:?}, include_str!({absolute:?})),")?;
+        let document = std::fs::read_to_string(&path)
+            .map_err(|error| format!("{}: {error}", path.display()))?;
+        for field in [&name, &document] {
+            lengths.extend(u32::try_from(field.len())?.to_le_bytes());
+            data.push_str(field);
+        }
     }
-    generated.push_str("];\n");
-    Ok(generated)
+    Ok((lengths, data))
 }
 
 #[cfg(test)]
@@ -190,26 +191,17 @@ mod tests {
     #[test]
     fn r4_entries_are_sorted_and_complete() -> Result<(), Box<dyn std::error::Error>> {
         let temp = TempDirectory::new()?;
-        let path = temp.0.canonicalize()?;
-        let mut expected = String::from(
-            "// consumed by train-4 Phase A loaders (A2-A5)\n\
-             #[allow(dead_code)]\n\
-             pub(crate) static R4_WORLD_CALLBACKS: &[(&str, &str)] = &[\n",
-        );
-        assert_eq!(
-            render_r4_entries(&path, "world-callbacks")?,
-            format!("{expected}];\n")
-        );
-        for name in ["r4_z.json", "legacy.json", "r4_a.json"] {
-            std::fs::write(path.join(name), "{}")?;
+        assert_eq!(pack_r4_entries(&temp.0)?, (Vec::new(), String::new()));
+        for (name, data) in [
+            ("r4_z.json", "\"Ż\""),
+            ("legacy.json", "{}"),
+            ("r4_a.json", "{}\n"),
+        ] {
+            std::fs::write(temp.0.join(name), data)?;
         }
-        for name in ["r4_a.json", "r4_z.json"] {
-            let absolute = path.join(name);
-            let absolute = absolute.to_str().ok_or("test path is not UTF-8")?;
-            writeln!(expected, "    ({name:?}, include_str!({absolute:?})),")?;
-        }
-        expected.push_str("];\n");
-        assert_eq!(render_r4_entries(&path, "world-callbacks")?, expected);
+        let (lengths, data) = pack_r4_entries(&temp.0)?;
+        assert_eq!(lengths, [9u32, 3, 9, 4].map(u32::to_le_bytes).concat());
+        assert_eq!(data, "r4_a.json{}\nr4_z.json\"Ż\"");
         Ok(())
     }
 
@@ -225,11 +217,22 @@ mod tests {
             let input = temp.0.join(name);
             std::fs::write(&input, "{}")?;
             assert!(matches!(
-                render_r4_entries(&temp.0, "world-callbacks"),
+                pack_r4_entries(&temp.0),
                 Err(error) if error.to_string().contains(name)
             ));
             std::fs::remove_file(input)?;
         }
+        Ok(())
+    }
+
+    #[test]
+    fn r4_entries_reject_invalid_utf8() -> Result<(), Box<dyn std::error::Error>> {
+        let temp = TempDirectory::new()?;
+        std::fs::write(temp.0.join("r4_invalid.json"), [0xff])?;
+        assert!(matches!(
+            pack_r4_entries(&temp.0),
+            Err(error) if error.to_string().contains("r4_invalid.json")
+        ));
         Ok(())
     }
 
