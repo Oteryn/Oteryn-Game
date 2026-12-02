@@ -32,15 +32,9 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<Verdict> {
             ),
         ));
     }
-    let start = cast::Message::Start {
-        revision: 0,
-        access_revision: 0,
-        delay: 0,
-        cap: 0,
-        password: false,
-    }
-    .encode()
-    .map_err(|error| format!("step=encode-start;observed={error:?}"))?;
+    let start = start_request()
+        .encode()
+        .map_err(|error| format!("step=encode-start;observed={error:?}"))?;
     let reply = client
         .session_mut()
         .gated_command(
@@ -139,4 +133,34 @@ mod tests {
         assert!(value.len() <= 240);
         assert!(value.starts_with("step=a-b-c-"));
     }
+}
+
+fn start_request() -> cast::Message {
+    let settings = oteryn_gameplay_social::cast::Settings::default();
+    cast::Message::Start {
+        revision: 0,
+        access_revision: settings.access_revision,
+        delay: settings.delay_seconds,
+        cap: settings.viewer_cap,
+        password: settings.password_required,
+    }
+}
+
+#[test]
+fn node_boot_codec_cast_start_matches_platform_defaults() -> TestResult {
+    let defaults = oteryn_gameplay_social::cast::Settings::default();
+    let payload = start_request()
+        .encode()
+        .map_err(|error| format!("{error:?}"))?;
+    assert_eq!(
+        cast::Message::decode(&payload),
+        Ok(cast::Message::Start {
+            revision: 0,
+            access_revision: defaults.access_revision,
+            delay: defaults.delay_seconds,
+            cap: defaults.viewer_cap,
+            password: defaults.password_required,
+        })
+    );
+    Ok(())
 }

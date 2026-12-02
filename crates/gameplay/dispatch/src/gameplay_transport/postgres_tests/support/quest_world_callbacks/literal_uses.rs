@@ -361,7 +361,9 @@ fn exercise_case(
         let allowed = callback.storage.first().is_none_or(|storage| {
             stage.is_some_and(|stage| (storage.minimum..=storage.maximum).contains(&stage))
         });
-        if callback.trigger == oteryn_gameplay_quests::quest::world_callbacks::Trigger::StepIn {
+        let step_in = callback.trigger == oteryn_gameplay_quests::quest::world_callbacks::Trigger::StepIn;
+        let before_step = owner.owner_now().get();
+        if step_in {
             use oteryn_protocol_oteryn::world_spatial::{
                 COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT, StepDirection, StepDisposition,
                 decode_step_result, encode_step_intent,
@@ -412,6 +414,21 @@ fn exercise_case(
             "{} stage {stage:?}",
             callback.key,
         );
+        if step_in && !allowed && callback.return_on_failure && callback.failure_teleport.is_none() {
+            use oteryn_gameplay_spell_rules::cast::{STAIRHOP_COOLDOWN_KEY, STAIRHOP_MICROS};
+            let runtime = owner.runtime.lock().await;
+            let states = owner.states.spell_states.lock().await;
+            let deadline = states
+                .get(&runtime, deps.actor, admitted.game_session_id)
+                .ok_or("StepIn spell state")?
+                .cooldowns
+                .group_ready_at(STAIRHOP_COOLDOWN_KEY)
+                .ok_or("StepIn return to origin did not start stairhop")?;
+            assert!(
+                (before_step + STAIRHOP_MICROS..=owner.owner_now().get() + STAIRHOP_MICROS)
+                    .contains(&deadline.get())
+            );
+        }
         let messages = owner.states.chat.drain(admitted.game_session_id);
         let expected_message = if allowed {
             &callback.success_message

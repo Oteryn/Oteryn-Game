@@ -325,10 +325,10 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         return Err(format!("step=disengage observed={clear:?} need=cleared-combat-state").into());
     }
     row.pass("monster-target-follow-disengage", "target-selected-chase-exercised-and-cleared");
-    let safe = route(world, tile(client.world_spatial().actor_position)?, |at| {
+    let safe = rat_followup_route(world, tile(client.world_spatial().actor_position)?, |at| {
         world.base().tile(at.x, at.y, at.floor).is_some_and(|tile| tile.protection_zone())
     }).ok_or("step=relog observed=no-reachable-protection-zone need=safe-combat-logout")?;
-    walk(&mut client, world, &safe).await?;
+    walk_town_actions(&mut client, world, &safe).await?;
     let old_session = client.join_snapshot().game_session_id;
     if logout_retrying_busy(&mut client).await?.0 != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
         return Err("step=relog observed=logout-refused".into());

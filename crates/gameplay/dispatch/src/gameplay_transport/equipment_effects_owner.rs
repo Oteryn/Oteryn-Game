@@ -1071,13 +1071,9 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
         {
             self.install_proficiency_equipment(runtime, actor, session, &equipment)
                 .await?;
-            let mantra = equipped_mantra(&equipment, self.active_generation?.native_gameplay()?)?;
-            let regeneration =
-                equipped_regeneration(&equipment, self.active_generation?.native_gameplay()?)?;
-            let invisible =
-                equipped_invisibility(&equipment, self.active_generation?.native_gameplay()?)?;
-            let wheel_hands =
-                equipped_wheel_hands(&equipment, self.active_generation?.native_gameplay()?);
+            let native = self.active_generation?.native_gameplay()?;
+            let mantra = equipped_mantra(&equipment, native)?;
+            let wheel_hands = equipped_wheel_hands(&equipment, native);
             let (proficiency_weapon, proficiency_defense, proficiency_shield_modifier) =
                 self.equipped_proficiency_defense(session, &equipment)?;
             let mut states = self.states.spell_states.lock().await;
@@ -1096,6 +1092,7 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                     live.transition(now.get(), FightSource::Pvp, until.get());
                 }
             }
+            install_worn_conditions(state, &equipment, native)?;
             state.install_wheel_equipment(wheel_hands);
             state.install_wheel_proficiency(
                 proficiency_weapon.as_deref(),
@@ -1104,8 +1101,6 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
             );
             state.install_timed_equipment(timed.map(|(projection, _)| projection));
             install_prepared_effects(state, effects, armor, defence, mana_shield, offence, mantra);
-            state.install_equipped_regeneration(regeneration);
-            state.install_equipped_invisibility(invisible);
         }
         Some(())
     }
@@ -1124,18 +1119,15 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
         {
             self.install_house_proficiency_equipment(runtime, actor, session, fence, &equipment)
                 .await?;
-            let mantra = equipped_mantra(&equipment, self.active_generation?.native_gameplay()?)?;
-            let regeneration =
-                equipped_regeneration(&equipment, self.active_generation?.native_gameplay()?)?;
-            let invisible =
-                equipped_invisibility(&equipment, self.active_generation?.native_gameplay()?)?;
-            let wheel_hands =
-                equipped_wheel_hands(&equipment, self.active_generation?.native_gameplay()?);
+            let native = self.active_generation?.native_gameplay()?;
+            let mantra = equipped_mantra(&equipment, native)?;
+            let wheel_hands = equipped_wheel_hands(&equipment, native);
             let (proficiency_weapon, proficiency_defense, proficiency_shield_modifier) =
                 self.equipped_proficiency_defense(session, &equipment)?;
             let mut states = self.states.spell_states.lock().await;
             let state = states.house_equipment_state_mut(runtime, actor, session, fence)?;
             let timed = self.prepare_live_imbuements(session, &equipment, imbuements);
+            install_worn_conditions(state, &equipment, native)?;
             state.install_wheel_equipment(wheel_hands);
             state.install_wheel_proficiency(
                 proficiency_weapon.as_deref(),
@@ -1144,11 +1136,22 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
             );
             state.install_timed_equipment(timed.map(|(projection, _)| projection));
             install_prepared_effects(state, effects, armor, defence, mana_shield, offence, mantra);
-            state.install_equipped_regeneration(regeneration);
-            state.install_equipped_invisibility(invisible);
         }
         Some(())
     }
+}
+
+/// Publish conditions from the committed worn forms after a move or an expiry.
+pub(in crate::gameplay_transport) fn install_worn_conditions(
+    state: &mut crate::spell::cast::PlayerSpellState,
+    equipment: &EquipmentSnapshot,
+    native: &NativeGameplayState,
+) -> Option<()> {
+    let regeneration = equipped_regeneration(equipment, native)?;
+    let invisible = equipped_invisibility(equipment, native)?;
+    state.install_equipped_regeneration(regeneration);
+    state.install_equipped_invisibility(invisible);
+    Some(())
 }
 
 /// One native equipment projection shared by both admitted scopes.

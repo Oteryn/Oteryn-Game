@@ -409,6 +409,24 @@
         }
       ]
     },
+    "oteryn:service.trade.captain_max_calassa": {
+      "source_path": "data-global/npc/captain_max_calassa.lua",
+      "source_sha256": "5f033e9539e78ac35ca67b5418f65b96e179c22f26f61a0e1e387a6851745be0",
+      "source_lines": [
+        74
+      ],
+      "offers": [
+        {
+          "item": {
+            "family": "Item",
+            "key": "oteryn:item.tibia.i5460",
+            "revision": "definition-r1"
+          },
+          "direction": "BuyFromPlayer",
+          "unit_price": 5000
+        }
+      ]
+    },
     "oteryn:service.trade.chuckles": {
       "source_path": "data-global/npc/chuckles.lua",
       "source_sha256": "c84f66e6c98759db1fb23ac058349205cf7871ef1e6969d133d77eac3c5903d6",
@@ -971,6 +989,26 @@
         }
       ]
     },
+    "oteryn:service.trade.lyonel": {
+      "source_path": "data-global/npc/lyonel.lua",
+      "source_sha256": "792cf496e442bc7613ce05c6e06a77638663d289b2c55de56a7bbfbcf20d7535",
+      "source_lines": [
+        58
+      ],
+      "offers": [
+        {
+          "item": {
+            "family": "Item",
+            "key": "oteryn:item.tibia.i5552",
+            "revision": "definition-r1"
+          },
+          "direction": "SellToPlayer",
+          "unit_price": 150,
+          "count": 1,
+          "sub_type": 13
+        }
+      ]
+    },
     "oteryn:service.trade.maro": {
       "source_path": "data-global/npc/maro.lua",
       "source_sha256": "5c202888d402267f8fdecbd4496779d2e65273f3a7b1a846a6a810ee4865b6dd",
@@ -1296,6 +1334,26 @@
             "revision": "definition-r1"
           },
           "unit_price": 10
+        }
+      ]
+    },
+    "oteryn:service.trade.tanaro": {
+      "source_path": "data-global/npc/tanaro.lua",
+      "source_sha256": "9e8df1870d030e28e03966cfe3b04bbef69b4d2938527cd240bfc411b2ddfc80",
+      "source_lines": [
+        63
+      ],
+      "offers": [
+        {
+          "item": {
+            "family": "Item",
+            "key": "oteryn:item.tibia.i2877",
+            "revision": "definition-r1"
+          },
+          "direction": "SellToPlayer",
+          "unit_price": 3,
+          "count": 1,
+          "sub_type": 2
         }
       ]
     },

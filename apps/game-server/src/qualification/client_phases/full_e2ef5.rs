@@ -3362,7 +3362,7 @@ pub(super) async fn wild_rat(
                     .is_some_and(|entry| entry.key == "oteryn:creature.rat")
         })
         .collect();
-    sites.sort_by_key(|(floor, point)| (floor.abs_diff(start.floor), start.x.abs_diff(point.x).max(start.y.abs_diff(point.y))));
+    sites.sort_by_key(|(floor, point)| (start.x.abs_diff(point.x).max(start.y.abs_diff(point.y)), floor.abs_diff(start.floor)));
     let wait = sites.iter().map(|(_, point)| point.respawn_ms).max().unwrap_or(0);
     let deadline = tokio::time::Instant::now() + Duration::from_millis(u64::from(wait).clamp(90_000, 120_000) + 5_000);
     verdict::Harness::global().bounded_wait(deadline, "live-rat-spawn");
@@ -3378,15 +3378,23 @@ pub(super) async fn wild_rat(
                 .filter(|entry| entry.kind == oteryn_dev_client::EntityKind::Creature)
                 .filter_map(|entry| tile(entry.position).ok())
                 .collect();
-            let path = route_avoiding(world, here, |at| {
-                at.floor == *floor && at.x.abs_diff(point.x).max(at.y.abs_diff(point.y)) <= 1
+            let path = town_action_route_avoiding(world, here, |at| {
+                at.floor == *floor && at.x.abs_diff(point.x).max(at.y.abs_diff(point.y)) == 1
                     && world.base().tile(at.x, at.y, at.floor).is_some_and(|tile| !tile.protection_zone())
-            }, |at| !occupied.contains(&at));
+            }, true, |at| !occupied.contains(&at));
             let Some(path) = path else { continue };
             reachable += 1;
-            if !walk_rat_site(client, world, &path).await? {
-                client.service_liveness(Duration::from_millis(50)).await?;
-                continue;
+            let steps = path.iter().map(|action| match action {
+                TownAction::Step(direction) => Some(*direction),
+                _ => None,
+            }).collect::<Option<Vec<_>>>();
+            if let Some(steps) = steps {
+                if !walk_rat_site(client, world, &steps).await? {
+                    client.service_liveness(Duration::from_millis(50)).await?;
+                    continue;
+                }
+            } else {
+                walk_town_actions(client, world, &path).await?;
             }
             let visit_deadline = deadline.min(tokio::time::Instant::now() + Duration::from_secs(2));
             loop {
@@ -3419,11 +3427,11 @@ async fn companion_logout(
     tag: u8,
 ) -> TestResult<(Option<oteryn_dev_client::EntityRef>, u64)> {
     select_monster(client, None).await?;
-    let path = route(world, tile(client.world_spatial().actor_position)?, |at| {
+    let path = town_action_route(world, tile(client.world_spatial().actor_position)?, |at| {
         at == TOWN
-    })
+    }, true)
     .ok_or("companion logout: no player route back to town")?;
-    walk(client, world, &path).await?;
+    walk_town_actions(client, world, &path).await?;
     let until = tokio::time::Instant::now() + Duration::from_secs(20);
     while owned
         .iter()

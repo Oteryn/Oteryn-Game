@@ -119,7 +119,7 @@ pub(super) async fn pair(
     ui::apply_result(&mut other_panel, &reply);
     let delta = client.session_mut().read_gated_delta(26, 1).await?;
     panel.state = Some(
-        ui::player_trade::decode_state(&delta.payload)
+        decode_trade_update(&delta.payload, client.selected_capabilities())
             .map_err(|error| format!("trade update: {error:?}"))?,
     );
     let command = ui::request(&mut panel, ui::Intent::Accept).ok_or("trade accept")?;
@@ -130,7 +130,7 @@ pub(super) async fn pair(
     ui::apply_result(&mut panel, &reply);
     let delta = partner.session_mut().read_gated_delta(26, 1).await?;
     other_panel.state = Some(
-        ui::player_trade::decode_state(&delta.payload)
+        decode_trade_update(&delta.payload, partner.selected_capabilities())
             .map_err(|error| format!("trade counter update: {error:?}"))?,
     );
     let command =
@@ -171,5 +171,56 @@ pub(super) async fn pair(
     if result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
         return Err(format!("trade partner logout refused: {logout}; attempts={attempts}; busy_timed_out={busy_timed_out}").into());
     }
+    Ok(())
+}
+
+fn decode_trade_update(
+    payload: &[u8],
+    selected: &[u32],
+) -> Result<
+    oteryn_protocol_oteryn::player_trade::State,
+    oteryn_protocol_oteryn::bestiary::CyclopediaWireError,
+> {
+    use oteryn_protocol_oteryn::{player_trade as wire, trade_details};
+    wire::decode_state_negotiated(
+        payload,
+        selected.contains(&trade_details::CAPABILITY_TRADE_DETAILS_V1),
+        selected.contains(&wire::CAPABILITY_PLAYER_TRADE_ARTWORK_V1),
+    )
+}
+
+#[test]
+fn node_boot_codec_player_trade_update_decodes_negotiated_contents() -> TestResult {
+    use oteryn_protocol_oteryn::{player_trade as wire, trade_details};
+    let item = wire::Offer {
+        definition: 1,
+        count: 1,
+        sub_type: 0,
+        appearance_id: None,
+    };
+    let state = wire::State {
+        phase: 1,
+        reason: 0,
+        partner: Some(oteryn_protocol_oteryn::world_spatial_entities::EntityRef {
+            identity: [1; 16],
+            generation: 1,
+        }),
+        own: Some(item),
+        contents: [
+            vec![wire::ContentsItem {
+                item,
+                parent: None,
+                name: "Backpack".into(),
+            }],
+            vec![],
+        ],
+        ..Default::default()
+    };
+    let payload = wire::encode_state_for(&state, true).map_err(|error| format!("{error:?}"))?;
+    assert!(decode_trade_update(&payload, &[]).is_err());
+    assert_eq!(
+        decode_trade_update(&payload, &[trade_details::CAPABILITY_TRADE_DETAILS_V1]),
+        Ok(state)
+    );
     Ok(())
 }

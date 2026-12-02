@@ -11,7 +11,9 @@ Codex review once on the candidate head before CI (its `-rv` review branch, owne
 2026-12-02), over the whole diff, at effort high, also with the
 `heavy-tests` label for every content train PR and every PR with code in a risk class (owner
 2026-11-25). All findings of the round are fixed in one push (fix work at effort high for a
-P0/P1 in a risk class, medium for any other fix; owner 2026-11-25). A second, delta-only review runs
-only when that repair is a substantial logic change; cosmetic or metadata-only repairs get none.
-P0/P1 are fixed at once; P2/P3 go to the backlog. At most two reviews per PR; a P0/P1 after
-the second means the design is wrong: stop and report to the owner.
+P0/P1 in a risk class, medium for any other fix; owner 2026-11-25). Review repeats until it finds
+no real defect (owner 2026-12-02): every P0/P1 repair goes to the `-rv` branch and gets a
+delta-only review of that repair, round after round, until one finds no P0/P1. There is no cap
+on rounds. Only the approved SHA goes to the PR, so CI runs once, on fully reviewed code.
+Cosmetic or metadata-only repairs get no delta review. P0/P1 are fixed at once; P2/P3 go to the
+backlog and never start a round.

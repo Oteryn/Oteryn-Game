@@ -4,8 +4,8 @@ use super::*;
 use std::borrow::Cow;
 use std::sync::OnceLock;
 
-// Bound the full catalogue, including any test fixture overlay.
-const MAX_OFFERS: usize = 750;
+// Bound the composed catalogue and test overlays (train 9 authors 757 offers).
+const MAX_OFFERS: usize = 768;
 const SHARED_OFFERS: &str =
     include_str!("../../../../../../../content/quests/shared-reward-offers.json");
 const SOURCES: &[&str] = &[
@@ -39,6 +39,7 @@ const SOURCES: &[&str] = &[
     include_str!("../../../../../../../content/quests/npc-offers/top-of-the-city.json"),
     include_str!("../../../../../../../content/quests/npc-offers/tower-defence.json"),
     include_str!("../../../../../../../content/quests/npc-offers/travora-tickets.json"),
+    include_str!("../../../../../../../content/quests/npc-offers/unnatural-selection-journey.json"),
     include_str!("../../../../../../../content/quests/npc-offers/vampire-hunter.json"),
     include_str!("../../../../../../../content/quests/npc-offers/wrath-city.json"),
 ];
@@ -107,6 +108,18 @@ fn valid(offers: &[Offer]) -> bool {
 #[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn offer_budget_covers_train_nine_with_the_shaman_candidate_shard() -> Result<(), String> {
+        let mut sources = SOURCES.to_vec();
+        sources.push(include_str!(
+            "../../../../../../../content/quests/npc-offers/shaman-outfits.json"
+        ));
+        let composed = parse(&sources).ok_or("train 9 offer catalogue exceeds its budget")?;
+        let live = embedded().ok_or("registered quest offers")?;
+        assert!(composed.offers.len() > live.offers.len());
+        Ok(())
+    }
 
     #[test]
     fn frosty_opens_the_colour_menu_for_percht_skull() -> Result<(), String> {

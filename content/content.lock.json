@@ -39,7 +39,7 @@
     "Service.Trade": 326,
     "Service.Travel": 57,
     "StarterKit": 1,
-    "item_conversion": 130
+    "item_conversion": 131
   },
   "item_authoring_counts": {
     "authoring": 1153,
@@ -47,7 +47,7 @@
     "taxonomy": 12250
   },
   "legacy_blobs": {
-    "declarations": "1311fb1d5940cfb8c51d6499a1b76ebe78d5456e",
+    "declarations": "152be89d3e65be1e26f6925404f1abee90df0c23",
     "editor": "ec0ee6cb9195cb6db3f12b1f226fbbf0cac536e7",
     "imports": "a4bc4f8d0b55310c18c88175361ea34e04d205f5",
     "reference": "56af2385df983f9b4c185dd8057886b2c5c60b8b",
@@ -163,7 +163,7 @@
             "kind": "rust_serde",
             "path": "apps/game-server/src/content/native_gameplay.rs#CreatureProfilesDocument"
           },
-          "sha256": "587bebfa04306ec2db136a78c94805be86cd9150c92eeca609c61d31ce7bb416"
+          "sha256": "14e867f4df2498d7812ca3af5e66bd574e97939b197f890cf74eada5636785f9"
         },
         {
           "creates_canonical_identities": false,
@@ -234,7 +234,7 @@
         {
           "creates_canonical_identities": false,
           "path": "content/items/definitions/spell-native-profiles.json",
-          "record_count": 10756,
+          "record_count": 10796,
           "representation": "native_profile_overlay",
           "runtime_activation": false,
           "schema": "OTERYN_NATIVE_ITEM_PROFILES/v1",
@@ -242,7 +242,7 @@
             "kind": "rust_serde",
             "path": "apps/game-server/src/content/native_gameplay.rs#ItemProfilesDocument"
           },
-          "sha256": "4413eef458ea0dac4484a7f194e40fbb0701c861bda402c0b724ca3f1013b805"
+          "sha256": "32af2922f7726d5205fdced87328618f2bf0896db766d9eccab568e91ac21392"
         },
         {
           "creates_canonical_identities": false,
@@ -255,7 +255,7 @@
             "kind": "rust_serde",
             "path": "apps/game-server/src/content/native_gameplay.rs#ItemProfilesDocument"
           },
-          "sha256": "d1a52eafd4038be43a4d65786c475c343de208b28951269ea1c4c702b1ba9e01"
+          "sha256": "83660accd22efdefa89f0bc7e84125a75d43d0e6b2cf96c42d2c10dabcc0f93c"
         }
       ],
       "Presentation": [

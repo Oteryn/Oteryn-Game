@@ -144,8 +144,7 @@ async fn journey(clients: &SeamClients<'_>, world: &BundleWorld) -> TestResult<S
         .clone();
     let inventory_payload = |client: &DevClientSession| -> TestResult<Vec<u8>> {
         let inventory = client.inventory().ok_or("inventory snapshot missing")?;
-        item_view::encode_character_inventory(inventory)
-            .map_err(|error| format!("inventory encode: {error:?}").into())
+        encode_inventory(inventory, client.selected_capabilities())
     };
     let before_units = units(&client)?;
     let before_payload = inventory_payload(&client)?;
@@ -221,4 +220,43 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>, world: &BundleWorld) {
         )),
         Err(_) => evidence("e2e_all scenario=W15b.client status=FAIL evidence=timeout"),
     }
+}
+
+fn encode_inventory(
+    inventory: &item_view::CharacterInventory,
+    selected: &[u32],
+) -> TestResult<Vec<u8>> {
+    item_view::encode_character_inventory_with_appearances(
+        inventory,
+        selected.contains(&item_view::CAPABILITY_ITEM_EQUIP_DROP_V1),
+        selected.contains(&item_view::CAPABILITY_ITEM_APPEARANCE_V1),
+    )
+    .map_err(|error| format!("inventory encode: {error:?}").into())
+}
+
+#[test]
+fn node_boot_codec_inventory_capture_preserves_equipment_and_appearance() -> TestResult {
+    let inventory = item_view::CharacterInventory {
+        equipment: vec![item_view::EquippedItem {
+            slot: item_view::EquipmentSlot::Head,
+            item: item_view::ItemEntry {
+                appearance_id: 1,
+                handle: std::num::NonZeroU64::MIN,
+                item_definition_ref: std::num::NonZeroU32::MIN,
+                count: std::num::NonZeroU32::MIN,
+                sub_type: 0,
+            },
+        }],
+        ..Default::default()
+    };
+    let selected = &[
+        item_view::CAPABILITY_ITEM_EQUIP_DROP_V1,
+        item_view::CAPABILITY_ITEM_APPEARANCE_V1,
+    ];
+    let bytes = encode_inventory(&inventory, selected)?;
+    assert_eq!(
+        item_view::decode_character_inventory_with_appearances(&bytes, true, true),
+        Ok(inventory)
+    );
+    Ok(())
 }

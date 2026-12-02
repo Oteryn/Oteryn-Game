@@ -1,5 +1,10 @@
 use super::*;
 use oteryn_gameplay_content::content::{ProjectV2SpawnEligibility, ProjectV2SpawnPeriod};
+use oteryn_simulation_determinism::{
+    DecisionOccurrenceId, GameplayDecisionRoot, deterministic_decision_u64,
+};
+use std::collections::BTreeMap;
+use std::num::NonZeroU32;
 
 mod world_projection;
 pub use world_projection::WorldSpawnProjection;
@@ -23,6 +28,8 @@ pub struct SpawnDefinition {
     /// length as `placement_cells`). An authored source may mix creatures and respawn delays
     /// across its points, so these are per point, and the source stays one runtime source.
     points: Vec<SpawnPointDefinition>,
+    /// Weighted choices by cell ordinal. Each set feeds the cell's existing live slot and timer.
+    weighted: BTreeMap<usize, Vec<WeightedSpawnCreature>>,
     /// D115: 5,000,000 (5 s).
     occupancy_retry_interval_micros: u64,
     /// Only the full-pin Content XML qualifier can select source warning phases.
@@ -50,6 +57,15 @@ struct SpawnPointDefinition {
     /// #2002). The uniform fixture source is not blockable; only a test definition sets it.
     blockable: bool,
     eligibility: Option<ProjectV2SpawnEligibility>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct WeightedSpawnCreature {
+    creature: String,
+    initial_health: i64,
+    blockable: bool,
+    eligibility: Option<ProjectV2SpawnEligibility>,
+    weight: NonZeroU32,
 }
 
 /// SPAWN-1b: one point of a source being built: its placement cell and what it spawns.
@@ -123,6 +139,7 @@ impl SpawnDefinition {
             placement_cells,
             population,
             points: definitions,
+            weighted: BTreeMap::new(),
             occupancy_retry_interval_micros,
             xml_source: None,
         })
@@ -154,34 +171,135 @@ impl SpawnDefinition {
         if points.len() > CREATUREAI0_SPAWN_POINTS_PER_SOURCE_MAX {
             return Err(CarrierError::InvalidSpawnDefinition);
         }
-        let points = points
-            .into_iter()
-            .map(|point| {
-                let ActivationSpawnPoint {
-                    position,
-                    respawn_ms,
-                    creature,
+        let mut cells: Vec<SpawnPointBuild> = Vec::with_capacity(points.len());
+        let mut weighted = BTreeMap::<usize, Vec<WeightedSpawnCreature>>::new();
+        for point in points {
+            let ActivationSpawnPoint {
+                position,
+                weight,
+                respawn_ms,
+                creature,
+                initial_health,
+                blockable,
+                eligibility,
+            } = point.into();
+            let respawn_delay_micros = activation_micros(respawn_ms)?;
+            let initial_health = activation_health(initial_health)?;
+            let ordinal = cells.len();
+            if let Some(weight) = weight {
+                let cell_ordinal = cells
+                    .iter()
+                    .position(|(cell, _)| *cell == position)
+                    .unwrap_or(ordinal);
+                if cell_ordinal != ordinal && !weighted.contains_key(&cell_ordinal) {
+                    return Err(CarrierError::InvalidSpawnDefinition);
+                }
+                let choices = weighted.entry(cell_ordinal).or_default();
+                if choices.iter().any(|choice| choice.creature == creature) {
+                    return Err(CarrierError::InvalidSpawnDefinition);
+                }
+                choices.push(WeightedSpawnCreature {
+                    creature: creature.clone(),
                     initial_health,
                     blockable,
                     eligibility,
-                } = point.into();
-                Ok((
-                    position,
-                    SpawnPointDefinition {
-                        base_creature: creature.clone(),
-                        enabled: true,
-                        world_change: None,
-                        cyclopedia_improved: false,
-                        respawn_delay_micros: activation_micros(respawn_ms)?,
-                        creature_target_identity: creature,
-                        creature_initial_health: activation_health(initial_health)?,
-                        blockable,
-                        eligibility,
-                    },
-                ))
+                    weight,
+                });
+                if cell_ordinal != ordinal {
+                    // Crystal assigns the timer from the last row belonging to this cell.
+                    let shared = &mut cells[cell_ordinal].1;
+                    shared.respawn_delay_micros = respawn_delay_micros;
+                    shared.base_creature = creature;
+                    continue;
+                }
+            } else if weighted.keys().any(|&index| cells[index].0 == position) {
+                return Err(CarrierError::InvalidSpawnDefinition);
+            }
+            cells.push((
+                position,
+                SpawnPointDefinition {
+                    base_creature: creature.clone(),
+                    enabled: true,
+                    world_change: None,
+                    cyclopedia_improved: false,
+                    respawn_delay_micros,
+                    creature_target_identity: creature,
+                    creature_initial_health: initial_health,
+                    blockable,
+                    eligibility,
+                },
+            ));
+        }
+        if weighted.values().any(|choices| choices.len() < 2) {
+            return Err(CarrierError::InvalidSpawnDefinition);
+        }
+        let mut definition =
+            Self::with_points(cells, activation_micros(occupancy_retry_interval_ms)?)?;
+        definition.weighted = weighted;
+        Ok(definition)
+    }
+
+    fn select_weighted(
+        &mut self,
+        continuity: &NamespaceContinuityGuard,
+        point: spawn::SpawnPoint,
+        deadline: u64,
+    ) -> Result<(), CarrierError> {
+        let ordinal = usize::from(point.ordinal);
+        let Some(choices) = self.weighted.get(&ordinal) else {
+            return Ok(());
+        };
+        let (kind, id) = match continuity.runtime_scope {
+            RuntimeScopeRefV1::Channel { channel_id, .. } => (0, *channel_id.as_bytes()),
+            RuntimeScopeRefV1::Instance { instance_id, .. } => (1, instance_id),
+        };
+        let mut seed = [0; 32];
+        seed[..16].copy_from_slice(&id);
+        seed[16..24].copy_from_slice(&continuity.current_generation.get().to_be_bytes());
+        seed[24] = kind;
+        let root = GameplayDecisionRoot::from_bytes(seed);
+        let mut occurrence = [0; 16];
+        occurrence[..8].copy_from_slice(&deadline.to_be_bytes());
+        occurrence[8..10].copy_from_slice(&point.source.to_be_bytes());
+        occurrence[10] = point.ordinal;
+        let occurrence = DecisionOccurrenceId::from_bytes(occurrence);
+
+        // The per-source row limit and nonzero u32 weights bound the sum.
+        let total: u64 = choices
+            .iter()
+            .map(|choice| u64::from(choice.weight.get()))
+            .sum();
+        let threshold = total.wrapping_neg() % total;
+        let mut index = 0u64;
+        let mut draw = loop {
+            let value =
+                deterministic_decision_u64(&root, occurrence, "weighted-world-spawn", index)
+                    .map_err(|_| CarrierError::InvalidSpawnDefinition)?;
+            if value >= threshold {
+                break value % total;
+            }
+            index = index
+                .checked_add(1)
+                .ok_or(CarrierError::CapacityArithmeticOverflow)?;
+        };
+
+        let choice = choices
+            .iter()
+            .find(|choice| {
+                let weight = u64::from(choice.weight.get());
+                let selected = draw < weight;
+                draw = draw.saturating_sub(weight);
+                selected
             })
-            .collect::<Result<Vec<_>, CarrierError>>()?;
-        Self::with_points(points, activation_micros(occupancy_retry_interval_ms)?)
+            .ok_or(CarrierError::InvalidSpawnDefinition)?;
+        let selected = &mut self.points[ordinal];
+        selected
+            .creature_target_identity
+            .clone_from(&choice.creature);
+        selected.creature_initial_health = choice.initial_health;
+        selected.blockable = choice.blockable;
+        selected.eligibility = choice.eligibility;
+        Ok(())
     }
 
     /// Every point of this source blockable or not.
@@ -286,6 +404,7 @@ pub type ActivationSpawnSourceFacts = (Vec<ActivationSpawnPointFacts>, u64);
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ActivationSpawnPoint {
     pub position: (i32, i32, i16),
+    pub weight: Option<NonZeroU32>,
     pub respawn_ms: u64,
     pub creature: String,
     pub initial_health: u64,
@@ -299,6 +418,7 @@ impl From<ActivationSpawnPointFacts> for ActivationSpawnPoint {
     ) -> Self {
         Self {
             position,
+            weight: None,
             respawn_ms,
             creature,
             initial_health,
@@ -788,6 +908,20 @@ impl ChannelRuntimeV1 {
         policies.spawn_eligibility(key)
     }
 
+    pub(super) fn select_weighted_respawn(
+        &mut self,
+        point: spawn::SpawnPoint,
+        deadline: u64,
+    ) -> Result<(), CarrierError> {
+        let source = self
+            .carrier
+            .spawn_index(SpawnSourceId(point.source))
+            .ok_or(CarrierError::UnknownSpawnSource)?;
+        self.carrier.spawns[source]
+            .definition
+            .select_weighted(&self.continuity, point, deadline)
+    }
+
     pub(super) fn spawn_period_allows(
         &self,
         point: spawn::SpawnPoint,
@@ -856,13 +990,19 @@ impl ChannelRuntimeV1 {
     ) -> Result<(), CarrierError> {
         self.owner_fence()?;
         for source in &mut self.carrier.spawns {
-            for (cell, point) in source
+            for (ordinal, (cell, point)) in source
                 .definition
                 .placement_cells
                 .iter()
                 .zip(&mut source.definition.points)
+                .enumerate()
             {
-                point.cyclopedia_improved = improved(*cell, &point.creature_target_identity);
+                let key = if source.definition.weighted.contains_key(&ordinal) {
+                    &point.base_creature
+                } else {
+                    &point.creature_target_identity
+                };
+                point.cyclopedia_improved = improved(*cell, key);
             }
         }
         Ok(())
@@ -876,7 +1016,7 @@ impl ChannelRuntimeV1 {
         let mut timing = definition.timing(ordinal)?;
         use oteryn_gameplay_foundation::scheduled_events;
         let mut rate = scheduled_events::current_rates().spawn;
-        let point = &definition.points[ordinal];
+        let point = definition.point(ordinal)?;
         // A World change can project a reward boss onto an existing home point.
         if rate > scheduled_events::NEUTRAL_RATE
             && point.world_change.is_some()
@@ -887,10 +1027,15 @@ impl ChannelRuntimeV1 {
             timing.respawn_delay_micros = point.respawn_delay_micros;
             return Ok(timing);
         }
+        let creature = if definition.weighted.contains_key(&ordinal) {
+            &point.base_creature
+        } else {
+            &point.creature_target_identity
+        };
         if self
             .daily_boost
             .as_ref()
-            .is_some_and(|choice| choice.creature == point.creature_target_identity)
+            .is_some_and(|choice| choice.creature == *creature)
         {
             rate = rate.saturating_add(100);
         }
@@ -1124,7 +1269,10 @@ impl ChannelActorCarrier {
         let index = self
             .spawn_index(source)
             .ok_or(CarrierError::UnknownSpawnSource)?;
-        let realization = &self.spawns[index];
+        let realization = &mut self.spawns[index];
+        realization
+            .definition
+            .select_weighted(continuity, point, 0)?;
         let ordinal = usize::from(point.ordinal);
         if realization.cells.len() != ordinal {
             return Err(CarrierError::PlanConflict);

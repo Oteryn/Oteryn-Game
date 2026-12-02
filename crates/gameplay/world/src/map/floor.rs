@@ -38,6 +38,8 @@ mod platform;
 mod quest_callback;
 mod quest_callback_scene;
 mod rope;
+#[cfg(any(test, feature = "test-support"))]
+pub(super) use rope::OFFSETS as UPSTAIRS_OFFSETS;
 mod scripted_teleport;
 use super::overlay::TilePos;
 use super::palette_appearance;
@@ -51,7 +53,7 @@ use oteryn_world_bundle::bundle::Family;
 pub use platform::prepare_quest_platform_rider;
 pub use quest_callback::{
     prepare_quest_callback_teleport, prepare_quest_callback_teleport_facing,
-    prepare_quest_encounter_ejection, prepare_quest_encounter_member,
+    prepare_quest_encounter_ejection, prepare_quest_encounter_member, prepare_quest_step_refusal,
 };
 pub use quest_callback_scene::{PreparedSceneRelocations, prepare_scene_relocations};
 pub use rope::{

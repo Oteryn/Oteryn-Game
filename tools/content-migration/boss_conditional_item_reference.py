@@ -89,10 +89,11 @@ def publish(cache,root,check=False):
     index_path=root/'content/items/index.json'; index=json.loads(index_path.read_bytes())
     manifest_path=root/'content/manifest.json';manifest=json.loads(manifest_path.read_bytes())
     count=index['record_count']
-    if count not in (ORDINAL,ORDINAL+1,ORDINAL+3,ORDINAL+6,ORDINAL+7) or manifest['families']['Item']['records']!=count:
+    if not ORDINAL<=count<=34500 or manifest['families']['Item']['records']!=count:
         raise ValueError('CONDITIONAL_REFERENCE_NUMBER_GUARD')
     old=index['shards'][-1];doc=json.loads((root/old).read_bytes())
-    if doc['shard']!={'count':count-34000,'end':count-1,'index':68,'start':34000}:
+    if (doc['shard']!={'count':count-34000,'end':count-1,'index':68,'start':34000}
+            or len(doc['records'])!=count-34000):
         raise ValueError('CONDITIONAL_REFERENCE_LAST_SHARD_GUARD')
     if count==ORDINAL:
         if check:raise ValueError('CONDITIONAL_REFERENCE_NOT_REGISTERED')
