@@ -223,6 +223,7 @@ def sources(root, *, native_outputs=None):
     from import_cyclopedia_global import load_weights
 
     content = root / "content"
+
     def native_bytes(path):
         if native_outputs is not None:
             return native_outputs[f"content/{path}"]
@@ -297,9 +298,7 @@ def plan(definitions, source_facts):
 def apply_admissions(definitions, root, *, native_outputs=None):
     """Apply an already-qualified admission at the canonical Item writer's replay seam."""
     definitions = list(definitions)
-    admissions, holds = plan(
-        definitions, sources(root, native_outputs=native_outputs)
-    )
+    admissions, holds = plan(definitions, sources(root, native_outputs=native_outputs))
     for definition in definitions:
         if lowered := admissions.get(definition["identity"]["key"]):
             definition.update(lowered)
