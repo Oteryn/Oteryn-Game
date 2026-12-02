@@ -164,6 +164,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 {
                     return (SessionDeath::Retry, receipt);
                 }
+                // Death changes custody outside an item command. Refresh this
+                // session's inventory and open containers on the visibility tick.
+                self.states.tutorial_sessions.inventory_changed(session);
             }
         }
         (settled, receipt)
