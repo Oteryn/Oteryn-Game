@@ -68,18 +68,6 @@ impl Journal {
         Ok(())
     }
 
-    #[cfg(target_os = "linux")]
-    pub(super) fn retain_for_revocation(
-        &self,
-        credential: DeviceCredential,
-    ) -> Result<(), NativeLoginError> {
-        let mut process = self.process.lock().map_err(|_| storage_error())?;
-        if !process.pending.contains(&credential) {
-            process.pending.push(credential);
-        }
-        Ok(())
-    }
-
     pub(super) fn finish(&self) -> Result<(), NativeLoginError> {
         *self.process.lock().map_err(|_| storage_error())? = ProcessCredential::default();
         Ok(())

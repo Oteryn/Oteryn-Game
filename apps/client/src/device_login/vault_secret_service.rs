@@ -49,22 +49,35 @@ impl SecretService {
         }
     }
 
-    fn command(&self, operation: &str) -> Result<Command, String> {
+    #[cfg(test)]
+    pub(super) fn with_sandboxed_tool(path: std::path::PathBuf, environment: &str) -> Self {
+        Self {
+            sandbox: Some(sandboxed(|key| key == environment, false)),
+            ..Self::with_tool(path)
+        }
+    }
+
+    fn sandboxed(&self) -> bool {
         #[cfg(test)]
-        let sandbox = self.sandbox.unwrap_or_else(in_sandbox);
-        #[cfg(not(test))]
-        let sandbox = in_sandbox();
-        if sandbox {
+        if let Some(sandbox) = self.sandbox {
+            return sandbox;
+        }
+        in_sandbox()
+    }
+
+    fn tool_path(&self) -> &std::path::Path {
+        #[cfg(test)]
+        if let Some(tool) = &self.tool {
+            return tool;
+        }
+        std::path::Path::new("secret-tool")
+    }
+
+    fn command(&self, operation: &str) -> Result<Command, String> {
+        if self.sandboxed() {
             return Err("Secret Service storage is disabled in this sandbox".into());
         }
-        #[cfg(test)]
-        let tool = self
-            .tool
-            .as_deref()
-            .unwrap_or(std::path::Path::new("secret-tool"));
-        #[cfg(not(test))]
-        let tool = "secret-tool";
-        let mut command = Command::new(tool);
+        let mut command = Command::new(self.tool_path());
         command.arg(operation);
         if operation == "store" {
             command.arg(self.label);
@@ -183,6 +196,21 @@ impl Vault for SecretService {
         self.kind == "revocation" || self.login_request("lookup", false).is_ok()
     }
 
+    fn process_only(&self) -> bool {
+        use rustix::fs::{Access, access};
+        use std::path::Path;
+        let executable = |path: &Path| path.is_file() && access(path, Access::EXEC_OK).is_ok();
+        if self.sandboxed() {
+            return true;
+        }
+        let tool = self.tool_path();
+        if tool.components().count() > 1 {
+            return !executable(tool);
+        }
+        let path = std::env::var_os("PATH").unwrap_or_else(|| "/bin:/usr/bin".into());
+        !std::env::split_paths(&path).any(|entry| executable(&entry.join(tool)))
+    }
+
     fn probe_write(&self) -> bool {
         let probe = Self {
             target: self.target.clone(),
@@ -241,8 +269,9 @@ impl Vault for SecretService {
         success(status?)
     }
 
-    fn write_process(&self, bytes: &[u8]) -> Result<bool, String> {
-        Ok(self.write(bytes).is_ok())
+    fn write_process(&self, _: &[u8]) -> Result<bool, String> {
+        // Process-only credentials do not need a persistent revocation entry.
+        Ok(false)
     }
 
     fn credential_absent(&self) -> Result<bool, String> {

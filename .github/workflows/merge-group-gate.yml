@@ -572,9 +572,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          for package in oteryn-client oteryn-game-server; do
-            cargo +1.100.0 tree --locked -p "$package" --edges normal,build > "${package}-production-tree.txt"
-          done
+          cargo +1.100.0 tree --locked -p oteryn-client --features bevy-shell --edges normal,build > oteryn-client-production-tree.txt
+          cargo +1.100.0 tree --locked -p oteryn-game-server --edges normal,build > oteryn-game-server-production-tree.txt
           python - <<'PY'
           import re
           from pathlib import Path
@@ -2030,10 +2029,10 @@ jobs:
           fi
           if [[ "$WINDOWS_REQUIRED" == "true" ]]; then
             test "$RUST_WINDOWS" = success
-            test "$RUST_LINUX_CLIENT" = success
+            test "${RUST_LINUX_CLIENT:-}" = success
           else
             [[ "$RUST_WINDOWS" == success || "$RUST_WINDOWS" == skipped ]]
-            [[ "$RUST_LINUX_CLIENT" == success || "$RUST_LINUX_CLIENT" == skipped ]]
+            [[ "${RUST_LINUX_CLIENT:-}" == success || "${RUST_LINUX_CLIENT:-}" == skipped ]]
           fi
           # Physical server qualifications fail closed: only an explicit false skips them.
           if [[ "${SERVER_QUALIFICATION_REQUIRED:-}" == "false" ]]; then

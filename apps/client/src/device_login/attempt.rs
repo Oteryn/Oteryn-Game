@@ -78,22 +78,22 @@ impl DeviceAttempt {
             self.state.pending.retain(|pending| pending != predecessor);
         }
         if self.vault.write(&session.vault_bytes()?).is_err() {
-            // The OAuth bearer and an issued ticket can still finish this admission.
-            // A remembered Platform family cannot become a bound process family by rotation.
+            // Keep the existing family in memory. The Platform class stays unchanged.
             self.use_process_only();
-            self.state.session = None;
-            self.journal
-                .retain_for_revocation(session.device_credential)?;
-            // A timed-out helper might have committed the item. Fence restart
-            // until it can be inspected, without invalidating the in-flight ticket.
-            if !self.vault.credential_absent().unwrap_or(false)
+            // A timed-out store might have committed the item. Fence restart
+            // without revoking the session this process still holds.
+            if !self.vault.process_only()
+                && !self.vault.credential_absent().unwrap_or(false)
                 && let Some(folder) = &self.folder
             {
                 revocation_intent::publish_intent(&folder.join(revocation_intent::INTENT_FILE))?;
+                self.state.unverified_store = true;
             }
-            return Ok(());
+            self.journal
+                .observe_process_credential(Some(&session.device_credential))?;
+        } else {
+            self.state.remembered = true;
         }
-        self.state.remembered = true;
         self.state.session = Some(session);
         self.state.vault_clear_failed = false;
         if let Some(predecessor) = predecessor {

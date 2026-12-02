@@ -30,6 +30,8 @@ struct State {
     remembered: bool,
     #[cfg(target_os = "linux")]
     storage_failed: bool,
+    #[cfg(target_os = "linux")]
+    unverified_store: bool,
 }
 pub struct DeviceLogin {
     commerce: commerce::Commerce,
@@ -129,8 +131,16 @@ impl DeviceLogin {
             self.journal.finish()?;
             self.forget_requested.store(false, Ordering::Release);
         }
+        #[cfg(target_os = "linux")]
+        let pending_forget = pending
+            && !(state.unverified_store
+                && state.session.is_some()
+                && options.stay_logged_in
+                && !requested);
+        #[cfg(not(target_os = "linux"))]
+        let pending_forget = pending;
         let forget =
-            pending || (requested && !self.journal.has_folder()) || state.vault_clear_failed;
+            pending_forget || (requested && !self.journal.has_folder()) || state.vault_clear_failed;
         #[cfg(target_os = "linux")]
         // A process-bound family stays process-bound when the service recovers.
         let remembered = if forget || (state.session.is_some() && !state.remembered) {
@@ -302,6 +312,12 @@ impl DeviceLogin {
         if let Some(path) = self.intent_path()
             && !self.revocation_pending()?
         {
+            #[cfg(target_os = "linux")]
+            let unavailable = self.vault.process_only();
+            #[cfg(target_os = "linux")]
+            let memory_only = unavailable
+                || state.storage_failed
+                || (state.session.is_some() && !state.remembered);
             #[cfg(not(target_os = "linux"))]
             self.journal.replay(client, &[]).await?;
             state.session = None;
@@ -310,6 +326,15 @@ impl DeviceLogin {
             #[cfg(target_os = "linux")]
             {
                 self.journal.replay(client, &[]).await?;
+                if memory_only {
+                    self.journal.finish()?;
+                    self.forget_requested.store(false, Ordering::Release);
+                    return if unavailable {
+                        Err(storage_error())
+                    } else {
+                        Ok(())
+                    };
+                }
                 revocation_intent::publish_intent(&path)?;
             }
             #[cfg(not(target_os = "linux"))]
@@ -350,6 +375,10 @@ impl DeviceLogin {
         } else {
             attempt.revoke_before_vault_clear(client).await?;
             self.complete_local_revocation()?;
+            #[cfg(target_os = "linux")]
+            {
+                attempt.state.unverified_store = false;
+            }
         }
         self.journal.finish()?;
         self.forget_requested.store(false, Ordering::Release);

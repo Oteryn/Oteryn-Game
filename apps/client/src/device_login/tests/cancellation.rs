@@ -293,18 +293,56 @@ esac
 
 #[cfg(target_os = "linux")]
 #[test]
-fn linux_missing_helper_records_intent_before_reporting_vault_error() -> TestResult {
+fn linux_missing_helper_cancellation_leaves_next_device_attempt_available() -> TestResult {
     let root = tempfile::tempdir()?;
+    assert_process_only_cancellation(
+        root.path(),
+        vault::linux_with_secret_tool(root.path().join("missing")),
+    )
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn linux_sandbox_cancellation_leaves_next_device_attempt_available() -> TestResult {
+    use std::os::unix::fs::PermissionsExt;
+
+    for environment in ["FLATPAK_ID", "SNAP"] {
+        let root = tempfile::tempdir()?;
+        let tool = root.path().join("secret-tool");
+        std::fs::write(&tool, b"#!/bin/sh\ntouch \"$0.called\"\nexit 1\n")?;
+        std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(0o700))?;
+        assert_process_only_cancellation(
+            root.path(),
+            vault::linux_with_sandboxed_secret_tool(tool, environment),
+        )?;
+        assert!(
+            !root.path().join("secret-tool.called").exists(),
+            "{environment}"
+        );
+    }
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+fn assert_process_only_cancellation(
+    folder: &std::path::Path,
+    vault: Arc<dyn vault::Vault>,
+) -> TestResult {
     let login = DeviceLogin {
-        vault: vault::linux_with_secret_tool(root.path().join("missing")),
-        ..manager(Arc::new(MemoryVault::default()), root.path().into())
+        vault,
+        ..manager(Arc::new(MemoryVault::default()), folder.into())
     };
     tokio::runtime::Runtime::new()?.block_on(async {
         let server = Server::start(vec![]).await?;
         login.block_remembered()?;
-        assert!(root.path().join("revoke.pending").is_file());
+        assert!(!folder.join("revoke.pending").exists());
         assert!(login.finish_sign_out(&server.client).await.is_err());
-        assert!(root.path().join("revoke.pending").is_file());
+        assert!(!folder.join("revoke.pending").exists());
+        let next = login
+            .begin(&server.client, options(), CancellationToken::new())
+            .await?
+            .ok_or("next device attempt")?;
+        assert!(!next.has_session() && !next.remembered);
         server.finish().await
     })
 }

@@ -141,8 +141,14 @@ fn linux_store_failure_during_ticket_rotation_keeps_the_issued_ticket() -> TestR
             .ok_or("remembered attempt")?;
         assert!(attempt.has_session() && attempt.remembered);
         vault.fail.store(true, Ordering::Relaxed);
-        assert!(attempt.ticket(&server.client, cancel).await.is_ok());
-        assert!(!attempt.has_session() && !attempt.remembered);
+        assert!(attempt.ticket(&server.client, cancel.clone()).await.is_ok());
+        assert!(attempt.has_session() && !attempt.remembered);
+        drop(attempt);
+        let next = login
+            .begin(&server.client, options(), cancel)
+            .await?
+            .ok_or("next device attempt")?;
+        assert!(next.has_session() && !next.remembered);
         assert!(login.take_storage_notice());
         assert!(
             vault::Vault::read(vault.as_ref())
@@ -206,42 +212,66 @@ fn linux_keyring_recovery_preserves_the_working_process_session() -> TestResult 
 #[test]
 fn linux_late_enrollment_store_error_does_not_reenroll_or_revoke_the_family() -> TestResult {
     tokio::runtime::Runtime::new()?.block_on(async {
-        let root = tempfile::tempdir()?;
-        let vault = Arc::new(MemoryVault::default());
-        vault.fail.store(true, Ordering::Relaxed);
-        let login = manager(vault.clone(), root.path().into());
-        let server = Server::start(vec![
-            (
-                200,
-                br#"{"token_type":"Bearer","access_token":"synthetic-access"}"#.to_vec(),
-            ),
-            (200, enrollment_response()?),
-        ])
-        .await?;
-        let cancel = CancellationToken::new();
-        let token = server
-            .client
-            .exchange_code(
-                "code",
-                "verifier",
-                "http://127.0.0.1/callback",
-                cancel.clone(),
-            )
+        for committed in [false, true] {
+            let root = tempfile::tempdir()?;
+            let vault = Arc::new(MemoryVault::default());
+            vault.fail.store(true, Ordering::Relaxed);
+            let login = manager(vault.clone(), root.path().into());
+            let server = Server::start(vec![
+                (
+                    200,
+                    br#"{"token_type":"Bearer","access_token":"synthetic-access"}"#.to_vec(),
+                ),
+                (200, enrollment_response()?),
+                (200, changed_response(&credential('A'), false)?),
+            ])
             .await?;
-        let mut attempt = login
-            .begin(&server.client, options(), cancel.clone())
-            .await?
-            .ok_or("attempt")?;
-        assert!(attempt.remembered);
-        attempt.enroll(&server.client, &token, cancel).await?;
-        assert!(!attempt.has_session() && !attempt.remembered);
-        assert!(login.take_storage_notice());
-        assert!(
-            vault::Vault::read(vault.as_ref())
-                .map_err(std::io::Error::other)?
-                .is_none()
-        );
-        assert_eq!(server.requests.lock().map_err(|_| "requests")?.len(), 2);
-        server.finish().await
+            let cancel = CancellationToken::new();
+            let token = server
+                .client
+                .exchange_code(
+                    "code",
+                    "verifier",
+                    "http://127.0.0.1/callback",
+                    cancel.clone(),
+                )
+                .await?;
+            let mut attempt = login
+                .begin(&server.client, options(), cancel.clone())
+                .await?
+                .ok_or("attempt")?;
+            assert!(attempt.remembered);
+            if committed {
+                // Simulate the helper committing the item before reporting the write failure.
+                *vault.bytes.lock().map_err(|_| "vault")? = Some(enrollment_response()?);
+            }
+            attempt
+                .enroll(&server.client, &token, cancel.clone())
+                .await?;
+            assert!(attempt.has_session() && !attempt.remembered);
+            drop(attempt);
+            let mut next = login
+                .begin(&server.client, options(), cancel.clone())
+                .await?
+                .ok_or("next device attempt")?;
+            assert!(next.has_session() && !next.remembered);
+            assert!(login.take_storage_notice());
+            assert_eq!(
+                vault::Vault::read(vault.as_ref())
+                    .map_err(std::io::Error::other)?
+                    .is_some(),
+                committed
+            );
+            assert_eq!(root.path().join("revoke.pending").is_file(), committed);
+            assert_eq!(next.characters(&server.client, cancel).await?.len(), 1);
+            let requests = server.requests.lock().map_err(|_| "requests")?.clone();
+            assert_eq!(requests.len(), 3);
+            assert!(
+                requests[2]
+                    .starts_with("POST /api/v1/game-auth/device-sessions/native-characters ")
+            );
+            server.finish().await?;
+        }
+        Ok(())
     })
 }

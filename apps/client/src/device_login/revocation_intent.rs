@@ -11,6 +11,8 @@ impl DeviceLogin {
     pub(crate) fn block_remembered(&self) -> Result<(), NativeLoginError> {
         self.commerce.clear();
         let process = self.journal.record_process_intent()?;
+        #[cfg(target_os = "linux")]
+        let process = process || self.vault.process_only();
         if !process && let Some(path) = self.intent_path() {
             // On Linux the worker inspects the keyring after the fence is durable.
             // A locked or missing service must not stop local cancellation.

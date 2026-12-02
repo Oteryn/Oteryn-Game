@@ -75,7 +75,7 @@ fn linux_missing_secret_tool_does_not_leave_cancelled_admission_live()
                 .contains("Could not finish signing out"),
             "{action:?}"
         );
-        assert!(folder.join("revoke.pending").is_file(), "{action:?}");
+        assert!(!folder.join("revoke.pending").exists(), "{action:?}");
     }
     Ok(())
 }

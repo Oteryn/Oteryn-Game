@@ -47,7 +47,7 @@ EXPECTED_MERGE_GATE_FINAL_JOB_SHA256 = "01c0cf568113899a59e7872e07b2ffac6e405757
 EXPECTED_MERGE_GATE_ROUTING_CONTRACT_JOB_SHA256 = "1a1f98f8f2df7b981fa6a85f0f4bf3ac218247121ab330bf5348a703ce0b1e0d"
 EXPECTED_ROUTING_CONTRACT_VALIDATOR_BLOB = "ce2fc840f22fd75c0ccb067d9807698a87650f77"
 EXPECTED_MERGE_GATE_WORLD_BUNDLE_JOB_SHA256 = "632b979eddc48c95c4a097fcc5b45b450866db2869409d5be059a49e1fd858e8"
-EXPECTED_MERGE_GROUP_GATE_BLOB = "b7493a8428d0af70bf7fa08d14abd62aad164077"
+EXPECTED_MERGE_GROUP_GATE_BLOB = "f0f46f0d6468151ab0050a4c739735ce502c6e1e"
 EXPECTED_POST_MERGE_RUST_SHA256 = "828b31452337044b0babb6e8e051b7e531d4b266e79f5668734b767cd652f4e6"
 EXPECTED_MERGE_GROUP_GATE_TOP_LEVEL_KEYS = [
     "name",
@@ -803,6 +803,7 @@ def main() -> int:
                 "          PG_REQUIRED: ${{ needs.candidate.outputs.postgres }}\n",
                 "          DURABILITY_POSTGRES: ${{ needs.durability_postgres.result }}\n",
                 "          RUST_WINDOWS: ${{ needs.rust_windows.result }}\n",
+                "          RUST_LINUX_CLIENT: ${{ needs.rust_linux_client.result }}\n",
                 "          RUST_SUPPLY_CHAIN: ${{ needs.rust_supply_chain.result }}\n",
                 "          SERVER_QUALIFICATION_REQUIRED: ${{ needs.candidate.outputs.server_qualification }}\n",
                 "          NODE_BOOT: ${{ needs.node_boot.result }}\n",

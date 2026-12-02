@@ -15,6 +15,11 @@ pub trait Vault: Send + Sync {
         }
     }
     #[cfg(target_os = "linux")]
+    fn process_only(&self) -> bool {
+        false
+    }
+
+    #[cfg(target_os = "linux")]
     fn probe_write(&self) -> bool {
         true
     }
@@ -48,6 +53,11 @@ pub fn system(target: String) -> Arc<dyn Vault> {
 pub(super) struct Unavailable;
 #[cfg(not(windows))]
 impl Vault for Unavailable {
+    #[cfg(target_os = "linux")]
+    fn process_only(&self) -> bool {
+        true
+    }
+
     fn available(&self) -> bool {
         false
     }
@@ -80,4 +90,15 @@ mod secret_service;
 #[cfg(all(test, target_os = "linux"))]
 pub(super) fn linux_with_secret_tool(path: std::path::PathBuf) -> Arc<dyn Vault> {
     Arc::new(secret_service::SecretService::with_tool(path))
+}
+
+#[cfg(all(test, target_os = "linux"))]
+pub(super) fn linux_with_sandboxed_secret_tool(
+    path: std::path::PathBuf,
+    environment: &str,
+) -> Arc<dyn Vault> {
+    Arc::new(secret_service::SecretService::with_sandboxed_tool(
+        path,
+        environment,
+    ))
 }
