@@ -336,6 +336,69 @@ class CollectRustFastResultsTests(unittest.TestCase):
         self.assertGreaterEqual(now[0], collector.STEP_SETTLE_TIMEOUT)
         self.assertEqual(api.downloads, [])
 
+    def test_job_inventory_drift_while_awaiting_steps_fails_closed(self):
+        # An unfinished attempt-2 job that drops out of a refresh must never
+        # let the prior attempt-1 execution be selected instead.
+        api = self.api()
+        api.jobs.append({**copy.deepcopy(api.jobs[0]), "id": 90, "run_attempt": 1})
+        api.jobs[0]["run_attempt"] = 2
+        api.jobs[0]["steps"][0].update({"status": "in_progress", "conclusion": None,
+                                        "completed_at": None})
+        now = [0.0]
+
+        def sleep(seconds):
+            now[0] += seconds
+            api.jobs.pop(0)
+
+        with self.assertRaisesRegex(ValueError, "inventory changed"):
+            collector.download_reports(self.root / "downloaded", self.env, api=api,
+                                       clock=lambda: now[0], sleep=sleep)
+        self.assertEqual(api.downloads, [])
+
+    def test_step_wait_never_exceeds_or_accepts_data_after_the_deadline(self):
+        api = self.api()
+        steps = api.jobs[0]["steps"]
+        final = copy.deepcopy(steps)
+        steps[0].update({"status": "in_progress", "conclusion": None, "completed_at": None})
+        now, sleeps = [0.0], []
+        original = api.json
+
+        def json(path):
+            if "/jobs?" in path and len(sleeps) == 60:
+                # This read finishes after the deadline with final evidence.
+                now[0] += 2
+                api.jobs[0]["steps"] = final
+            return original(path)
+
+        def sleep(seconds):
+            sleeps.append(seconds)
+            now[0] += seconds
+
+        api.json = json
+        with self.assertRaisesRegex(ValueError, "incomplete copied GitHub step evidence"):
+            collector.download_reports(self.root / "downloaded", self.env, api=api,
+                                       clock=lambda: now[0], sleep=sleep)
+        self.assertLessEqual(sum(sleeps), collector.STEP_SETTLE_TIMEOUT)
+        self.assertEqual(api.downloads, [])
+
+    def test_completed_job_without_completed_at_is_awaited(self):
+        api = self.api()
+        stamp = api.jobs[0]["completed_at"]
+        api.jobs[0]["completed_at"] = None
+        now, sleeps = [0.0], []
+
+        def sleep(seconds):
+            sleeps.append(seconds)
+            now[0] += seconds
+            api.jobs[0]["completed_at"] = stamp
+
+        directory = self.root / "downloaded"
+        attempts = collector.download_reports(directory, self.env, api=api,
+                                              clock=lambda: now[0], sleep=sleep)
+        self.assertEqual(sleeps, [collector.STEP_SETTLE_INTERVAL])
+        self.assertEqual(collector.collect(directory, self.archives, self.extract, self.env,
+                                           attempts=attempts), (0, True))
+
     def test_latest_skipped_incomplete_or_wrong_job_identity_is_rejected(self):
         for update in ({"conclusion": "skipped"}, {"status": "in_progress"},
                        {"run_id": 72}, {"run_attempt": 3}, {"run_attempt": 0}):

@@ -153,11 +153,16 @@ def role_jobs(jobs, role, shard):
 
 
 def unsettled_steps(jobs):
-    """True while GitHub still reports a completed job with unfinished steps."""
-    return any(job.get("status") == "completed" and isinstance(job.get("steps"), list)
-               and any(not isinstance(step, dict) or step.get("status") != "completed"
-                       or step.get("completed_at") is None for step in job["steps"])
+    """True while GitHub still reports a completed job without final timestamps."""
+    return any(job.get("status") == "completed"
+               and (job.get("completed_at") is None or not isinstance(job.get("steps"), list)
+                    or any(not isinstance(step, dict) or step.get("status") != "completed"
+                           or step.get("completed_at") is None for step in job["steps"]))
                for job in jobs)
+
+
+def job_identities(jobs):
+    return sorted((job.get("id"), job.get("run_attempt"), job.get("name")) for job in jobs)
 
 
 def download_reports(reports, env, *, api=None, clock=time.monotonic, sleep=time.sleep):
@@ -177,13 +182,25 @@ def download_reports(reports, env, *, api=None, clock=time.monotonic, sleep=time
         raise ValueError("result workflow run or current attempt mismatch")
     # GitHub can finalize step records after the job itself completes; wait a
     # bounded time for them, then apply the unchanged strict evidence check.
+    # Job identities are pinned from the first read and any drift fails
+    # closed; a read that finishes after the deadline is discarded.
     deadline = clock() + STEP_SETTLE_TIMEOUT
-    while True:
-        jobs = api_pages(api, base + "/jobs?filter=all", "jobs")
-        relevant = [job for role in roles for job in role_jobs(jobs, role, expected["shard"])]
-        if not unsettled_steps(relevant) or clock() >= deadline:
+    jobs = api_pages(api, base + "/jobs?filter=all", "jobs")
+    pinned = job_identities(job for role in roles for job in role_jobs(jobs, role, expected["shard"]))
+    while unsettled_steps(job for role in roles for job in role_jobs(jobs, role, expected["shard"])):
+        remaining = deadline - clock()
+        if remaining <= 0:
             break
-        sleep(STEP_SETTLE_INTERVAL)
+        sleep(min(STEP_SETTLE_INTERVAL, remaining))
+        if clock() >= deadline:
+            break
+        refreshed = api_pages(api, base + "/jobs?filter=all", "jobs")
+        if clock() > deadline:
+            break
+        current = [job for role in roles for job in role_jobs(refreshed, role, expected["shard"])]
+        if job_identities(current) != pinned:
+            raise ValueError("archive-shard job inventory changed while awaiting step evidence")
+        jobs = refreshed
     selected = {}
     for role in roles:
         matches = role_jobs(jobs, role, expected["shard"])
