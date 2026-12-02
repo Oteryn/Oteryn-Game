@@ -115,6 +115,91 @@ fn native_named_sell_row_quantity_confirmation_submits_original_offer_once() -> 
 }
 
 #[test]
+fn normal_market_loads_catalogue_after_an_abandoned_or_refused_shortcut() -> TestResult {
+    fn link(app: &App) -> Result<&crate::play::PlayLink, &'static str> {
+        app.world()
+            .non_send::<HostOwner>()
+            .play
+            .as_ref()
+            .map(|play| &play.link)
+            .ok_or("play")
+    }
+
+    let empty_catalogue = wire::Reply::Catalogue {
+        items: vec![],
+        categories: vec![],
+        page: 0,
+        has_next: false,
+    };
+    for abandoned in [true, false] {
+        let (mut app, mut commands, outbox, _) = app_with_catalogue(&empty_catalogue)?;
+        link(&app)?.market_set_open(false);
+        install_book_ui(&mut app);
+        outbox.bevy_task_board_fixture(oteryn_client_ui::task_board::TaskBoardPanel {
+            open: true,
+            open_weekly: true,
+            ..default()
+        });
+        assert!(link(&app)?.market_open_book(42));
+        let shortcut = feature(&mut commands)?;
+        if abandoned {
+            link(&app)?.task_board_set_open(false);
+            open(&mut app.world_mut().non_send_mut::<HostOwner>());
+            app.update();
+            assert!(
+                commands.try_recv().is_err(),
+                "the abandoned query still owns the slot"
+            );
+        }
+        let reply = if abandoned {
+            wire::Reply::Book {
+                definition: 42,
+                page: 0,
+                rows: vec![offer()],
+                statistics: wire::Statistics {
+                    definition: 42,
+                    as_of_us: 2_592_000_000_000,
+                    ..default()
+                },
+                has_next: false,
+            }
+        } else {
+            wire::Reply::Refused { code: 11 }
+        };
+        outbox.bevy_market_reply(&shortcut, &result(&reply)?);
+        if !abandoned {
+            assert!(
+                link(&app)?
+                    .task_board_panel()
+                    .weekly_market_feedback
+                    .is_some()
+            );
+            link(&app)?.task_board_set_open(false);
+            open(&mut app.world_mut().non_send_mut::<HostOwner>());
+        }
+        assert!(link(&app)?.market_panel().details.feedback.is_none());
+        assert!(link(&app)?.market_panel().rows.is_empty());
+        app.update();
+        let command = feature(&mut commands)?;
+        assert_eq!(
+            wire::decode_query(&command.payload).map_err(|error| format!("{error:?}"))?,
+            MarketQuery::Catalogue {
+                filter: Filter::default(),
+                page: 0,
+            }
+        );
+        outbox.bevy_market_reply(&command, &result(&empty_catalogue)?);
+        app.update();
+        app.update();
+        assert!(
+            commands.try_recv().is_err(),
+            "an empty catalogue reply must not loop"
+        );
+    }
+    Ok(())
+}
+
+#[test]
 fn native_shortcut_book_without_catalogue_item_submits_original_offer_once() -> TestResult {
     let (mut app, mut commands, outbox, _) = app_with_catalogue(&wire::Reply::Catalogue {
         items: vec![],

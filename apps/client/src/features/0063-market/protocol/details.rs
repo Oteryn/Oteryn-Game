@@ -37,7 +37,7 @@ impl PlayLink {
             return false;
         };
         if !send(&mut mailbox, &self.commands, command) {
-            mailbox.task_board.weekly_market_feedback = mailbox.market.details.feedback;
+            mailbox.task_board.weekly_market_feedback = mailbox.market.details.feedback.take();
             return false;
         }
         mailbox.task_board.weekly_market_feedback = None;
@@ -109,7 +109,7 @@ impl Outbox {
         let shortcut = mailbox.market.details.open_book_on_reply;
         let applied = details::apply(&mut mailbox.market, command, result.status, &result.payload);
         if shortcut && !applied && !mailbox.market.details.open_book_on_reply {
-            mailbox.task_board.weekly_market_feedback = mailbox.market.details.feedback;
+            mailbox.task_board.weekly_market_feedback = mailbox.market.details.feedback.take();
         }
         if applied
             && carries_statistics

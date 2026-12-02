@@ -18,6 +18,13 @@ pub struct Details {
     pub shortcut_book: Option<(u32, u64)>,
 }
 
+impl Details {
+    #[must_use]
+    pub fn is_discarding_open_book_reply(&self) -> bool {
+        self.discard_open_book_reply
+    }
+}
+
 pub fn shortcut_book(panel: &super::MarketPanel) -> Option<u32> {
     panel
         .details
