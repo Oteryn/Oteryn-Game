@@ -130,7 +130,7 @@ pub(super) async fn replace_vessel(
     assert_eq!(view.wheel_revision, 1);
     assert!(view.premium);
     assert_eq!(view.vessels.len(), 12);
-    assert_eq!(view.vessel_nodes.len(), 12);
+    assert_eq!(view.vessel_nodes.len(), 8);
     assert_eq!(view.vessel_node_bonus, 1);
     assert_eq!(view.vessels[1].gem, Some(socketed), "first Regular slot");
     assert!(view.vessels[1].open);

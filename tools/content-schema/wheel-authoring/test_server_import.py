@@ -30,7 +30,9 @@ class ServerImportTests(unittest.TestCase):
             / "docs/reference/wheel-of-destiny-testserver-20261113/new-supreme-mods.json"
         )["new_mods"]
         active = [row for row in additions if row["spell_name"] != "Shield Slam"]
-        for vocation, fields in source["vocations"].items():
+        expected_wheel = copy.deepcopy(source)
+        importer.apply_winter_wheel(expected_wheel)
+        for vocation, fields in expected_wheel["vocations"].items():
             extra_ids = [
                 row["source_id"] for row in active if row["vocation"] == vocation
             ]

@@ -410,8 +410,12 @@ mod tests {
     }
 
     #[test]
-    fn every_vocation_has_twelve_gem_vessel_nodes() -> Result<(), Box<dyn std::error::Error>> {
-        let ruleset = crate::wheel_gem_data::WheelGemData::embedded()?.wheel_ruleset()?;
+    fn every_vocation_has_twelve_legacy_wheel_vessel_nodes()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let legacy: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../../../tools/content-schema/wheel-authoring/samples/wheel-candidate.json"
+        ))?;
+        let ruleset = crate::wheel::WheelRuleset::from_catalogue("legacy-fixture", &legacy)?;
         for vocation in ["knight", "paladin", "sorcerer", "druid", "monk"] {
             let nodes = node_slots(&ruleset, vocation);
             assert_eq!(nodes.len(), 12, "{vocation}");
@@ -421,6 +425,18 @@ mod tests {
             node_slots(&ruleset, "knight"),
             [3, 5, 7, 10, 15, 18, 19, 22, 27, 30, 32, 34]
         );
+        Ok(())
+    }
+
+    #[test]
+    fn every_vocation_has_eight_winter_wheel_vessel_nodes() -> Result<(), Box<dyn std::error::Error>>
+    {
+        let ruleset = crate::wheel_gem_data::WheelGemData::embedded()?.wheel_ruleset()?;
+        for vocation in ["knight", "paladin", "sorcerer", "druid", "monk"] {
+            let nodes = node_slots(&ruleset, vocation);
+            assert_eq!(nodes, [5, 7, 10, 15, 22, 27, 30, 32], "{vocation}");
+            assert!(nodes.windows(2).all(|pair| pair[0] < pair[1]));
+        }
         Ok(())
     }
 
