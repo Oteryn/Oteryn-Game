@@ -1,5 +1,8 @@
 use crate::combat_input::PlayCommand;
-use crate::play::{PlayLink, mailbox::lock};
+use crate::play::{
+    PlayLink,
+    mailbox::{Mailbox, lock},
+};
 use oteryn_client_ui::market::{Intent, request};
 impl PlayLink {
     /// Confirms one currently displayed sell offer under the mailbox's single owner lock.
@@ -50,10 +53,22 @@ impl PlayLink {
         true
     }
 
+    #[cfg(bevy_shell)]
+    pub(crate) fn market_available(&self) -> bool {
+        let mailbox = lock(&self.mailbox);
+        mailbox.market.selected && !mailbox.market_shutdown
+    }
+
     pub fn market_set_open(&self, open: bool) {
         let mut mailbox = lock(&self.mailbox);
-        if !mailbox.market_shutdown {
-            mailbox.market.open = open;
+        if mailbox.market_shutdown {
+            return;
+        }
+        if open {
+            show_market(&mut mailbox);
+        } else {
+            mailbox.market.open = false;
+            restore_stash(&mut mailbox, &self.commands);
         }
     }
 
@@ -126,6 +141,7 @@ impl PlayLink {
             return false;
         }
         mailbox.market.open = false;
+        mailbox.stash.return_from_market = false;
         mailbox.store.page = oteryn_client_ui::store::StorePage::Catalogue;
         mailbox.store.open = true;
         true
@@ -153,33 +169,41 @@ pub(in crate::play) fn open_from_depot(
     mailbox: &crate::play::mailbox::SharedMailbox,
     commands: &tokio::sync::mpsc::UnboundedSender<PlayCommand>,
 ) {
-    {
-        let mut m = lock(mailbox);
-        if m.market_shutdown {
-            return;
-        }
-        if m.stash.open {
-            m.stash.return_from_market = true;
-            m.stash.open = false;
-        }
-        enqueue(&mut m, commands, Intent::Refresh);
+    let mut m = lock(mailbox);
+    if m.market_shutdown {
+        return;
     }
-    lock(mailbox).market.open = true;
+    enqueue(&mut m, commands, Intent::Refresh);
+    show_market(&mut m);
+}
+
+fn show_market(mailbox: &mut Mailbox) {
+    if mailbox.stash.open {
+        mailbox.stash.return_from_market = true;
+        mailbox.stash.open = false;
+    }
+    mailbox.market.open = true;
 }
 
 pub(in crate::play) fn stashback(
     mailbox: &crate::play::mailbox::SharedMailbox,
     commands: &tokio::sync::mpsc::UnboundedSender<PlayCommand>,
 ) -> bool {
+    restore_stash(&mut lock(mailbox), commands)
+}
+
+fn restore_stash(
+    mailbox: &mut Mailbox,
+    commands: &tokio::sync::mpsc::UnboundedSender<PlayCommand>,
+) -> bool {
+    if !std::mem::take(&mut mailbox.stash.return_from_market)
+        || mailbox.depot_shutdown
+        || mailbox.market_shutdown
     {
-        let mut m = lock(mailbox);
-        if !m.stash.return_from_market || m.depot_shutdown || m.market_shutdown {
-            return false;
-        }
-        m.stash.return_from_market = false;
-        m.market.open = false;
+        return false;
     }
-    PlayLink::stash_open(mailbox, commands);
+    mailbox.market.open = false;
+    PlayLink::stash_open_locked(mailbox, commands);
     true
 }
 

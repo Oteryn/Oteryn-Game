@@ -33,8 +33,12 @@ impl Mailbox {
         #[cfg(any(test, bevy_shell))]
         self.invalidate_stash_prices();
         self.stash = oteryn_client_ui::stash::StashPanel {
+            query: std::mem::take(&mut self.stash.query),
+            category: std::mem::take(&mut self.stash.category),
+            trader: std::mem::take(&mut self.stash.trader),
             sort: self.stash.sort,
-            sort_edit: self.stash.sort_edit,
+            reverse: self.stash.reverse,
+            preferences_edit: self.stash.preferences_edit,
             ..Default::default()
         };
     }

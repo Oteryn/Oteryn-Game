@@ -253,7 +253,9 @@ fn stash_market_round_trip_keeps_context() -> Result<(), Error> {
                     }
                 })
                 .await?;
-                assert!(!link.market_stashback());
+                link.market_set_open(true);
+                link.market_set_open(false);
+                assert!(!link.stash_panel().open);
                 use oteryn_input_actions::{
                     ButtonState, KeyCode, Modifier, Modifiers, NormalizedInputEvent,
                 };
@@ -268,9 +270,17 @@ fn stash_market_round_trip_keeps_context() -> Result<(), Error> {
                 ready(&link).await?;
                 link.stash_sort();
                 ready(&link).await?;
-                link.open_market();
+                link.stash_close();
+                link.open_stash();
+                ready(&link).await?;
+                assert_eq!(link.stash_panel().query, "apple");
+                link.market_set_open(true);
                 assert!(!link.stash_panel().open, "Market must replace Stash");
-                assert!(link.market_stashback());
+                link.market_set_open(false);
+                assert!(
+                    link.stash_panel().open,
+                    "closing Market must return to Stash"
+                );
                 ready(&link).await?;
                 let panel = link.stash_panel();
                 assert_eq!(panel.sort, oteryn_client_ui::stash::Sort::Stock);
@@ -281,7 +291,7 @@ fn stash_market_round_trip_keeps_context() -> Result<(), Error> {
                 );
                 {
                     let observed = queries.lock().map_err(|_| "query log poisoned")?;
-                    assert_eq!(observed.len(), 4);
+                    assert_eq!(observed.len(), 5);
                     let returned = observed.last().ok_or("stashback query")?;
                     assert_eq!(
                         (&*returned.search, &*returned.category, &*returned.trader),
@@ -299,18 +309,63 @@ fn stash_market_round_trip_keeps_context() -> Result<(), Error> {
 }
 
 #[test]
-fn stash_session_end_preserves_sort_only() {
+fn stash_session_end_preserves_preferences_and_clears_the_open_panel() {
     let (link, _, _) = play_channel();
     let mut mailbox = crate::play::mailbox::lock(&link.mailbox);
     mailbox.stash.sort = oteryn_client_ui::stash::Sort::Stock;
     mailbox.stash.query = "apple".into();
+    mailbox.stash.reverse = true;
+    mailbox.stash.return_from_market = true;
     mailbox.stash_end();
     assert_eq!(mailbox.stash.sort, oteryn_client_ui::stash::Sort::Stock);
-    assert!(mailbox.stash.query.is_empty());
+    assert_eq!(mailbox.stash.query, "apple");
+    assert!(mailbox.stash.reverse);
+    assert!(!mailbox.stash.open);
+    assert!(!mailbox.stash.return_from_market);
 }
 
 #[test]
-fn stash_sort_is_saved_and_restored_in_a_new_session() -> Result<(), Error> {
+fn legacy_stash_preferences_keep_the_saved_stock_order() -> Result<(), Error> {
+    use crate::play::ReferencePreferences;
+
+    let mut previous = serde_json::to_value(ReferencePreferences::default())?;
+    let fields = previous.as_object_mut().ok_or("preferences object")?;
+    fields.remove("stash_filters");
+    fields.insert("stash_stock_order".into(), true.into());
+    let restored: ReferencePreferences = serde_json::from_value(previous)?;
+    assert!(restored.stash_stock_order);
+    assert_eq!(
+        restored.stash_filters,
+        crate::play::StashFilterPreferences::default()
+    );
+    Ok(())
+}
+
+#[test]
+fn saved_stash_filters_follow_the_wire_text_limits() {
+    use crate::play::ReferencePreferences;
+
+    let mut preferences = ReferencePreferences::default();
+    for search in ["é".repeat(64), "é".repeat(65), "hello\nworld".into()] {
+        preferences.stash_filters.search.clone_from(&search);
+        let wire_filter = stash::StashFilter {
+            search,
+            ..Default::default()
+        };
+        let wire_accepts = stash::encode_stash_query(
+            stash::StashIntent {
+                page: 0,
+                action: stash::StashAction::Browse,
+            },
+            Some(&wire_filter),
+        )
+        .is_ok();
+        assert_eq!(preferences.validate().is_ok(), wire_accepts);
+    }
+}
+
+#[test]
+fn stash_preferences_are_saved_and_restored_in_a_new_session() -> Result<(), Error> {
     std::thread::Builder::new()
         .stack_size(64 << 20)
         .spawn(|| {
@@ -318,10 +373,10 @@ fn stash_sort_is_saved_and_restored_in_a_new_session() -> Result<(), Error> {
             runtime.block_on(async {
                 use crate::play::SettingsState;
                 let fixture = tempfile::tempdir()?;
-                let path = fixture.path().join("oteryn-stash-sort.json");
+                let path = fixture.path().join("oteryn-stash.json");
                 let mut settings = SettingsState::new(Some(path.clone()));
                 let (link, incoming, outbox) = play_channel();
-                settings.sync_stash_sort(&link);
+                settings.sync_stash_preferences(&link);
                 let task = tokio::spawn(run_session(Peer::default(), incoming, outbox));
                 tokio::time::timeout(Duration::from_secs(3), async {
                     while !link.stash_panel().selected {
@@ -329,21 +384,39 @@ fn stash_sort_is_saved_and_restored_in_a_new_session() -> Result<(), Error> {
                     }
                 })
                 .await?;
+                link.stash_filter("apple".into(), "other".into(), "Sam".into());
+                ready(&link).await?;
                 link.stash_sort();
                 ready(&link).await?;
-                settings.sync_stash_sort(&link);
+                link.stash_reverse();
+                ready(&link).await?;
+                settings.sync_stash_preferences(&link);
                 assert!(settings.preferences.stash_stock_order);
                 drop(link);
                 task.await?;
 
                 let mut restored = SettingsState::new(Some(path.clone()));
                 let (link, incoming, outbox) = play_channel();
-                restored.sync_stash_sort(&link);
+                restored.sync_stash_preferences(&link);
+                let panel = link.stash_panel();
+                assert_eq!(
+                    (&*panel.query, &*panel.category, &*panel.trader),
+                    ("apple", "other", "Sam")
+                );
+                assert!(panel.reverse);
                 assert_eq!(
                     link.stash_panel().sort,
                     oteryn_client_ui::stash::Sort::Stock
                 );
-                let task = tokio::spawn(run_session(Peer::default(), incoming, outbox));
+                let queries = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+                let task = tokio::spawn(run_session(
+                    Peer {
+                        queries: Some(queries.clone()),
+                        ..Default::default()
+                    },
+                    incoming,
+                    outbox,
+                ));
                 tokio::time::timeout(Duration::from_secs(3), async {
                     while !link.stash_panel().selected {
                         tokio::task::yield_now().await;
@@ -352,13 +425,18 @@ fn stash_sort_is_saved_and_restored_in_a_new_session() -> Result<(), Error> {
                 .await?;
                 link.open_stash();
                 ready(&link).await?;
-                assert_eq!(
-                    link.stash_panel().sort,
-                    oteryn_client_ui::stash::Sort::Stock
-                );
+                {
+                    let observed = queries.lock().map_err(|_| "query log poisoned")?;
+                    let first = observed.first().ok_or("restored stash query")?;
+                    assert_eq!(
+                        (&*first.search, &*first.category, &*first.trader),
+                        ("apple", "other", "Sam")
+                    );
+                    assert!(first.stock_order);
+                }
                 link.stash_sort();
                 ready(&link).await?;
-                restored.sync_stash_sort(&link);
+                restored.sync_stash_preferences(&link);
                 assert!(
                     !SettingsState::new(Some(path.clone()))
                         .preferences
@@ -418,13 +496,13 @@ fn reverse_stash_pages_start_at_last_and_keep_withdraw_handle() -> Result<(), Er
                 assert_eq!(refreshed.rows[0].handle, [3; 16]);
                 // The editor limits characters, while the protocol limits UTF-8 bytes.
                 link.stash_filter("é".repeat(65), String::new(), String::new());
-                link.stash_reverse();
-                link.stash_sort();
                 let rejected = link.stash_panel();
                 assert_eq!(rejected.reverse, refreshed.reverse);
                 assert_eq!(rejected.last_server_page, refreshed.last_server_page);
                 assert_eq!(rejected.sort, refreshed.sort);
-                assert_eq!(rejected.sort_edit, refreshed.sort_edit);
+                assert_eq!(rejected.preferences_edit, refreshed.preferences_edit);
+                assert_eq!(rejected.query, refreshed.query);
+                assert!(rejected.feedback.is_some());
                 assert_eq!(rejected.rows, refreshed.rows);
                 assert!(!rejected.pending);
                 drop(link);

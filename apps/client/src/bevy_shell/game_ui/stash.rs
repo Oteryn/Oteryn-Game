@@ -42,6 +42,7 @@ enum Kind {
     Stow(usize),
     Confirm,
     Cancel,
+    Market,
 }
 #[derive(Component)]
 struct Control {
@@ -64,6 +65,7 @@ struct State {
     dirty: bool,
     filter: Option<(Entity, Kind)>,
     confirm: Option<Entity>,
+    market_available: bool,
 }
 pub(super) fn install(app: &mut App) {
     app.init_resource::<State>()
@@ -96,6 +98,9 @@ fn perform(owner: &HostOwner, state: &mut State, kind: Kind) {
             }
             play.link.stash_close();
             play.link.discovery_open(98);
+        }
+        Kind::Market if state.amount.is_none() && play.link.market_available() => {
+            play.link.market_set_open(true);
         }
         Kind::Close => {
             play.link.stash_close();
@@ -328,7 +333,14 @@ fn project(
         .as_ref()
         .map(|play| play.link.stash_panel())
         .filter(|panel| panel.open);
+    let market_available = panel.is_some()
+        && owner
+            .play
+            .as_ref()
+            .is_some_and(|play| play.link.market_available());
     let changed = state.generation != owner.generation() || panel != state.panel;
+    state.dirty |= state.market_available != market_available;
+    state.market_available = market_available;
     if !changed && !state.dirty {
         return;
     }

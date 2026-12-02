@@ -241,6 +241,7 @@ pub(super) fn build(
             (Kind::Previous, "Previous", enabled && panel.page > 0),
             (Kind::Next, "Next", enabled && panel.has_more),
             (Kind::Refresh, "Refresh", enabled),
+            (Kind::Market, "Open Market", state.market_available),
             (Kind::Close, "Close (Esc)", true),
         ] {
             button(commands, skins, footer, state, kind, caption, enabled);

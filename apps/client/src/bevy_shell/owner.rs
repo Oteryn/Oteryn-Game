@@ -355,7 +355,7 @@ impl HostOwner {
             self.settings.sync_item_hotkeys(&play.link);
             self.settings.sync_bar_actions(&play.link);
             self.settings.sync_spellbook_filter(&play.link);
-            self.settings.sync_stash_sort(&play.link);
+            self.settings.sync_stash_preferences(&play.link);
             self.settings.sync_archive_bindings(&play.link);
             self.settings.refresh_custom_choices(&play.link);
             self.settings.sync_presentation(&play.link);
