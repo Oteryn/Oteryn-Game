@@ -53,7 +53,7 @@ fn scenario(race: bool, tag: &'static str, projection_only: bool) -> TestResult 
     }
     super::journal_watchdog::run("character-services-v2", move |stage| {
         run(async move |admin| {
-            let h = Harness::create_with_admission_seed(admin, tag, true, false).await?;
+            let h = Harness::create_appearance(admin, tag).await?;
             let result: TestResult = async {
             stage.set("fixed clock and authority");
             assert!(!sqlx::query_scalar::<_,bool>("SELECT capture_started FROM game_character_service_feed WHERE singleton").fetch_one(&h.pool).await?);
@@ -229,13 +229,47 @@ fn scenario(race: bool, tag: &'static str, projection_only: bool) -> TestResult 
             committed(h.root.decide_character_service(&authority,&h.node,"oteryn:character-authority:primary",("RenameCharacter",&operation(3)),Input::Intent(&second)).await)?;
             let lcfa_before: String = sqlx::query_scalar("SELECT projection_revision::text FROM game_character_account_projections WHERE account_id=$1::uuid").bind(&account).fetch_one(&h.pool).await?;
             let service_before: i64 = sqlx::query_scalar("SELECT revision FROM game_character_service_revisions WHERE account_id=$1::uuid").bind(&account).fetch_one(&h.pool).await?;
-            for (kind,command,n,expected) in [
-                ("sex","ChangeCharacterSex",4,"CHAR_CMD_UNSUPPORTED"),
-                ("world","TransferCharacterWorld",5,"CHAR_CMD_STALE_PRECONDITION"),
-            ] {
-                let raw = intent(kind,n,revision+2,now,&account,&character,None)?;
-                rejected(h.root.decide_character_service(&authority,&h.node,"oteryn:character-authority:primary",(command,&operation(n)),Input::Intent(&raw)).await,expected)?;
-            }
+            let sex_before: i16 = sqlx::query_scalar("SELECT sex FROM game_character_roots WHERE character_id=$1::uuid").bind(&character).fetch_one(&h.pool).await?;
+            let sex_after = 3 - sex_before;
+            assert_eq!(
+                sqlx::query("UPDATE game_character_roots SET sex=$2,character_revision=character_revision+1 WHERE character_id=$1::uuid")
+                    .bind(&character).bind(sex_after).execute(&h.pool).await
+                    .err().and_then(|error| error.as_database_error()?.code().map(|code| code.into_owned())).as_deref(),
+                Some("23514"),
+            );
+            let raw = intent("sex",4,revision+2,now,&account,&character,None)?;
+            let raw = std::str::from_utf8(&raw)?.replace("\"requested_sex\":1", &format!("\"requested_sex\":{sex_after}")).into_bytes();
+            let sex_operation = operation(4);
+            let decide_sex = || h.root.decide_character_service(&authority,&h.node,"oteryn:character-authority:primary",("ChangeCharacterSex",&sex_operation),Input::Intent(&raw));
+            let receipt = committed(decide_sex().await)?;
+            assert_eq!(committed(decide_sex().await)?, receipt);
+            let contradictory = std::str::from_utf8(&raw)?.replace(
+                &format!("\"requested_sex\":{sex_after}"),
+                &format!("\"requested_sex\":{sex_before}"),
+            );
+            assert_eq!(h.root.decide_character_service(&authority,&h.node,"oteryn:character-authority:primary",("ChangeCharacterSex",&sex_operation),Input::Intent(contradictory.as_bytes())).await,Decision::Conflict);
+            let body: Value = serde_json::from_slice(&receipt)?;
+            assert_eq!(body["previous_sex"], json!(sex_before));
+            assert_eq!(body["sex"], json!(sex_after));
+            assert_eq!(body["character_revision"], json!((revision+3).to_string()));
+            let no_op = intent("sex",14,revision+3,now,&account,&character,None)?;
+            let no_op = std::str::from_utf8(&no_op)?.replace("\"requested_sex\":1", &format!("\"requested_sex\":{sex_after}"));
+            rejected(h.root.decide_character_service(&authority,&h.node,"oteryn:character-authority:primary",("ChangeCharacterSex",&operation(14)),Input::Intent(no_op.as_bytes())).await,"CHAR_CMD_SEX_CHANGE_NOT_ALLOWED")?;
+            let (stored_sex, stored_revision): (i16, String) = sqlx::query_as("SELECT sex,character_revision::text FROM game_character_roots WHERE character_id=$1::uuid").bind(&character).fetch_one(&h.pool).await?;
+            assert_eq!((stored_sex, stored_revision), (sex_after, (revision+3).to_string()));
+            assert_eq!(sqlx::query_scalar::<_,String>("SELECT projection_revision::text FROM game_character_account_projections WHERE account_id=$1::uuid").bind(&account).fetch_one(&h.pool).await?,lcfa_before);
+            assert_eq!(sqlx::query_scalar::<_,i64>("SELECT revision FROM game_character_service_revisions WHERE account_id=$1::uuid").bind(&account).fetch_one(&h.pool).await?,service_before+1);
+            assert_eq!(sqlx::query_scalar::<_,Value>("SELECT snapshot->'sex' FROM game_character_service_outbox WHERE account_id=$1::uuid AND character_id=$2::uuid").bind(&account).bind(&character).fetch_one(&h.pool).await?,json!(sex_after));
+            let reopened = h.root.open_character_authority(&seal).await.map_err(debug)?;
+            let expected_sex = if sex_after == 1 {
+                crate::domain::appearance::Sex::Female
+            } else {
+                crate::domain::appearance::Sex::Male
+            };
+            assert_eq!(h.root.read_character_sex(&reopened, crate::domain::CharacterId::from_bytes(id(41)).map_err(debug)?).await.map_err(debug)?, expected_sex);
+            revision += 1;
+            let raw = intent("world",5,revision+2,now,&account,&character,None)?;
+            rejected(h.root.decide_character_service(&authority,&h.node,"oteryn:character-authority:primary",("TransferCharacterWorld",&operation(5)),Input::Intent(&raw)).await,"CHAR_CMD_STALE_PRECONDITION")?;
             let admission=super::fresh_fixture::fresh::Source::new(now)?;
             let mut runtime=super::fresh_fixture::fresh::Source::new(now)?;
             runtime.rows.retain(|r|matches!(r.key,crate::foundation::admission_authority_publication::AdmissionAuthorityGuardKeyV1::Runtime(_)));

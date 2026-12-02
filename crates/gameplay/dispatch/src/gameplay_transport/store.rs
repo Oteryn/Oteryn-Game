@@ -622,6 +622,7 @@ async fn resume_removed_item(
                 catalog_revision: binding.catalog_revision.clone(),
                 price: binding.price,
                 currency: currency_text(binding.currency).into(),
+                requested_name: None,
             }, None).await?;
             break;
         }
@@ -701,6 +702,10 @@ async fn purchase_retained_or_new(
 ) -> Option<wire::StorePurchaseResult> {
     let account = admitted.controller?.account_id;
     let fence = admitted.item_fence?;
+    // The Platform purchase contract cannot retain a requested character name.
+    if request.offer_key == wire::CHARACTER_NAME_CHANGE_OFFER {
+        return Some(refusal(wire::StorePurchaseCode::OfferUnavailable));
+    }
     let Some(platform) = owner.store.clone() else {
         return Some(refusal(wire::StorePurchaseCode::PurchaseDisabled));
     };

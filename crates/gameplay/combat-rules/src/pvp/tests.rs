@@ -325,3 +325,57 @@ fn aggression_relations_track_first_and_retaliation_and_cap() {
         AggressionOutcome::Started
     );
 }
+
+#[test]
+fn retro_open_uses_secure_mode_and_allows_party_combat() {
+    let world = WorldPvpType::RetroOpen;
+    let mut attacker = actor();
+    attacker.expert_mode = ExpertMode::Dove;
+    let mut relation = relation();
+    relation.same_party_or_guild = Some(true);
+    assert_eq!(check(world, attacker, target(), relation), Ok(()));
+    attacker.secure_mode = true;
+    assert_eq!(
+        check(world, attacker, target(), relation),
+        Err(PvpRefusal::SecureMode)
+    );
+    let marked = PvpTarget {
+        marked: true,
+        ..target()
+    };
+    assert_eq!(check(world, attacker, marked, relation), Ok(()));
+    attacker.secure_mode = false;
+    attacker.black_skull = true;
+    assert_eq!(
+        check(world, attacker, target(), relation),
+        Err(PvpRefusal::BlackSkull)
+    );
+}
+
+#[test]
+fn retro_hardcore_ignores_skulls_and_modes_but_keeps_zone_guards() {
+    let world = WorldPvpType::RetroHardcore;
+    let attacker = PvpActor {
+        black_skull: true,
+        secure_mode: true,
+        expert_mode: ExpertMode::Dove,
+        ..actor()
+    };
+    assert_eq!(check(world, attacker, target(), relation()), Ok(()));
+    let protected = PvpTarget {
+        in_protection_zone: true,
+        ..target()
+    };
+    assert_eq!(
+        check(world, attacker, protected, relation()),
+        Err(PvpRefusal::ProtectionZone)
+    );
+    let unknown = PvpTarget {
+        on_no_pvp_tile: None,
+        ..target()
+    };
+    assert_eq!(
+        check(world, attacker, unknown, relation()),
+        Err(PvpRefusal::NoPvpTile)
+    );
+}

@@ -175,6 +175,14 @@ impl From<DecisionError> for PveDeathError {
     }
 }
 
+/// World-specific factors applied to Oteryn's canonical death experience span.
+#[derive(Clone, Copy)]
+pub enum DeathExperienceRule {
+    Standard,
+    RetroOpen,
+    RetroHardcore,
+}
+
 /// Owner decision 2026-10-29 (replaces D58/D59): one canonical L→L+1
 /// experience-table span, with additive blessing/promotion reductions and floor rounding.
 pub fn death_experience_loss(
@@ -200,6 +208,7 @@ pub fn death_experience_loss_with_bless(
         regular_blessings,
         promotion_benefit_current,
         bless_reduction_percent,
+        DeathExperienceRule::Standard,
     )
 }
 
@@ -212,6 +221,24 @@ pub fn death_experience_loss_for_experience(
     promotion_benefit_current: bool,
     bless_reduction_percent: u8,
 ) -> Result<u128, PveDeathError> {
+    death_experience_loss_with_world_rule(
+        level,
+        total_experience,
+        regular_blessings,
+        promotion_benefit_current,
+        bless_reduction_percent,
+        DeathExperienceRule::Standard,
+    )
+}
+
+pub fn death_experience_loss_with_world_rule(
+    level: u32,
+    total_experience: ExactI64,
+    regular_blessings: u8,
+    promotion_benefit_current: bool,
+    bless_reduction_percent: u8,
+    rule: DeathExperienceRule,
+) -> Result<u128, PveDeathError> {
     if total_experience.get() < 0 {
         return Err(PveDeathError::NegativeExperience);
     }
@@ -220,6 +247,7 @@ pub fn death_experience_loss_for_experience(
         regular_blessings,
         promotion_benefit_current,
         bless_reduction_percent,
+        rule,
     )
 }
 
@@ -228,6 +256,7 @@ fn experience_loss(
     regular_blessings: u8,
     promotion_benefit_current: bool,
     bless_reduction_percent: u8,
+    rule: DeathExperienceRule,
 ) -> Result<u128, PveDeathError> {
     if level == 0 {
         return Err(PveDeathError::InvalidLevel);
@@ -238,15 +267,27 @@ fn experience_loss(
     if !matches!(bless_reduction_percent, 0 | 6 | 9 | 12) {
         return Err(PveDeathError::InvalidBlessReduction);
     }
-    let percent_kept =
-        100 - 8 * u128::from(regular_blessings) - if promotion_benefit_current { 30 } else { 0 };
+    // Canary and Crystal credit 6.31% per regular blessing in Retro PvP.
+    // Global Retro Hardcore raises the base penalty from 10 to 16.
+    let (blessing_basis_points, base_percent) = match rule {
+        DeathExperienceRule::Standard => (800, 100),
+        DeathExperienceRule::RetroOpen => (631, 100),
+        DeathExperienceRule::RetroHardcore => (631, 160),
+    };
+    let mut blessing_reduction = blessing_basis_points * u128::from(regular_blessings);
+    if !matches!(rule, DeathExperienceRule::Standard) && level < 24 && blessing_reduction >= 4_000 {
+        blessing_reduction = 5_000;
+    }
+    let basis_points_kept =
+        10_000 - blessing_reduction - if promotion_benefit_current { 3_000 } else { 0 };
     let next = level.checked_add(1).ok_or(PveDeathError::InvalidLevel)?;
     let span = canonical_experience_threshold(next)?
         .checked_sub(canonical_experience_threshold(level)?)
         .ok_or(PveDeathError::Overflow)?;
-    span.checked_mul(percent_kept)
+    span.checked_mul(basis_points_kept)
+        .and_then(|value| value.checked_mul(base_percent))
         .and_then(|value| value.checked_mul(100 - u128::from(bless_reduction_percent)))
-        .map(|value| value / 10_000)
+        .map(|value| value / 100_000_000)
         .ok_or(PveDeathError::Overflow)
 }
 
@@ -456,6 +497,48 @@ mod experience_tests {
                 }
             }
         }
+        Ok(())
+    }
+
+    #[test]
+    fn retro_death_experience_uses_world_factors() -> Result<(), PveDeathError> {
+        let level = 20;
+        let experience = ExactI64::new(98_800);
+        let span =
+            canonical_experience_threshold(level + 1)? - canonical_experience_threshold(level)?;
+        assert_eq!(
+            death_experience_loss_with_world_rule(
+                level,
+                experience,
+                1,
+                false,
+                0,
+                DeathExperienceRule::RetroOpen
+            )?,
+            span * 9_369 / 10_000,
+        );
+        assert_eq!(
+            death_experience_loss_with_world_rule(
+                level,
+                experience,
+                1,
+                false,
+                0,
+                DeathExperienceRule::RetroHardcore
+            )?,
+            span * 9_369 * 16 / 100_000,
+        );
+        assert_eq!(
+            death_experience_loss_with_world_rule(
+                level,
+                experience,
+                7,
+                false,
+                0,
+                DeathExperienceRule::RetroOpen
+            )?,
+            span / 2,
+        );
         Ok(())
     }
 }

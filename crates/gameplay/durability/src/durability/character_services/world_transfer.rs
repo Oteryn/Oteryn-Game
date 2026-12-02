@@ -1,4 +1,4 @@
-use super::{DurabilityError, Tx, uuid_text};
+use super::{Change, DurabilityError, Tx, uuid_text};
 use crate::durability::DurabilityRoot;
 use crate::durability::admission_authority_guards::{AdmissionGuardStore, Reader, read_scope};
 use crate::foundation::admission_authority_publication::{
@@ -55,8 +55,8 @@ pub(super) async fn refusal(
         "SELECT coalesce((
             SELECT (to_timestamp($2::bigint) AT TIME ZONE 'UTC') <
                    (to_timestamp(occurred_at) AT TIME ZONE 'UTC') + interval '6 months'
-            FROM game_character_service_changes
-            WHERE character_id=$1::uuid AND purpose='WORLD_TRANSFER'
+            FROM game_character_world_transfers
+            WHERE character_id=$1::uuid
             ORDER BY new_revision DESC LIMIT 1
          ), false)",
     )
@@ -81,10 +81,52 @@ pub(super) async fn refusal(
     Ok(None)
 }
 
-// Reference types are Optional (1), Open (2) and Hardcore (3) here. The owner
-// permits both Optional/Open directions. Only Hardcore may enter Hardcore.
+// Optional (1), Open (2), Hardcore (3), Retro Open (4), Retro Hardcore (5).
+// The wiki pairs Open with Retro Open and Hardcore with Retro Hardcore.
+// The owner permits Optional to enter the Open pair as well.
+// https://www.tibiawiki.com.br/wiki/Character_World_Transfer
 fn world_types_allow(source: i16, target: i16) -> bool {
-    target != 3 || source == 3
+    match source {
+        1 | 2 | 4 => matches!(target, 1 | 2 | 4),
+        3 | 5 => matches!(target, 1..=5),
+        _ => false,
+    }
+}
+
+pub(super) async fn commit(
+    tx: &mut Tx<'_>,
+    change: &Change<'_>,
+    (from, target): (&str, &str),
+) -> Result<(), DurabilityError> {
+    sqlx::query(
+        "INSERT INTO game_character_world_transfers
+         (character_id,operation_id,old_revision,new_revision,from_world_id,to_world_id,occurred_at,
+          purpose,old_name,new_name,old_lifecycle,new_lifecycle)
+         VALUES($1::uuid,$2::uuid,$3::numeric,$3::numeric+1,$4::uuid,$5::uuid,$6,'WORLD_TRANSFER',$7,$7,1,1)",
+    )
+    .bind(change.character)
+    .bind(change.operation)
+    .bind(change.revision)
+    .bind(from)
+    .bind(target)
+    .bind(change.now)
+    .bind(change.old_name)
+    .execute(&mut **tx)
+    .await?;
+    let updated = sqlx::query(
+        "UPDATE game_character_roots SET world_id=$4::uuid,character_revision=character_revision+1
+         WHERE character_id=$1::uuid AND character_revision=$2::numeric AND world_id=$3::uuid",
+    )
+    .bind(change.character)
+    .bind(change.revision)
+    .bind(from)
+    .bind(target)
+    .execute(&mut **tx)
+    .await?;
+    if updated.rows_affected() != 1 {
+        return Err(DurabilityError::InvalidStoredState);
+    }
+    Ok(())
 }
 
 async fn world_type(
@@ -171,11 +213,13 @@ mod tests {
     #[test]
     fn standard_world_transfer_pvp_matrix() {
         for (source, targets) in [
-            (1, [true, true, false]),
-            (2, [true, true, false]),
-            (3, [true, true, true]),
+            (1, [true, true, false, true, false]),
+            (2, [true, true, false, true, false]),
+            (3, [true, true, true, true, true]),
+            (4, [true, true, false, true, false]),
+            (5, [true, true, true, true, true]),
         ] {
-            for (target, allowed) in [1, 2, 3].into_iter().zip(targets) {
+            for (target, allowed) in [1, 2, 3, 4, 5].into_iter().zip(targets) {
                 assert_eq!(
                     world_types_allow(source, target),
                     allowed,

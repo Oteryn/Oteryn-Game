@@ -8,10 +8,13 @@ use super::runtime_scope_assignment::NodeIncarnationProof;
 use super::{DurabilityError, DurabilityRoot};
 use crate::domain::CharacterId;
 use crate::foundation::WorldId;
+use oteryn_gameplay_combat_rules::pvp::WorldPvpType;
 use oteryn_gameplay_combat_rules::pvp::skull::{
-    KILL_BLOCK_US, LEDGER_WINDOW_US, PvpSkull, contributor_points,
+    DAMAGE_POINTS_MILLI, KILL_BLOCK_US, LEDGER_WINDOW_US, PvpSkull, contributor_points,
 };
 use sqlx::Row;
+
+const RETRO_HARDCORE_CONTRIBUTOR_BLOCK_US: i64 = 60_000_000;
 
 type Result<T> = std::result::Result<T, CharacterProgressionError>;
 
@@ -30,6 +33,11 @@ impl DurabilityRoot {
     }
 }
 
+pub(super) struct RetroDeath {
+    pub world: WorldPvpType,
+    pub frag_owners: [Option<[u8; 16]>; 2],
+}
+
 /// Missing state rows are inserted in the same order as existing rows are locked.
 /// The ledger guard also takes its victim state before any ledger tuple.
 /// The death writer already holds the admission relation EXCLUSIVE fence before
@@ -40,6 +48,7 @@ pub(super) async fn apply_pvp_death_in_transaction(
     world: WorldId,
     occurrence: &[u8; 16],
     contributors: &[PvpDeathContributor],
+    retro: Option<RetroDeath>,
 ) -> Result<()> {
     let live_contributors;
     let contributors = if contributors.is_empty() {
@@ -117,13 +126,24 @@ pub(super) async fn apply_pvp_death_in_transaction(
             return Err(CharacterProgressionError::InvalidInput);
         }
     }
+    let retro = retro.as_ref();
     let damage_count = contributors
         .iter()
         .filter(|c| c.kind == PvpContributorKind::Damage)
         .count();
     for contributor in contributors {
-        let increment = contributor_points(contributor.kind, damage_count);
-        let skull = if contributor.unjustified {
+        let frag_owner = retro.is_none_or(|death| {
+            death.frag_owners.contains(&Some(*contributor.character_id.as_bytes()))
+        });
+        let unjustified = contributor.unjustified
+            && retro.is_none_or(|death| death.world.uses_frag_penalties())
+            && frag_owner;
+        let increment = if retro.is_some() {
+            DAMAGE_POINTS_MILLI
+        } else {
+            contributor_points(contributor.kind, damage_count)
+        };
+        let skull = if unjustified {
             sqlx::query(
                 "INSERT INTO game_character_unjustified_points \
                  (character_id, death_occurrence_id, victim_character_id, points_milli) \
@@ -152,8 +172,14 @@ pub(super) async fn apply_pvp_death_in_transaction(
         } else {
             None
         };
+        let duration = match (frag_owner, retro) {
+            (true, _) => KILL_BLOCK_US,
+            (false, Some(death)) if death.world == WorldPvpType::RetroHardcore
+                && contributor.kind == PvpContributorKind::Damage => RETRO_HARDCORE_CONTRIBUTOR_BLOCK_US,
+            _ => continue,
+        };
         let kill_until = now_us
-            .checked_add(KILL_BLOCK_US)
+            .checked_add(duration)
             .ok_or(DurabilityError::InvalidStoredState)?;
         let (skull_code, until) = skull.map_or((None, None), |state| {
             (
@@ -176,7 +202,7 @@ pub(super) async fn apply_pvp_death_in_transaction(
              revision = revision + 1 WHERE character_id = encode($1,'hex')::uuid",
         )
         .bind(contributor.character_id.as_bytes().as_slice()).bind(kill_until)
-        .bind(contributor.unjustified).bind(skull_code).bind(until)
+        .bind(unjustified).bind(skull_code).bind(until)
         .execute(&mut **tx).await.map_err(DurabilityError::from)?;
     }
     sqlx::query(

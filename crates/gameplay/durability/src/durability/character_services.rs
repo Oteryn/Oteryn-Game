@@ -160,7 +160,7 @@ impl DurabilityRoot {
             if closing || in_session(&mut tx, &character, &account).await? { return Ok(false); }
             sqlx::query("UPDATE game_character_service_deletions SET finalized_at=$2 WHERE character_id=$1::uuid")
                 .bind(&character).bind(now).execute(&mut *tx).await?;
-            change(&mut tx, Change { character: &character, operation: None, purpose: "FINALIZE", revision: &root.try_get::<String,_>("character_revision")?, old_name: &root.try_get::<String,_>("name")?, new_name: &root.try_get::<String,_>("name")?, old_lifecycle: 3, new_lifecycle: 4, worlds: None, now }).await?;
+            change(&mut tx, Change { character: &character, operation: None, purpose: "FINALIZE", sex_change: None, revision: &root.try_get::<String,_>("character_revision")?, old_name: &root.try_get::<String,_>("name")?, new_name: &root.try_get::<String,_>("name")?, old_lifecycle: 3, new_lifecycle: 4, worlds: None, now }).await?;
             commit_semantic_transaction(tx, deadline).await?;
             Ok(true)
         })).await
@@ -261,7 +261,7 @@ async fn decide(
         let account = text(intent, "account_id")?;
         let character = text(intent, "character_id")?;
         portfolio(tx, account).await?;
-        let root = sqlx::query("SELECT account_id::text,world_id::text,name,name_key,lifecycle,character_revision::text FROM game_character_roots WHERE character_id=$1::uuid FOR UPDATE")
+        let root = sqlx::query("SELECT account_id::text,world_id::text,name,name_key,lifecycle,sex,character_revision::text FROM game_character_roots WHERE character_id=$1::uuid FOR UPDATE")
             .bind(character).fetch_optional(&mut **tx).await?;
         now = trusted_now(tx, Some(account)).await?;
         let issued = text(intent, "issued_at_source")?
@@ -368,10 +368,8 @@ async fn execute(
     if in_session(tx, character, account).await? {
         return Ok("CHAR_CMD_CHARACTER_IN_SESSION");
     }
-    if command == "ChangeCharacterSex" {
-        return Ok("CHAR_CMD_UNSUPPORTED");
-    }
     let mut new_name = name.clone();
+    let mut sex_change = None;
     let mut extra = Vec::new();
     let from_world: String = root.try_get("world_id")?;
     let mut worlds = None;
@@ -409,6 +407,27 @@ async fn execute(
                 ("name".into(), json!(new_name)),
             ]);
             ("RENAME", 1)
+        }
+        "ChangeCharacterSex" => {
+            let requested = match intent.field("requested_sex").and_then(Value::as_u64) {
+                Some(1) => 1,
+                Some(2) => 2,
+                _ => return Err(DurabilityError::Unavailable),
+            };
+            let Some(previous) = root.try_get::<Option<i16>, _>("sex")? else {
+                return Ok("CHAR_CMD_SEX_CHANGE_NOT_ALLOWED");
+            };
+            if requested == previous {
+                return Ok("CHAR_CMD_SEX_CHANGE_NOT_ALLOWED");
+            }
+            // The persisted outfit and grants use shared keys. Appearance resolves
+            // the sex-specific look from the same key when the character returns.
+            sex_change = Some((previous, requested));
+            extra.extend([
+                ("previous_sex".into(), json!(previous)),
+                ("sex".into(), json!(requested)),
+            ]);
+            ("SEX_CHANGE", 1)
         }
         "ScheduleCharacterDeletion" => {
             let effective = now
@@ -473,6 +492,7 @@ async fn execute(
             character,
             operation: Some(operation),
             purpose,
+            sex_change,
             revision: &revision,
             old_name: &name,
             new_name: &new_name,
@@ -516,6 +536,7 @@ struct Change<'a> {
     character: &'a str,
     operation: Option<&'a str>,
     purpose: &'a str,
+    sex_change: Option<(i16, i16)>,
     revision: &'a str,
     old_name: &'a str,
     new_name: &'a str,
@@ -525,13 +546,21 @@ struct Change<'a> {
     now: i64,
 }
 async fn change(tx: &mut Tx<'_>, c: Change<'_>) -> Result<(), DurabilityError> {
-    let (from, target) = c.worlds.unzip();
-    sqlx::query("INSERT INTO game_character_service_changes(character_id,operation_id,purpose,old_revision,new_revision,old_name,new_name,old_lifecycle,new_lifecycle,occurred_at,from_world_id,to_world_id) VALUES($1::uuid,$2::uuid,$3,$4::numeric,$4::numeric+1,$5,$6,$7,$8,$9,$10::uuid,$11::uuid)")
-        .bind(c.character).bind(c.operation).bind(c.purpose).bind(c.revision).bind(c.old_name).bind(c.new_name).bind(c.old_lifecycle).bind(c.new_lifecycle).bind(c.now).bind(from).bind(target).execute(&mut **tx).await?;
-    let updated = sqlx::query("UPDATE game_character_roots SET name=$2,lifecycle=$3,character_revision=character_revision+1,world_id=coalesce($5::uuid,world_id) WHERE character_id=$1::uuid AND character_revision=$4::numeric AND ($6::uuid IS NULL OR world_id=$6::uuid)")
-        .bind(c.character).bind(c.new_name).bind(c.new_lifecycle).bind(c.revision).bind(target).bind(from).execute(&mut **tx).await?;
-    if updated.rows_affected() != 1 {
-        return Err(DurabilityError::Unavailable);
+    if let Some(worlds) = c.worlds {
+        return world_transfer::commit(tx, &c, worlds).await;
+    }
+    let (old_sex, new_sex) = c.sex_change.unzip();
+    sqlx::query("INSERT INTO game_character_service_changes(character_id,operation_id,purpose,old_revision,new_revision,old_name,new_name,old_lifecycle,new_lifecycle,occurred_at,old_sex,new_sex) VALUES($1::uuid,$2::uuid,$3,$4::numeric,$4::numeric+1,$5,$6,$7,$8,$9,$10,$11)")
+        .bind(c.character).bind(c.operation).bind(c.purpose).bind(c.revision).bind(c.old_name).bind(c.new_name).bind(c.old_lifecycle).bind(c.new_lifecycle).bind(c.now).bind(old_sex).bind(new_sex).execute(&mut **tx).await?;
+    let result = if let Some(sex) = new_sex {
+        sqlx::query("UPDATE game_character_roots SET sex=$2,character_revision=character_revision+1 WHERE character_id=$1::uuid AND character_revision=$3::numeric")
+            .bind(c.character).bind(sex).bind(c.revision).execute(&mut **tx).await?
+    } else {
+        sqlx::query("UPDATE game_character_roots SET name=$2,lifecycle=$3,character_revision=character_revision+1 WHERE character_id=$1::uuid AND character_revision=$4::numeric")
+            .bind(c.character).bind(c.new_name).bind(c.new_lifecycle).bind(c.revision).execute(&mut **tx).await?
+    };
+    if result.rows_affected() != 1 {
+        return Err(DurabilityError::InvalidStoredState);
     }
     Ok(())
 }

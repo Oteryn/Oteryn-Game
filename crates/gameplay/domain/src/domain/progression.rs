@@ -1,6 +1,6 @@
 //! Pure, persistence-neutral Character experience projection.
 
-use super::death::{PveDeathError, death_experience_loss_for_experience};
+use super::death::{DeathExperienceRule, PveDeathError, death_experience_loss_with_world_rule};
 use oteryn_simulation_determinism::{ExactI64, NumericError, RoundingMode};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -139,6 +139,31 @@ where
     S: Clone,
     M: Clone,
 {
+    calculate_progression_with_death_rule(
+        snapshot,
+        operation_context,
+        operation_policy_revision,
+        operation,
+        policy,
+        bless_reduction_percent,
+        DeathExperienceRule::Standard,
+    )
+}
+
+pub fn calculate_progression_with_death_rule<O, R, S, M, const N: usize>(
+    snapshot: &CurrentProgressionSnapshot<S, M>,
+    operation_context: &ProgressionRevisionContext<R>,
+    operation_policy_revision: &R,
+    operation: &ProgressionOperation<O, R>,
+    policy: &FiniteProgressionPolicy<R, N>,
+    bless_reduction_percent: u8,
+    death_rule: DeathExperienceRule,
+) -> Result<StagedProgressionOutcome<S, M>, ProgressionCalculationError>
+where
+    R: PartialEq,
+    S: Clone,
+    M: Clone,
+{
     validate_policy(policy)?;
     if operation_context != &policy.context || operation_policy_revision != &policy.policy_revision
     {
@@ -188,12 +213,13 @@ where
             {
                 return Err(ProgressionCalculationError::InvalidDeathPolicy);
             }
-            let raw = death_experience_loss_for_experience(
+            let raw = death_experience_loss_with_world_rule(
                 snapshot.level,
                 snapshot.total_experience,
                 *regular_blessings,
                 *promoted_with_current_premium,
                 bless_reduction_percent,
+                death_rule,
             )
             .map_err(|error| match error {
                 PveDeathError::TooManyBlessings => ProgressionCalculationError::TooManyBlessings,

@@ -1,7 +1,7 @@
 //! Current same-transaction PvP observations and write-ahead harm, shared by swings and spells.
 use super::admission_journal::party_target_binding::current_colocated_party_character_in_transaction;
 use super::character_progression::CharacterProgressionError;
-use super::spell_field_policy::{FieldWorldType, read_world_field_policy_in_transaction};
+use super::spell_field_policy::read_world_field_policy_in_transaction;
 use super::spell_item_transaction::{SpellItemAuthority, SpellItemError, check_transaction};
 use super::{DurabilityError, DurabilityRoot};
 use crate::foundation::{ChannelRuntimeV1, CommandRef, ExactActorRef, GameSessionId};
@@ -31,11 +31,7 @@ pub async fn read_expert_pvp_context_in_transaction(
     )
     .await?
     .ok_or_else(refused)?;
-    let world = match policy.bind(tx).mode() {
-        FieldWorldType::NoPvp => WorldPvpType::Optional,
-        FieldWorldType::Pvp => WorldPvpType::Open,
-        FieldWorldType::PvpEnforced => WorldPvpType::Hardcore,
-    };
+    let world = policy.bind(tx).mode().combat_type();
     let black = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM game_character_pvp_state WHERE character_id=encode($1,'hex')::uuid AND skull=2 AND skull_until>clock_timestamp())")
         .bind(authority.character_id_bytes().as_slice()).fetch_one(&mut **tx).await?;
     Ok((world, black))
@@ -121,11 +117,7 @@ pub async fn read_live_pvp_in_transaction(
     .ok_or_else(refused)?;
     let policy = policy.bind(tx);
     // The published World mode is shared with fields. No row/default/ready bit grants harm.
-    let world = match policy.mode() {
-        FieldWorldType::NoPvp => WorldPvpType::Optional,
-        FieldWorldType::Pvp => WorldPvpType::Open,
-        FieldWorldType::PvpEnforced => WorldPvpType::Hardcore,
-    };
+    let world = policy.mode().combat_type();
     let world_id = *policy.world().as_bytes();
     // PARTY-1's World serialization also qualifies explicit absence of membership.
     super::world_party::read_world_party_in_transaction(tx, authority).await?;
@@ -172,9 +164,11 @@ pub async fn read_live_pvp_in_transaction(
             target_aggressor_of_actor: retaliation,
             target_aggressor_of_actor_group: group_aggressor,
         },
-        actor_black: row.try_get("actor_black")?,
-        target_black: row.try_get("target_black")?,
-        marked: retaliation || row.try_get::<bool, _>("marked")?,
+        actor_black: world != WorldPvpType::RetroHardcore && row.try_get::<bool, _>("actor_black")?,
+        target_black: world != WorldPvpType::RetroHardcore && row.try_get::<bool, _>("target_black")?,
+        marked: retaliation
+            || (world == WorldPvpType::RetroOpen && same_party)
+            || row.try_get::<bool, _>("marked")?,
         post_login_immune: row.try_get::<Option<bool>, _>("immune")?.unwrap_or(true),
         same_party,
         attacker,
@@ -270,14 +264,16 @@ async fn record_harm_in_transaction(
     if damage > 0 {
         ledger::record(tx, facts, damage).await?;
     }
-    let unjustified = facts.world == WorldPvpType::Open
+    let unjustified = facts.world.uses_frag_penalties()
         && !facts.relation.war_between
         && !facts.same_party
+        && !(facts.world == WorldPvpType::RetroOpen && facts.relation.same_party_or_guild == Some(true))
         && !facts.marked
         && !facts.relation.target_aggressor_of_actor;
     for id in ids {
-        sqlx::query("UPDATE game_character_pvp_state SET logout_block_until=GREATEST(logout_block_until,clock_timestamp()+interval '70 seconds'), pz_block_until=CASE WHEN character_id=encode($2,'hex')::uuid AND NOT $4 THEN GREATEST(pz_block_until,clock_timestamp()+interval '70 seconds') ELSE pz_block_until END, white_skull_until=CASE WHEN character_id=encode($2,'hex')::uuid AND $3 THEN GREATEST(white_skull_until,clock_timestamp()+interval '70 seconds') ELSE white_skull_until END, adventurer_forfeited=adventurer_forfeited OR (character_id=encode($2,'hex')::uuid AND NOT $4), revision=revision+1 WHERE character_id=encode($1,'hex')::uuid")
-            .bind(id.as_slice()).bind(facts.attacker.as_slice()).bind(unjustified).bind(facts.relation.target_aggressor_of_actor || facts.same_party).execute(&mut **tx).await?;
+        sqlx::query("UPDATE game_character_pvp_state SET logout_block_until=GREATEST(logout_block_until,clock_timestamp()+interval '70 seconds'), pz_block_until=CASE WHEN $5 OR (character_id=encode($2,'hex')::uuid AND NOT $4) THEN GREATEST(pz_block_until,clock_timestamp()+interval '70 seconds') ELSE pz_block_until END, white_skull_until=CASE WHEN character_id=encode($2,'hex')::uuid AND $3 THEN GREATEST(white_skull_until,clock_timestamp()+interval '70 seconds') ELSE white_skull_until END, adventurer_forfeited=adventurer_forfeited OR (character_id=encode($2,'hex')::uuid AND NOT $4 AND NOT $6), revision=revision+1 WHERE character_id=encode($1,'hex')::uuid")
+            .bind(id.as_slice()).bind(facts.attacker.as_slice()).bind(unjustified).bind(facts.relation.target_aggressor_of_actor || facts.same_party)
+            .bind(facts.world == WorldPvpType::RetroOpen).bind(facts.world.is_retro()).execute(&mut **tx).await?;
     }
     // Defensive hits must not grant the initiator a reverse retaliation right.
     if !facts.same_party && !facts.relation.target_aggressor_of_actor {

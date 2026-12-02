@@ -355,7 +355,7 @@ impl Transfer<'_, '_, '_> {
                     'lcfa', (SELECT projection_revision FROM game_character_account_projections WHERE account_id=r.account_id),
                     'service_world', (SELECT snapshot->>'world_id' FROM game_character_service_outbox WHERE character_id=r.character_id AND account_id=r.account_id)
                 ),
-                'changed_at', (SELECT occurred_at FROM game_character_service_changes WHERE character_id=r.character_id AND purpose='WORLD_TRANSFER' ORDER BY new_revision DESC LIMIT 1)
+                'changed_at', (SELECT occurred_at FROM game_character_world_transfers WHERE character_id=r.character_id ORDER BY new_revision DESC LIMIT 1)
              ) FROM game_character_roots r WHERE character_id=$1::uuid",
         ).bind(self.character).fetch_one(&self.h.pool).await?)
     }
