@@ -10,6 +10,12 @@ use crate::durability::map_item_mint::{
 };
 use crate::durability::spell_owner_commit::SpellLanePermit;
 use crate::map::overlay::pickup::{self, MintResolution};
+#[cfg(test)]
+tokio::task_local! {
+    pub(in crate::gameplay_transport) static STEP_DOOR_ITEM_MOVED:
+        std::cell::RefCell<Option<std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>>>;
+}
+
 pub(super) async fn move_map_item(
     admission: &ComposedFreshAdmission<'_, '_, '_>,
     actor: ExactActorRef,
@@ -99,7 +105,13 @@ pub(super) async fn move_map_item(
         Ok(prepared) => prepared,
         Err(result) => return result,
     };
-    let Some(ground) = loop_ground(admission, base, Some(index)).await else {
+    let door_relocation = matches!(source_origin, Some(SourceItemOrigin::Door { .. }));
+    let ground = if door_relocation {
+        loop_ground_for_door(admission, base, index).await
+    } else {
+        loop_ground(admission, base, Some(index)).await
+    };
+    let Some(ground) = ground else {
         return LoopMoveResult::Retry;
     };
     if let Some(node) = &nested {
@@ -280,6 +292,14 @@ pub(super) async fn move_map_item(
                     .lock()
                     .await
                     .forget_weapon(actor, command.game_session_id);
+                #[cfg(test)]
+                if door_relocation
+                    && let Ok(Some(barrier)) =
+                        STEP_DOOR_ITEM_MOVED.try_with(std::cell::RefCell::take)
+                {
+                    barrier.0.notify_one();
+                    barrier.1.notified().await;
+                }
                 LoopMoveResult::Committed
             }
             Ok(Err(reason)) => refused(reason),

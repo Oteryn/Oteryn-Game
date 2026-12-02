@@ -54,7 +54,7 @@ fn m06_next_step_waits_in_holder_fifo_for_pending_door_callback() -> TestResult 
     closing_case(
         true,
         false,
-        DoorInterleave::BusyHolder { cold_ground: false },
+        DoorInterleave::BusyHolder(DoorContention::WarmGround),
         false,
     )
 }
@@ -64,7 +64,33 @@ fn m06_next_step_waits_for_pending_door_with_cold_ground_projection() -> TestRes
     closing_case(
         true,
         false,
-        DoorInterleave::BusyHolder { cold_ground: true },
+        DoorInterleave::BusyHolder(DoorContention::ColdGround),
+        false,
+    )
+}
+
+#[test]
+fn m06_next_step_releases_lane_between_authored_door_relocations() -> TestResult {
+    let Ok(_admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+        return Ok(());
+    };
+    closing_case(
+        true,
+        true,
+        DoorInterleave::BusyHolder(DoorContention::BetweenAuthoredItems),
+        false,
+    )
+}
+
+#[test]
+fn m06_next_step_queues_when_retained_trade_blocks_door_lane_entry() -> TestResult {
+    let Ok(_admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+        return Ok(());
+    };
+    closing_case(
+        true,
+        false,
+        DoorInterleave::BusyHolder(DoorContention::RetainedTrade),
         false,
     )
 }
@@ -73,7 +99,15 @@ fn m06_next_step_waits_for_pending_door_with_cold_ground_projection() -> TestRes
 enum DoorInterleave {
     None,
     Revision,
-    BusyHolder { cold_ground: bool },
+    BusyHolder(DoorContention),
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum DoorContention {
+    WarmGround,
+    ColdGround,
+    BetweenAuthoredItems,
+    RetainedTrade,
 }
 
 fn closing_case(
@@ -198,7 +232,11 @@ fn scenario(
                 .items
                 .truncate(1);
         }
-        if authored && !with_trade {
+        let two_authored = matches!(
+            interleave,
+            DoorInterleave::BusyHolder(DoorContention::BetweenAuthoredItems)
+        );
+        if authored && !with_trade && !two_authored {
             // Moving off this door lands on a teleport. Cleanup still belongs to the
             // departed doorway, even though the player is no longer in pickup reach.
             data.sectors
@@ -219,13 +257,16 @@ fn scenario(
                 .and_then(|tile| tile.items.last())
                 .ok_or("authored coin")?
                 .clone();
-            data.sectors
+            let items = &mut data.sectors
                 .iter_mut()
                 .flat_map(|sector| &mut sector.tiles)
                 .find(|tile| tile.x == 6)
                 .ok_or("doorway")?
-                .items
-                .push(coin);
+                .items;
+            if two_authored {
+                items.push(coin.clone());
+            }
+            items.push(coin);
         }
         let entry = data
             .sectors
@@ -870,7 +911,7 @@ fn scenario(
                 item_view::ItemKey,
             };
             use oteryn_protocol_oteryn::world_spatial::StepDirection;
-            if matches!(interleave, DoorInterleave::BusyHolder { .. }) {
+            if matches!(interleave, DoorInterleave::BusyHolder(_)) {
                 // This fixture installs the actor directly. Bind its durable lease
                 // just as fresh admission does before a player can drop an item.
                 use crate::foundation::{CharacterId, CharacterLease};
@@ -980,14 +1021,14 @@ fn scenario(
                 drop(seal);
                 return harness.cleanup().await;
             }
-            if let DoorInterleave::BusyHolder { cold_ground } = interleave {
+            if let DoorInterleave::BusyHolder(contention) = interleave {
                 step_behind_pending_door(
                     &owner,
                     deps.actor,
-                    next.game_session_id,
+                    fence,
                     &map,
                     station_pos,
-                    cold_ground,
+                    contention,
                 )
                 .await?;
             } else if with_trade {
@@ -1020,7 +1061,7 @@ fn scenario(
             } else {
                 let _next = step_exchange(&owner, next, 3, StepDirection::West).await?;
             }
-            if authored && !with_trade {
+            if authored && !with_trade && !two_authored {
                 assert_eq!(
                     owner
                         .runtime
@@ -1109,6 +1150,21 @@ fn scenario(
                     (1, 1),
                     "one conserving Ground-to-Ground loop line"
                 );
+                if two_authored {
+                    let counts: (i64, i64) = sqlx::query_as(
+                        "SELECT count(DISTINCT mint.placement_key), count(*) \
+                         FROM game_map_item_mint_receipts mint \
+                         JOIN game_item_loop_move_lines line USING (item_instance_id) \
+                         JOIN game_item_ground_locations ground USING (item_instance_id) \
+                         WHERE mint.base_bundle_digest=$1 AND line.from_kind=3 AND line.to_kind=3 \
+                         AND line.quantity_after=1 AND ground.spatial_position=$2",
+                    )
+                    .bind(map.base().digest().as_slice())
+                    .bind(expected)
+                    .fetch_one(&harness.pool)
+                    .await?;
+                    assert_eq!(counts, (2, 2), "both authored items move durably exactly once");
+                }
             }
             eprintln!(
                 "M06-CLOSE EXECUTED item={with_item} authored={authored} duration={:.3}s",
@@ -1129,19 +1185,22 @@ fn scenario(
 async fn step_behind_pending_door(
     owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
     actor: crate::foundation::ExactActorRef,
-    session: crate::foundation::GameSessionId,
+    fence: crate::durability::item_transfer::CurrentCharacterItemFence,
     map: &crate::map::boot::BundleWorld,
     doorway: crate::map::overlay::TilePos,
-    cold_ground: bool,
+    contention: DoorContention,
 ) -> TestResult {
     use crate::durability::{DurabilityError, DurabilityRoot};
     use crate::gameplay_transport::{
-        HOLDER_TICKET_REGISTERED, paced_movement::STEP_DOOR_CALLBACK_BARRIER,
+        HOLDER_TICKET_REGISTERED,
+        loop_move::map_pickup::STEP_DOOR_ITEM_MOVED,
+        paced_movement::STEP_DOOR_CALLBACK_BARRIER,
     };
     use oteryn_protocol_oteryn::world_spatial::{StepDirection, StepDisposition};
     use std::sync::Arc;
     use tokio::sync::Notify;
 
+    let session = fence.game_session_id;
     let barrier = Arc::new((Notify::new(), Notify::new()));
     let leave = STEP_DOOR_CALLBACK_BARRIER.scope(
         Arc::clone(&barrier),
@@ -1152,7 +1211,7 @@ async fn step_behind_pending_door(
         () = barrier.0.notified() => {}
         result = &mut leave => return Err(format!("STEP ended before the door callback: {result:?}").into()),
     }
-    let holder = tokio::time::timeout(
+    let mut holder = tokio::time::timeout(
         crate::gameplay_transport::COMMAND_HOLDER_WINDOW,
         owner.root.issue_ready_semantic_pass(),
     )
@@ -1163,15 +1222,55 @@ async fn step_behind_pending_door(
     assert!(owner.states.step_publications.contains(actor, session));
 
     // A cold Ground projection also has to release the lane before waiting for the holder.
-    if cold_ground {
+    if contention == DoorContention::ColdGround {
         owner.states.loop_ground.invalidate();
     }
+    let trade_session = if contention == DoorContention::RetainedTrade {
+        let mut trade_fence = fence;
+        trade_fence.character_id = crate::domain::CharacterId::from_bytes(id(73)).map_err(debug)?;
+        trade_fence.game_session_id = crate::foundation::GameSessionId::decode(&id(84)).map_err(debug)?;
+        let binding = owner.runtime.lock().await.binding();
+        owner.states.player_trades.retain_test_request(binding, trade_fence)?;
+        assert!(matches!(
+            owner.try_spell_lane_permit().await,
+            Err(DurabilityError::RootUnavailable)
+        ));
+        Some(trade_fence.game_session_id)
+    } else {
+        None
+    };
+    let between_items = Arc::new((Notify::new(), Notify::new()));
     let registered = Arc::new(Notify::new());
-    let enter = DurabilityRoot::with_holder_owner(HOLDER_TICKET_REGISTERED.scope(
-        Arc::clone(&registered),
-        owner.paced_step(actor, session, StepDirection::East),
-    ));
+    let enter = async {
+        tokio::time::timeout(
+            crate::gameplay_transport::COMMAND_HOLDER_WINDOW,
+            DurabilityRoot::with_holder_owner(HOLDER_TICKET_REGISTERED.scope(
+                Arc::clone(&registered),
+                STEP_DOOR_ITEM_MOVED.scope(
+                    std::cell::RefCell::new(
+                        (contention == DoorContention::BetweenAuthoredItems)
+                            .then(|| Arc::clone(&between_items)),
+                    ),
+                    owner.paced_step(actor, session, StepDirection::East),
+                ),
+            )),
+        )
+        .await
+    };
     tokio::pin!(enter);
+    if contention == DoorContention::BetweenAuthoredItems {
+        holder.run(|_, _| Box::pin(async { Ok(()) })).await?;
+        tokio::select! {
+            result = &mut enter => return Err(format!("STEP ended before its first authored relocation: {result:?}").into()),
+            () = between_items.0.notified() => {}
+        }
+        holder = tokio::time::timeout(
+            crate::gameplay_transport::COMMAND_HOLDER_WINDOW,
+            owner.root.issue_ready_semantic_pass(),
+        )
+        .await??;
+        between_items.1.notify_one();
+    }
     tokio::select! {
         biased;
         result = &mut enter => return Err(format!("STEP ended before its door callback got a holder ticket: {result:?}").into()),
@@ -1186,6 +1285,11 @@ async fn step_behind_pending_door(
             .ok_or("door retry retained the Channel lane")?,
     );
     assert!(map.enterable(doorway));
+    if let Some(trade_session) = trade_session {
+        // The synthetic retained accept exercises checkout. Its peer does not
+        // have an exchange to replay once we let the STEP resume.
+        owner.states.player_trades.remove_test_request(trade_session)?;
+    }
     holder.run(|_, _| Box::pin(async { Ok(()) })).await?;
     assert!(matches!(
         owner.root.try_issue_semantic_pass(),
@@ -1194,7 +1298,7 @@ async fn step_behind_pending_door(
 
     // Walking back into the still-open quest door would move. The queued STEP
     // sees the earlier callback's closed door and is blocked by the map.
-    assert_eq!(enter.await.0.disposition, StepDisposition::Blocked);
+    assert_eq!(enter.await?.0.disposition, StepDisposition::Blocked);
     assert!(!map.enterable(doorway));
     assert!(!owner.states.step_publications.contains(actor, session));
     Ok(())

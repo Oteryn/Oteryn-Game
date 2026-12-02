@@ -926,10 +926,19 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         // Normal lane entry resolves the field/spite/cloak receipts first.
         {
-            let _permit = self
+            let _permit = match self
                 .root
-                .without_holder_reservation(self.spell_lane_permit())
-                .await?;
+                .without_holder_reservation(self.try_spell_lane_permit())
+                .await
+            {
+                Ok(permit) => permit,
+                Err(crate::durability::DurabilityError::RootUnavailable)
+                    if step.phase == StepCallback::Door =>
+                {
+                    return Some(StepDrainResult::DoorHolderBusy);
+                }
+                Err(_) => return None,
+            };
             let (mut runtime, mut states) = self
                 .root
                 .without_holder_reservation(async {
@@ -1054,7 +1063,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             barrier.0.notify_one();
                             barrier.1.notified().await;
                         }
-                        let permit = self.spell_lane_permit().await?;
+                        let permit = match self.try_spell_lane_permit().await {
+                            Ok(permit) => permit,
+                            Err(crate::durability::DurabilityError::RootUnavailable) => {
+                                super::NO_HOLDER_WAIT.with(|blocked| blocked.set(true));
+                                return None;
+                            }
+                            Err(_) => return None,
+                        };
                         if let Some(origin) = step.origin {
                             self.close_departed_door(
                                 &permit,
