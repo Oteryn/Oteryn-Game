@@ -215,11 +215,25 @@ $proof$||old);
             AND num_nonnulls(s.target_family,s.target_production_key,s.target_revision)=0
             AND s.duration_millis=30000 AND s.expires_at_unix_ms=o.observed_at_ms+30000)
      $proof$||old);
+    -- Session-bound direct entries require their current backpack slot. Keep
+    -- the slot stable through retirement and retry if a custody move holds it.
+    body:=pg_get_functiondef('game_spell_item_temporal_capture()'::regprocedure);
+    old:='AND e.character_id=r.character_id AND e.parent_item_instance_id=r.source_parent AND e.placement_ordinal=r.source_ordinal)';
+    IF (length(body)-length(replace(body,old,'')))/length(old)<>1 THEN RAISE EXCEPTION 'missing carried timer source proof'; END IF;
+    EXECUTE replace(body,old,left(old,-1)||$proof$
+    AND CASE WHEN p.definition_production_key='oteryn:item.tibia.i54267' THEN EXISTS (
+        SELECT 1 FROM game_item_container_slots b
+        WHERE (b.item_instance_id,b.world_id,b.character_id)=(e.parent_item_instance_id,e.world_id,e.character_id)
+        FOR KEY SHARE OF b NOWAIT) ELSE TRUE END)$proof$);
     FOR patch IN SELECT * FROM (VALUES
         ('game_item_loop_line_admit()', ' IN (''oteryn:item.tibia.i4837'',''oteryn:item.tibia.i12804'')'),
         ('game_temple_scroll_capture(game_item_instances,uuid)', ' NOT IN (''oteryn:item.tibia.i25718'',''oteryn:item.tibia.i4837'',''oteryn:item.tibia.i12804'')'),
         ('game_temple_scroll_receipt_proven(game_spell_item_temporal_receipts)', ' NOT IN (''oteryn:item.tibia.i25718'',''oteryn:item.tibia.i4837'',''oteryn:item.tibia.i12804'')'),
-        ('game_temple_scroll_expire_due(uuid,uuid,numeric,integer)', ' IN (''oteryn:item.tibia.i25718'',''oteryn:item.tibia.i4837'',''oteryn:item.tibia.i12804'')')
+        ('game_temple_scroll_expire_due(uuid,uuid,numeric,integer)', ' IN (''oteryn:item.tibia.i25718'',''oteryn:item.tibia.i4837'',''oteryn:item.tibia.i12804'')'),
+        ('game_character_inbox_remove()', ' IN (''oteryn:item.tibia.i25718'',''oteryn:item.tibia.i4837'',''oteryn:item.tibia.i12804'')'),
+        ('game_character_depot_remove()', ' IN (''oteryn:item.tibia.i25718'',''oteryn:item.tibia.i4837'',''oteryn:item.tibia.i12804'')'),
+        ('game_house_location_proven()', ' IN (''oteryn:item.tibia.i25718'',''oteryn:item.tibia.i4837'',''oteryn:item.tibia.i12804'')'),
+        ('game_item_corpse_entry_removal_proven()', ' IN (''oteryn:item.tibia.i25718'',''oteryn:item.tibia.i4837'',''oteryn:item.tibia.i12804'')')
     ) p(signature,predicate) LOOP
         body:=pg_get_functiondef(patch.signature::regprocedure);
         old:='p.definition_production_key'||patch.predicate;

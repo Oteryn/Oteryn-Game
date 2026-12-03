@@ -140,6 +140,8 @@ async fn case(admin: String) -> TestResult {
         "dropping cannot rearm"
     );
 
+    depot_expiry(&h, &owner, admitted).await?;
+
     let successor = super::corpse_decay_fixtures::restart_channel_owner(&mut owner, &h).await?;
     let successor_generation = successor.scope_generation().get();
     assert_eq!(successor_generation, generation.parse::<u64>()? + 1);
@@ -167,6 +169,137 @@ async fn case(admin: String) -> TestResult {
     drop(authority);
     drop(seal);
     h.cleanup().await
+}
+
+async fn depot_expiry(
+    h: &Harness,
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+) -> TestResult {
+    use crate::durability::item_loop_move::DepotMove;
+    use crate::foundation::{CommandId, CommandRef};
+    use crate::gameplay_transport::item_ref_admission::NativeItemWeights;
+
+    super::qengine_kill_stories_fixtures::death(owner, &admitted, MINER, PICKUP + 2).await?;
+    let (crystal, corpse): (sqlx::types::Uuid, sqlx::types::Uuid) = sqlx::query_as(
+        "SELECT item_instance_id, parent_item_instance_id
+         FROM game_item_corpse_container_entries
+         JOIN game_item_instances USING(item_instance_id)
+         WHERE definition_production_key=$1 AND quantity=1 AND lifecycle=1",
+    )
+    .bind(CRYSTAL)
+    .fetch_one(&h.pool)
+    .await?;
+    let picked_up = quick_loot(owner, admitted, *corpse.as_bytes(), PICKUP + 3).await?;
+    assert_eq!(
+        decode_quick_loot_result(&picked_up).map_err(debug)?.items,
+        vec![QuickLootItemResult {
+            item: *crystal.as_bytes(),
+            accepted: true
+        }],
+    );
+    let armed = schedules(h, crystal).await?;
+    assert_eq!(armed.len(), 1);
+
+    let session = admitted.game_session_id;
+    let fence = owner
+        .current_quest_fence(session)
+        .await
+        .map_err(debug)?
+        .ok_or("crystal depot fence")?
+        .item_fence();
+    let native = owner
+        .active_generation
+        .and_then(|active| active.native_gameplay())
+        .ok_or("native item policies")?;
+    let access = DepotMove {
+        town: 1,
+        box_number: 1,
+        deposit: true,
+        request_digest: [1; 32],
+        premium: owner.session_premium_gate(session).await,
+    };
+    let permit = owner.spell_lane_permit().await.ok_or("Item writer lane")?;
+    owner
+        .root
+        .commit_depot_move_at(
+            &permit,
+            owner.character,
+            owner.holder,
+            &fence,
+            CommandRef::new(session, CommandId::new(PICKUP + 4).map_err(debug)?),
+            &NativeItemWeights(native),
+            access,
+            *crystal.as_bytes(),
+            None,
+        )
+        .await
+        .map_err(debug)?
+        .map_err(debug)?;
+    drop(permit);
+    assert_eq!(
+        schedules(h, crystal).await?,
+        armed,
+        "depot placement preserves the original schedule"
+    );
+
+    let browse = || {
+        owner.root.read_depot_page(
+            owner.character,
+            fence.character_id,
+            access.town,
+            access.box_number,
+            0,
+        )
+    };
+    owner
+        .states
+        .spell_states
+        .lock()
+        .await
+        .next_item_deadline_pass_us = 0;
+    owner.drain_source_item_deadlines().await;
+    let fresh = browse().await?;
+    assert_eq!(fresh.total, 1, "fresh crystal survives a deadline pass");
+    assert_eq!(fresh.entries[0].item.item_instance_id, *crystal.as_bytes());
+
+    // Age just this fixture's clock while preserving the original pickup proof.
+    let due = database_millis(h).await? - 1;
+    let mut tx = h.pool.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role=replica")
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query(
+        "UPDATE game_mimar_pickup_origins SET observed_at_ms=$2::bigint-30000 WHERE item_instance_id=$1",
+    )
+    .bind(crystal)
+    .bind(due)
+    .execute(&mut *tx)
+    .await?;
+    sqlx::query("UPDATE game_spell_item_temporal_schedules SET expires_at_unix_ms=$2 WHERE item_instance_id=$1")
+        .bind(crystal).bind(due).execute(&mut *tx).await?;
+    tx.commit().await?;
+
+    owner
+        .states
+        .spell_states
+        .lock()
+        .await
+        .next_item_deadline_pass_us = 0;
+    owner.drain_source_item_deadlines().await;
+    assert_eq!(
+        browse().await?.total,
+        0,
+        "overdue crystal leaves depot custody"
+    );
+    let retired: (i16, i64, i16) = sqlx::query_as(
+        "SELECT item.lifecycle, item.quantity, receipt.custody_kind
+         FROM game_item_instances item JOIN game_spell_item_temporal_receipts receipt USING(item_instance_id)
+         WHERE item_instance_id=$1",
+    ).bind(crystal).fetch_one(&h.pool).await?;
+    assert_eq!(retired, (2, 0, 5));
+    eprintln!("MIMAR_FIRST_MOVE POSTGRES_CASE_COMPLETED depot_expiry");
+    Ok(())
 }
 
 async fn drop_crystal(

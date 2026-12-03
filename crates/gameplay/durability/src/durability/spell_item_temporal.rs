@@ -125,8 +125,13 @@ pub async fn drain_due_items_in_transaction(
       FROM game_spell_item_temporal_schedules p JOIN game_item_instances i USING(item_instance_id)
       LEFT JOIN game_item_ground_locations g USING(item_instance_id)
       LEFT JOIN LATERAL (
+       -- A detached backpack's entries retain the former Character annotation.
        SELECT c.item_instance_id,c.world_id,c.character_id,c.parent_item_instance_id,c.placement_ordinal
-        FROM game_item_container_entries c WHERE c.item_instance_id=i.item_instance_id
+        FROM game_item_container_entries c
+        JOIN game_item_container_slots current_bag
+          ON (current_bag.item_instance_id,current_bag.world_id,current_bag.character_id)
+            =(c.parent_item_instance_id,c.world_id,c.character_id)
+        WHERE c.item_instance_id=i.item_instance_id
        UNION ALL
        SELECT n.item_instance_id,n.world_id,owner.owner_character,n.parent_item_instance_id,n.placement_ordinal
         FROM game_item_nested_entries n,LATERAL game_item_loop_owner(n.parent_item_instance_id) owner
