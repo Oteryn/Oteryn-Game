@@ -230,6 +230,16 @@ async fn journey(admin: String, chain: &[(Room, &str)], soul_war: bool) -> TestR
     for (index, &(kind, key)) in chain.iter().enumerate() {
         let player = admitted.runtime_actor.ok_or("current World player")?;
         relocate(&owner, player, admitted.game_session_id, lever(key)?).await?;
+        if kind == Room::GoshnarsHatred {
+            let runtime = owner.runtime.lock().await;
+            let mut states = owner.states.spell_states.lock().await;
+            let with_torment = states
+                .get(&runtime, player, admitted.game_session_id)
+                .ok_or("Hatred source player state")?
+                .stage_soul_war_torment_counter(24)
+                .ok_or("Hatred Torment predecessor")?;
+            assert!(states.commit(&runtime, player, admitted.game_session_id, with_torment));
+        }
         let (_, reply, barrier) =
             super::boss_activity_fixtures::exchange(&owner, &mut admitted, key, true)
                 .await
@@ -252,6 +262,36 @@ async fn journey(admin: String, chain: &[(Room, &str)], soul_war: bool) -> TestR
             view.refresh_source_party_presence(player, admitted.game_session_id)
                 .await
         );
+        match kind {
+            Room::GoshnarsSpite => {
+                let states = view.states.spell_states.lock().await;
+                assert!(
+                    states.spite_global.next_due_us().is_some(),
+                    "Spite's actual Instance has its scheduled Global callback"
+                );
+                eprintln!("W11_WORLD_SOUL_SPITE_BINDING_CHECKED");
+            }
+            Room::GoshnarsHatred => {
+                let runtime = view.runtime.lock().await;
+                let states = view.states.spell_states.lock().await;
+                let transferred = states
+                    .get(&runtime, player, admitted.game_session_id)
+                    .ok_or("Hatred destination player state")?;
+                assert_eq!(
+                    transferred.soul_war_torment_count(),
+                    0,
+                    "Hatred's lever cleared the incoming player's Torment"
+                );
+                assert_eq!(transferred.soul_war_torment_icon_count(), None);
+                assert_eq!(
+                    states.soul_war_callbacks.hatred_entry_for_test(),
+                    Some((180, true)),
+                    "Hatred's actual Instance owns its initialized phase clock"
+                );
+                eprintln!("W11_WORLD_SOUL_HATRED_BINDING_CHECKED");
+            }
+            _ => {}
+        }
         if !soul_war {
             // Run the original first-Think work before publishing damage,
             // including Bakragore's fenced essence snapshot.
