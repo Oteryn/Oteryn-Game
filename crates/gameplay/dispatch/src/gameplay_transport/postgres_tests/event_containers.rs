@@ -437,7 +437,7 @@ fn scenario(
             // A fixture has no node driver to replenish retired ready holders.
             // Without maintenance this unknown USE outcome disconnects the wire.
             let mut holders = Vec::new();
-            while let Ok(holder) = owner.root.try_acquire_ready() {
+            while let Ok(holder) = crate::gameplay_transport::fixture_checkout(owner.root.checkout_ready()) {
                 holders.push(holder);
             }
             for holder in holders {

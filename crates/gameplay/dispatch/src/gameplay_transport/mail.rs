@@ -144,6 +144,9 @@ pub(super) async fn post_moved(
         }
         Ok(MailPostOutcome::Refused(MailPostRefusal::NotMailable)) => None,
         Ok(MailPostOutcome::Refused(_)) => Some(LoopMoveResult::Refused(LoopMoveRefusal::Rejected)),
+        Err(error) if super::checkout_outcome(&error).is_some() => {
+            Some(LoopMoveResult::HolderBusy(super::HolderBusy))
+        }
         Err(_) => Some(LoopMoveResult::Unknown),
     }
 }

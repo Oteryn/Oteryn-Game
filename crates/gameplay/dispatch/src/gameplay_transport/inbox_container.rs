@@ -43,12 +43,13 @@ pub(super) async fn observe(
     }
     let index = pinned_index(&*owner.runtime.lock().await, owner.active_generation)?;
     let native = owner.active_generation?.native_gameplay()?;
-    let Some(view) = owner
-        .root
-        .read_locker_mail(owner.character, owner.holder, fence, requested)
-        .await
-        .ok()?
-    else {
+    let checkout = super::CheckoutResult::classify(
+        owner
+            .root
+            .read_locker_mail(owner.character, owner.holder, fence, requested)
+            .await,
+    );
+    let Some(view) = super::flag_lane_checkout(checkout.checkout_outcome())? else {
         return Some(ContainerObservation::Gone);
     };
     let item = |entry: &crate::durability::item_transfer::InventoryItem, sub_type| {

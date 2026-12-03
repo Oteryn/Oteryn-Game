@@ -389,7 +389,7 @@ fn run_scenario(scenario: MarketScenario) -> TestResult {
             use std::future::{Future, poll_fn};
             use std::task::Poll;
 
-            let holder = harness.root.try_acquire_ready()?;
+            let holder = crate::gameplay_transport::fixture_checkout(harness.root.checkout_ready())?;
             let request = encode_request(MarketRequest {
                 action: 3, definition: 0, offer: [0; 16], amount: 0, price: 0,
                 anonymous: false, page: 0,
@@ -1746,7 +1746,7 @@ async fn personal_expiry(
     if replay {
         // The fixture root has one holder. Keep the runtime role on that connection
         // while the separate admin pool is used for fixture setup and assertions.
-        let mut connection = h.root.try_acquire_ready()?;
+        let mut connection = crate::gameplay_transport::fixture_checkout(h.root.checkout_ready())?;
         sqlx::query("SET ROLE oteryn_game_runtime")
             .execute(&mut *connection)
             .await?;

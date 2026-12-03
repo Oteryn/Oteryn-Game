@@ -89,22 +89,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         else {
             return false;
         };
-        // The Character's revision writer, as the training save holds it, before the runtime lock.
-        let _slot = self.revision_sequencer.acquire(character).await;
-        let runtime = self.runtime.lock().await;
-        let mut states = self.states.spell_states.lock().await;
-        let binding = runtime.binding();
-        if current.current_runtime_scope() != binding.runtime_scope()
-            || current.current_scope_generation() != binding.scope_generation()
-            || runtime.player_control_facts(actor, session).is_err()
-            || runtime.owner_fence().is_err()
-        {
-            return false;
-        }
-        let Some(state) = states.get_mut(&runtime, actor, session) else {
-            return false;
+        let retained = {
+            let runtime = self.runtime.lock().await;
+            let states = self.states.spell_states.lock().await;
+            states
+                .get(&runtime, actor, session)
+                .and_then(|state| state.pending_training_checkpoint())
+                .cloned()
         };
-        let Some(retained) = state.pending_training_checkpoint().cloned() else {
+        let Some(retained) = retained else {
             return false;
         };
         let Ok(Some(receipt)) = self
@@ -114,6 +107,37 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         else {
             return false;
         };
+        let Ok((fresh, _)) = store.current_session_at(session).await else {
+            return false;
+        };
+        if fresh.session_state() == GameSessionState::Terminal
+            || fresh.current_connection_generation() != current.current_connection_generation()
+            || fresh.current_character_lease() != current.current_character_lease()
+        {
+            return false;
+        }
+        // Use the same revision-writer order as the training save for installation.
+        let Ok((_slot, runtime, mut states)) = self.lock_training_turn(character).await else {
+            return false;
+        };
+        let binding = runtime.binding();
+        if fresh.current_runtime_scope() != binding.runtime_scope()
+            || fresh.current_scope_generation() != binding.scope_generation()
+            || runtime.player_control_facts(actor, session).is_err()
+            || runtime.owner_fence().is_err()
+        {
+            return false;
+        }
+        let Some(state) = states.get_mut(&runtime, actor, session) else {
+            return false;
+        };
+        if !state.pending_training_checkpoint().is_some_and(|current| {
+            current.fence == retained.fence
+                && current.formula_digest == retained.formula_digest
+                && current.prepared.request == retained.prepared.request
+        }) {
+            return false;
+        }
         state
             .commit_training_checkpoint(retained.prepared, &receipt)
             .is_ok()

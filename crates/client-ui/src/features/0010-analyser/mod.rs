@@ -40,6 +40,10 @@ mod tests;
 mod loot_tracker_tests;
 
 #[cfg(test)]
+#[path = "tests/loot_tracker_deferred.rs"]
+mod loot_tracker_deferred_tests;
+
+#[cfg(test)]
 #[path = "tests/bosses.rs"]
 mod boss_tracker_tests;
 #[cfg(test)]

@@ -1719,7 +1719,9 @@ fn resync_outcome(result: Result<u64, oteryn_game_server::node::serve::ResyncErr
                 oteryn_game_server::durability::DurabilityError::CommitOutcomeUnknown,
             ),
         ) => Err(Failure::Ambiguous(error.to_string())),
-        Err(error @ ResyncError::Durability(_)) => Err(Failure::Unavailable(error.to_string())),
+        Err(error @ (ResyncError::HolderBusy(_) | ResyncError::Durability(_))) => {
+            Err(Failure::Unavailable(error.to_string()))
+        }
         Err(
             error @ (ResyncError::NotAboveFence { .. }
             | ResyncError::Unexpected

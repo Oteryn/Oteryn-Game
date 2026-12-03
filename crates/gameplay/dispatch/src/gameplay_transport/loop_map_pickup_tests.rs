@@ -1,5 +1,17 @@
 //! MAP-PICKUP-1 through the production command-9 dispatch, composed authority and PostgreSQL.
+
 //! Reuses the existing fresh-session Harness, Dependencies and activated production generation.
+
+#[test]
+fn non_mint_command_9_busy_exhaustion_parks_instead_of_disconnects() {
+    let route = include_str!("connection/routing/item_move.rs");
+    assert!(route.contains("ItemMoveStep::HolderBusy(busy) => Dispatch::Retry(busy)"));
+    assert!(route.contains("ItemMoveStep::Retry | ItemMoveStep::Disconnect => return None"));
+    assert!(!route.contains("ItemMoveStep::Retry => Dispatch::Retry(transport::HolderBusy)"));
+    let owner = include_str!("item_move.rs");
+    assert!(owner.contains("LoopMoveResult::Busy => ItemMoveStep::Result(ItemMoveOutcome::Stale"));
+    assert!(owner.contains("LoopMoveResult::HolderBusy(busy) => ItemMoveStep::HolderBusy(busy)"));
+}
 
 use super::fixture::{Harness, debug, id};
 use super::kill_reward_e2e_fixtures::scenario_thread::run_async as run;
@@ -34,6 +46,22 @@ const LONG_CHAIN_END: u16 = 208;
 #[test]
 fn map_pickup_dispatch_mints_moves_rehides_resends_and_replays_after_a_crash() -> TestResult {
     scenario(true, false, 0, None)
+}
+
+#[test]
+fn m06_holder_fifo_map_pickup_after_mint_queues_when_holder_is_busy() -> TestResult {
+    let Ok(_admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+        return Ok(());
+    };
+    scenario_after_mint(AfterMint::BusyHolder, false, 0, None)
+}
+
+#[test]
+fn m06_holder_fifo_uncertain_mint_keeps_origin_and_retries_receipt() -> TestResult {
+    let Ok(_admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+        return Ok(());
+    };
+    scenario_after_mint(AfterMint::BusyReceipt, false, 0, None)
 }
 
 #[test]
@@ -146,7 +174,32 @@ fn item_teleport_unreconciled_landing_refuses_the_move() -> TestResult {
     scenario(false, false, 0, Some(Teleport::StaleLanding))
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum AfterMint {
+    Continue,
+    /// The move receipt fails after MINT, as at a process boundary.
+    Crash,
+    /// The holder is checked out between MINT and the Ground reread.
+    BusyHolder,
+    BusyReceipt,
+}
+
 fn scenario(crash: bool, full: bool, epoch: u64, teleport: Option<Teleport>) -> TestResult {
+    let after_mint = if crash {
+        AfterMint::Crash
+    } else {
+        AfterMint::Continue
+    };
+    scenario_after_mint(after_mint, full, epoch, teleport)
+}
+
+fn scenario_after_mint(
+    after_mint: AfterMint,
+    full: bool,
+    epoch: u64,
+    teleport: Option<Teleport>,
+) -> TestResult {
+    let crash = after_mint == AfterMint::Crash;
     // These three full database bootstraps share the test cluster. Serialize this fixture's
     // setup/teardown so concurrent migrations cannot exhaust the owner's fixed DB deadlines.
     static DATABASE_BOOT: std::sync::Mutex<()> = std::sync::Mutex::new(());
@@ -964,6 +1017,21 @@ fn scenario(crash: bool, full: bool, epoch: u64, teleport: Option<Teleport>) -> 
                 );
                 sqlx::raw_sql("DROP TRIGGER test_map_pickup_crash ON game_item_loop_move_receipts; DROP FUNCTION test_map_pickup_crash()") .execute(&harness.pool).await?;
             }
+            if matches!(after_mint, AfterMint::BusyHolder | AfterMint::BusyReceipt) {
+                let ItemKey::MapBase { placement_key, .. } = key else {
+                    return Err("expected a map placement".into());
+                };
+                busy_holder_after_mint(
+                    &owner,
+                    &harness.pool,
+                    (placement_key, command),
+                    after_mint,
+                    item_move(
+                        &owner, deps.actor, command, &payload, SELECTION, false, &mut items,
+                    ),
+                )
+                .await?;
+            }
             assert!(matches!(
                 item_move(
                     &owner, deps.actor, command, &payload, SELECTION, false, &mut items
@@ -1157,7 +1225,7 @@ async fn refuse_ground_drop_checkout(
         waiting = super::ground_move_interleaving::wait_for_drop_gate(&harness.pool, 8040) => waiting?,
     }
     assert!(matches!(
-        owner.root.try_acquire_ready(),
+        crate::gameplay_transport::fixture_checkout(owner.root.checkout_ready()),
         Err(crate::durability::DurabilityError::RootUnavailable)
     ));
     let waiter = owner
@@ -1165,9 +1233,86 @@ async fn refuse_ground_drop_checkout(
         .holder_waiter()
         .ok_or("competing holder waiter")?;
     gate.commit().await?;
-    assert_eq!(operation.await, ItemMoveStep::Retry);
+    assert_eq!(
+        operation.await,
+        ItemMoveStep::Result(ItemMoveOutcome::Stale, vec![])
+    );
     drop(waiter);
     super::maintain_ready(owner.root).await
+}
+
+/// A busy holder after a committed MINT is retried through the holder FIFO; the
+/// replay resumes from the MINT receipt instead of disconnecting.
+async fn busy_holder_after_mint(
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    pool: &sqlx::PgPool,
+    (placement_key, command): (u64, UseCommand),
+    phase: AfterMint,
+    moving: impl Future<Output = ItemMoveStep>,
+) -> TestResult {
+    use crate::durability::DurabilityRoot;
+    use crate::gameplay_transport::{
+        HOLDER_TICKET_REGISTERED,
+        loop_move::map_pickup::{AFTER_MAP_MINT, MAP_MINT_ACK_LOST},
+    };
+    use std::sync::Arc;
+    use tokio::sync::Notify;
+
+    let barrier = Arc::new((Notify::new(), Notify::new()));
+    let registered = Arc::new(Notify::new());
+    let hook = if phase == AfterMint::BusyReceipt {
+        &MAP_MINT_ACK_LOST
+    } else {
+        &AFTER_MAP_MINT
+    };
+    let moving = DurabilityRoot::with_holder_owner(HOLDER_TICKET_REGISTERED.scope(
+        Arc::clone(&registered),
+        hook.scope(std::cell::RefCell::new(Some(Arc::clone(&barrier))), moving),
+    ));
+    tokio::pin!(moving);
+    tokio::select! {
+        result = &mut moving => return Err(format!("pickup ended before its MINT: {result:?}").into()),
+        () = barrier.0.notified() => {}
+    }
+    assert_eq!(mint_and_move_counts(pool).await?, (1, 0, 1));
+    owner.states.loop_ground.invalidate();
+    let holder = tokio::time::timeout(
+        crate::gameplay_transport::COMMAND_HOLDER_WINDOW,
+        owner.root.issue_ready_semantic_pass(),
+    )
+    .await??;
+    barrier.1.notify_one();
+    tokio::select! {
+        biased;
+        result = &mut moving => return Err(format!(
+            "pickup ended before queueing behind the holder: {result:?}"
+        ).into()),
+        () = registered.notified() => {}
+    }
+    if phase == AfterMint::BusyReceipt {
+        let command = CommandRef::new(
+            command.game_session_id,
+            CommandId::new(command.command_id).map_err(debug)?,
+        );
+        assert_eq!(
+            owner.states.loop_ground.pending_origin(placement_key),
+            Some(Some(command))
+        );
+        assert_eq!(mint_and_move_counts(pool).await?, (1, 0, 1));
+    }
+    drop(
+        owner
+            .spell_lane
+            .try_acquire()
+            .ok_or("map pickup waited for the holder while holding the Channel lane")?,
+    );
+    holder.run(|_, _| Box::pin(async { Ok(()) })).await?;
+    assert!(matches!(
+        moving.await,
+        ItemMoveStep::Result(ItemMoveOutcome::Moved, _)
+    ));
+    assert_eq!(mint_and_move_counts(pool).await?, (1, 1, 0));
+    Ok(())
 }
 
 async fn mint_and_move_counts(pool: &sqlx::PgPool) -> TestResult<(i64, i64, i64)> {

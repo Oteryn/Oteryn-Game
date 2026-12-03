@@ -68,14 +68,14 @@ fn map_item_mint_loop_pickup_recovers_after_mint_and_replays_once() -> TestResul
             .freeze_map_item_mint(&authority, &harness.node, fence()?, request)
             .await
             .map_err(debug)?;
-        assert_eq!(
+        assert!(matches!(
             harness
                 .root
-                .reconcile_map_item_mint(&authority, &mut replay)
+                .checkout_map_item_mint_receipt(&authority, &mut replay)
                 .await
-                .map_err(debug)?,
-            Some(minted.clone())
-        );
+                .checkout_outcome(),
+            CheckoutOutcome::Acquired(Some(receipt)) if receipt == minted
+        ));
         let permit = SpellLanePermit::of_fresh_scope(fence()?.runtime_scope).await?;
         let moving = LoopMoveRequest {
             item: minted.item_instance_id,

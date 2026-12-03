@@ -158,6 +158,46 @@ tokio::task_local! {
         std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>;
 }
 
+#[cfg(test)]
+impl ComposedFreshAdmission<'_, '_, '_> {
+    /// Holds `session` in a publishing source-boss party, with a room no tile is in, until
+    /// the returned guard drops.
+    pub(in crate::gameplay_transport) fn hold_source_boss_publication(
+        &self,
+        session: GameSessionId,
+    ) -> Box<dyn std::any::Any + Send> {
+        use oteryn_gameplay_quests::quest::world_callbacks::Position;
+        let nowhere = Position {
+            x: u16::MAX,
+            y: u16::MAX,
+            floor: 0,
+        };
+        let parties = &self.states.quest_callbacks.source_boss_parties;
+        let key = u64::MAX;
+        if let Ok(mut reservations) = parties.reservations.lock() {
+            reservations.push(PartyReservation {
+                key,
+                sessions: vec![session],
+                encounter: Encounter {
+                    minimum_level: 0,
+                    players: Vec::new(),
+                    monsters: Vec::new(),
+                    room_min: nowhere,
+                    room_max: nowhere,
+                    spectator_bounds: None,
+                    return_after_ms: None,
+                    timing: None,
+                    phase: None,
+                },
+            });
+        }
+        Box::new(PublishingParty {
+            parties: Arc::clone(parties),
+            key,
+        })
+    }
+}
+
 impl ComposedFreshAdmission<'_, '_, '_> {
     pub(in crate::gameplay_transport) fn source_boss_publishing(
         &self,
@@ -175,15 +215,22 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         session: GameSessionId,
     ) -> bool {
         let parties = &self.states.quest_callbacks.source_boss_parties;
-        loop {
-            // Register before inspecting the reservation so a concurrent release wakes us.
-            let finished = parties.finished.notified();
-            match parties.contains(session) {
-                Some(true) => finished.await,
-                Some(false) => return true,
-                None => return false,
+        let deadline = crate::gameplay_transport::operation_deadline(
+            crate::gameplay_transport::COMMAND_HOLDER_WINDOW,
+        );
+        crate::gameplay_transport::within_operation(deadline, async {
+            loop {
+                // Subscribe before inspecting the reservation to observe a concurrent release.
+                let finished = parties.finished.notified();
+                match parties.contains(session) {
+                    Some(true) => finished.await,
+                    Some(false) => return true,
+                    None => return false,
+                }
             }
-        }
+        })
+        .await
+        .unwrap_or(false)
     }
 
     pub(super) async fn source_boss_fence(

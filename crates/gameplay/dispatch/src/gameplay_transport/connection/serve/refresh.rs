@@ -513,6 +513,26 @@ where
     S: AsyncRead + AsyncWrite + Unpin,
     A: FreshAdmissionAuthority,
 {
+    let deadline = crate::gameplay_transport::operation_deadline(
+        crate::gameplay_transport::COMMAND_HOLDER_WINDOW,
+    );
+    crate::gameplay_transport::within_operation(
+        deadline,
+        Box::pin(chase_with_deadline(stream, authority, session)),
+    )
+    .await
+    .map_err(|_| ServeEnd::Disconnected)?
+}
+
+async fn chase_with_deadline<S, A>(
+    stream: &mut S,
+    authority: &A,
+    session: &mut ServeState,
+) -> Result<(), ServeEnd>
+where
+    S: AsyncRead + AsyncWrite + Unpin,
+    A: FreshAdmissionAuthority,
+{
     // CHASE-1: a client step waiting in the buffer wins over the chase.
     session.chase_due = None;
     session.chase_yielded = false;
@@ -604,11 +624,20 @@ where
     A: FreshAdmissionAuthority,
 {
     let mut step = "sounds";
-    let result =
+    // Storage owners budget their own reads. Give the ordered wire turn the
+    // transport's liveness window so a slow refresh can finish before due probes.
+    let liveness_window = session
+        .policy
+        .interval
+        .saturating_mul(session.policy.missed_limit.max(1));
+    let result = tokio::time::timeout(
+        liveness_window,
         crate::durability::DurabilityRoot::with_background_holder(authority.background_operation(
             Box::pin(visibility_inner(stream, authority, session, &mut step)),
-        ))
-        .await;
+        )),
+    )
+    .await
+    .unwrap_or(Err(ServeEnd::Disconnected));
     // A return can retire the source during its map read. Release the
     // background grant before settling that handoff and let the serve loop
     // write the barrier for the exact pending successor.
@@ -735,7 +764,7 @@ where
                 &channel,
                 session.item_view.as_mut(),
                 (session.sequence, session.revision),
-                false,
+                (false, true),
             ))
             .await
         }
@@ -786,7 +815,11 @@ where
         // cursor. Independent clock/weather deltas below still get their turn.
         // A pending respawn fences the dead Character's appearance only until its
         // placement; the next refresh observes it again.
-        Err(ObservationError::HolderBusy | ObservationError::RespawnPending) => {}
+        Err(
+            ObservationError::HolderBusy
+            | ObservationError::Changed { .. }
+            | ObservationError::RespawnPending,
+        ) => {}
         Err(ObservationError::Unavailable) => return Err(ServeEnd::Disconnected),
     }
     *step = "world_clock";

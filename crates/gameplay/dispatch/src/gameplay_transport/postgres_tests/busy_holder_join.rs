@@ -314,7 +314,7 @@ async fn exercise(
     }
     if expire && !ambiguous {
         // An unissued attempt keeps the same authenticated grant usable.
-        let mut held = h.root.try_acquire_ready()?;
+        let mut held = crate::gameplay_transport::fixture_checkout(h.root.checkout_ready())?;
         let (mut server, mut peer) = tokio::io::duplex(1 << 20);
         let deadline = tokio::time::Instant::now() + ROOT_RECOVERY_WINDOW;
         let end = admit_frame_by(&mut server, &frame, &owner, &Identifiers, deadline).await;
@@ -391,7 +391,7 @@ async fn exercise(
     });
     let holding = async {
         barrier.0.notified().await;
-        let mut held = h.root.try_acquire_ready()?;
+        let mut held = crate::gameplay_transport::fixture_checkout(h.root.checkout_ready())?;
         barrier.1.notify_one();
         if expire {
             release.notified().await;

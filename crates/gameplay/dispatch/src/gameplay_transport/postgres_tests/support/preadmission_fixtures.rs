@@ -22,7 +22,7 @@ impl FrozenAdmissionClock {
         sqlx::query("GRANT SELECT ON preadm_clock.instant TO oteryn_game_runtime")
             .execute(&h.pool)
             .await?;
-        let mut connection = h.root.try_acquire_ready()?;
+        let mut connection = crate::gameplay_transport::fixture_checkout(h.root.checkout_ready())?;
         sqlx::query("SET search_path=preadm_clock,pg_catalog,public")
             .execute(&mut *connection)
             .await?;

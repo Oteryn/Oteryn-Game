@@ -326,9 +326,13 @@ fn pz_exit_scenario(case: PzExit) -> TestResult {
         };
         let commit_at = if matches!(case, PzExit::CommitTime) {
             // Supply the earlier preflight time to the same caller used by STEP.
-            let mut permit = owner.spell_lane_permit().await.ok_or("spell lane")?;
-            let mut runtime = owner.runtime.lock().await;
-            let mut states = owner.states.spell_states.lock().await;
+            let permit = owner.spell_lane_permit().await.ok_or("spell lane")?;
+            let mut turn = Some(crate::gameplay_transport::actor_spell::field_step_ingress::FieldStepTurn {
+                permit,
+                runtime: owner.runtime.lock().await,
+                states: owner.states.spell_states.lock().await,
+                objects: Some(owner.door.lock().await),
+            });
             let commit_at = STAIRHOP_MICROS - 1;
             owner
                 .states
@@ -336,15 +340,14 @@ fn pz_exit_scenario(case: PzExit) -> TestResult {
                 .store(commit_at + 1, Ordering::Relaxed);
             owner
                 .step_with_field_ingress(
-                    &mut permit,
+                    &mut turn,
                     Err(crate::gameplay_transport::connection::AdmissionRefusal::Rejected),
-                    &mut runtime,
-                    &mut states,
                     actor,
                     session,
                     0,
                     crate::movement::CardinalStep::North,
                     &std::collections::BTreeSet::new(),
+                    None,
                     None,
                 )
                 .await

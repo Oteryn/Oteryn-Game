@@ -297,7 +297,7 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                 frame,
                 arrived_while_buffered,
                 buffered_original,
-                ..
+                received_at,
             } = match event {
                 house_hireling::step::Event::Services => {
                     authority.retry_house_login_awards(admitted).await;
@@ -407,13 +407,29 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                 }
                 crate::gameplay_transport::session_ingress::CommandAction::Execute => {}
             }
+            let deadline = received_at
+                + if command.command_type == COMMAND_TYPE_LOGOUT_INTENT {
+                    crate::durability::ROOT_RECOVERY_WINDOW
+                } else {
+                    crate::gameplay_transport::COMMAND_HOLDER_WINDOW
+                };
             let mut permit = if limited {
                 None
             } else {
-                authority.enter_input(admitted.game_session_id).await
+                crate::gameplay_transport::within_operation(
+                    deadline,
+                    Box::pin(authority.enter_input(admitted.game_session_id)),
+                )
+                .await
+                .map_err(|_| ServeEnd::Disconnected)?
             };
             let guard_deferred = permit.is_some()
-                && !super::command::guards(authority, &mut admitted, command).await?;
+                && !crate::gameplay_transport::within_operation(
+                    deadline,
+                    Box::pin(super::command::guards(authority, &mut admitted, command)),
+                )
+                .await
+                .map_err(|_| ServeEnd::Disconnected)??;
             if guard_deferred {
                 drop(permit.take());
                 if command.command_type == COMMAND_PROJECTION
@@ -476,7 +492,12 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                     if decode_logout_intent(command.payload).is_err() {
                         Dispatch::Unregistered
                     } else {
-                        let outcome = queue.logout(stream, authority, admitted).await?;
+                        let outcome = crate::gameplay_transport::within_operation(
+                            deadline,
+                            Box::pin(queue.logout(stream, authority, admitted)),
+                        )
+                        .await
+                        .map_err(|_| ServeEnd::Disconnected)??;
                         second_logout = outcome.second;
                         lost_while_logging_out = outcome.lost;
                         outcome.dispatch
@@ -484,9 +505,17 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                 } else if command.command_type == COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT
                     && selected.command_selected(command.command_type)
                 {
-                    match services
-                        .step(authority, &admitted, command, arrived_while_buffered)
-                        .await
+                    match crate::gameplay_transport::within_operation(
+                        deadline,
+                        Box::pin(services.step(
+                            authority,
+                            &admitted,
+                            command,
+                            arrived_while_buffered,
+                        )),
+                    )
+                    .await
+                    .map_err(|_| ServeEnd::Disconnected)?
                     {
                         route::StepAction::Wait(due) => {
                             commands
@@ -495,7 +524,7 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                             integrity.observe(&Dispatch::Step(StepOutcome::too_early(), 0));
                             // The reserved original runs once when due. Release the input
                             // permit while the bounded queue keeps later frames in order.
-                            queue.buffer(frame, due);
+                            queue.buffer(frame, due, received_at, true);
                             continue;
                         }
                         route::StepAction::Dispatch(dispatch) => dispatch,
@@ -541,11 +570,27 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                         }
                     }
                 } else {
-                    services
-                        .route(authority, &mut admitted, command)
-                        .await
-                        .ok_or(ServeEnd::Disconnected)?
+                    match crate::gameplay_transport::detect_parked_command(services.route(
+                        authority,
+                        &mut admitted,
+                        command,
+                    ))
+                    .await
+                    {
+                        Ok(dispatch) => dispatch.ok_or(ServeEnd::Disconnected)?,
+                        Err(busy) => Dispatch::Retry(busy),
+                    }
                 };
+                if let Dispatch::Retry(crate::gameplay_transport::HolderBusy) = dispatch {
+                    let now = tokio::time::Instant::now();
+                    queue.buffer(
+                        frame,
+                        now + crate::gameplay_transport::HOLDER_RETRY_FLOOR,
+                        now,
+                        false,
+                    );
+                    continue;
+                }
                 integrity.observe(&dispatch);
                 let (status, payload) = house_hireling::result(selected, &dispatch)?;
                 effects = Some(dispatch);
@@ -670,9 +715,12 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
             if let Some(effects) =
                 effects.filter(|_| !routing::store::handles_command(command.command_type))
             {
-                services
-                    .effects(stream, authority, &mut admitted, effects)
-                    .await?;
+                crate::gameplay_transport::within_operation(
+                    deadline,
+                    Box::pin(services.effects(stream, authority, &mut admitted, effects)),
+                )
+                .await
+                .map_err(|_| ServeEnd::Disconnected)??;
             }
             if next.is_some() {
                 return Ok(admitted);

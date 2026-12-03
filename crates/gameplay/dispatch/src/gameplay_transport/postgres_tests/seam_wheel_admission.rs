@@ -52,7 +52,7 @@ fn scenario(initialized: bool) -> TestResult {
                 let session = deps.admitted.game_session_id;
                 owner.refresh_quest_session(session, true).await;
                 let held = if initialized {
-                    Some(h.root.try_issue_semantic_pass()?)
+                    Some(crate::gameplay_transport::fixture_checkout(h.root.checkout_semantic_pass())?)
                 } else {
                     None
                 };

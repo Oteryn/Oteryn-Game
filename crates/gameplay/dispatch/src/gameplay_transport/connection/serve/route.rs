@@ -61,24 +61,38 @@ pub(super) async fn step<A: FreshAdmissionAuthority>(
                 if let Some(due) = wait {
                     return StepAction::Wait(due);
                 }
-                let (outcome, duration) = authority
-                    .paced_step(session.actor, session.admitted.game_session_id, direction)
+                let (outcome, duration) =
+                    match crate::gameplay_transport::detect_parked_command(authority.paced_step(
+                        session.actor,
+                        session.admitted.game_session_id,
+                        direction,
+                    ))
+                    .await
+                    {
+                        Ok(outcome) => outcome,
+                        Err(busy) => return StepAction::Dispatch(Dispatch::Retry(busy)),
+                    };
+                // The command still terminalizes its committed STEP if
+                // owner notification used up the remaining publication time.
+                let deadline = crate::gameplay_transport::operation_deadline(
+                    crate::gameplay_transport::COMMAND_HOLDER_WINDOW,
+                );
+                let _ = crate::gameplay_transport::within_operation(deadline, async {
+                    record_actor_step(
+                        &mut session.pacer,
+                        authority,
+                        session.actor,
+                        &session.step_holder,
+                        duration,
+                    )
                     .await;
-                // The clock starts when the step committed, so a slow owner turn never
-                // shortens the next step's wait.
-                record_actor_step(
-                    &mut session.pacer,
-                    authority,
-                    session.actor,
-                    &session.step_holder,
-                    duration,
-                )
+                    if outcome.disposition == StepDisposition::Moved {
+                        authority
+                            .committed_paced_movement(session.admitted, outcome.moved_to)
+                            .await;
+                    }
+                })
                 .await;
-                if outcome.disposition == StepDisposition::Moved {
-                    authority
-                        .committed_paced_movement(session.admitted, outcome.moved_to)
-                        .await;
-                }
                 // STEP-PACE-WIRE-1: a moved step's receipt is the duration just recorded.
                 let wait = if outcome.disposition == StepDisposition::Moved {
                     moved_step_wait_ms(duration)

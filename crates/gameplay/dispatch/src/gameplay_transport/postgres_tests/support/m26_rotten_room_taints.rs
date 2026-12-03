@@ -24,7 +24,7 @@ pub(super) async fn check(
         .ok_or("activity character")?
         .character_id;
     let digest = runtime.content_pin().server_artifact_digest();
-    let pass = owner.root.try_issue_semantic_pass().map_err(debug)?;
+    let pass = crate::gameplay_transport::fixture_checkout(owner.root.checkout_semantic_pass()).map_err(debug)?;
     let mut context = (owner, &runtime, &permit);
     pass.run_with_context(&mut context, |holder, deadline, context| Box::pin(async move {
         let (owner, runtime, permit) = context;

@@ -384,8 +384,11 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
         &self,
         permit: &crate::durability::spell_owner_commit::SpellLanePermit,
         now: u64,
-    ) -> Result<bool, ()> {
-        let room = self.rooms().gate_monster_ai().ok_or(())?;
+    ) -> Result<bool, super::LaneStepError> {
+        let room = self
+            .rooms()
+            .gate_monster_ai()
+            .ok_or(super::LaneStepError::Unavailable)?;
         if room.pinned_activity_source_room()
             != Some(crate::content::bosses::activity_template::PinnedActivitySourceRoom::Primal)
         {
@@ -394,30 +397,39 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
         let native = self
             .active_generation
             .and_then(|active| active.native_gameplay())
-            .ok_or(())?;
+            .ok_or(super::LaneStepError::Unavailable)?;
         let (due, step) = {
             let runtime = self.runtime.lock().await;
-            runtime.owner_fence().map_err(|_| ())?;
+            runtime
+                .owner_fence()
+                .map_err(|_| super::LaneStepError::Unavailable)?;
             if native.source_digest() != runtime.content_pin().server_artifact_digest()
                 || room.compiled().server_digest() != native.source_digest()
                 || !native.qualifies_primal_callbacks(native.source_digest())
             {
-                return Err(());
+                return Err(super::LaneStepError::Unavailable);
             }
-            let states = self.states.spell_states.try_lock().map_err(|_| ())?;
+            let states = self
+                .states
+                .spell_states
+                .try_lock()
+                .map_err(|_| super::LaneStepError::Unavailable)?;
             if states.source_death_action.is_some()
                 || self
                     .states
                     .attack
                     .try_lock()
-                    .map_err(|_| ())?
+                    .map_err(|_| super::LaneStepError::Unavailable)?
                     .kills()
-                    .core_head()?
+                    .core_head()
+                    .map_err(|()| super::LaneStepError::Unavailable)?
                     .is_some()
             {
                 return Ok(false);
             }
-            let Some(due) = selected_primal_source_due(&runtime, &states, native, now)? else {
+            let Some(due) = selected_primal_source_due(&runtime, &states, native, now)
+                .map_err(|()| super::LaneStepError::Unavailable)?
+            else {
                 return Ok(false);
             };
             let step = states
@@ -433,7 +445,8 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
                 .await?;
         } else {
             self.drain_primal_retained_through(permit, None, due, now)
-                .await?;
+                .await
+                .map_err(|()| crate::gameplay_transport::LaneStepError::Unavailable)?;
         }
         Ok(true)
     }
@@ -710,7 +723,7 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
 /// player or client item-use request cannot enqueue an entry callback.
 pub(super) async fn step_in(
     owner: &super::ComposedFreshAdmission<'_, '_, '_>,
-    permit: &crate::durability::spell_owner_commit::SpellLanePermit,
+    _permit: &crate::durability::spell_owner_commit::SpellLanePermit,
     actor: ExactActorRef,
     session: crate::foundation::GameSessionId,
     committed: crate::foundation::MovementPositionSnapshot,
@@ -765,7 +778,6 @@ pub(super) async fn step_in(
                 applied_events: std::sync::atomic::AtomicUsize::new(0),
             }));
     }
-    let _ = owner.resolve_primal_pod_steps(permit).await;
 }
 impl super::ComposedFreshAdmission<'_, '_, '_> {
     /// The existing lane acquisition resolves this retained source before any
@@ -774,7 +786,7 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
     pub(super) async fn resolve_primal_pod_steps(
         &self,
         permit: &crate::durability::spell_owner_commit::SpellLanePermit,
-    ) -> bool {
+    ) -> Result<(), super::LaneStepError> {
         for _ in 0..5 {
             let pending = {
                 self.states
@@ -787,17 +799,12 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
                     .map(std::sync::Arc::clone)
             };
             let Some(pending) = pending else {
-                return true;
+                return Ok(());
             };
-            if self
-                .resolve_one_primal_pod_step(permit, &pending, self.owner_now().get(), None)
-                .await
-                .is_err()
-            {
-                return false;
-            }
+            self.resolve_one_primal_pod_step(permit, &pending, self.owner_now().get(), None)
+                .await?;
         }
-        true
+        Ok(())
     }
 
     async fn resolve_one_primal_pod_step(
@@ -806,34 +813,39 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
         pending: &std::sync::Arc<PendingPodStep>,
         execution_now: u64,
         selected_due: Option<u64>,
-    ) -> Result<(), ()> {
+    ) -> Result<(), super::LaneStepError> {
+        use super::LaneStepError;
         let receipt = self
             .root
             .commit_primal_pod_step(permit, self.character, self.holder, &pending.source)
             .await
-            .map_err(|_| ())?;
+            .map_err(LaneStepError::classify_spell_item)?;
         self.states.loop_ground.invalidate();
         let runtime = self.runtime.lock().await;
         let mut states = self.states.spell_states.lock().await;
         if let Some(due) = selected_due {
-            runtime.owner_fence().map_err(|_| ())?;
+            runtime
+                .owner_fence()
+                .map_err(|_| LaneStepError::Unavailable)?;
             let native = self
                 .active_generation
                 .and_then(|active| active.native_gameplay())
-                .ok_or(())?;
+                .ok_or(LaneStepError::Unavailable)?;
             if states.source_death_action.is_some()
                 || self
                     .states
                     .attack
                     .try_lock()
-                    .map_err(|_| ())?
+                    .map_err(|_| LaneStepError::Unavailable)?
                     .kills()
-                    .core_head()?
+                    .core_head()
+                    .map_err(|()| LaneStepError::Unavailable)?
                     .is_some()
-                || selected_primal_source_due(&runtime, &states, native, execution_now)?
+                || selected_primal_source_due(&runtime, &states, native, execution_now)
+                    .map_err(|()| LaneStepError::Unavailable)?
                     != Some(due)
             {
-                return Err(());
+                return Err(LaneStepError::Unavailable);
             }
         }
         let Some(index) = states
@@ -872,7 +884,7 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
                         .primal_callbacks
                         .steps
                         .insert(index, std::sync::Arc::clone(pending));
-                    return Err(());
+                    return Err(LaneStepError::Unavailable);
                 };
                 let now =
                     crate::foundation::owner_timer::SemanticTimeMicros::from_micros(execution_now);
@@ -890,7 +902,7 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
                         .primal_callbacks
                         .steps
                         .insert(index, std::sync::Arc::clone(pending));
-                    return Err(());
+                    return Err(LaneStepError::Unavailable);
                 }
                 if let Some(room) = self.effective_rooms().gate_field_step_ingress()
                     && let Ok(at) = runtime.read_actor_position(pending.actor)
@@ -1153,133 +1165,139 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
             )
         };
         let mut context = (self, &permit, map_plan, room, native);
-        self.root
-            .try_issue_semantic_pass()
-            .map_err(|_| ())?
-            .run_with_context(&mut context, move |holder, deadline, context| {
-                Box::pin(async move {
-                    use crate::durability::spell_item_transaction::{
-                        assert_spell_item_scope_in_transaction, begin_spell_owner_transaction,
-                    };
-                    let (admission, permit, map_plan, room, native) = context;
-                    let mut tx = begin_spell_owner_transaction(holder, deadline).await?;
-                    let authority = assert_spell_item_scope_in_transaction(
-                        &mut tx,
-                        permit,
-                        admission.root,
-                        admission.character,
-                        admission.holder,
-                        scope,
-                        generation,
-                    )
+        (match self.root.checkout_semantic_pass().checkout_outcome() {
+            crate::durability::CheckoutOutcome::Acquired(pass) => Ok(pass),
+            crate::durability::CheckoutOutcome::Busy(busy) => {
+                crate::gameplay_transport::flag_busy(busy);
+                Err(())
+            }
+            crate::durability::CheckoutOutcome::Failed(error) => {
+                crate::gameplay_transport::report_checkout_failure(&error);
+                Err(())
+            }
+        })?
+        .run_with_context(&mut context, move |holder, deadline, context| {
+            Box::pin(async move {
+                use crate::durability::spell_item_transaction::{
+                    assert_spell_item_scope_in_transaction, begin_spell_owner_transaction,
+                };
+                let (admission, permit, map_plan, room, native) = context;
+                let mut tx = begin_spell_owner_transaction(holder, deadline).await?;
+                let authority = assert_spell_item_scope_in_transaction(
+                    &mut tx,
+                    permit,
+                    admission.root,
+                    admission.character,
+                    admission.holder,
+                    scope,
+                    generation,
+                )
+                .await
+                .map_err(|_| crate::durability::DurabilityError::Unavailable)?;
+                let read = map_plan
+                    .read(&mut tx, &authority)
                     .await
-                    .map_err(|_| crate::durability::DurabilityError::Unavailable)?;
-                    let read = map_plan
-                        .read(&mut tx, &authority)
-                        .await
+                    .ok_or(crate::durability::DurabilityError::Unavailable)?;
+                {
+                    let mut runtime = admission.runtime.lock().await;
+                    let mut states = admission
+                        .states
+                        .spell_states
+                        .try_lock()
+                        .map_err(|_| crate::durability::DurabilityError::Unavailable)?;
+                    let objects = admission
+                        .door
+                        .try_lock()
+                        .map_err(|_| crate::durability::DurabilityError::Unavailable)?;
+                    let view = read
+                        .into_current_view(&runtime, room, &objects, native)
                         .ok_or(crate::durability::DurabilityError::Unavailable)?;
+                    let retained = states.primal_callbacks.retained_owner();
+                    let mut owner = retained
+                        .try_lock()
+                        .map_err(|_| crate::durability::DurabilityError::Unavailable)?;
+                    if admission
+                        .states
+                        .attack
+                        .try_lock()
+                        .map_err(|_| crate::durability::DurabilityError::Unavailable)?
+                        .kills()
+                        .core_head()
+                        .map_err(|_| crate::durability::DurabilityError::Unavailable)?
+                        != expected_head
+                        || owner.boss != Some(boss)
+                        || owner.content != Some(native.source_digest())
+                        || owner
+                            .deferred
+                            .peek_due_through(now / 1000, cutoff / 1000)
+                            .map_err(|_| crate::durability::DurabilityError::Unavailable)?
+                            != Some(callback)
                     {
-                        let mut runtime = admission.runtime.lock().await;
-                        let mut states = admission
-                            .states
-                            .spell_states
-                            .try_lock()
-                            .map_err(|_| crate::durability::DurabilityError::Unavailable)?;
-                        let objects = admission
-                            .door
-                            .try_lock()
-                            .map_err(|_| crate::durability::DurabilityError::Unavailable)?;
-                        let view = read
-                            .into_current_view(&runtime, room, &objects, native)
-                            .ok_or(crate::durability::DurabilityError::Unavailable)?;
-                        let retained = states.primal_callbacks.retained_owner();
-                        let mut owner = retained
-                            .try_lock()
-                            .map_err(|_| crate::durability::DurabilityError::Unavailable)?;
-                        if admission
-                            .states
-                            .attack
-                            .try_lock()
-                            .map_err(|_| crate::durability::DurabilityError::Unavailable)?
-                            .kills()
-                            .core_head()
-                            .map_err(|_| crate::durability::DurabilityError::Unavailable)?
-                            != expected_head
-                            || owner.boss != Some(boss)
-                            || owner.content != Some(native.source_digest())
-                            || owner
-                                .deferred
-                                .peek_due_through(now / 1000, cutoff / 1000)
-                                .map_err(|_| crate::durability::DurabilityError::Unavailable)?
-                                != Some(callback)
-                        {
-                            return Err(crate::durability::DurabilityError::Unavailable);
-                        }
-                        let result: Result<(), ()> = (|| {
-                            if !primal_parent_registered(&runtime, boss)?
-                                && matches!(
-                                    callback.effect,
-                                    PrimalMenaceEffect::ScheduledSpawn {
-                                        kind: WaveKind::Beast,
-                                        ..
-                                    }
-                                )
-                            {
-                                return owner.deferred.acknowledge(callback.id);
-                            }
-                            // Qualify complete candidate facts and current occupancy before
-                            // source remove; no owner guard crosses a SQL await below.
-                            plan.select(
-                                |at| {
-                                    view.source_placement_cell(&runtime, native, child, at, removed)
-                                },
-                                |_, _| Some(true),
-                            )
-                            .map_err(|_| ())?;
-                            owner.beasts.try_reserve(1).map_err(|_| ())?;
-                            if let Some(actor) = removed {
-                                runtime.remove_arena_opponent(actor).map_err(|_| ())?;
-                                owner.beasts.retain(|(_, old)| *old != actor);
-                                owner
-                                    .deferred
-                                    .0
-                                    .iter_mut()
-                                    .find(|work| work.id == callback.id)
-                                    .ok_or(())?
-                                    .replacement_removed = true;
-                            }
-                            if let Some(actor) = spawn_in_view(
-                                &mut runtime,
-                                &mut states,
-                                native,
-                                &view,
-                                child,
-                                &plan,
-                                now,
-                            )? && matches!(
+                        return Err(crate::durability::DurabilityError::Unavailable);
+                    }
+                    let result: Result<(), ()> = (|| {
+                        if !primal_parent_registered(&runtime, boss)?
+                            && matches!(
                                 callback.effect,
                                 PrimalMenaceEffect::ScheduledSpawn {
                                     kind: WaveKind::Beast,
                                     ..
                                 }
-                            ) {
-                                owner.next_id = owner.next_id.checked_add(1).ok_or(())?;
-                                let id = owner.next_id;
-                                owner.beasts.push((id, actor));
-                                owner.think.record_beast(id, (now / 1_000_000) * 1000);
+                            )
+                        {
+                            return owner.deferred.acknowledge(callback.id);
+                        }
+                        // Qualify complete candidate facts and current occupancy before
+                        // source remove; no owner guard crosses a SQL await below.
+                        plan.select(
+                            |at| view.source_placement_cell(&runtime, native, child, at, removed),
+                            |_, _| Some(true),
+                        )
+                        .map_err(|_| ())?;
+                        owner.beasts.try_reserve(1).map_err(|_| ())?;
+                        if let Some(actor) = removed {
+                            runtime.remove_arena_opponent(actor).map_err(|_| ())?;
+                            owner.beasts.retain(|(_, old)| *old != actor);
+                            owner
+                                .deferred
+                                .0
+                                .iter_mut()
+                                .find(|work| work.id == callback.id)
+                                .ok_or(())?
+                                .replacement_removed = true;
+                        }
+                        if let Some(actor) = spawn_in_view(
+                            &mut runtime,
+                            &mut states,
+                            native,
+                            &view,
+                            child,
+                            &plan,
+                            now,
+                        )? && matches!(
+                            callback.effect,
+                            PrimalMenaceEffect::ScheduledSpawn {
+                                kind: WaveKind::Beast,
+                                ..
                             }
-                            owner.deferred.acknowledge(callback.id)
-                        })();
-                        result.map_err(|_| crate::durability::DurabilityError::Unavailable)?;
-                    }
-                    tx.rollback()
-                        .await
-                        .map_err(|_| crate::durability::DurabilityError::Unavailable)?;
-                    Ok(())
-                })
+                        ) {
+                            owner.next_id = owner.next_id.checked_add(1).ok_or(())?;
+                            let id = owner.next_id;
+                            owner.beasts.push((id, actor));
+                            owner.think.record_beast(id, (now / 1_000_000) * 1000);
+                        }
+                        owner.deferred.acknowledge(callback.id)
+                    })();
+                    result.map_err(|_| crate::durability::DurabilityError::Unavailable)?;
+                }
+                tx.rollback()
+                    .await
+                    .map_err(|_| crate::durability::DurabilityError::Unavailable)?;
+                Ok(())
             })
-            .await
-            .map_err(|_| ())?;
+        })
+        .await
+        .map_err(|_| ())?;
         Ok(false) // re-evaluate before any queue take or next original deadline
     }
 }
@@ -1338,129 +1356,137 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
             )
         };
         let mut context = (self, &permit, map_plan, room, native);
-        self.root
-            .try_issue_semantic_pass()
-            .map_err(|_| ())?
-            .run_with_context(&mut context, move |holder, deadline, context| {
-                Box::pin(async move {
-                    use crate::durability::spell_item_transaction::{
-                        assert_spell_item_scope_in_transaction, begin_spell_owner_transaction,
-                    };
-                    let (owner, permit, map_plan, room, native) = context;
-                    let mut tx = begin_spell_owner_transaction(holder, deadline).await?;
-                    let authority = assert_spell_item_scope_in_transaction(
-                        &mut tx,
-                        permit,
-                        owner.root,
-                        owner.character,
-                        owner.holder,
-                        scope,
-                        generation,
-                    )
+        (match self.root.checkout_semantic_pass().checkout_outcome() {
+            crate::durability::CheckoutOutcome::Acquired(pass) => Ok(pass),
+            crate::durability::CheckoutOutcome::Busy(busy) => {
+                crate::gameplay_transport::flag_busy(busy);
+                Err(())
+            }
+            crate::durability::CheckoutOutcome::Failed(error) => {
+                crate::gameplay_transport::report_checkout_failure(&error);
+                Err(())
+            }
+        })?
+        .run_with_context(&mut context, move |holder, deadline, context| {
+            Box::pin(async move {
+                use crate::durability::spell_item_transaction::{
+                    assert_spell_item_scope_in_transaction, begin_spell_owner_transaction,
+                };
+                let (owner, permit, map_plan, room, native) = context;
+                let mut tx = begin_spell_owner_transaction(holder, deadline).await?;
+                let authority = assert_spell_item_scope_in_transaction(
+                    &mut tx,
+                    permit,
+                    owner.root,
+                    owner.character,
+                    owner.holder,
+                    scope,
+                    generation,
+                )
+                .await
+                .map_err(|_| crate::durability::DurabilityError::Unavailable)?;
+                let read = map_plan
+                    .read(&mut tx, &authority)
                     .await
-                    .map_err(|_| crate::durability::DurabilityError::Unavailable)?;
-                    let read = map_plan
-                        .read(&mut tx, &authority)
-                        .await
+                    .ok_or(crate::durability::DurabilityError::Unavailable)?;
+                {
+                    let mut runtime = owner.runtime.lock().await;
+                    let mut states = owner
+                        .states
+                        .spell_states
+                        .try_lock()
+                        .map_err(|_| crate::durability::DurabilityError::Unavailable)?;
+                    let objects = owner
+                        .door
+                        .try_lock()
+                        .map_err(|_| crate::durability::DurabilityError::Unavailable)?;
+                    let view = read
+                        .into_current_view(&runtime, room, &objects, native)
                         .ok_or(crate::durability::DurabilityError::Unavailable)?;
-                    {
-                        let mut runtime = owner.runtime.lock().await;
-                        let mut states = owner
-                            .states
-                            .spell_states
-                            .try_lock()
-                            .map_err(|_| crate::durability::DurabilityError::Unavailable)?;
-                        let objects = owner
-                            .door
-                            .try_lock()
-                            .map_err(|_| crate::durability::DurabilityError::Unavailable)?;
-                        let view = read
-                            .into_current_view(&runtime, room, &objects, native)
-                            .ok_or(crate::durability::DurabilityError::Unavailable)?;
-                        if !states.primal_callbacks.pod_executions.contains(&execution)
-                            || !states
-                                .primal_callbacks
-                                .expiries
-                                .iter()
-                                .any(|pending| pending.source_transaction_id == source)
-                            || states.primal_callbacks.expiry_attempted.contains(&source)
-                        {
-                            return Err(crate::durability::DurabilityError::Unavailable);
-                        }
-                        // A concurrently earlier core prefix cannot authorize this later
-                        // expiry merely because its SQL due condition is already true.
-                        if let Some((_, _, clock)) = owner
-                            .states
-                            .attack
-                            .try_lock()
-                            .map_err(|_| crate::durability::DurabilityError::Unavailable)?
-                            .kills()
-                            .core_head()
-                            .map_err(|_| crate::durability::DurabilityError::Unavailable)?
-                            && clock.is_none_or(|clock| execution.expiry_us > clock.get())
-                        {
-                            return Err(crate::durability::DurabilityError::Unavailable);
-                        }
-                        let record = native
-                            .creature_profiles()
-                            .records
-                            .iter()
-                            .find(|record| record.profile.target.key == primal::FUNGOSAURUS_KEY)
-                            .ok_or(crate::durability::DurabilityError::Unavailable)?;
-                        let exists = view
-                            .source_placement_cell(
-                                &runtime,
-                                native,
-                                primal::FUNGOSAURUS_KEY,
-                                expiry.position,
-                                None,
-                            )
-                            .ok_or(crate::durability::DurabilityError::Unavailable)?
-                            .exists;
-                        if !exists {
-                            return Err(crate::durability::DurabilityError::Unavailable);
-                        }
-                        if let Ok(actor) = runtime
-                            .spawn_primal_pod_fungosaurus(expiry.position, |runtime, _| {
-                                view.matches(runtime).then_some(exists)
-                            })
-                        {
-                            if runtime
-                                .install_creature_policy(actor, primal::FUNGOSAURUS_KEY)
-                                .is_err()
-                                || states
-                                    .monster_melee
-                                    .creature_ai
-                                    .admit_native_creature(
-                                        &runtime,
-                                        native,
-                                        actor,
-                                        &record.profile.target,
-                                        now,
-                                    )
-                                    .is_err()
-                            {
-                                runtime
-                                    .remove_arena_opponent(actor)
-                                    .map_err(|_| crate::durability::DurabilityError::Unavailable)?;
-                                return Err(crate::durability::DurabilityError::Unavailable);
-                            }
-                            emit_pod_speech(&runtime, room, actor);
-                        }
-                        states.primal_callbacks.expiry_attempted.push(source);
-                        states
+                    if !states.primal_callbacks.pod_executions.contains(&execution)
+                        || !states
                             .primal_callbacks
                             .expiries
-                            .retain(|pending| pending.source_transaction_id != source);
+                            .iter()
+                            .any(|pending| pending.source_transaction_id == source)
+                        || states.primal_callbacks.expiry_attempted.contains(&source)
+                    {
+                        return Err(crate::durability::DurabilityError::Unavailable);
                     }
-                    tx.rollback()
-                        .await
-                        .map_err(|_| crate::durability::DurabilityError::Unavailable)?;
-                    Ok(())
-                })
+                    // A concurrently earlier core prefix cannot authorize this later
+                    // expiry merely because its SQL due condition is already true.
+                    if let Some((_, _, clock)) = owner
+                        .states
+                        .attack
+                        .try_lock()
+                        .map_err(|_| crate::durability::DurabilityError::Unavailable)?
+                        .kills()
+                        .core_head()
+                        .map_err(|_| crate::durability::DurabilityError::Unavailable)?
+                        && clock.is_none_or(|clock| execution.expiry_us > clock.get())
+                    {
+                        return Err(crate::durability::DurabilityError::Unavailable);
+                    }
+                    let record = native
+                        .creature_profiles()
+                        .records
+                        .iter()
+                        .find(|record| record.profile.target.key == primal::FUNGOSAURUS_KEY)
+                        .ok_or(crate::durability::DurabilityError::Unavailable)?;
+                    let exists = view
+                        .source_placement_cell(
+                            &runtime,
+                            native,
+                            primal::FUNGOSAURUS_KEY,
+                            expiry.position,
+                            None,
+                        )
+                        .ok_or(crate::durability::DurabilityError::Unavailable)?
+                        .exists;
+                    if !exists {
+                        return Err(crate::durability::DurabilityError::Unavailable);
+                    }
+                    if let Ok(actor) = runtime
+                        .spawn_primal_pod_fungosaurus(expiry.position, |runtime, _| {
+                            view.matches(runtime).then_some(exists)
+                        })
+                    {
+                        if runtime
+                            .install_creature_policy(actor, primal::FUNGOSAURUS_KEY)
+                            .is_err()
+                            || states
+                                .monster_melee
+                                .creature_ai
+                                .admit_native_creature(
+                                    &runtime,
+                                    native,
+                                    actor,
+                                    &record.profile.target,
+                                    now,
+                                )
+                                .is_err()
+                        {
+                            runtime
+                                .remove_arena_opponent(actor)
+                                .map_err(|_| crate::durability::DurabilityError::Unavailable)?;
+                            return Err(crate::durability::DurabilityError::Unavailable);
+                        }
+                        emit_pod_speech(&runtime, room, actor);
+                    }
+                    states.primal_callbacks.expiry_attempted.push(source);
+                    states
+                        .primal_callbacks
+                        .expiries
+                        .retain(|pending| pending.source_transaction_id != source);
+                }
+                tx.rollback()
+                    .await
+                    .map_err(|_| crate::durability::DurabilityError::Unavailable)?;
+                Ok(())
             })
-            .await
-            .map_err(|_| ())
+        })
+        .await
+        .map_err(|_| ())
     }
 }
 

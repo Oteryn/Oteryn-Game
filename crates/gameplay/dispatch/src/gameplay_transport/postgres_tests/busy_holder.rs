@@ -55,6 +55,56 @@ fn a_committed_actor_enters_after_a_busy_holder_is_returned_postgres() -> TestRe
 }
 
 #[test]
+fn logout_pvp_holder_exhaustion_keeps_the_session_retryable_postgres() -> TestResult {
+    super::kill_reward_e2e_fixtures::scenario_thread::run("logout-pvp-holder", || {
+        run(async |admin| {
+            use crate::foundation::GameSessionState;
+            use crate::gameplay_transport::connection::LogoutReply;
+            use oteryn_protocol_oteryn::logout::LogoutResult;
+
+            let h = Harness::create_with_admission_seed(admin, "logout_pvp_holder", true, false)
+                .await?;
+            prepare_current_session(&h).await?;
+            let seal = h.recovery.seal_current().map_err(debug)?;
+            let authority = h.root.open_character_authority(&seal).await.map_err(debug)?;
+            let dependencies = Dependencies::new()?;
+            let owner = dependencies.owner(&h, &authority);
+            dependencies.initialize(&owner).await;
+            owner.runtime.lock().await
+                .initialize_first_entry_position(dependencies.actor).map_err(debug)?;
+            track(&owner, &dependencies)?;
+
+            let held = crate::gameplay_transport::fixture_checkout(h.root.checkout_background_semantic_pass())?;
+            {
+                let mut logout = std::pin::pin!(owner.logout(dependencies.admitted));
+                let pending = std::future::poll_fn(|context| {
+                    std::task::Poll::Ready(std::future::Future::poll(logout.as_mut(), context))
+                }).await;
+                assert!(pending.is_pending(), "logout must retry a busy checkout");
+                assert_eq!(
+                    tokio::time::timeout(crate::durability::DB_PASS_DEADLINE, logout).await?,
+                    LogoutReply::Result(LogoutResult::Busy),
+                    "a checkout miss must leave the current transport usable"
+                );
+            }
+            drop(held);
+            h.root.await_ready().await?;
+            let store = FreshAdmissionStore::from_root(h.root.clone());
+            let session = dependencies.admitted.game_session_id;
+            assert_eq!(store.current_session(session).await?.session_state(), GameSessionState::Active);
+            assert!(priority_handoff(&h.root, async {
+                owner.logout(dependencies.admitted).await == LogoutReply::Result(LogoutResult::Accepted)
+            }).await?);
+            assert_eq!(store.current_session(session).await?.session_state(), GameSessionState::Terminal);
+            eprintln!("LOGOUT_PVP_HOLDER bounded retry, active after BUSY, terminal after handoff");
+            drop(owner);
+            drop(seal);
+            h.cleanup().await
+        })
+    })
+}
+
+#[test]
 fn trade_open_retains_foreground_demand_until_its_name_reads_complete_postgres() -> TestResult {
     super::kill_reward_e2e_fixtures::scenario_thread::run("trade-open-busy-holder", || {
         run(async |admin| {
@@ -77,7 +127,7 @@ fn trade_open_retains_foreground_demand_until_its_name_reads_complete_postgres()
                 .await
                 .initialize_first_entry_position(dependencies.actor)
                 .map_err(debug)?;
-            let held = h.root.try_issue_background_semantic_pass().map_err(debug)?;
+            let held = crate::gameplay_transport::fixture_checkout(h.root.checkout_background_semantic_pass()).map_err(debug)?;
             {
                 let opening = crate::durability::DurabilityRoot::with_holder_owner(
                     owner.trade_open(dependencies.admitted),
@@ -96,15 +146,14 @@ fn trade_open_retains_foreground_demand_until_its_name_reads_complete_postgres()
                 // reader is polled again. Its FIFO ticket alone does not stop background passes.
                 for _ in 0..16 {
                     assert!(matches!(
-                        h.root.try_issue_background_semantic_pass(),
+                        crate::gameplay_transport::fixture_checkout(h.root.checkout_background_semantic_pass()),
                         Err(crate::durability::DurabilityError::RootUnavailable)
                     ));
                 }
                 assert_eq!(opening.await, Some(()));
             }
             // A completed admission must release its preference for ordinary scheduled work.
-            h.root
-                .try_issue_background_semantic_pass()?
+            crate::gameplay_transport::fixture_checkout(h.root.checkout_background_semantic_pass())?
                 .run(|_, _| Box::pin(async { Ok(()) }))
                 .await?;
             drop(owner);
@@ -129,7 +178,7 @@ fn busy_cyclopedia_tracker_rejects_missing_or_replaced_item_fence_postgres() -> 
             let owner = deps.owner(&h, &authority);
             let mut admitted = deps.admitted;
             admitted.item_fence = None;
-            let mut held = h.root.try_acquire_ready()?;
+            let mut held = crate::gameplay_transport::fixture_checkout(h.root.checkout_ready())?;
             assert_eq!(owner.cyclopedia_tracker_join(admitted).await, Err(()));
             let store = FreshAdmissionStore::from_root(h.root.clone());
             assert_eq!(held.return_to_pool_observed_until(
@@ -188,7 +237,7 @@ fn tracker_join_waits_for_the_holder_after_validating_its_fence_postgres() -> Te
                     () = barrier.0.notified() => {}
                     result = join.as_mut() => return Err(format!("tracker join ended before fence check: {result:?}").into()),
                 }
-                let mut held = h.root.try_acquire_ready()?;
+                let mut held = crate::gameplay_transport::fixture_checkout(h.root.checkout_ready())?;
                 barrier.1.notify_one();
                 assert!(
                     poll_pending(join.as_mut()).await,
@@ -221,7 +270,7 @@ fn chat_open_retries_a_busy_holder_before_admitting_the_speaker_postgres() -> Te
             let deps = Dependencies::new()?;
             let owner = deps.owner(&h, &authority);
             let session = deps.admitted.game_session_id;
-            let mut held = h.root.try_acquire_ready()?;
+            let mut held = crate::gameplay_transport::fixture_checkout(h.root.checkout_ready())?;
             {
                 let mut opening = std::pin::pin!(owner.chat_open(session));
                 assert!(
@@ -352,7 +401,7 @@ fn activity_input_waits_for_a_busy_holder_postgres() -> TestResult {
                 "a background pass must not close ordinary activity-capable input"
             );
             // A persistently unavailable root still authorizes no input.
-            let held = h.root.try_issue_semantic_pass()?;
+            let held = crate::gameplay_transport::fixture_checkout(h.root.checkout_semantic_pass())?;
             assert!(matches!(
                 owner.activity_transfer_input(admitted).await,
                 Err(crate::durability::DurabilityError::RootUnavailable)
@@ -372,7 +421,7 @@ async fn priority_handoff(
     operation: impl std::future::Future<Output = bool>,
 ) -> TestResult<bool> {
     use std::{future::Future, task::Poll};
-    let held = root.try_issue_background_semantic_pass().map_err(debug)?;
+    let held = crate::gameplay_transport::fixture_checkout(root.checkout_background_semantic_pass()).map_err(debug)?;
     let operation = crate::durability::DurabilityRoot::with_holder_owner(operation);
     let mut operation = std::pin::pin!(operation);
     let first = std::future::poll_fn(|cx| Poll::Ready(operation.as_mut().poll(cx))).await;
@@ -380,12 +429,12 @@ async fn priority_handoff(
     held.run(|_, _| Box::pin(async { Ok(()) })).await?;
     for _ in 0..16 {
         assert!(matches!(
-            root.try_issue_background_semantic_pass(),
+            crate::gameplay_transport::fixture_checkout(root.checkout_background_semantic_pass()),
             Err(crate::durability::DurabilityError::RootUnavailable)
         ));
     }
     let result = operation.await;
-    root.try_issue_background_semantic_pass()?
+    crate::gameplay_transport::fixture_checkout(root.checkout_background_semantic_pass())?
         .run(|_, _| Box::pin(async { Ok(()) }))
         .await?;
     Ok(result)
@@ -395,7 +444,7 @@ fn hold_holder(
     root: &crate::durability::DurabilityRoot,
     hold: Duration,
 ) -> TestResult<tokio::task::JoinHandle<Result<(), crate::durability::DurabilityError>>> {
-    let pass = root.try_issue_semantic_pass().map_err(debug)?;
+    let pass = crate::gameplay_transport::fixture_checkout(root.checkout_semantic_pass()).map_err(debug)?;
     Ok(tokio::spawn(pass.run(move |_holder, _deadline| {
         Box::pin(async move {
             tokio::time::sleep(hold).await;

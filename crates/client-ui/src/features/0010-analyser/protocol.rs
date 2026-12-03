@@ -244,10 +244,12 @@ pub fn catalogue_request(
     let remaining = super::state::items::MAX_ITEM_DETAILS.saturating_sub(panel.item_info.len());
     let mut ids = Vec::new();
     if remaining == 0 {
+        let mut seen = std::collections::BTreeSet::new();
         ids.extend(
             panel
                 .pending_drop_groups
                 .missing_head_items(panel)
+                .filter(|&id| seen.insert(id))
                 .take(MAX_ITEMS),
         );
     } else {

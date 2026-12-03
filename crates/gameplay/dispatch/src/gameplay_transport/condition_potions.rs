@@ -364,7 +364,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 scope_ownership_generation: original.scope_ownership_generation,
                 expected_character_revision: character.revision,
             };
-            let Ok(pass) = self.root.try_issue_semantic_pass() else {
+            let Some(pass) = (match self.root.checkout_semantic_pass().checkout_outcome() {
+                crate::durability::CheckoutOutcome::Acquired(pass) => Some(pass),
+                crate::durability::CheckoutOutcome::Busy(busy) => {
+                    crate::gameplay_transport::flag_busy(busy);
+                    None
+                }
+                crate::durability::CheckoutOutcome::Failed(error) => {
+                    crate::gameplay_transport::report_checkout_failure(&error);
+                    None
+                }
+            }) else {
                 return;
             };
             let digest = window.attempt().content_digest;
