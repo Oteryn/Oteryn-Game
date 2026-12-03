@@ -250,7 +250,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             true
         } else {
             // Match live Command 9: transfer, equipment, then the inventory loop.
-            match super::equipment_move::committed_equipment_move(self, command).await? {
+            match super::equipment_move::committed_equipment_move(self, actor, command).await? {
                 EquipmentMoveReplay::Moved => false,
                 EquipmentMoveReplay::Conflicting => return Some(()),
                 EquipmentMoveReplay::Absent => {
