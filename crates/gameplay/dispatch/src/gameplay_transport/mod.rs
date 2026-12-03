@@ -1609,7 +1609,7 @@ async fn detect_parked_command<T>(
 /// The one mapping of a holder checkout error. A refused checkout
 /// (`RootUnavailable`) issued nothing, so at every exit that has committed
 /// nothing it is [`HolderBusy`], never a retry, refusal or unknown outcome.
-/// `holder_checkout_errors_map_only_through_checkout_outcome` (in
+/// `holder_fifo_checkout_errors_map_only_through_checkout_outcome` (in
 /// `holder_fifo_contract_tests`) keeps every other site on the busy-holder
 /// paths routed through here.
 pub(super) fn checkout_outcome(error: &crate::durability::DurabilityError) -> Option<HolderBusy> {
@@ -1636,6 +1636,23 @@ impl LaneStepError {
     }
 }
 
+fn spell_item_durability_error(
+    error: crate::durability::spell_item_transaction::SpellItemError,
+) -> crate::durability::DurabilityError {
+    use crate::durability::{
+        DurabilityError, character_progression::CharacterProgressionError,
+        spell_item_transaction::SpellItemError,
+    };
+    match error {
+        SpellItemError::Durability(error)
+        | SpellItemError::Training(CharacterProgressionError::Unavailable(error)) => error,
+        SpellItemError::Database(error) => error.into(),
+        SpellItemError::Rejected(_)
+        | SpellItemError::FieldCapabilityRefused
+        | SpellItemError::Training(_) => DurabilityError::Unavailable,
+    }
+}
+
 fn flag_lane_checkout<T>(outcome: CheckoutOutcome<T>) -> Option<T> {
     match outcome {
         CheckoutOutcome::Acquired(value) => Some(value),
@@ -1643,7 +1660,10 @@ fn flag_lane_checkout<T>(outcome: CheckoutOutcome<T>) -> Option<T> {
             flag_busy(busy);
             None
         }
-        CheckoutOutcome::Failed(_) => None,
+        CheckoutOutcome::Failed(error) => {
+            report_checkout_failure(&error);
+            None
+        }
     }
 }
 
@@ -1659,6 +1679,27 @@ pub(super) fn flag_checkout(error: crate::durability::DurabilityError) {
 /// Reports a busy holder met by a lane-held read to [`without_holder_wait`].
 pub(super) fn flag_busy(HolderBusy: HolderBusy) {
     let _ = NO_HOLDER_WAIT.try_with(|blocked| blocked.set(true));
+}
+
+#[track_caller]
+fn report_checkout_failure(error: &crate::durability::DurabilityError) {
+    let caller = std::panic::Location::caller();
+    operator_event(&format!(
+        "event=holder_checkout_failed site={caller} error={error}"
+    ));
+}
+
+#[cfg(test)]
+fn fixture_checkout<T>(
+    checkout: CheckoutResult<T>,
+) -> Result<T, crate::durability::DurabilityError> {
+    match checkout.checkout_outcome() {
+        CheckoutOutcome::Acquired(value) => Ok(value),
+        CheckoutOutcome::Busy(HolderBusy) => {
+            Err(crate::durability::DurabilityError::RootUnavailable)
+        }
+        CheckoutOutcome::Failed(error) => Err(error),
+    }
 }
 
 /// Runs one lane-held attempt and reports whether any read in it met a busy

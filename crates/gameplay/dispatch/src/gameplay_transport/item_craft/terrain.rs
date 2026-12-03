@@ -209,7 +209,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             crate::gameplay_transport::CheckoutOutcome::Busy(holder) => {
                 return Err(JamRouteError::Busy(holder));
             }
-            crate::gameplay_transport::CheckoutOutcome::Failed(_) => {
+            crate::gameplay_transport::CheckoutOutcome::Failed(error) => {
+                crate::gameplay_transport::report_checkout_failure(&error);
                 return Err(JamRouteError::Failed);
             }
         };
@@ -260,7 +261,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             super::super::CheckoutOutcome::Acquired(inventory) => inventory,
             super::super::CheckoutOutcome::Busy(busy) => return Err(JamRouteError::Busy(busy)),
-            super::super::CheckoutOutcome::Failed(_) => return Ok(Some(UseOutcome::rejected())),
+            super::super::CheckoutOutcome::Failed(error) => {
+                crate::gameplay_transport::operator_event(&format!(
+                    "event=holder_checkout_failed error={error:?}"
+                ));
+                return Ok(Some(UseOutcome::rejected()));
+            }
         };
         let Some(index) = native.item_index() else {
             return Ok(Some(UseOutcome::rejected()));
@@ -660,7 +666,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             {
                 super::super::CheckoutOutcome::Acquired(revision) => revision,
                 super::super::CheckoutOutcome::Busy(busy) => return Err(JamRouteError::Busy(busy)),
-                super::super::CheckoutOutcome::Failed(_) => return Err(JamRouteError::Failed),
+                super::super::CheckoutOutcome::Failed(error) => {
+                    crate::gameplay_transport::operator_event(&format!(
+                        "event=holder_checkout_failed error={error:?}"
+                    ));
+                    return Err(JamRouteError::Failed);
+                }
             };
             let experience = Box::new(TerrainExperience {
                 fence: xp_fence,

@@ -217,12 +217,30 @@ mod fifo_tests {
         seed_retiring(&h.pool, world).await?;
         let root = &h.root;
         root.await_ready().await?;
-        let holder = root.try_acquire_ready()?;
+        let holder = (match root.checkout_ready().checkout_outcome() {
+            oteryn_gameplay_durability::durability::CheckoutOutcome::Acquired(value) => Ok(value),
+            oteryn_gameplay_durability::durability::CheckoutOutcome::Busy(_) => {
+                Err(oteryn_gameplay_durability::durability::DurabilityError::RootUnavailable)
+            }
+            oteryn_gameplay_durability::durability::CheckoutOutcome::Failed(error) => Err(error),
+        })?;
         let old_turn = CancellationToken::new();
         let mut older = std::pin::pin!(DurabilityRoot::with_holder_owner(async {
             let _ticket = root.holder_waiter().ok_or("older FIFO ticket")?;
             old_turn.cancelled().await;
-            drop(root.try_acquire_ready()?);
+            drop(
+                (match root.checkout_ready().checkout_outcome() {
+                    oteryn_gameplay_durability::durability::CheckoutOutcome::Acquired(value) => {
+                        Ok(value)
+                    }
+                    oteryn_gameplay_durability::durability::CheckoutOutcome::Busy(_) => Err(
+                        oteryn_gameplay_durability::durability::DurabilityError::RootUnavailable,
+                    ),
+                    oteryn_gameplay_durability::durability::CheckoutOutcome::Failed(error) => {
+                        Err(error)
+                    }
+                })?,
+            );
             Ok::<_, Box<dyn std::error::Error>>(())
         }));
         assert!(

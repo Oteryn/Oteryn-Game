@@ -821,7 +821,14 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
         pending: PendingPlayerField,
     ) -> Result<SpellLanePermit, DurabilityError> {
         let mut receipt = permit.detach_receipt(pending, park);
-        let pass = self.root.try_issue_semantic_pass()?;
+        let pass = (match self.root.checkout_semantic_pass().checkout_outcome() {
+            crate::durability::CheckoutOutcome::Acquired(pass) => Ok(pass),
+            crate::durability::CheckoutOutcome::Busy(busy) => {
+                crate::gameplay_transport::flag_busy(busy);
+                Err(crate::durability::DurabilityError::RootUnavailable)
+            }
+            crate::durability::CheckoutOutcome::Failed(error) => Err(error),
+        })?;
         let pending = receipt.attempt();
         let captured = {
             let runtime = self

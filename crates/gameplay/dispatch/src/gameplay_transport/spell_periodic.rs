@@ -550,7 +550,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     ) -> Option<(u64, ActorVitals)> {
         use crate::durability::{DurabilityError, spell_item_transaction as storage};
         let source = self.active_generation?.native_gameplay()?;
-        let pass = self.root.try_issue_semantic_pass().ok()?;
+        let pass = (match self.root.checkout_semantic_pass().checkout_outcome() {
+            crate::durability::CheckoutOutcome::Acquired(pass) => Some(pass),
+            crate::durability::CheckoutOutcome::Busy(busy) => {
+                crate::gameplay_transport::flag_busy(busy);
+                None
+            }
+            crate::durability::CheckoutOutcome::Failed(error) => {
+                crate::gameplay_transport::report_checkout_failure(&error);
+                None
+            }
+        })?;
         let mut context = (self, &target, &lane, &before);
         pass.run_with_context(&mut context, |holder, deadline, context| {
             Box::pin(async move {

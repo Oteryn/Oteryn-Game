@@ -31,7 +31,7 @@
 //!    the entry is still free under the `character_root` row lock and the
 //!    entry lock, materializes the exact event bytes and commits the item,
 //!    its Ground line, the receipt and the audit event together.
-//! 3. [`DurabilityRoot::reconcile_map_item_mint`] reads the receipt after an
+//! 3. [`DurabilityRoot::checkout_map_item_mint_receipt`] reads the receipt after an
 //!    unknown outcome under the current recovery fence.
 //!
 //! The same CommandRef returns its first outcome (the existing item), so a
@@ -558,22 +558,6 @@ impl DurabilityRoot {
     /// Resolve an unknown outcome. The cause lock waits for any in-flight
     /// attempt, so `None` proves nothing committed for this CommandRef and the
     /// same candidate may be retried. Never reacquires session authority.
-    pub async fn reconcile_map_item_mint(
-        &self,
-        authority: &ReconciledCharacterAuthority<'_, '_>,
-        candidate: &mut MapItemMintCandidate,
-    ) -> Result<Option<CommittedMapItemMint>> {
-        match self
-            .checkout_map_item_mint_receipt(authority, candidate)
-            .await
-            .checkout_outcome()
-        {
-            CheckoutOutcome::Acquired(receipt) => Ok(receipt),
-            CheckoutOutcome::Busy(_) => Err(DurabilityError::RootUnavailable.into()),
-            CheckoutOutcome::Failed(error) => Err(error),
-        }
-    }
-
     pub async fn checkout_map_item_mint_receipt(
         &self,
         authority: &ReconciledCharacterAuthority<'_, '_>,
@@ -643,20 +627,36 @@ impl DurabilityRoot {
 
     /// MAP-PICKUP-1: read-only recovery probe before admitting a hidden origin. Only this
     /// Character's exact semantic intent may resume its MINT; a new command sees no receipt.
-    pub async fn read_map_item_mint_receipt(
+    pub async fn checkout_bound_map_item_mint_receipt(
         &self,
         authority: &ReconciledCharacterAuthority<'_, '_>,
         fence: &CurrentCharacterItemFence,
         request: &MapItemMintRequest,
-    ) -> Result<Option<CommittedMapItemMint>> {
-        validate_request(request)?;
-        let (world, channel) = scope_of(fence).map_err(|_| MapItemMintError::AuthorityRejected)?;
-        let binding = intent_binding(request, fence.character_id, world, channel)?;
-        let recovery = authority
-            .record_for(self)
-            .map_err(|_| MapItemMintError::AuthorityRejected)?;
+    ) -> CheckoutResult<Option<CommittedMapItemMint>, MapItemMintError> {
+        let prepared = (|| {
+            validate_request(request)?;
+            let (world, channel) = scope_of(fence).map_err(|_| MapItemMintError::AuthorityRejected)?;
+            let binding = intent_binding(request, fence.character_id, world, channel)?;
+            let recovery = authority
+                .record_for(self)
+                .map_err(|_| MapItemMintError::AuthorityRejected)?;
+            Ok((binding, recovery))
+        })();
+        let (binding, recovery) = match prepared {
+            Ok(prepared) => prepared,
+            Err(error) => return CheckoutResult::from_outcome(CheckoutOutcome::Failed(error)),
+        };
+        let pass = match self.checkout_semantic_pass().checkout_outcome() {
+            CheckoutOutcome::Acquired(pass) => pass,
+            CheckoutOutcome::Busy(busy) => {
+                return CheckoutResult::from_outcome(CheckoutOutcome::Busy(busy));
+            }
+            CheckoutOutcome::Failed(error) => {
+                return CheckoutResult::from_outcome(CheckoutOutcome::Failed(error.into()));
+            }
+        };
         let command = request.command;
-        self.try_issue_semantic_pass()?
+        let result = pass
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
@@ -674,7 +674,12 @@ impl DurabilityRoot {
                     Ok(Ok(Some(receipt)))
                 })
             })
-            .await?
+            .await;
+        CheckoutResult::from_outcome(match result {
+            Ok(Ok(receipt)) => CheckoutOutcome::Acquired(receipt),
+            Ok(Err(error)) => CheckoutOutcome::Failed(error),
+            Err(error) => CheckoutOutcome::Failed(error.into()),
+        })
     }
 
     /// Taken placement keys in this World, Channel, bundle and reset epoch, in
@@ -688,7 +693,8 @@ impl DurabilityRoot {
         reset_epoch: u64,
         max_entries: usize,
     ) -> Result<Vec<(u64, bool)>> {
-        self.read_placement_states(
+        Self::read_placement_states(
+            self.try_issue_semantic_pass()?,
             world_id,
             channel_id,
             base_bundle_digest,
@@ -700,32 +706,43 @@ impl DurabilityRoot {
     }
 
     /// Read only the placements whose authored blocker has been retired.
-    pub async fn read_retired_map_cask_placements(
+    pub async fn checkout_retired_map_cask_placements(
         &self,
         world_id: WorldId,
         channel_id: ChannelId,
         base_bundle_digest: [u8; 32],
         reset_epoch: u64,
         max_entries: usize,
-    ) -> Result<Vec<u64>> {
-        Ok(self
-            .read_placement_states(
-                world_id,
-                channel_id,
-                base_bundle_digest,
-                reset_epoch,
-                max_entries,
-                true,
-            )
-            .await?
-            .into_iter()
-            .map(|(key, _)| key)
-            .collect())
+    ) -> CheckoutResult<Vec<u64>, MapItemMintError> {
+        let pass = match self.checkout_semantic_pass().checkout_outcome() {
+            CheckoutOutcome::Acquired(pass) => pass,
+            CheckoutOutcome::Busy(busy) => {
+                return CheckoutResult::from_outcome(CheckoutOutcome::Busy(busy));
+            }
+            CheckoutOutcome::Failed(error) => {
+                return CheckoutResult::from_outcome(CheckoutOutcome::Failed(error.into()));
+            }
+        };
+        let placements = Self::read_placement_states(
+            pass,
+            world_id,
+            channel_id,
+            base_bundle_digest,
+            reset_epoch,
+            max_entries,
+            true,
+        )
+        .await;
+        CheckoutResult::from_outcome(match placements {
+            Ok(placements) => CheckoutOutcome::Acquired(
+                placements.into_iter().map(|(key, _)| key).collect(),
+            ),
+            Err(error) => CheckoutOutcome::Failed(error),
+        })
     }
 
-    #[allow(clippy::too_many_arguments)]
     async fn read_placement_states(
-        &self,
+        pass: super::IssuedSemanticPass,
         world_id: WorldId,
         channel_id: ChannelId,
         base_bundle_digest: [u8; 32],
@@ -734,8 +751,7 @@ impl DurabilityRoot {
         only_retired_casks: bool,
     ) -> Result<Vec<(u64, bool)>> {
         let limit = i64::try_from(max_entries.saturating_add(1)).unwrap_or(i64::MAX);
-        let keys = self
-            .try_issue_semantic_pass()?
+        let keys = pass
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;

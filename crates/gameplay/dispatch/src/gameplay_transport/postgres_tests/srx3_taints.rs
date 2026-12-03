@@ -209,7 +209,7 @@ fn srx3_taints_postgres_census_over_one_work_page_keeps_every_current_player() -
                 .await
                 .map_err(|_| "unresolved actual scope lane")?;
             let mut context = (&h.root, &recovery, &h.node, &runtime, &permit, &actors);
-            let facts = h.root.try_issue_semantic_pass()?.run_with_context(&mut context,
+            let facts = crate::gameplay_transport::fixture_checkout(h.root.checkout_semantic_pass())?.run_with_context(&mut context,
                 move |holder, deadline, context| Box::pin(async move {
                     use crate::durability::spell_item_transaction::{
                         assert_spell_item_scope_in_transaction, begin_spell_owner_transaction,
@@ -327,7 +327,7 @@ fn srx3_taints_postgres_visible_grace_keeps_data_without_restoring_input() -> Te
             }
             let actors = [(deps.actor, deps.admitted.game_session_id)];
             let mut context = (&owner, &*runtime, &permit, &actors);
-            let facts = h.root.try_issue_semantic_pass()?.run_with_context(&mut context,
+            let facts = crate::gameplay_transport::fixture_checkout(h.root.checkout_semantic_pass())?.run_with_context(&mut context,
                 move |holder, deadline, context| Box::pin(async move {
                     use crate::durability::spell_item_transaction::{assert_spell_item_scope_in_transaction, begin_spell_owner_transaction};
                     let (owner, runtime, permit, actors) = context;

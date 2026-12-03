@@ -1768,8 +1768,13 @@ impl DurabilityRoot {
     /// holder goes to the oldest waiting owner (see [`HolderWaiter`]).
     /// A scheduled owner instead observes the bounded background preference policy.
     #[track_caller]
-    pub fn try_acquire_ready(&self) -> Result<PoolConnection<Postgres>, DurabilityError> {
-        Self::legacy_checkout(self.checkout_ready_at(std::panic::Location::caller(), false))
+    pub fn checkout_ready(&self) -> super::CheckoutResult<PoolConnection<Postgres>> {
+        self.checkout_ready_at(std::panic::Location::caller(), false)
+    }
+
+    #[track_caller]
+    pub(crate) fn try_acquire_ready(&self) -> Result<PoolConnection<Postgres>, DurabilityError> {
+        Self::legacy_checkout(self.checkout_ready())
     }
 
     fn legacy_checkout<T>(checkout: super::CheckoutResult<T>) -> Result<T, DurabilityError> {
@@ -1793,7 +1798,7 @@ impl DurabilityRoot {
         let now = Instant::now();
         let Ok(mut queue) = self.holder_queue.lock() else {
             return CheckoutResult::from_outcome(CheckoutOutcome::Failed(
-                DurabilityError::RootUnavailable,
+                DurabilityError::RootTaskFailed,
             ));
         };
         note_holder_contention(false);
@@ -1819,10 +1824,10 @@ impl DurabilityRoot {
             self.request_ready();
         }
         record_refused_checkout(&self.holder_owner, site);
-        note_checkout_refusal();
         CheckoutResult::from_outcome(if self.pool.is_closed() {
-            CheckoutOutcome::Failed(DurabilityError::RootUnavailable)
+            CheckoutOutcome::Failed(DurabilityError::RootTaskFailed)
         } else {
+            note_checkout_refusal();
             CheckoutOutcome::Busy(HolderBusy)
         })
     }
@@ -2263,19 +2268,36 @@ impl DurabilityRoot {
     /// A scheduled pass yields to waiting foreground work without creating a
     /// connection or a maintenance demand. A real ready miss keeps its old demand.
     #[track_caller]
-    pub fn try_issue_background_semantic_pass(
+    pub(crate) fn try_issue_background_semantic_pass(
         &self,
     ) -> Result<IssuedSemanticPass, DurabilityError> {
+        Self::legacy_checkout(self.checkout_background_semantic_pass())
+    }
+
+    #[track_caller]
+    pub fn checkout_background_semantic_pass(&self) -> super::CheckoutResult<IssuedSemanticPass> {
+        use super::{CheckoutOutcome, CheckoutResult};
         let caller = std::panic::Location::caller();
-        let deadline = self.semantic_deadline()?;
-        let holder = Self::legacy_checkout(self.checkout_background_ready(caller, true))?;
+        let deadline = match self.semantic_deadline() {
+            Ok(deadline) => deadline,
+            Err(error) => return CheckoutResult::from_outcome(CheckoutOutcome::Failed(error)),
+        };
+        let holder = match self.checkout_background_ready(caller, true).checkout_outcome() {
+            CheckoutOutcome::Acquired(holder) => holder,
+            CheckoutOutcome::Busy(busy) => {
+                return CheckoutResult::from_outcome(CheckoutOutcome::Busy(busy));
+            }
+            CheckoutOutcome::Failed(error) => {
+                return CheckoutResult::from_outcome(CheckoutOutcome::Failed(error));
+            }
+        };
         let issued = Instant::now();
-        Ok(IssuedSemanticPass {
+        CheckoutResult::from_outcome(CheckoutOutcome::Acquired(IssuedSemanticPass {
             runtime: self.runtime.clone(),
             holder,
             deadline,
             owner: PassOwner::new(caller, issued),
-        })
+        }))
     }
 
     fn checkout_background_ready(
@@ -2304,10 +2326,10 @@ impl DurabilityRoot {
                     note_holder_contention(true);
                 }
                 record_refused_checkout(&self.holder_owner, caller);
-                note_checkout_refusal();
                 if self.pool.is_closed() {
-                    CheckoutOutcome::Failed(DurabilityError::RootUnavailable)
+                    CheckoutOutcome::Failed(DurabilityError::RootTaskFailed)
                 } else {
+                    note_checkout_refusal();
                     CheckoutOutcome::Busy(HolderBusy)
                 }
             });
@@ -2315,7 +2337,7 @@ impl DurabilityRoot {
     }
 
     #[track_caller]
-    pub fn try_issue_semantic_pass(&self) -> Result<IssuedSemanticPass, DurabilityError> {
+    pub(crate) fn try_issue_semantic_pass(&self) -> Result<IssuedSemanticPass, DurabilityError> {
         self.try_issue_semantic_pass_at(std::panic::Location::caller())
     }
 
@@ -2356,7 +2378,7 @@ impl DurabilityRoot {
     /// budget: the pass deadline is the earlier of the ordinary one and
     /// `deadline`, and an already expired budget issues nothing.
     #[track_caller]
-    pub fn try_issue_semantic_pass_by(
+    pub(crate) fn try_issue_semantic_pass_by(
         &self,
         deadline: TokioInstant,
     ) -> Result<IssuedSemanticPass, DurabilityError> {

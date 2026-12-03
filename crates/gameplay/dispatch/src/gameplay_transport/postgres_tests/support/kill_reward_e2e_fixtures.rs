@@ -1467,7 +1467,7 @@ fn scenario_with_creature_observed(
                 None
             };
         if boss_policy.is_some() {
-            let held = owner.root.try_issue_semantic_pass().map_err(debug)?;
+            let held = crate::gameplay_transport::fixture_checkout(owner.root.checkout_semantic_pass()).map_err(debug)?;
             assert!(
                 !owner
                     .boss_spawn_pass(&mut std::collections::BTreeMap::new())

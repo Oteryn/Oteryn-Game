@@ -691,7 +691,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         .await;
                     return;
                 }
-                Err(super::monster_profile_cycle::ProfileTurnStop::Unavailable) => {
+                Err(
+                    super::monster_profile_cycle::ProfileTurnStop::Unavailable
+                    | super::monster_profile_cycle::ProfileTurnStop::Retry(super::HolderBusy),
+                ) => {
                     let source_action = states.source_death_action.is_some();
                     drop((attack, states, runtime));
                     if source_action {

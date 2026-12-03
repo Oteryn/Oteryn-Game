@@ -2220,7 +2220,7 @@ async fn step_behind_pending_door(
     }
     holder.run(|_, _| Box::pin(async { Ok(()) })).await?;
     assert!(matches!(
-        owner.root.try_issue_semantic_pass(),
+        crate::gameplay_transport::fixture_checkout(owner.root.checkout_semantic_pass()),
         Err(DurabilityError::RootUnavailable)
     ));
 
@@ -2234,7 +2234,7 @@ async fn step_behind_pending_door(
         assert!(owner.spell_lane.try_acquire().is_none());
         assert!(
             matches!(
-                DurabilityRoot::with_holder_owner(async { owner.root.try_issue_semantic_pass() })
+                DurabilityRoot::with_holder_owner(async { crate::gameplay_transport::fixture_checkout(owner.root.checkout_semantic_pass()) })
                     .await,
                 Err(DurabilityError::RootUnavailable)
             ),

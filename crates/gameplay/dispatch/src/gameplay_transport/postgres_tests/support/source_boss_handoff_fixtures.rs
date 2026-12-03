@@ -174,7 +174,7 @@ pub(super) async fn recover_paid_wire_use(
     };
 
     super::boss_encounter_fixtures::maintain_ready(owner).await?;
-    let mut holder = owner.root.try_acquire_ready().map_err(debug)?;
+    let mut holder = crate::gameplay_transport::fixture_checkout(owner.root.checkout_ready()).map_err(debug)?;
     let input = owner.enter_input(peer.1);
     tokio::pin!(input);
     tokio::select! {

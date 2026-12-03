@@ -1,5 +1,5 @@
 //! D113/D135 and NIGHT-W1 decision 11: corpse deadlines are independent of ordinary Ground.
-use super::ComposedFreshAdmission;
+use super::{CheckoutOutcome, ComposedFreshAdmission};
 use crate::durability::item_decay_retire::CorpseDecayFence;
 use crate::durability::spell_owner_commit::SpellLanePermit;
 
@@ -55,11 +55,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     ) -> bool {
         let mut schedule = match self
             .root
-            .read_scoped_corpse_decay_schedule(self.character, fence.runtime_scope)
+            .checkout_corpse_schedule_page(self.character, fence.runtime_scope, None)
             .await
+            .checkout_outcome()
         {
-            Ok(schedule) => schedule,
-            Err(error) => {
+            CheckoutOutcome::Acquired(schedule) => schedule,
+            CheckoutOutcome::Busy(_) => return false,
+            CheckoutOutcome::Failed(error) => {
                 super::operator_event(&format!("corpse_decay_read_deferred reason={error}"));
                 return false;
             }
@@ -122,20 +124,28 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .filter(|item| !live.contains(item))
                 .collect();
             let cursor = self.background_start("corpse_projection", candidates.len());
-            if let Some(&item) = candidates.get(cursor)
-                && let Ok(mut exact) = self
+            if let Some(&item) = candidates.get(cursor) {
+                match self
                     .root
-                    .read_corpse_schedule_page(self.character, fence.runtime_scope, Some(item))
+                    .checkout_corpse_schedule_page(self.character, fence.runtime_scope, Some(item))
                     .await
-            {
-                if let Some(row) = exact.corpses.pop() {
-                    live.push(row.corpse_item_instance_id);
-                    schedule.corpses.push(row);
-                } else {
-                    confirmed_absent = Some(item);
-                }
-                if let Ok(mut cursors) = self.states.background_cursors.lock() {
-                    cursors.insert("corpse_projection", cursor + 1);
+                    .checkout_outcome()
+                {
+                    CheckoutOutcome::Acquired(mut exact) => {
+                        if let Some(row) = exact.corpses.pop() {
+                            live.push(row.corpse_item_instance_id);
+                            schedule.corpses.push(row);
+                        } else {
+                            confirmed_absent = Some(item);
+                        }
+                        if let Ok(mut cursors) = self.states.background_cursors.lock() {
+                            cursors.insert("corpse_projection", cursor + 1);
+                        }
+                    }
+                    CheckoutOutcome::Busy(_) => {}
+                    CheckoutOutcome::Failed(error) => super::operator_event(&format!(
+                        "corpse_decay_projection_deferred reason={error}"
+                    )),
                 }
             }
         }

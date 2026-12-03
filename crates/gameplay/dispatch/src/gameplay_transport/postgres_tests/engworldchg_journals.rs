@@ -899,7 +899,7 @@ async fn hive_journey(
                     assert_eq!(value(h, hive_access::PURCHASED).await?, 0);
                     if repeat_quote {
                         h.root.await_ready().await?;
-                        let mut holder = h.root.try_acquire_ready()?;
+                        let mut holder = crate::gameplay_transport::fixture_checkout(h.root.checkout_ready())?;
                         assert!(matches!(
                             h.root.world_changes(world, 2).await,
                             Err(crate::durability::DurabilityError::RootUnavailable)

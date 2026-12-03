@@ -1014,9 +1014,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         #[cfg(test)]
         let held_for_test = FAMILIAR_CLEAN_END_FAULT
             .try_with(|fault| {
-                (*fault == Some(false))
-                    .then(|| self.root.try_issue_semantic_pass().ok())
-                    .flatten()
+                (*fault == Some(false)).then(|| {
+                    match crate::gameplay_transport::fixture_checkout(
+                        self.root.checkout_semantic_pass(),
+                    ) {
+                        Ok(holder) => holder,
+                        Err(error) => unreachable!("fixture could not reserve its holder: {error}"),
+                    }
+                })
             })
             .ok()
             .flatten();
@@ -2920,7 +2925,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 })
                 .unwrap_or(false)
             {
-                let held = self.root.try_issue_semantic_pass().map_err(|_| ())?;
+                let held = match self.root.checkout_semantic_pass().checkout_outcome() {
+                    super::super::CheckoutOutcome::Acquired(pass) => pass,
+                    super::super::CheckoutOutcome::Busy(_) => return Err(WriteCheckoutUnavailable),
+                    super::super::CheckoutOutcome::Failed(error) => {
+                        return Err(FamiliarLoginError::Preparation("fixture_checkout", error));
+                    }
+                };
                 assert!(
                     !self.root.is_ready(),
                     "the fixture must have exactly one holder"
@@ -2973,7 +2984,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 );
                 held.run(|_, _| Box::pin(async { Ok(()) }))
                     .await
-                    .map_err(|_| ())?;
+                    .map_err(FamiliarLoginError::FinalFence)?;
                 assert!(
                     self.root.is_ready(),
                     "the held connection must be idle again"

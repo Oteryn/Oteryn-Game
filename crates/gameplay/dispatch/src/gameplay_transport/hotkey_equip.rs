@@ -289,7 +289,7 @@ pub(super) async fn execute(
     }
     // Foundation binds command id, type and payload before this route. Replay must precede
     // lookup: the selected item has already left its original location after a commit.
-    match equipment_move::committed_equipment_move(owner, command).await? {
+    match equipment_move::committed_equipment_move(owner, actor, command).await? {
         EquipmentMoveReplay::Moved => return Some(ItemMoveOutcome::Moved),
         EquipmentMoveReplay::Conflicting => return Some(RejectionStage::EquipmentReplayConflict.outcome(command)),
         EquipmentMoveReplay::Absent => {}

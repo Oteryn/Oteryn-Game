@@ -112,19 +112,28 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 *busy = Some(holder);
                 return Some(None);
             }
-            super::CheckoutOutcome::Failed(_) => return Some(None),
+            super::CheckoutOutcome::Failed(error) => {
+                crate::gameplay_transport::report_checkout_failure(&error);
+                return Some(None);
+            }
         };
         let inventory = match self
             .root
-            .read_item_use_inventory(self.character, self.holder, fence)
+            .checkout_item_use_inventory(self.character, self.holder, fence)
             .await
+            .checkout_outcome()
         {
-            Ok(inventory) => inventory,
-            Err(crate::durability::item_use::ItemUseError::Unavailable(error)) => {
-                *busy = super::checkout_outcome(&error);
-                return busy.map(|_| None);
+            super::CheckoutOutcome::Acquired(inventory) => inventory,
+            super::CheckoutOutcome::Busy(holder) => {
+                *busy = Some(holder);
+                return Some(None);
             }
-            Err(_) => return None,
+            super::CheckoutOutcome::Failed(error) => {
+                crate::gameplay_transport::operator_event(&format!(
+                    "event=holder_checkout_failed error={error:?}"
+                ));
+                return None;
+            }
         };
         let tool = if let Some(definition) = hotkey {
             use crate::durability::item_mint::TypedDefinitionRef;
@@ -202,10 +211,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Ok(position) = runtime.read_actor_position(actor) else {
             return refused();
         };
-        let pass = match self.root.try_issue_semantic_pass() {
-            Ok(pass) => pass,
-            Err(error) => {
-                *busy = super::checkout_outcome(&error);
+        let pass = match self.root.checkout_semantic_pass().checkout_outcome() {
+            super::CheckoutOutcome::Acquired(pass) => pass,
+            super::CheckoutOutcome::Busy(holder_busy) => {
+                *busy = Some(holder_busy);
+                return Some(None);
+            }
+            super::CheckoutOutcome::Failed(error) => {
+                super::report_checkout_failure(&error);
                 return Some(None);
             }
         };

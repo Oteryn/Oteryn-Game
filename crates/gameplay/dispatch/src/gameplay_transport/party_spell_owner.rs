@@ -437,7 +437,17 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
         states.get(&runtime, actor, session)?;
         // Legacy baseline has its own explicitly scoped solo behavior. This is the native source path.
         self.active_generation?.native_gameplay()?;
-        let pass = self.root.try_issue_semantic_pass().ok()?;
+        let pass = (match self.root.checkout_semantic_pass().checkout_outcome() {
+            crate::durability::CheckoutOutcome::Acquired(pass) => Some(pass),
+            crate::durability::CheckoutOutcome::Busy(busy) => {
+                crate::gameplay_transport::flag_busy(busy);
+                None
+            }
+            crate::durability::CheckoutOutcome::Failed(error) => {
+                crate::gameplay_transport::report_checkout_failure(&error);
+                None
+            }
+        })?;
         let mut context = (self, &*runtime, &mut *states);
         pass.run_with_context(&mut context, move |holder, deadline, ctx| {
             Box::pin(async move {

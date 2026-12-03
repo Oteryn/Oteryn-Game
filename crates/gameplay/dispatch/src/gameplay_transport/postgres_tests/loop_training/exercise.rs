@@ -1217,7 +1217,7 @@ fn scenario(case: ExerciseCase, admin: Option<String>) -> TestResult {
         drop(tick_clock);
         // A later checkpoint or replay must retain the rate already earned.
         let _checkpoint_clock = boundary.map(|edge| test_clock::set(schedule.clone(), edge - 1));
-        let held = owner.root.try_issue_semantic_pass()?;
+        let held = crate::gameplay_transport::fixture_checkout(owner.root.checkout_semantic_pass())?;
         assert!(
             !owner
                 .training_before_save(deps.actor, admitted.game_session_id, true)
@@ -1245,7 +1245,7 @@ fn scenario(case: ExerciseCase, admin: Option<String>) -> TestResult {
             result = stopping.as_mut() =>
                 return Err(format!("exercise ended before its committed readback: {result}").into()),
         }
-        let held = owner.root.try_issue_semantic_pass()?;
+        let held = crate::gameplay_transport::fixture_checkout(owner.root.checkout_semantic_pass())?;
         barrier.1.notify_one();
         assert!(
             !stopping.await,

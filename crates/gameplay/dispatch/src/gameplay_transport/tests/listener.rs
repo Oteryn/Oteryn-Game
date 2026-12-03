@@ -708,7 +708,7 @@ impl FreshAdmissionAuthority for HolderTicketAuthority {
         &self,
         attempt: FreshAdmissionAttempt<'_>,
     ) -> Result<AdmittedSession, AdmissionRefusal> {
-        assert!(self.root.try_acquire_ready().is_err());
+        assert!(crate::gameplay_transport::fixture_checkout(self.root.checkout_ready()).is_err());
         let ticket = self.root.holder_waiter();
         self.tickets.lock().expect("tickets").push(ticket.is_some());
         self.arrived
@@ -787,7 +787,7 @@ async fn holder_listener_fifo_scenario() -> Result<(), Box<dyn Error>> {
         .await?;
     let root = DurabilityRoot::connect_test_runtime(database_url.as_str())?;
     assert!(root.maintain_ready_once().await?);
-    let held = root.try_acquire_ready()?;
+    let held = crate::gameplay_transport::fixture_checkout(root.checkout_ready())?;
     let authority = HolderTicketAuthority {
         root,
         calls: AtomicUsize::new(0),

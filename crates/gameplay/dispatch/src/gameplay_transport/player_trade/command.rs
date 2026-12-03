@@ -98,7 +98,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 crate::gameplay_transport::CheckoutOutcome::Busy(_) => {
                     return Some(CommandOutcome::budget_exhausted());
                 }
-                crate::gameplay_transport::CheckoutOutcome::Failed(_) => return None,
+                crate::gameplay_transport::CheckoutOutcome::Failed(error) => {
+                    crate::gameplay_transport::report_checkout_failure(&error);
+                    return None
+                },
             };
             let runtime = self.runtime.lock().await;
             let staged = self

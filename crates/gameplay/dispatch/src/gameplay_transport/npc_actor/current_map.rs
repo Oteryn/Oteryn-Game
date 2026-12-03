@@ -140,7 +140,17 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
         if steps.is_empty() {
             return None;
         }
-        let pass = self.root.try_issue_semantic_pass().ok()?;
+        let pass = (match self.root.checkout_semantic_pass().checkout_outcome() {
+            crate::durability::CheckoutOutcome::Acquired(pass) => Some(pass),
+            crate::durability::CheckoutOutcome::Busy(busy) => {
+                crate::gameplay_transport::flag_busy(busy);
+                None
+            }
+            crate::durability::CheckoutOutcome::Failed(error) => {
+                crate::gameplay_transport::report_checkout_failure(&error);
+                None
+            }
+        })?;
         let mut context = (self, &permit, steps);
         pass.run_with_context(&mut context, move |holder, deadline, context| {
             Box::pin(async move {

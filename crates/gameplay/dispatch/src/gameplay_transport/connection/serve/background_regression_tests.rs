@@ -7,6 +7,7 @@ use std::num::NonZeroU32;
 
 #[derive(Default)]
 struct MoveOwner {
+    holder: Option<crate::durability::DurabilityRoot>,
     moved: Cell<bool>,
     purchases: Cell<u8>,
     inventory_busy: Cell<bool>,
@@ -26,6 +27,10 @@ fn item(tag: u8) -> ViewItem {
 }
 
 impl FreshAdmissionAuthority for MoveOwner {
+    fn item_move_holder_root(&self) -> Option<&crate::durability::DurabilityRoot> {
+        self.holder.as_ref()
+    }
+
     async fn background_operation<F: Future>(&self, future: F) -> F::Output {
         self.background_operations
             .set(self.background_operations.get() + 1);
@@ -115,6 +120,13 @@ impl FreshAdmissionAuthority for MoveOwner {
         request: crate::gameplay_transport::item_move::LoopMove,
     ) -> crate::gameplay_transport::item_move::LoopMoveResult {
         assert_eq!(request.item, item(3).key);
+        if let Some(root) = &self.holder {
+            assert!(matches!(
+                root.checkout_semantic_pass().checkout_outcome(),
+                crate::durability::CheckoutOutcome::Busy(_)
+            ));
+            return crate::gameplay_transport::item_move::LoopMoveResult::Busy;
+        }
         self.moved.set(true);
         self.refused.set(true);
         crate::gameplay_transport::item_move::LoopMoveResult::Committed
@@ -123,14 +135,32 @@ impl FreshAdmissionAuthority for MoveOwner {
 
 #[test]
 fn item_move_refused_container_without_browse_retries_next_visibility_tick() -> TestResult {
+    command_nine_container_move(false)
+}
+
+#[test]
+fn holder_fifo_exhaustion_buffers_non_mint_command_nine() -> TestResult {
+    command_nine_container_move(true)
+}
+
+fn command_nine_container_move(holder_busy: bool) -> TestResult {
     std::thread::Builder::new()
         .stack_size(64 << 20)
-        .spawn(|| {
+        .spawn(move || {
             tokio::runtime::Builder::new_current_thread()
                 .enable_all()
+                .start_paused(holder_busy)
                 .build()?
                 .block_on(async {
-                    let authority = MoveOwner::default();
+                    use crate::durability::DurabilityRoot;
+                    let holder = if holder_busy {
+                        Some(DurabilityRoot::connect_test_runtime(
+                            "postgresql://unused@localhost/unused?host=%2Fproc%2Foteryn-holder-fifo",
+                        )?)
+                    } else {
+                        None
+                    };
+                    let authority = MoveOwner { holder, ..MoveOwner::default() };
                     let (mut stream, _client) = tokio::io::duplex(1 << 20);
                     let mut admitted = admitted(false)?;
                     admitted.continuity.selected_capabilities = SelectedCapabilities::select(
@@ -188,9 +218,24 @@ fn item_move_refused_container_without_browse_retries_next_visibility_tick() -> 
                     .await
                     .map_err(|_| "receive move")?
                     .ok_or("move input")?;
-                    command::execute(&mut stream, &authority, &mut session, input)
-                        .await
-                        .map_err(|_| "execute move")?;
+                    let registered = std::sync::Arc::new(tokio::sync::Notify::new());
+                    let next_command = session.commands.next_command_id();
+                    let started = tokio::time::Instant::now();
+                    DurabilityRoot::with_holder_owner(crate::gameplay_transport::HOLDER_TICKET_REGISTERED.scope(
+                        std::sync::Arc::clone(&registered),
+                        command::execute(&mut stream, &authority, &mut session, input),
+                    ))
+                    .await
+                    .map_err(|_| "execute move")?;
+                    if holder_busy {
+                        let queued = tokio::time::timeout(std::time::Duration::ZERO, registered.notified());
+                        assert!(queued.await.is_ok(), "command did not register a FIFO ticket");
+                        assert!(tokio::time::Instant::now() > started);
+                        assert!(!authority.moved.get());
+                        assert!(session.buffered.is_some(), "exhaustion lost the original command");
+                        assert_eq!(session.commands.next_command_id(), next_command);
+                        return Ok(());
+                    }
                     assert!(
                         authority.moved.get(),
                         "ITEM_MOVE must commit through dispatch"

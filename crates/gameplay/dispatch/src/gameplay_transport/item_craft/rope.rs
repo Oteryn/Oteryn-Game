@@ -107,7 +107,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             crate::gameplay_transport::CheckoutOutcome::Busy(holder) => {
                 return Err(RopeUseError::HolderBusy(holder));
             }
-            crate::gameplay_transport::CheckoutOutcome::Failed(_) => {
+            crate::gameplay_transport::CheckoutOutcome::Failed(error) => {
+                crate::gameplay_transport::report_checkout_failure(&error);
                 return Err(RopeUseError::Preflight);
             }
         };

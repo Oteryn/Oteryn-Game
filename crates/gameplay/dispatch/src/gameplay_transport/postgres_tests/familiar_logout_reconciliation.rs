@@ -183,7 +183,7 @@ fn scenario(committed: bool, finish: Finish) -> TestResult {
 
         // Neither a missing holder nor another actor end is proof that this
         // original disappeared. Both must leave its exact snapshot retained.
-        let held = h.root.try_issue_semantic_pass()?;
+        let held = crate::gameplay_transport::fixture_checkout(h.root.checkout_semantic_pass())?;
         assert!(
             !owner
                 .reconcile_pending_familiar_logout(actor, session)
@@ -319,7 +319,7 @@ fn scenario(committed: bool, finish: Finish) -> TestResult {
 
         match finish {
             Finish::ContendedLoss => {
-                let holder = h.root.try_issue_semantic_pass()?;
+                let holder = crate::gameplay_transport::fixture_checkout(h.root.checkout_semantic_pass())?;
                 let registered = std::sync::Arc::new(tokio::sync::Notify::new());
                 let finishing = crate::gameplay_transport::HOLDER_TICKET_REGISTERED.scope(
                     std::sync::Arc::clone(&registered),
@@ -336,7 +336,7 @@ fn scenario(committed: bool, finish: Finish) -> TestResult {
                 }
                 holder.run(|_, _| Box::pin(async { Ok(()) })).await?;
                 assert!(h.root.holder_contended(), "returned holder must be reserved for logout");
-                assert!(matches!(h.root.try_issue_semantic_pass(),
+                assert!(matches!(crate::gameplay_transport::fixture_checkout(h.root.checkout_semantic_pass()),
                     Err(crate::durability::DurabilityError::RootUnavailable)));
                 assert_eq!(finishing.await, ControlLossResult::Terminal);
                 eprintln!("FAMILIAR_KEPT_LOGOUT_FIFO POSTGRES_CASE_COMPLETED");

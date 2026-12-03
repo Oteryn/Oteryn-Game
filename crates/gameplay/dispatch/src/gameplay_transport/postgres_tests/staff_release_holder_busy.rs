@@ -56,7 +56,7 @@ fn scenario() -> TestResult {
         );
         // Another owner's pass holds the single holder when the poll starts and
         // returns it well inside the command holder window.
-        let holder = owner.root.try_issue_semantic_pass().map_err(debug)?;
+        let holder = crate::gameplay_transport::fixture_checkout(owner.root.checkout_semantic_pass()).map_err(debug)?;
         let (polled, ()) = tokio::join!(owner.release_staff_session(deps.admitted), async {
             tokio::time::sleep(std::time::Duration::from_millis(150)).await;
             drop(holder);

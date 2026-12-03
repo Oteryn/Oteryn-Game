@@ -26,8 +26,13 @@ enum SwimmingAppearanceCase {
 fn fixm10_swimming_and_map_traps_postgres() -> TestResult {
     on_thread(|| {
         scenario(None, false)?;
-        scenario_in_world(None, false, false, None)
+        scenario_in_world(None, false, false, None, false)
     })
+}
+
+#[test]
+fn jaw_trap_step_queues_on_busy_movement_policy() -> TestResult {
+    on_thread(|| scenario_in_world(None, false, false, None, true))
 }
 
 #[test]
@@ -35,12 +40,12 @@ fn m10_swimming_spatial_wire_restores_original_outfit_postgres() -> TestResult {
     let Ok(_admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
         return Ok(());
     };
-    on_thread(|| scenario_in_world(None, false, true, Some(SwimmingAppearanceCase::EnterAndExit)))
+    on_thread(|| scenario_in_world(None, false, true, Some(SwimmingAppearanceCase::EnterAndExit), false))
 }
 
 #[test]
 fn ghost_mode_denies_swimming_entry() -> TestResult {
-    on_thread(|| scenario_in_world(None, false, true, Some(SwimmingAppearanceCase::GhostEntry)))
+    on_thread(|| scenario_in_world(None, false, true, Some(SwimmingAppearanceCase::GhostEntry), false))
 }
 
 #[test]
@@ -454,7 +459,7 @@ async fn install(
 }
 
 fn scenario(callback: Option<(u16, u16, bool)>, portals: bool) -> TestResult {
-    scenario_in_world(callback, portals, true, None)
+    scenario_in_world(callback, portals, true, None, false)
 }
 
 fn scenario_in_world(
@@ -462,6 +467,7 @@ fn scenario_in_world(
     portals: bool,
     optional: bool,
     appearance_case: Option<SwimmingAppearanceCase>,
+    busy_jaw: bool,
 ) -> TestResult {
     let started = std::time::Instant::now();
     let result = run(async |admin| {
@@ -840,7 +846,34 @@ fn scenario_in_world(
         }
         seed_swimming_conditions(&owner, actor, session).await?;
         let before = health(&owner, actor, session).await?;
-        step(&mut owner, mover, StepDirection::East, 8).await?;
+        if busy_jaw {
+            use crate::gameplay_transport::connection::regression_routed_step;
+            use crate::gameplay_transport::paced_movement::special_movement::SPECIAL_MOVEMENT_POLICY_CHECKOUT;
+            use std::sync::Arc;
+            use tokio::sync::Notify;
+
+            assert_eq!(appearance(8, 1), Some(3482));
+            let barrier = Arc::new((Notify::new(), Notify::new()));
+            let operation = SPECIAL_MOVEMENT_POLICY_CHECKOUT.scope(Arc::clone(&barrier), async {
+                Some(regression_routed_step(&owner, mover.0, actor, StepDirection::East).await)
+            });
+            let step = super::vertical_move_fixtures::queue_behind_busy_holder_then(
+                &owner,
+                &barrier,
+                operation,
+                0,
+                async || {
+                    assert_eq!(appearance(8, 1), Some(3482));
+                    assert_eq!(health(&owner, actor, session).await?, before);
+                    Ok(())
+                },
+            )
+            .await?
+            .ok_or("jaw trap STEP returned no result")??;
+            assert_eq!(step.disposition, StepDisposition::Moved);
+        } else {
+            step(&mut owner, mover, StepDirection::East, 8).await?;
+        }
         {
             let runtime = owner.runtime.lock().await;
             let states = owner.states.spell_states.lock().await;
@@ -858,6 +891,13 @@ fn scenario_in_world(
             if !(15..=30).contains(&damage) || appearance(8, 1) != Some(3481) {
                 failures.push("open PvP jaw damage and close trap.lua:4,35,44");
             }
+        }
+        if busy_jaw {
+            assert!(failures.is_empty(), "{failures:?}");
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            return h.cleanup().await;
         }
         {
             let runtime = owner.runtime.lock().await;

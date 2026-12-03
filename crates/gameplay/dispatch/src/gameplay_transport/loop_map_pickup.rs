@@ -137,11 +137,12 @@ pub(super) async fn move_map_item(
     if hidden {
         match admission
             .root
-            .read_map_item_mint_receipt(admission.character, &fence, &mint)
+            .checkout_bound_map_item_mint_receipt(admission.character, &fence, &mint)
             .await
+            .checkout_outcome()
         {
-            Ok(Some(_)) => {}
-            Ok(None) => {
+            super::super::CheckoutOutcome::Acquired(Some(_)) => {}
+            super::super::CheckoutOutcome::Acquired(None) => {
                 // A prior unknown attempt may have reserved but not committed its MINT.
                 // Only that pending command may reconcile it; other commands remain stale.
                 let Ok(state) = ground_cache.state.lock() else {
@@ -151,7 +152,8 @@ pub(super) async fn move_map_item(
                     return stale;
                 }
             }
-            Err(error) => return precommit_mint_error(error),
+            super::super::CheckoutOutcome::Busy(_) => return LoopMoveResult::Busy,
+            super::super::CheckoutOutcome::Failed(error) => return precommit_mint_error(error),
         }
     }
     let player = match (
@@ -687,23 +689,25 @@ pub(in crate::gameplay_transport) async fn reconcile_ground_origins(
     admission: &ComposedFreshAdmission<'_, '_, '_>,
     scope: crate::foundation::RuntimeScopeRefV1,
     bundle_digest: [u8; 32],
-) -> Option<()> {
+) -> Result<Option<()>, super::super::HolderBusy> {
     let cache = &admission.states.loop_ground;
-    let unresolved: Vec<_> = cache
-        .state
-        .lock()
-        .ok()?
-        .uncertain_origins
-        .values()
-        .filter(|origin| {
-            origin.fence.runtime_scope == scope
-                && origin.mint.base_bundle_digest == bundle_digest
-                && origin.mint.reset_epoch == admission.reset_epoch
-        })
-        .cloned()
-        .collect();
+    let unresolved: Vec<_> = {
+        let Ok(state) = cache.state.lock() else {
+            return Ok(None);
+        };
+        state
+            .uncertain_origins
+            .values()
+            .filter(|origin| {
+                origin.fence.runtime_scope == scope
+                    && origin.mint.base_bundle_digest == bundle_digest
+                    && origin.mint.reset_epoch == admission.reset_epoch
+            })
+            .cloned()
+            .collect()
+    };
     if unresolved.is_empty() {
-        return Some(());
+        return Ok(Some(()));
     }
     let retry = super::super::AdmissionRetryBudget::for_command(admission.root);
     for origin in unresolved {
@@ -713,21 +717,43 @@ pub(in crate::gameplay_transport) async fn reconcile_ground_origins(
         loop {
             match admission
                 .root
-                .read_map_item_mint_receipt(admission.character, &origin.fence, &origin.mint)
+                .checkout_bound_map_item_mint_receipt(
+                    admission.character,
+                    &origin.fence,
+                    &origin.mint,
+                )
                 .await
+                .checkout_outcome()
             {
-                Ok(_) => break,
-                Err(MapItemMintError::Unavailable(error))
-                    if (super::super::checkout_outcome(&error).is_some()
-                        || retryable_move_error(&error))
+                super::super::CheckoutOutcome::Acquired(_) => break,
+                super::super::CheckoutOutcome::Busy(busy) => {
+                    if !retry
+                        .retries_unavailable(super::super::AdmissionRefusal::Unavailable)
+                        .await
+                    {
+                        return Err(busy);
+                    }
+                }
+                super::super::CheckoutOutcome::Failed(MapItemMintError::Unavailable(error))
+                    if retryable_move_error(&error)
                         && retry
                             .retries_unavailable(super::super::AdmissionRefusal::Unavailable)
-                            .await => {}
-                Err(_) => return Some(()),
+                            .await =>
+                {
+                    continue;
+                }
+                super::super::CheckoutOutcome::Failed(error) => {
+                    crate::gameplay_transport::operator_event(&format!(
+                        "event=holder_checkout_failed error={error:?}"
+                    ));
+                    return Ok(Some(()));
+                }
             }
         }
         let key = origin.mint.placement_key;
-        let mut state = cache.state.lock().ok()?;
+        let Ok(mut state) = cache.state.lock() else {
+            return Ok(None);
+        };
         if state
             .uncertain_origins
             .get(&key)
@@ -741,7 +767,7 @@ pub(in crate::gameplay_transport) async fn reconcile_ground_origins(
             }
         }
     }
-    Some(())
+    Ok(Some(()))
 }
 
 fn pending_origin(cache: &LoopGroundCache, key: u64, pending: Option<CommandRef>) {

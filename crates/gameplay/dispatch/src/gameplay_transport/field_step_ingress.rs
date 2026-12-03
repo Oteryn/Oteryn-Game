@@ -410,20 +410,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     }
 
     /// Acquire before taking either Channel guard; only checkout is retryable.
-    pub(in crate::gameplay_transport) fn try_issue_field_step_pass(
+    pub(in crate::gameplay_transport) fn checkout_field_step_pass(
         &self,
-    ) -> Result<
-        crate::durability::IssuedSemanticPass,
-        crate::gameplay_transport::connection::AdmissionRefusal,
-    > {
-        self.root
-            .try_issue_semantic_pass()
-            .map_err(|error| match error {
-                crate::durability::DurabilityError::RootUnavailable => {
-                    crate::gameplay_transport::connection::AdmissionRefusal::Unavailable
-                }
-                _ => crate::gameplay_transport::connection::AdmissionRefusal::Rejected,
-            })
+    ) -> crate::durability::CheckoutResult<crate::durability::IssuedSemanticPass> {
+        self.root.checkout_semantic_pass()
     }
 
     #[cfg(test)]
@@ -434,7 +424,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         crate::gameplay_transport::connection::AdmissionRefusal,
     > {
         super::super::AdmissionRetryBudget::for_command(self.root)
-            .retry_unavailable(async || self.try_issue_field_step_pass())
+            .retry_unavailable(async || {
+                use crate::durability::CheckoutOutcome;
+                use crate::gameplay_transport::connection::AdmissionRefusal;
+                match self.checkout_field_step_pass().checkout_outcome() {
+                    CheckoutOutcome::Acquired(pass) => Ok(pass),
+                    CheckoutOutcome::Busy(_) => Err(AdmissionRefusal::Unavailable),
+                    CheckoutOutcome::Failed(error) => {
+                        crate::gameplay_transport::report_checkout_failure(&error);
+                        Err(AdmissionRefusal::Rejected)
+                    }
+                }
+            })
             .await
     }
 

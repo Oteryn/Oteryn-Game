@@ -488,7 +488,7 @@ impl DurabilityRoot {
     }
 
     /// A receipt replay needs the exact item's custody even in a legacy over-cap scope.
-    pub async fn read_corpse_schedule_page(
+    async fn read_corpse_schedule_page(
         &self,
         authority: &ReconciledCharacterAuthority<'_, '_>,
         scope: RuntimeScopeRefV1,

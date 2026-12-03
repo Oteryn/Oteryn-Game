@@ -140,7 +140,7 @@ fn house_transfer_guard_busy_budget_preserves_connection_postgres() -> TestResul
                 transport.continuity = SessionContinuity::FRESH;
                 transport.first_entry = FirstEntryOutcome::Positioned;
                 let (mut server, mut client) = tokio::io::duplex(1 << 20);
-                let held = h.root.try_issue_semantic_pass()?;
+                let held = crate::gameplay_transport::fixture_checkout(h.root.checkout_semantic_pass())?;
                 let serving = crate::gameplay_transport::connection::serve_admitted(
                     &mut server,
                     transport,

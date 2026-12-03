@@ -53,7 +53,7 @@ async fn busy_loss(harness: &Harness) -> TestResult {
         .await?
         .ok_or("sealed retiring reset")?;
 
-    let holder = harness.root.try_acquire_ready()?;
+    let holder = crate::gameplay_transport::fixture_checkout(harness.root.checkout_ready())?;
     let queued = Arc::new(tokio::sync::Notify::new());
     let shutdown = oteryn_foundation::CancellationToken::new();
     let mut lifecycle = Box::pin(DurabilityRoot::with_holder_owner(

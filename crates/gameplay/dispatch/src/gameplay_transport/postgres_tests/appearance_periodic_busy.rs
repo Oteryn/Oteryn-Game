@@ -333,7 +333,7 @@ fn scenario(case: Case) -> TestResult {
                 false,
             ).await.map_err(debug)?;
             assert!(!initial.catalogue.outfits.is_empty());
-            let mut held = owner.root.try_acquire_ready()?;
+            let mut held = crate::gameplay_transport::fixture_checkout(owner.root.checkout_ready())?;
             let (mut server, mut client) = tokio::io::duplex(1 << 20);
             let serving = async {
                 let deadline = tokio::time::Instant::now() + crate::durability::ROOT_RECOVERY_WINDOW;
@@ -371,7 +371,7 @@ fn scenario(case: Case) -> TestResult {
         }
 
         if matches!(case, Case::JoinBusy) {
-            let mut held = owner.root.try_acquire_ready()?;
+            let mut held = crate::gameplay_transport::fixture_checkout(owner.root.checkout_ready())?;
             let _ = owner.chat_open(session).await;
             let (mut server, mut client) = tokio::io::duplex(1 << 20);
             let serving = async {
@@ -441,7 +441,7 @@ fn scenario(case: Case) -> TestResult {
             match case {
                 Case::JoinBusy | Case::JoinBusyThenFree | Case::JoinRefused | Case::PartialSnapshot => return Err("join case reached live cadence".into()),
                 Case::Busy => {
-                    let held = owner.root.try_issue_semantic_pass().map_err(debug)?;
+                    let held = crate::gameplay_transport::fixture_checkout(owner.root.checkout_semantic_pass()).map_err(debug)?;
                     let held_at = tokio::time::Instant::now();
                     install_temporary(owner, actor, session).await?;
                     projection.clock_ms.set(150_000);

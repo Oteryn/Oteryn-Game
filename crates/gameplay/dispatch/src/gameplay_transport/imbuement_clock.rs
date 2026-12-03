@@ -1,6 +1,7 @@
 //! Server-owned eligible-time sampling. The spell lane serializes equipment moves,
 //! checkpoints and release; no client command or capability advances these clocks.
 use super::ComposedFreshAdmission;
+use super::timed_item_clock::ClockCheckpointError;
 use crate::durability::character_progression::CurrentCharacterGameplayFence;
 use crate::durability::imbuement::{
     EquippedImbuement, ImbuementCheckpoint, ImbuementCheckpointOutcome, ImbuementElapsed,
@@ -15,6 +16,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use oteryn_gameplay_items::imbuement::{IMBUEMENT_CHECKPOINT_INTERVAL_MS, consumes_elapsed};
 
 const CHECKPOINT_US: u64 = IMBUEMENT_CHECKPOINT_INTERVAL_MS * 1_000;
+type ImbuementCheckpointFailure = (ClockCheckpointError, Option<Vec<EquippedImbuement>>);
 
 #[derive(Debug, Clone, Copy)]
 pub(super) enum FightSource {
@@ -267,12 +269,10 @@ impl ImbuementClock {
     }
 
     fn finish_refresh(
-        refreshed: bool,
+        refreshed: Result<(), ClockCheckpointError>,
         clock: Option<&Self>,
-    ) -> Result<(), Option<Vec<EquippedImbuement>>> {
-        refreshed
-            .then_some(())
-            .ok_or_else(|| clock.and_then(Self::fallback_worn))
+    ) -> Result<(), ImbuementCheckpointFailure> {
+        refreshed.map_err(|error| (error, clock.and_then(Self::fallback_worn)))
     }
 
     fn publish_availability(&self) {
@@ -608,7 +608,10 @@ fn committed_imbuement_expiry_removes_protection_when_refresh_times_out() -> Res
     let expiry = clock.stage_checkpoint(session, 1, 1, 500_000)?.ok_or(())?;
     assert_eq!(expiry.changes[0].after_ms, 0);
     clock.confirm(500_000, &expiry);
-    let Err(Some(fallback)) = ImbuementClock::finish_refresh(false, Some(&clock)) else {
+    let Err((_, Some(fallback))) = ImbuementClock::finish_refresh(
+        Err(ClockCheckpointError::rejected("test refresh")),
+        Some(&clock),
+    ) else {
         return Err(());
     };
     assert_eq!(fallback.len(), 1);
@@ -895,10 +898,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         actor: ExactActorRef,
         session: GameSessionId,
         fence: CurrentCharacterGameplayFence,
-    ) -> Result<(), Option<Vec<EquippedImbuement>>> {
+    ) -> Result<(), ImbuementCheckpointFailure> {
         'sample: loop {
             if fence.game_session_id != session {
-                return Err(None);
+                return Err((ClockCheckpointError::rejected("imbuement session"), None));
             }
             let item_fence = fence.item_fence();
             let timed = &self.states.timed_items;
@@ -906,7 +909,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 let (runtime, states) = self.runtime_with_spell_states().await;
                 let Some(house) = Self::imbuement_fence_scope(&states, &runtime, actor, item_fence)
                 else {
-                    return Err(None);
+                    return Err((ClockCheckpointError::rejected("imbuement fence"), None));
                 };
                 let revision = timed
                     .imbuement_clocks()
@@ -940,7 +943,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             };
             #[cfg(not(test))]
             let observed = read_worn.await;
-            let read_failed = observed.is_err();
+            let (worn, read_error) = match observed {
+                Ok(worn) => (Some(worn), None),
+                Err(error) => (None, Some(error)),
+            };
             let stage = |clock: &mut ImbuementClock| {
                 clock
                     .stage_checkpoint(
@@ -949,13 +955,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         fence.connection_generation.get(),
                         self.owner_now().get(),
                     )
-                    .map_err(|()| None)
+                    .map_err(|()| (ClockCheckpointError::rejected("imbuement debit"), None))
             };
             let (mut pending, mut revision) = {
                 let (runtime, states) = self.runtime_with_spell_states().await;
                 if Self::imbuement_fence_scope(&states, &runtime, actor, item_fence) != Some(house)
                 {
-                    return Err(None);
+                    return Err((
+                        ClockCheckpointError::rejected("imbuement sample fence"),
+                        None,
+                    ));
                 }
                 let mut clocks = timed.imbuement_clocks();
                 if clocks.get(&session).map(|clock| clock.revision) != revision {
@@ -966,7 +975,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 let clock = clocks
                     .entry(session)
                     .or_insert_with(|| ImbuementClock::new(now, revision));
-                clock.observe(now, observed.ok());
+                clock.observe(now, worn);
                 clock.revision = revision;
                 (stage(clock)?, revision)
             };
@@ -987,7 +996,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 let (runtime, states) = self.runtime_with_spell_states().await;
                 if Self::imbuement_fence_scope(&states, &runtime, actor, item_fence) != Some(house)
                 {
-                    return Err(None);
+                    return match write {
+                        Ok(_) => Err((
+                            ClockCheckpointError::rejected("imbuement write fence"),
+                            None,
+                        )),
+                        Err(error) => Err((error.into(), None)),
+                    };
                 }
                 let mut clocks = timed.imbuement_clocks();
                 let Some(clock) = clocks
@@ -1002,9 +1017,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     Ok(ImbuementCheckpointOutcome::StaleWorn(worn)) => {
                         clock.discard_stale_receipt(now, worn);
                     }
-                    Err(_) => {
+                    Err(error) => {
                         clock.fail_write(now);
-                        return Err(clock.fallback_worn());
+                        return Err((error.into(), clock.fallback_worn()));
                     }
                 }
                 revision = timed.next_imbuement_revision();
@@ -1012,8 +1027,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 attempts += 1;
                 pending = if attempts == 1 { stage(clock)? } else { None };
             }
-            if read_failed {
-                return Err(None);
+            if let Some(error) = read_error {
+                return Err((error.into(), None));
             }
             {
                 let clocks = timed.imbuement_clocks();
@@ -1035,7 +1050,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     house_origin.is_some(),
                 )
                 .await
-                .is_ok_and(|installed| installed || house_origin.is_some());
+                .and_then(|installed| {
+                    (installed || house_origin.is_some())
+                        .then_some(())
+                        .ok_or_else(|| ClockCheckpointError::rejected("imbuement effects install"))
+                });
             // A committed delete has already removed the occurrence from live
             // reads. Publish the same confirmed worn rows if the refresh failed.
             let clocks = timed.imbuement_clocks();

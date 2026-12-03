@@ -2549,7 +2549,7 @@ async fn step_creature_on_field(
         .ok_or("field room")?;
     let pass = tokio::time::timeout(std::time::Duration::from_secs(10), async {
         loop {
-            match owner.root.try_issue_semantic_pass() {
+            match crate::gameplay_transport::fixture_checkout(owner.root.checkout_semantic_pass()) {
                 Ok(pass) => break Ok(pass),
                 Err(crate::durability::DurabilityError::RootUnavailable) => {
                     tokio::time::sleep(std::time::Duration::from_millis(5)).await
@@ -3048,7 +3048,7 @@ async fn drive_player_field(
             .map_err(debug)?;
         // Retain checkout for the entire command budget. No SQL transaction is
         // open while waiting and neither Channel guard is held.
-        let held = owner.root.try_issue_semantic_pass()?;
+        let held = crate::gameplay_transport::fixture_checkout(owner.root.checkout_semantic_pass())?;
         let started = Instant::now();
         let unavailable = owner.acquire_field_step_pass().await;
         assert!(
@@ -3092,7 +3092,7 @@ async fn drive_player_field(
             permit = turn.take().ok_or("rejected step turn")?.permit;
         }
         held.run(|_, _| Box::pin(async { Ok(()) })).await?;
-        let held = owner.root.try_issue_semantic_pass()?;
+        let held = crate::gameplay_transport::fixture_checkout(owner.root.checkout_semantic_pass())?;
         // Poll checkout once while occupied, then release on that observation.
         // This condition-driven handshake makes the regression red without relying
         // on a guessed sleep, and proves both Channel locks remain available.
@@ -3514,7 +3514,7 @@ async fn qualify_barrier_consumers(
         .ok_or("field room")?;
     let pass = tokio::time::timeout(std::time::Duration::from_secs(10), async {
         loop {
-            match owner.root.try_issue_semantic_pass() {
+            match crate::gameplay_transport::fixture_checkout(owner.root.checkout_semantic_pass()) {
                 Ok(pass) => break Ok(pass),
                 Err(crate::durability::DurabilityError::RootUnavailable) => {
                     tokio::time::sleep(std::time::Duration::from_millis(5)).await

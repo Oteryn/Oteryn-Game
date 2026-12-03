@@ -2107,16 +2107,22 @@ impl DurabilityRoot {
 
     /// EQUIP-WIRE-1 replay first: the equipment receipt of `command`, read by its CommandRef
     /// alone, so a move that committed before a reconnect answers `MOVED`.
-    pub async fn read_equipment_move_receipt(
+    pub async fn checkout_equipment_move_receipt(
         &self,
         recovery: &ReconciledCharacterAuthority<'_, '_>,
         character_id: crate::domain::CharacterId,
         command: CommandRef,
-    ) -> std::result::Result<EquipmentMoveReplay, DurabilityError> {
-        let record = recovery
-            .record_for(self)
-            .map_err(|_| DurabilityError::Unavailable)?;
-        self.try_issue_semantic_pass()?
+    ) -> super::CheckoutResult<EquipmentMoveReplay> {
+        use super::{CheckoutOutcome, CheckoutResult};
+        let Ok(record) = recovery.record_for(self) else {
+            return CheckoutResult::from_outcome(CheckoutOutcome::Failed(DurabilityError::Unavailable));
+        };
+        let pass = match self.checkout_semantic_pass().checkout_outcome() {
+            CheckoutOutcome::Acquired(pass) => pass,
+            CheckoutOutcome::Busy(busy) => return CheckoutResult::from_outcome(CheckoutOutcome::Busy(busy)),
+            CheckoutOutcome::Failed(error) => return CheckoutResult::from_outcome(CheckoutOutcome::Failed(error)),
+        };
+        let result = pass
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = super::db::begin_semantic_transaction(holder, deadline).await?;
@@ -2146,7 +2152,11 @@ impl DurabilityRoot {
                     Ok(replay)
                 })
             })
-            .await
+            .await;
+        CheckoutResult::from_outcome(match result {
+            Ok(replay) => CheckoutOutcome::Acquired(replay),
+            Err(error) => CheckoutOutcome::Failed(error),
+        })
     }
 }
 

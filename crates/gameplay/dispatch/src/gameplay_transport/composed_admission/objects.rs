@@ -18,13 +18,40 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let ItemKey::Instance(instance) = key else {
             return None;
         };
-        let permit = self.spell_lane_permit().await?;
+        use crate::gameplay_transport::{AdmissionRefusal, AdmissionRetryBudget, CheckoutOutcome};
         let fence = command.item_fence?;
-        let inventory = self
-            .root
-            .read_item_use_inventory(self.character, self.holder, fence)
-            .await
-            .ok()?;
+        let budget = AdmissionRetryBudget::for_command(self.root);
+        let (permit, inventory) = loop {
+            let busy = match self.try_spell_lane_permit().await.checkout_outcome() {
+                CheckoutOutcome::Acquired(permit) => match self
+                    .root
+                    .checkout_item_use_inventory(self.character, self.holder, fence)
+                    .await
+                    .checkout_outcome()
+                {
+                    CheckoutOutcome::Acquired(inventory) => break (permit, inventory),
+                    CheckoutOutcome::Busy(busy) => busy,
+                    CheckoutOutcome::Failed(error) => {
+                        crate::gameplay_transport::operator_event(&format!(
+                            "event=holder_checkout_failed error={error:?}"
+                        ));
+                        return None;
+                    }
+                },
+                CheckoutOutcome::Busy(busy) => busy,
+                CheckoutOutcome::Failed(error) => {
+                    crate::gameplay_transport::report_checkout_failure(&error);
+                    return None;
+                }
+            };
+            if !budget
+                .retries_unavailable(AdmissionRefusal::Unavailable)
+                .await
+            {
+                crate::gameplay_transport::park_command(busy);
+                return Some(UseOutcome::rejected());
+            }
+        };
         let action = inventory.key_action(instance)?;
         let observes_door = self.quest_catalogue.as_ref()
             .and_then(|catalogue| catalogue.authored_bindings())
@@ -35,11 +62,24 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         // Freeze source authority before the World action; a later scope/lease
         // change must not reframe this opening under a refreshed gameplay fence.
         let quest_fence = if observes_door {
-            self.current_quest_fence(command.game_session_id)
-                .await
-                .ok()
-                .flatten()
-                .filter(|captured| captured.item_fence() == fence)
+            match crate::gameplay_transport::CheckoutResult::classify(
+                self.current_quest_fence_durable(command.game_session_id)
+                    .await,
+            )
+            .checkout_outcome()
+            {
+                CheckoutOutcome::Acquired(captured) => {
+                    captured.filter(|captured| captured.item_fence() == fence)
+                }
+                CheckoutOutcome::Busy(busy) => {
+                    crate::gameplay_transport::park_command(busy);
+                    return Some(UseOutcome::rejected());
+                }
+                CheckoutOutcome::Failed(error) => {
+                    crate::gameplay_transport::report_checkout_failure(&error);
+                    None
+                }
+            }
         } else {
             None
         };

@@ -976,10 +976,10 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
 
     async fn committed_equipment_move(
         &self,
-        _actor: ExactActorRef,
+        actor: ExactActorRef,
         command: connection::UseCommand,
     ) -> Option<item_move::EquipmentMoveReplay> {
-        equipment_move::committed_equipment_move(self, command).await
+        equipment_move::committed_equipment_move(self, actor, command).await
     }
 
     async fn move_equipment(

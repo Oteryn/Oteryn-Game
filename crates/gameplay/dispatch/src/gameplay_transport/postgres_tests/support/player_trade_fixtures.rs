@@ -628,7 +628,7 @@ async fn scenario(h: &Harness, params: ScenarioParams) -> TestResult {
     let initialized = if offer_contention {
         use crate::gameplay_transport::player_trade::{CheckError, preflight::read_retry};
         let held = read_retry(&h.root, async || {
-            h.root.try_acquire_ready().map_err(CheckError::from)
+            crate::gameplay_transport::fixture_checkout(h.root.checkout_ready()).map_err(CheckError::from)
         })
         .await
         .map_err(debug)?;
@@ -809,7 +809,7 @@ async fn scenario(h: &Harness, params: ScenarioParams) -> TestResult {
         let offered = if offer_contention {
             use crate::gameplay_transport::player_trade::{CheckError, preflight::read_retry};
             let held = read_retry(&h.root, async || {
-                h.root.try_acquire_ready().map_err(CheckError::from)
+                crate::gameplay_transport::fixture_checkout(h.root.checkout_ready()).map_err(CheckError::from)
             })
             .await
             .map_err(debug)?;
@@ -1107,7 +1107,7 @@ async fn scenario(h: &Harness, params: ScenarioParams) -> TestResult {
             {
                 use crate::gameplay_transport::player_trade::{CheckError, preflight::read_retry};
                 let held = read_retry(&h.root, async || {
-                    h.root.try_acquire_ready().map_err(CheckError::from)
+                    crate::gameplay_transport::fixture_checkout(h.root.checkout_ready()).map_err(CheckError::from)
                 })
                 .await
                 .map_err(debug)?;
@@ -1530,8 +1530,7 @@ async fn scenario(h: &Harness, params: ScenarioParams) -> TestResult {
                 .await
                 .map_err(|_| "fixture lane unresolved")?;
             crate::gameplay_transport::player_trade::preflight::read_retry(&h.root, async || {
-                h.root
-                    .try_issue_semantic_pass()
+                crate::gameplay_transport::fixture_checkout(h.root.checkout_semantic_pass())
                     .map_err(crate::gameplay_transport::player_trade::CheckError::from)
             })
             .await
@@ -1873,7 +1872,7 @@ async fn trade_inspection_and_look_finish_in_fifo_order(
     use std::sync::Arc;
     use tokio::sync::Notify;
 
-    let held = h.root.try_issue_background_semantic_pass()?;
+    let held = crate::gameplay_transport::fixture_checkout(h.root.checkout_background_semantic_pass())?;
     let registered = Arc::new(Notify::new());
     let barrier = Arc::new((Notify::new(), Notify::new()));
     let inspection = DurabilityRoot::with_holder_owner(HOLDER_TICKET_REGISTERED.scope(
@@ -1903,7 +1902,7 @@ async fn trade_inspection_and_look_finish_in_fifo_order(
     }
     assert!(
         matches!(
-            h.root.try_issue_semantic_pass(),
+            crate::gameplay_transport::fixture_checkout(h.root.checkout_semantic_pass()),
             Err(crate::durability::DurabilityError::RootUnavailable)
         ),
         "the first successful trade read must keep the ticket through metadata"
@@ -1954,7 +1953,7 @@ async fn trade_command_handoff(
 ) -> TestResult<ResultCode> {
     use std::{future::Future, task::Poll};
     let root = &h.root;
-    let held = root.try_issue_background_semantic_pass().map_err(debug)?;
+    let held = crate::gameplay_transport::fixture_checkout(root.checkout_background_semantic_pass()).map_err(debug)?;
     let command = crate::durability::DurabilityRoot::with_holder_owner(command);
     let mut command = std::pin::pin!(command);
     let first = std::future::poll_fn(|cx| Poll::Ready(command.as_mut().poll(cx))).await;
@@ -1970,7 +1969,7 @@ async fn trade_command_handoff(
     // The waiting command has not been repolled since the holder returned.
     for _ in 0..16 {
         assert!(matches!(
-            root.try_issue_background_semantic_pass(),
+            crate::gameplay_transport::fixture_checkout(root.checkout_background_semantic_pass()),
             Err(crate::durability::DurabilityError::RootUnavailable)
         ));
     }
@@ -1981,7 +1980,7 @@ async fn trade_command_handoff(
         let background = root.clone();
         root.spawn_task(async move {
             assert!(matches!(
-                background.try_issue_semantic_pass(),
+                crate::gameplay_transport::fixture_checkout(background.checkout_semantic_pass()),
                 Err(crate::durability::DurabilityError::RootUnavailable)
             ));
             Ok::<(), crate::durability::DurabilityError>(())
@@ -1992,7 +1991,7 @@ async fn trade_command_handoff(
     })
     .await?;
     let result = command.await?;
-    root.try_issue_background_semantic_pass()?
+    crate::gameplay_transport::fixture_checkout(root.checkout_background_semantic_pass())?
         .run(|_, _| Box::pin(async { Ok(()) }))
         .await?;
     Ok(result)

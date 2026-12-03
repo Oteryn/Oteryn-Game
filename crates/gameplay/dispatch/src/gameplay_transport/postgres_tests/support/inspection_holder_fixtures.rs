@@ -89,7 +89,7 @@ pub(super) async fn channel_overlap(
             .item
             .handle,
     );
-    let holder = h.root.try_issue_semantic_pass()?;
+    let holder = crate::gameplay_transport::fixture_checkout(h.root.checkout_semantic_pass())?;
 
     let mut first = std::pin::pin!(DurabilityRoot::with_holder_owner(owner.inspection_command(
         admitted,
@@ -124,7 +124,7 @@ pub(super) async fn channel_overlap(
     );
     holder.run(|_, _| Box::pin(async { Ok(()) })).await?;
     assert!(matches!(
-        h.root.try_issue_semantic_pass(),
+        crate::gameplay_transport::fixture_checkout(h.root.checkout_semantic_pass()),
         Err(DurabilityError::RootUnavailable)
     ));
     let (first, second) = tokio::join!(first, second);

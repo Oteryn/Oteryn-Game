@@ -262,7 +262,7 @@ fn scenario(award: Option<BakingAward>, cake: Option<(&'static str, &'static str
         );
         let holding = async {
             barrier.wait().await;
-            let holder = harness.root.try_acquire_ready();
+            let holder = crate::gameplay_transport::fixture_checkout(harness.root.checkout_ready());
             barrier.wait().await;
             holder
         };

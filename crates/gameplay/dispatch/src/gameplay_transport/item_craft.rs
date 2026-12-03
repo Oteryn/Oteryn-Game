@@ -51,7 +51,12 @@ impl CraftAttempt {
                 self.lane_busy = true;
                 Err(CraftInventoryError::Busy)
             }
-            CheckoutOutcome::Failed(_) => Err(CraftInventoryError::Failed),
+            CheckoutOutcome::Failed(error) => {
+                crate::gameplay_transport::operator_event(&format!(
+                    "event=holder_checkout_failed error={error:?}"
+                ));
+                Err(CraftInventoryError::Failed)
+            }
         }
     }
 }
@@ -333,7 +338,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 attempt.lane_busy = true;
                 return None;
             }
-            super::CheckoutOutcome::Failed(_) => return None,
+            super::CheckoutOutcome::Failed(error) => {
+                crate::gameplay_transport::report_checkout_failure(&error);
+                return None;
+            }
         };
         let Ok(encoded) = oteryn_protocol_oteryn::world_object::encode_item_use_intent(intent)
         else {

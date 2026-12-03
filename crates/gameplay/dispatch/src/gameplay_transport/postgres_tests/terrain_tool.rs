@@ -1107,7 +1107,7 @@ async fn recover_dead_archer(
             let pause = crate::gameplay_transport::quest_admission::test_pause::install();
             let hold = async {
                 pause.reached.notified().await;
-                let held = harness.root.try_acquire_ready();
+                let held = crate::gameplay_transport::fixture_checkout(harness.root.checkout_ready());
                 pause.resume.notify_one();
                 held
             };

@@ -249,7 +249,10 @@ fn movement_policy_outcome(policy: CheckoutResult<bool>) -> Result<Option<bool>,
     match policy.checkout_outcome() {
         CheckoutOutcome::Acquired(value) => Ok(Some(value)),
         CheckoutOutcome::Busy(busy) => Err(busy),
-        CheckoutOutcome::Failed(_) => Ok(None),
+        CheckoutOutcome::Failed(error) => {
+            crate::gameplay_transport::report_checkout_failure(&error);
+            Ok(None)
+        }
     }
 }
 
@@ -289,7 +292,11 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
         {
             CheckoutOutcome::Acquired(Some(fence)) => fence.item_fence(),
             CheckoutOutcome::Busy(busy) => return Err(busy),
-            CheckoutOutcome::Acquired(None) | CheckoutOutcome::Failed(_) => return Ok(None),
+            CheckoutOutcome::Acquired(None) => return Ok(None),
+            CheckoutOutcome::Failed(error) => {
+                crate::gameplay_transport::report_checkout_failure(&error);
+                return Ok(None);
+            }
         };
         {
             let runtime = self.runtime.lock().await;
@@ -299,6 +306,11 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
             {
                 return Ok(None);
             }
+        }
+        #[cfg(test)]
+        if let Ok(barrier) = SPECIAL_MOVEMENT_POLICY_CHECKOUT.try_with(std::sync::Arc::clone) {
+            barrier.0.notify_one();
+            barrier.1.notified().await;
         }
         let pass = loop {
             match self.root.checkout_semantic_pass().checkout_outcome() {
@@ -313,7 +325,10 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
                     continue;
                 }
                 CheckoutOutcome::Busy(busy) => return Err(busy),
-                CheckoutOutcome::Failed(_) => return Ok(None),
+                CheckoutOutcome::Failed(error) => {
+                    crate::gameplay_transport::report_checkout_failure(&error);
+                    return Ok(None);
+                }
             }
         };
         let mut context = self;
@@ -371,7 +386,11 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
         {
             CheckoutOutcome::Acquired(Some(fence)) => fence,
             CheckoutOutcome::Busy(busy) => return Err(busy),
-            CheckoutOutcome::Acquired(None) | CheckoutOutcome::Failed(_) => return Ok(None),
+            CheckoutOutcome::Acquired(None) => return Ok(None),
+            CheckoutOutcome::Failed(error) => {
+                crate::gameplay_transport::report_checkout_failure(&error);
+                return Ok(None);
+            }
         };
         let Ok(command_id) = CommandId::new(self.owner_now().get().max(1)) else {
             return Ok(None);
@@ -380,7 +399,10 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
         let pass = match self.root.checkout_semantic_pass().checkout_outcome() {
             CheckoutOutcome::Acquired(pass) => pass,
             CheckoutOutcome::Busy(busy) => return Err(busy),
-            CheckoutOutcome::Failed(_) => return Ok(None),
+            CheckoutOutcome::Failed(error) => {
+                crate::gameplay_transport::report_checkout_failure(&error);
+                return Ok(None);
+            }
         };
         let mut context = self;
         let result = pass
@@ -398,7 +420,7 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
                         pin,
                     )
                     .await
-                    .map_err(|_| DurabilityError::Unavailable)?;
+                    .map_err(crate::gameplay_transport::spell_item_durability_error)?;
                     let policy =
                     crate::durability::spell_field_policy::read_world_field_policy_in_transaction(
                         &mut tx,
@@ -442,7 +464,10 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
                     continue;
                 }
                 CheckoutOutcome::Busy(busy) => return Err(busy),
-                CheckoutOutcome::Failed(_) => return Ok(None),
+                CheckoutOutcome::Failed(error) => {
+                    crate::gameplay_transport::report_checkout_failure(&error);
+                    return Ok(None);
+                }
             };
             let policy = crate::gameplay_transport::without_holder_wait(async {
                 if refresh_locks {
@@ -453,7 +478,10 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
                     {
                         CheckoutOutcome::Acquired(()) => true,
                         CheckoutOutcome::Busy(busy) => return Err(busy),
-                        CheckoutOutcome::Failed(_) => false,
+                        CheckoutOutcome::Failed(error) => {
+                            crate::gameplay_transport::report_checkout_failure(&error);
+                            false
+                        }
                     };
                     if !refreshed {
                         return Ok(None);
@@ -507,65 +535,76 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
         permit: &crate::durability::spell_owner_commit::SpellLanePermit,
         session: GameSessionId,
         event_id: [u8; 16],
-    ) -> bool {
-        use crate::durability::{DurabilityError, spell_item_transaction as item_tx};
+    ) -> Result<bool, HolderBusy> {
+        use crate::durability::spell_item_transaction as item_tx;
         use crate::foundation::{CommandId, CommandRef};
         let pin = {
             let runtime = self.runtime.lock().await;
             runtime.content_pin().server_artifact_digest()
         };
-        let Some(fence) = self
-            .current_quest_fence_durable(session)
-            .await
-            .map_err(crate::gameplay_transport::flag_checkout)
-            .ok()
-            .flatten()
-        else {
-            return false;
+        let fence = match CheckoutResult::classify(self.current_quest_fence_durable(session).await)
+            .checkout_outcome()
+        {
+            CheckoutOutcome::Acquired(Some(fence)) => fence,
+            CheckoutOutcome::Busy(busy) => return Err(busy),
+            CheckoutOutcome::Acquired(None) => return Ok(false),
+            CheckoutOutcome::Failed(error) => {
+                crate::gameplay_transport::report_checkout_failure(&error);
+                return Ok(false);
+            }
         };
         let Ok(command_id) = CommandId::new(self.owner_now().get().max(1)) else {
-            return false;
+            return Ok(false);
         };
         let command = CommandRef::new(session, command_id);
         let character_id = fence.character_id;
-        let Ok(pass) = self
-            .root
-            .try_issue_semantic_pass()
-            .map_err(crate::gameplay_transport::flag_checkout)
-        else {
-            return false;
+        let pass = match self.root.checkout_semantic_pass().checkout_outcome() {
+            CheckoutOutcome::Acquired(pass) => pass,
+            CheckoutOutcome::Busy(busy) => return Err(busy),
+            CheckoutOutcome::Failed(error) => {
+                crate::gameplay_transport::report_checkout_failure(&error);
+                return Ok(false);
+            }
         };
         let mut context = self;
-        pass.run_with_context(&mut context, move |holder, deadline, owner| {
-            Box::pin(async move {
-                let mut tx = item_tx::begin_spell_owner_transaction(holder, deadline).await?;
-                item_tx::assert_spell_item_authority_in_transaction(
-                    &mut tx,
-                    permit,
-                    owner.root,
-                    owner.character,
-                    owner.holder,
-                    &fence.item_fence(),
-                    command,
-                    pin,
-                )
-                .await
-                .map_err(|_| DurabilityError::Unavailable)?;
-                // The authority read and Snowbunny +1 share this transaction and its only
-                // commit. Crystal donor: data/scripts/movements/snow.lua:13-20
-                // (commit 201189f871d23597b82caf88fd611454a2ddefb8).
-                crate::durability::account_achievement::commit_snowbunny_progress(
-                    tx,
-                    character_id,
-                    &event_id,
-                    deadline,
-                )
-                .await?;
-                Ok(())
+        let result = pass
+            .run_with_context(&mut context, move |holder, deadline, owner| {
+                Box::pin(async move {
+                    let mut tx = item_tx::begin_spell_owner_transaction(holder, deadline).await?;
+                    item_tx::assert_spell_item_authority_in_transaction(
+                        &mut tx,
+                        permit,
+                        owner.root,
+                        owner.character,
+                        owner.holder,
+                        &fence.item_fence(),
+                        command,
+                        pin,
+                    )
+                    .await
+                    .map_err(super::super::spell_item_durability_error)?;
+                    // The authority read and Snowbunny +1 share this transaction and its only
+                    // commit. Crystal donor: data/scripts/movements/snow.lua:13-20
+                    // (commit 201189f871d23597b82caf88fd611454a2ddefb8).
+                    crate::durability::account_achievement::commit_snowbunny_progress(
+                        tx,
+                        character_id,
+                        &event_id,
+                        deadline,
+                    )
+                    .await?;
+                    Ok(())
+                })
             })
-        })
-        .await
-        .is_ok()
+            .await;
+        match CheckoutResult::classify(result).checkout_outcome() {
+            CheckoutOutcome::Acquired(()) => Ok(true),
+            CheckoutOutcome::Busy(busy) => Err(busy),
+            CheckoutOutcome::Failed(error) => {
+                crate::gameplay_transport::report_checkout_failure(&error);
+                Ok(false)
+            }
+        }
     }
 }
 

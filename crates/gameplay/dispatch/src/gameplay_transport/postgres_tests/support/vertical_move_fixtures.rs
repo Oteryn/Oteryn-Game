@@ -1212,6 +1212,26 @@ async fn queue_behind_busy_holder<T: std::fmt::Debug>(
     queue_behind_busy_holder_then(owner, barrier, operation, stops, async || Ok(())).await
 }
 
+pub(super) async fn queue_movement_policy<T: std::fmt::Debug>(
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    operation: impl std::future::Future<Output = TestResult<T>>,
+) -> TestResult<T> {
+    use crate::gameplay_transport::paced_movement::special_movement::SPECIAL_MOVEMENT_POLICY_CHECKOUT;
+    use std::sync::Arc;
+    use tokio::sync::Notify;
+
+    let barrier = Arc::new((Notify::new(), Notify::new()));
+    let operation = SPECIAL_MOVEMENT_POLICY_CHECKOUT.scope(Arc::clone(&barrier), async {
+        Some(operation.await)
+    });
+    queue_behind_busy_holder_then(owner, &barrier, operation, 0, async || {
+        assert!(owner.spell_lane.try_acquire().is_some());
+        Ok(())
+    })
+    .await?
+    .ok_or("movement command returned no result")?
+}
+
 /// [`queue_behind_busy_holder`] that runs `queued` once the command holds its FIFO
 /// ticket, before the holder is returned.
 pub(super) async fn queue_behind_busy_holder_then<T: std::fmt::Debug>(

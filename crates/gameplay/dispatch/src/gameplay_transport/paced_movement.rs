@@ -416,7 +416,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         follow: Option<(ExactActorRef, MovementPositionSnapshot)>,
         moved: &mut Option<(StepOutcome, Option<Duration>)>,
     ) -> (StepOutcome, Option<Duration>) {
-        if !self.settle_step_publications(actor, session).await {
+        let settled = match self.settle_step_publications_outcome(actor, session).await {
+            Ok(settled) => settled,
+            Err(busy) => {
+                super::park_command(busy);
+                return (StepOutcome::rejected(), None);
+            }
+        };
+        if !settled {
             operator_event("event=step_rejected_pending_publication");
             return (StepOutcome::rejected(), None);
         }
@@ -442,7 +449,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let permit = match self.try_spell_lane_permit().await.checkout_outcome() {
                 crate::gameplay_transport::CheckoutOutcome::Acquired(permit) => permit,
                 // A retained writer met a busy holder; its lane is released. Queue once
-                // through the FIFO, then fail closed at the command's window.
+                // through the FIFO within the command's window.
                 crate::gameplay_transport::CheckoutOutcome::Busy(_)
                     if tickets
                         .lane
@@ -452,7 +459,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 {
                     continue;
                 }
-                _ => {
+                crate::gameplay_transport::CheckoutOutcome::Busy(busy) => {
+                    super::park_command(busy);
+                    return (StepOutcome::rejected(), None);
+                }
+                crate::gameplay_transport::CheckoutOutcome::Failed(error) => {
+                    crate::gameplay_transport::report_checkout_failure(&error);
                     #[cfg(test)]
                     eprintln!("M25 movement preflight rejected at {}", line!());
                     operator_event("event=step_rejected_lane");
@@ -485,20 +497,33 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 states.cooldown_transport_generation(actor, session),
             )
         };
-        if !source_map_initialized
-            || super::loop_move::reconcile_cask_collision(self)
-                .await
-                .is_none()
-        {
+        if !source_map_initialized {
             #[cfg(test)]
             eprintln!("M25 movement preflight rejected at {}", line!());
             operator_event("event=step_rejected_source_map");
             return (StepOutcome::rejected(), None);
         }
-        if !self
-            .refresh_pvp_locks_for_transport(actor, session, Some(generation))
+        match super::loop_move::reconcile_cask_collision(self).await {
+            super::CheckoutOutcome::Acquired(()) => {}
+            super::CheckoutOutcome::Busy(busy) => {
+                super::park_command(busy);
+                return (StepOutcome::rejected(), None);
+            }
+            super::CheckoutOutcome::Failed(error) => {
+                operator_event(&format!(
+                    "event=step_rejected_cask_collision error={error:?}"
+                ));
+                return (StepOutcome::rejected(), None);
+            }
+        }
+        if let Err(error) = self
+            .refresh_pvp_locks_result(actor, session, Some(generation))
             .await
         {
+            if let Some(busy) = super::checkout_outcome(&error) {
+                super::park_command(busy);
+                return (StepOutcome::rejected(), None);
+            }
             #[cfg(test)]
             eprintln!("M25 movement preflight rejected at {}", line!());
             operator_event("event=step_rejected_pvp_locks");
@@ -522,7 +547,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     || native.qualifies_soul_war_callbacks(native.source_digest())
             });
         use super::connection::AdmissionRefusal::{Rejected, Unavailable};
-        let mut refusal = (!needs_field_pass).then_some(Rejected);
+        use crate::durability::CheckoutOutcome;
         let source_doors = self
             .rooms()
             .gate_source_world()
@@ -532,13 +557,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             Ok(policy) => policy,
             Err(busy) => {
                 super::park_command(busy);
-                return movement_failure(crate::movement::MovementError::Blocked);
+                return (StepOutcome::rejected(), None);
             }
         };
         let (permit, mut runtime, states, objects, field_pass) = loop {
             let permit = match self.try_spell_lane_permit().await.checkout_outcome() {
-                crate::gameplay_transport::CheckoutOutcome::Acquired(permit) => permit,
-                crate::gameplay_transport::CheckoutOutcome::Busy(_)
+                CheckoutOutcome::Acquired(permit) => permit,
+                CheckoutOutcome::Busy(_)
                     if tickets
                         .preflight
                         .get_or_insert_with(|| AdmissionRetryBudget::for_command(self.root))
@@ -547,7 +572,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 {
                     continue;
                 }
-                _ => {
+                CheckoutOutcome::Busy(busy) => {
+                    super::park_command(busy);
+                    return (StepOutcome::rejected(), None);
+                }
+                CheckoutOutcome::Failed(error) => {
+                    crate::gameplay_transport::report_checkout_failure(&error);
                     operator_event("event=step_rejected_lane");
                     return (StepOutcome::rejected(), None);
                 }
@@ -596,43 +626,56 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             } else {
                 None
             };
-            let pass = refusal.map_or_else(
-                || {
-                    // The fallback field path cannot use a pass for an unknown origin.
-                    // Avoid parking its asynchronous return ahead of the door callback.
-                    let cells = self.movement_cells();
-                    if !crate::movement::source_floor_change::is_source_profile(cells)
-                        && runtime.read_actor_position(actor).is_ok_and(|origin| {
-                            let at = origin.position();
-                            matches!(
-                                cells.spell_tiles().lookup(
-                                    cells.scope(),
-                                    crate::content::LogicalCell {
-                                        x: at.x,
-                                        y: at.y,
-                                        z: i32::from(at.floor),
-                                    },
-                                ),
-                                Err(crate::content::SpellTileLookupError::Unknown)
-                            )
-                        })
-                    {
-                        Err(Rejected)
-                    } else {
-                        self.try_issue_field_step_pass()
+            let pass = if needs_field_pass {
+                // The fallback field path cannot use a pass for an unknown origin.
+                // Avoid parking its asynchronous return ahead of the door callback.
+                let cells = self.movement_cells();
+                if !crate::movement::source_floor_change::is_source_profile(cells)
+                    && runtime.read_actor_position(actor).is_ok_and(|origin| {
+                        let at = origin.position();
+                        matches!(
+                            cells.spell_tiles().lookup(
+                                cells.scope(),
+                                crate::content::LogicalCell {
+                                    x: at.x,
+                                    y: at.y,
+                                    z: i32::from(at.floor),
+                                },
+                            ),
+                            Err(crate::content::SpellTileLookupError::Unknown)
+                        )
+                    })
+                {
+                    CheckoutOutcome::Failed(Rejected)
+                } else {
+                    match self.checkout_field_step_pass().checkout_outcome() {
+                        CheckoutOutcome::Acquired(pass) => CheckoutOutcome::Acquired(pass),
+                        CheckoutOutcome::Busy(busy) => CheckoutOutcome::Busy(busy),
+                        CheckoutOutcome::Failed(error) => {
+                            crate::gameplay_transport::report_checkout_failure(&error);
+                            CheckoutOutcome::Failed(Rejected)
+                        }
                     }
-                },
-                Err,
-            );
-            if refusal.is_some() || !matches!(pass, Err(Unavailable)) {
-                break (permit, runtime, states, objects, pass);
-            }
+                }
+            } else {
+                CheckoutOutcome::Failed(Rejected)
+            };
+            let busy = match pass {
+                CheckoutOutcome::Acquired(pass) => {
+                    break (permit, runtime, states, objects, Ok(pass));
+                }
+                CheckoutOutcome::Failed(refusal) => {
+                    break (permit, runtime, states, objects, Err(refusal));
+                }
+                CheckoutOutcome::Busy(busy) => busy,
+            };
             drop((objects, states, runtime, permit));
             let retry = tickets
                 .preflight
                 .get_or_insert_with(|| super::AdmissionRetryBudget::for_command(self.root));
             if !retry.retries_unavailable(Unavailable).await {
-                refusal = Some(Unavailable);
+                super::park_command(busy);
+                return (StepOutcome::rejected(), None);
             }
         };
         // A periodic condition turn may finish while this step waits for the
@@ -1012,13 +1055,24 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         actor: ExactActorRef,
         session: GameSessionId,
     ) -> bool {
+        matches!(
+            self.settle_step_publications_outcome(actor, session).await,
+            Ok(true)
+        )
+    }
+
+    async fn settle_step_publications_outcome(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+    ) -> Result<bool, super::HolderBusy> {
         let mut retry = None;
         loop {
             let finished = self.states.step_publications.drain_finished.notified();
             match self.try_drain_step_publication(actor, session).await {
                 Some(StepDrainResult::Complete(_)) => {
                     if !self.states.step_publications.contains(actor, session) {
-                        return true;
+                        return Ok(true);
                     }
                 }
                 Some(StepDrainResult::DoorDrainActive) => {
@@ -1032,10 +1086,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         .retries_unavailable(AdmissionRefusal::Unavailable)
                         .await
                     {
-                        return false;
+                        return Err(super::HolderBusy);
                     }
                 }
-                Some(StepDrainResult::Parked) | None => return false,
+                Some(StepDrainResult::Parked) | None => return Ok(false),
             }
         }
     }
@@ -1270,9 +1324,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             actor.placement_identity(),
                             session,
                             step.now,
-                        ) && !self.add_snowbunny_progress(&permit, session, event).await
-                        {
-                            operator_event("snowbunny_step_transaction_rolled_back");
+                        ) {
+                            match self.add_snowbunny_progress(&permit, session, event).await {
+                                Ok(committed) => {
+                                    if !committed {
+                                        operator_event("snowbunny_step_transaction_rolled_back");
+                                    }
+                                }
+                                Err(busy) => {
+                                    super::flag_busy(busy);
+                                    return None;
+                                }
+                            }
                         }
                         StepCallback::Door
                     }

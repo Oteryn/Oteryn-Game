@@ -219,6 +219,9 @@ pub(super) async fn move_item(
         CheckoutOutcome::Acquired(Ok(_)) => LoopMoveResult::Committed,
         CheckoutOutcome::Acquired(Err(error)) => refused(error),
         CheckoutOutcome::Busy(_) => LoopMoveResult::Busy,
-        CheckoutOutcome::Failed(_) => LoopMoveResult::Unknown,
+        CheckoutOutcome::Failed(error) => {
+            crate::gameplay_transport::report_checkout_failure(&error);
+            LoopMoveResult::Unknown
+        }
     }
 }

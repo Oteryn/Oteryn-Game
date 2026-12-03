@@ -37,7 +37,7 @@ fn busy_holder_cancelled_head_hands_off_postgres() -> TestResult {
     };
     run(admin, "busy_holder_cancelled_head", async |h| {
         let root = &h.root;
-        let mut held = root.try_acquire_ready()?;
+        let mut held = crate::gameplay_transport::fixture_checkout(root.checkout_ready())?;
         let oldest = DurabilityRoot::with_holder_owner(async {
             let _ticket = root.holder_waiter().ok_or("oldest ticket")?;
             let now = tokio::time::Instant::now();
@@ -65,7 +65,7 @@ fn busy_holder_cancelled_head_hands_off_postgres() -> TestResult {
             PoolConnectionReturnDisposition::ReturnedToIdle,
         );
         assert!(
-            root.try_acquire_ready().is_err(),
+            crate::gameplay_transport::fixture_checkout(root.checkout_ready()).is_err(),
             "the idle holder is reserved for the head"
         );
         drop(oldest);
@@ -87,7 +87,7 @@ fn busy_holder_idle_fifo_reservation_names_the_waiter_postgres() -> TestResult {
     };
     run(admin, "idle_fifo_reservation", async |h| {
         let root = &h.root;
-        let mut held = root.try_acquire_ready()?;
+        let mut held = crate::gameplay_transport::fixture_checkout(root.checkout_ready())?;
         let ticket = DurabilityRoot::with_holder_owner(async {
             root.holder_waiter().ok_or("oldest waiter")
         }).await?;
@@ -96,11 +96,11 @@ fn busy_holder_idle_fifo_reservation_names_the_waiter_postgres() -> TestResult {
             PoolConnectionReturnDisposition::ReturnedToIdle,
         );
         assert!(root.is_ready());
-        assert!(root.try_acquire_ready().is_err());
+        assert!(crate::gameplay_transport::fixture_checkout(root.checkout_ready()).is_err());
         let owner = root.holder_owner_description().ok_or("idle FIFO owner missing")?;
         assert!(owner.contains("waiting_ms="), "{owner}");
         drop(ticket);
-        root.try_issue_semantic_pass()?.run(|_, _| Box::pin(async { Ok(()) })).await?;
+        crate::gameplay_transport::fixture_checkout(root.checkout_semantic_pass())?.run(|_, _| Box::pin(async { Ok(()) })).await?;
         Ok(())
     })
 }
@@ -117,7 +117,7 @@ fn busy_holder_background_grant_progress_postgres() -> TestResult {
         let (complete, completed) = tokio::sync::oneshot::channel();
         let background =
             DurabilityRoot::with_background_holder(root.with_background_operation(async {
-                root.try_issue_semantic_pass()?
+                crate::gameplay_transport::fixture_checkout(root.checkout_semantic_pass())?
                     .run(|_, _| Box::pin(async { Ok(()) }))
                     .await?;
                 first_pass.send(()).map_err(|_| "first pass")?;
@@ -127,7 +127,7 @@ fn busy_holder_background_grant_progress_postgres() -> TestResult {
                     "the granted unit can pass queued foreground"
                 );
                 for _ in 0..2 {
-                    root.try_issue_semantic_pass()?
+                    crate::gameplay_transport::fixture_checkout(root.checkout_semantic_pass())?
                         .run(|holder, _| {
                             Box::pin(async {
                                 assert_eq!(
@@ -151,7 +151,7 @@ fn busy_holder_background_grant_progress_postgres() -> TestResult {
             queued.send(()).map_err(|_| "foreground readiness")?;
             // Keep the reserved turn while the granted operation finishes.
             completed.await?;
-            root.try_issue_semantic_pass()?
+            crate::gameplay_transport::fixture_checkout(root.checkout_semantic_pass())?
                 .run(|_, _| Box::pin(async { Ok(()) }))
                 .await?;
             Ok::<_, Box<dyn std::error::Error>>(())
@@ -178,7 +178,7 @@ fn expired_background_grant_yields_the_holder_to_the_fifo_head_postgres() -> Tes
         let (complete, completed) = tokio::sync::oneshot::channel();
         let background =
             DurabilityRoot::with_background_holder(root.with_background_operation(async {
-                root.try_issue_semantic_pass()?
+                crate::gameplay_transport::fixture_checkout(root.checkout_semantic_pass())?
                     .run(|_, _| Box::pin(async { Ok(()) }))
                     .await?;
                 granted.send(()).map_err(|_| "grant")?;
@@ -187,7 +187,7 @@ fn expired_background_grant_yields_the_holder_to_the_fifo_head_postgres() -> Tes
                 assert!(root.is_ready(), "the previous pass returned the holder");
                 assert!(!root.background_holder_ready());
                 assert!(matches!(
-                    root.try_issue_semantic_pass(),
+                    crate::gameplay_transport::fixture_checkout(root.checkout_semantic_pass()),
                     Err(crate::durability::DurabilityError::RootUnavailable)
                 ));
                 complete.send(()).map_err(|_| "background refused")?;
@@ -199,7 +199,7 @@ fn expired_background_grant_yields_the_holder_to_the_fifo_head_postgres() -> Tes
             let _ticket = root.holder_waiter().ok_or("foreground ticket")?;
             queued.send(()).map_err(|_| "foreground readiness")?;
             completed.await?;
-            root.try_issue_semantic_pass()?
+            crate::gameplay_transport::fixture_checkout(root.checkout_semantic_pass())?
                 .run(|_, _| Box::pin(async { Ok(()) }))
                 .await?;
             Ok::<_, Box<dyn std::error::Error>>(())
@@ -229,7 +229,7 @@ fn busy_holder_timeout_names_raw_checkout_owner_postgres() -> TestResult {
             let lines = oteryn_error_codes::capture(|| {
                 result = runtime
                     .block_on(async {
-                        let mut held = h.root.try_acquire_ready()?;
+                        let mut held = crate::gameplay_transport::fixture_checkout(h.root.checkout_ready())?;
                         let description =
                             h.root.holder_owner_description().ok_or("missing owner")?;
                         assert!(

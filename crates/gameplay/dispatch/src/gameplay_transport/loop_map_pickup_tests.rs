@@ -1222,7 +1222,7 @@ async fn refuse_ground_drop_checkout(
         waiting = super::ground_move_interleaving::wait_for_drop_gate(&harness.pool, 8040) => waiting?,
     }
     assert!(matches!(
-        owner.root.try_acquire_ready(),
+        crate::gameplay_transport::fixture_checkout(owner.root.checkout_ready()),
         Err(crate::durability::DurabilityError::RootUnavailable)
     ));
     let waiter = owner

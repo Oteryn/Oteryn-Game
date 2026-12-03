@@ -651,18 +651,26 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             if barrier.delay {
                 // Model a pre-lock read still owning the root on a slow runner.
                 let delayed = Arc::clone(&barrier);
-                self.root
-                    .try_issue_semantic_pass()
-                    .map_err(|_| Unavailable)?
-                    .run(move |_, _| {
-                        Box::pin(async move {
-                            delayed.entered.notify_one();
-                            delayed.release.notified().await;
-                            Ok(())
-                        })
+                (match self.root.checkout_semantic_pass().checkout_outcome() {
+                    crate::durability::CheckoutOutcome::Acquired(pass) => Ok(pass),
+                    crate::durability::CheckoutOutcome::Busy(busy) => {
+                        crate::gameplay_transport::flag_busy(busy);
+                        Err(Unavailable)
+                    }
+                    crate::durability::CheckoutOutcome::Failed(error) => {
+                        crate::gameplay_transport::report_checkout_failure(&error);
+                        Err(Unavailable)
+                    }
+                })?
+                .run(move |_, _| {
+                    Box::pin(async move {
+                        delayed.entered.notify_one();
+                        delayed.release.notified().await;
+                        Ok(())
                     })
-                    .await
-                    .map_err(|_| Unavailable)?;
+                })
+                .await
+                .map_err(|_| Unavailable)?;
             }
             barrier.ready.notify_one();
             if barrier.pause_before_house_placement {

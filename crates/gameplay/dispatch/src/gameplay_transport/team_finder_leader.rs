@@ -57,10 +57,14 @@ pub(super) async fn execute(
     let retry = super::AdmissionRetryBudget::for_command(owner.root);
     let pass = retry
         .retry_unavailable(async || {
-            owner
-                .root
-                .try_issue_semantic_pass()
-                .map_err(|_| super::connection::AdmissionRefusal::Unavailable)
+            match owner.root.checkout_semantic_pass().checkout_outcome() {
+                super::CheckoutOutcome::Acquired(pass) => Ok(pass),
+                super::CheckoutOutcome::Busy(_) => Err(super::connection::AdmissionRefusal::Unavailable),
+                super::CheckoutOutcome::Failed(error) => {
+                    super::report_checkout_failure(&error);
+                    Err(super::connection::AdmissionRefusal::Rejected)
+                }
+            }
         })
         .await
         .ok()?;

@@ -257,7 +257,7 @@ async fn scenario(h: &Harness) -> TestResult {
                 .is_pending()
         );
         assert!(matches!(
-            h.root.try_issue_semantic_pass(),
+            crate::gameplay_transport::fixture_checkout(h.root.checkout_semantic_pass()),
             Err(DurabilityError::RootUnavailable)
         ));
         resume.notify_one();

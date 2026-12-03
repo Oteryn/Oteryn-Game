@@ -106,7 +106,7 @@ fn scenario(scenario: Scenario) -> TestResult {
             Scenario::Join => {}
             Scenario::Required => {
                 {
-                let holder = owner.root.try_issue_semantic_pass()?;
+                let holder = crate::gameplay_transport::fixture_checkout(owner.root.checkout_semantic_pass())?;
                 let mut projection = std::pin::pin!(owner.appearance_observation_projected_result(
                     actor, session, false, vec![entity], false,
                 ));
@@ -141,7 +141,7 @@ fn scenario(scenario: Scenario) -> TestResult {
                     }
                     assert!(owner.runtime.try_lock().is_ok());
                     assert!(owner.states.spell_states.try_lock().is_ok());
-                    owner.root.try_issue_semantic_pass()?.run(|_, _| Box::pin(async { Ok(()) })).await?;
+                    crate::gameplay_transport::fixture_checkout(owner.root.checkout_semantic_pass())?.run(|_, _| Box::pin(async { Ok(()) })).await?;
                     let lane = owner.spell_lane_permit();
                     tokio::pin!(lane);
                     std::future::poll_fn(|cx| {
@@ -177,9 +177,7 @@ fn scenario(scenario: Scenario) -> TestResult {
         // the subsequent SQL. Its foreground demand starts before either wait.
         let runtime = owner.runtime.lock().await;
         let states = owner.states.spell_states.lock().await;
-        let holder = owner
-            .root
-            .try_issue_background_semantic_pass()
+        let holder = crate::gameplay_transport::fixture_checkout(owner.root.checkout_background_semantic_pass())
             .map_err(debug)?;
         let started = tokio::time::Instant::now();
         let (projected, released) = fixture::join_two(
@@ -194,7 +192,7 @@ fn scenario(scenario: Scenario) -> TestResult {
                 .await;
                 drop(holder);
                 assert!(matches!(
-                    owner.root.try_issue_background_semantic_pass(),
+                    crate::gameplay_transport::fixture_checkout(owner.root.checkout_background_semantic_pass()),
                     Err(crate::durability::DurabilityError::RootUnavailable)
                 ));
                 drop(states);
@@ -213,7 +211,7 @@ fn scenario(scenario: Scenario) -> TestResult {
         // A busy holder without runtime guards reaches the typed retry path. That
         // wait must release both guards, and the returning holder cannot be stolen
         // by another background pass before the projection resumes.
-        let holder = owner.root.try_issue_semantic_pass().map_err(debug)?;
+        let holder = crate::gameplay_transport::fixture_checkout(owner.root.checkout_semantic_pass()).map_err(debug)?;
         {
             let projected = owner.appearance_observation(actor, session, vec![entity]);
             let mut projected = std::pin::pin!(projected);
@@ -227,7 +225,7 @@ fn scenario(scenario: Scenario) -> TestResult {
             tokio::time::sleep(Duration::from_millis(150)).await;
             drop(holder);
             assert!(matches!(
-                owner.root.try_issue_background_semantic_pass(),
+                crate::gameplay_transport::fixture_checkout(owner.root.checkout_background_semantic_pass()),
                 Err(crate::durability::DurabilityError::RootUnavailable)
             ));
             assert_projection(
@@ -238,9 +236,7 @@ fn scenario(scenario: Scenario) -> TestResult {
             );
         }
         drop(
-            owner
-                .root
-                .try_issue_background_semantic_pass()
+            crate::gameplay_transport::fixture_checkout(owner.root.checkout_background_semantic_pass())
                 .map_err(debug)?,
         );
 

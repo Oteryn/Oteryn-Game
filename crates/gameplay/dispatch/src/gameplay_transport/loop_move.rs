@@ -789,9 +789,11 @@ where
 /// Movement shares the runtime's static collision index with Ground USE-WITH.
 pub(super) async fn reconcile_cask_collision(
     admission: &ComposedFreshAdmission<'_, '_, '_>,
-) -> Option<()> {
+) -> super::CheckoutOutcome<(), crate::durability::map_item_mint::MapItemMintError> {
+    use super::CheckoutOutcome::{Acquired, Busy, Failed};
+    use crate::durability::map_item_mint::MapItemMintError;
     let Some(map) = admission.bundle_map() else {
-        return Some(());
+        return Acquired(());
     };
     let base = map.overlay.base();
     let (scope, generation) = {
@@ -806,11 +808,13 @@ pub(super) async fn reconcile_cask_collision(
         channel_id,
     } = scope
     else {
-        return Some(());
+        return Acquired(());
     };
     let cache = &admission.states.loop_ground;
     let pin = {
-        let state = cache.state.lock().ok()?;
+        let Ok(state) = cache.state.lock() else {
+            return Failed(crate::durability::DurabilityError::RootTaskFailed.into());
+        };
         let pin = CaskCollisionPin {
             scope,
             generation,
@@ -819,49 +823,68 @@ pub(super) async fn reconcile_cask_collision(
             cache_epoch: state.epoch,
         };
         if state.cask_collision.as_ref() == Some(&pin) {
-            return Some(());
+            return Acquired(());
         }
         pin
     };
     let budget = super::AdmissionRetryBudget::for_command(admission.root);
-    let retired = super::within_operation(
-        budget.deadline,
-        budget.retry_durability("cask_collision", || async {
-            admission
-                .root
-                .read_retired_map_cask_placements(
-                    world_id,
-                    channel_id,
-                    pin.bundle,
-                    pin.reset_epoch,
-                    base.entry_count(),
-                )
-                .await
-                .map_err(|error| match error {
-                    crate::durability::map_item_mint::MapItemMintError::Unavailable(error) => error,
-                    _ => crate::durability::DurabilityError::CommitRejected,
-                })
-        }),
-    )
-    .await
-    .ok()?
-    .ok()?;
+    let mut exhausted = None;
+    let retired = loop {
+        let read = super::within_operation(
+            budget.deadline,
+            admission.root.checkout_retired_map_cask_placements(
+                world_id,
+                channel_id,
+                pin.bundle,
+                pin.reset_epoch,
+                base.entry_count(),
+            ),
+        )
+        .await;
+        match read {
+            Ok(read) => match read.checkout_outcome() {
+                Acquired(placements) => break placements,
+                Busy(busy) => {
+                    exhausted = Some(busy);
+                    if !budget
+                        .retries_unavailable(super::AdmissionRefusal::Unavailable)
+                        .await
+                    {
+                        return Busy(busy);
+                    }
+                }
+                Failed(error) => return Failed(error),
+            },
+            Err(_) => {
+                return match exhausted {
+                    Some(busy) => Busy(busy),
+                    None => {
+                        Failed(crate::durability::DurabilityError::RootPassDeadlineExceeded.into())
+                    }
+                };
+            }
+        }
+    };
     drop(budget);
     let runtime = admission.runtime.lock().await;
     if runtime.owner_fence().is_err()
         || runtime.binding().runtime_scope() != scope
         || runtime.binding().scope_generation().get() != generation
     {
-        return None;
+        return Failed(MapItemMintError::AuthorityRejected);
     }
     for key in retired {
-        map_sources::hide_retired_cask(map, key)?;
+        if map_sources::hide_retired_cask(map, key).is_none() {
+            return Failed(crate::durability::DurabilityError::InvalidStoredState.into());
+        }
     }
-    let mut state = cache.state.lock().ok()?;
+    let Ok(mut state) = cache.state.lock() else {
+        return Failed(crate::durability::DurabilityError::RootTaskFailed.into());
+    };
     if state.epoch == pin.cache_epoch {
         state.cask_collision = Some(pin);
     }
-    Some(())
+    Acquired(())
 }
 
 /// The Channel's loop Ground overlay over the bundle `base`; `None` without a pinned index or
@@ -1092,7 +1115,10 @@ pub(super) async fn committed_loop_move(
                 super::park_command(busy);
                 return None;
             }
-            super::CheckoutOutcome::Failed(_) => return None,
+            super::CheckoutOutcome::Failed(error) => {
+                crate::gameplay_transport::report_checkout_failure(&error);
+                return None;
+            }
         }
     };
     // A committed Dreamer offering whose acknowledgement was lost publishes before the replay.
@@ -1103,24 +1129,35 @@ pub(super) async fn committed_loop_move(
     }
     if let Some(item) = corpse {
         loop {
-            let result = {
-                let _permit = admission.queued_spell_lane_permit().await?;
-                super::without_holder_wait(publish_current_corpse_custody(admission, fence, item))
+            let result = match admission.try_spell_lane_permit().await.checkout_outcome() {
+                super::CheckoutOutcome::Acquired(_permit) => {
+                    super::without_holder_wait(publish_current_corpse_custody(
+                        admission, fence, item,
+                    ))
                     .await
+                }
+                super::CheckoutOutcome::Busy(busy) => Err(busy),
+                super::CheckoutOutcome::Failed(error) => {
+                    crate::gameplay_transport::report_checkout_failure(&error);
+                    return None;
+                }
             };
             match result {
                 Ok(published) => {
                     published?;
                     break;
                 }
-                Err(_)
+                Err(_busy)
                     if budget
                         .retries_unavailable(super::connection::AdmissionRefusal::Unavailable)
                         .await =>
                 {
                     continue;
                 }
-                Err(_) => return None,
+                Err(busy) => {
+                    super::park_command(busy);
+                    return None;
+                }
             }
         }
     }
@@ -1142,7 +1179,12 @@ async fn publish_current_corpse_custody(
     {
         super::CheckoutOutcome::Acquired(schedule) => schedule,
         super::CheckoutOutcome::Busy(busy) => return Err(busy),
-        super::CheckoutOutcome::Failed(_) => return Ok(None),
+        super::CheckoutOutcome::Failed(error) => {
+            crate::gameplay_transport::operator_event(&format!(
+                "event=holder_checkout_failed error={error:?}"
+            ));
+            return Ok(None);
+        }
     };
     Ok(project_current_corpse_custody(admission, fence, item, schedule).await)
 }
@@ -1285,7 +1327,8 @@ async fn move_loop_item_attempt(
     let permit = match admission.try_spell_lane_permit().await.checkout_outcome() {
         crate::gameplay_transport::CheckoutOutcome::Acquired(permit) => permit,
         crate::gameplay_transport::CheckoutOutcome::Busy(_) => return LoopMoveResult::Busy,
-        crate::gameplay_transport::CheckoutOutcome::Failed(_) => {
+        crate::gameplay_transport::CheckoutOutcome::Failed(error) => {
+            crate::gameplay_transport::report_checkout_failure(&error);
             return refused(LoopMoveRefusal::Stale);
         }
     };
@@ -1474,7 +1517,8 @@ async fn move_loop_item_attempt(
         let permit = match admission.try_spell_lane_permit().await.checkout_outcome() {
             crate::gameplay_transport::CheckoutOutcome::Acquired(permit) => permit,
             crate::gameplay_transport::CheckoutOutcome::Busy(_) => return LoopMoveResult::Busy,
-            crate::gameplay_transport::CheckoutOutcome::Failed(_) => {
+            crate::gameplay_transport::CheckoutOutcome::Failed(error) => {
+                crate::gameplay_transport::report_checkout_failure(&error);
                 return refused(LoopMoveRefusal::Stale);
             }
         };
@@ -1902,7 +1946,7 @@ async fn move_loop_item_attempt(
         if let Some(item) = corpse {
             let published = match publish_current_corpse_custody(admission, fence, item).await {
                 Ok(published) => published,
-                Err(_) => return LoopMoveResult::Busy,
+                Err(super::HolderBusy) => return LoopMoveResult::Busy,
             };
             if published.is_none() {
                 return LoopMoveResult::Unknown;
@@ -2394,11 +2438,12 @@ async fn observe_container_with_house_capacity_inner(
         .await;
         match observed {
             Ok(observed) => return observed,
-            Err(super::HolderBusy) => {
+            Err(busy) => {
                 if !budget
                     .retries_unavailable(super::AdmissionRefusal::Unavailable)
                     .await
                 {
+                    super::park_command(busy);
                     return None;
                 }
             }

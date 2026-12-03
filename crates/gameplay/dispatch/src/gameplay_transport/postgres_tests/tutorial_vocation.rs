@@ -498,7 +498,7 @@ fn vocation_scenario(case: Case) -> TestResult {
                         assert_eq!(owner.write_due_last_positions(true).await, 0);
                         sqlx::query("UPDATE game_character_last_positions SET tile_x=tile_x+1, write_sequence=write_sequence+1 WHERE character_id=encode($1,'hex')::uuid")
                             .bind(id(41).as_slice()).execute(&h.pool).await?;
-                        let holder = h.root.try_issue_semantic_pass()?;
+                        let holder = crate::gameplay_transport::fixture_checkout(h.root.checkout_semantic_pass())?;
                         assert!(!owner.save_first_vocation_vitals(deps.actor, session, old, &retained.request.before).await);
                         holder.run(|_, _| Box::pin(async { Ok(()) })).await?;
                         assert_eq!(owner.write_due_last_positions(true).await, 0);

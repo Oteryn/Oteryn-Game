@@ -60,7 +60,7 @@ fn seam_fresh_commit_busy_spell_read_still_sends_accepted_postgres() -> TestResu
             };
             let holding = async {
                 barrier.0.notified().await;
-                let mut held = h.root.try_acquire_ready().map_err(debug)?;
+                let mut held = crate::gameplay_transport::fixture_checkout(h.root.checkout_ready()).map_err(debug)?;
                 let count: i64 = sqlx::query_scalar("SELECT count(*) FROM game_durability_fresh_admission_receipts")
                     .fetch_one(&h.pool).await?;
                 assert_eq!(count, 1, "the real fresh COMMIT precedes the held-root read");
@@ -121,7 +121,7 @@ fn seam_fresh_commit_reconciliation_waits_for_busy_root_postgres() -> TestResult
             let owner = deps.owner(&h, &authority);
             let session = deps.admitted.game_session_id;
             let transport = deps.admitted.controller.ok_or("fixture controller")?.transport;
-            let held = h.root.try_issue_semantic_pass()?;
+            let held = crate::gameplay_transport::fixture_checkout(h.root.checkout_semantic_pass())?;
             let mut reconcile = std::pin::pin!(owner.reconcile(&request, session, transport));
             // Keep the actual holder occupied past the old five-read/800 ms window.
             // Await the attempted read, rather than sleeping before starting it.

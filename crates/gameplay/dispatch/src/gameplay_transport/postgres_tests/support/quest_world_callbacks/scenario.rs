@@ -147,7 +147,7 @@ fn scenario_case(
     let m03_use = name == super::super::qengine_m03_use_fixtures::NAME;
     let qd_world = name.starts_with(super::super::qd_world_fixtures::PREFIX);
     let elemental_pin = name.starts_with("qn1-elemental-");
-    let qm50 = name == "goblin-merchant-elevator-upper";
+    let qm50 = matches!(name, "goblin-merchant-elevator-upper" | "goblin-merchant-elevator-upper-busy");
     let m03_pits = name == super::super::qengine_m03_pits_fixtures::NAME;
     let nomads_window = name.starts_with(super::super::qengine_m02_use_fixtures::NAME);
     let m01b_explore = name.starts_with("m01b/");
@@ -728,6 +728,8 @@ fn scenario_case(
             "qm48/mammoth"
         } else if qm47 {
             "barbarian-test-mead"
+        } else if qm50 {
+            "goblin-merchant-elevator-upper"
         } else {
             name.strip_suffix("-expiry").unwrap_or(name)
         })?
@@ -2699,6 +2701,7 @@ fn scenario_case(
             Box::pin(super::super::qm50_elevator_fixtures::exercise(
                 &owner,
                 &mut admitted,
+                name.ends_with("-busy"),
             ))
             .await?;
         } else if alawars_vault {

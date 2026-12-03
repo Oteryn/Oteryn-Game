@@ -151,7 +151,15 @@ const CHECKOUT_ROUTES: [(&str, &str); 10] = [
 /// remain a retry/park outcome. Keeping these as `include_str!` inputs makes
 /// the contract cover the exact source even when the wider source walk below
 /// excludes a test-shaped or newly nested path.
-const FIFO_CONSUMERS: [(&str, &str); 9] = [
+const FIFO_CONSUMERS: &[(&str, &str)] = &[
+    (
+        "connection/routing/hotkey_equip.rs",
+        include_str!("connection/routing/hotkey_equip.rs"),
+    ),
+    (
+        "connection/routing/item_move.rs",
+        include_str!("connection/routing/item_move.rs"),
+    ),
     ("equipment_move.rs", include_str!("equipment_move.rs")),
     (
         "loop_move/house_container.rs",
@@ -172,15 +180,21 @@ const FIFO_CONSUMERS: [(&str, &str); 9] = [
         "quest_callbacks/rafzane_elevator.rs",
         include_str!("quest_callbacks/rafzane_elevator.rs"),
     ),
+    ("quest_callbacks.rs", include_str!("quest_callbacks.rs")),
+    ("paced_movement.rs", include_str!("paced_movement.rs")),
     (
         "paced_movement/special_movement.rs",
         include_str!("paced_movement/special_movement.rs"),
     ),
 ];
 
-/// Untyped holder checkouts retained by durability for callers that have not
-/// migrated to `CheckoutResult`. Dispatch must use the typed counterparts.
-const LEGACY_UNTYPED_CHECKOUTS: [&str; 4] = [
+/// Untyped holder checkouts must not be used outside durability.
+const LEGACY_UNTYPED_CHECKOUTS: &[&str] = &[
+    "read_corpse_schedule_page",
+    "read_equipment_move_receipt",
+    "read_map_item_mint_receipt",
+    "read_retired_map_cask_placements",
+    "reconcile_map_item_mint",
     "try_acquire_ready",
     "try_issue_background_semantic_pass",
     "try_issue_semantic_pass",
@@ -217,21 +231,26 @@ fn fifo_source_violations(name: &str, source: &str) -> Vec<String> {
     // return the existing retry/busy outcome. It may never become the terminal
     // transport outcomes named here. Limit inspection to the arm body so
     // unrelated validation refusals in the same function are not allow-listed.
-    for marker in ["CheckoutOutcome::Busy", "HolderBusy("] {
+    for marker in [
+        "CheckoutOutcome::Busy",
+        "HolderBusy(",
+        "ItemMoveStep::Retry",
+    ] {
         for (offset, _) in code.match_indices(marker) {
             let tail = &code[offset..];
             let Some(arrow) = tail.find("=>") else {
                 continue;
             };
             // A constructor in an expression is not a match pattern.
-            if tail[..arrow].contains([';', '{', '}']) {
+            if tail[..arrow].contains([';', '{', '}', ',']) {
                 continue;
             }
             let body = &tail[arrow + 2..];
             let mut depth = 0_i32;
-            let end = body
-                .char_indices()
-                .find_map(|(at, token)| match token {
+            let end = if body.starts_with('{') {
+                closing_delimiter(body, '{', '}').map(|end| end + 1)
+            } else {
+                body.char_indices().find_map(|(at, token)| match token {
                     '(' | '[' | '{' => {
                         depth += 1;
                         None
@@ -240,14 +259,15 @@ fn fifo_source_violations(name: &str, source: &str) -> Vec<String> {
                         depth -= 1;
                         None
                     }
-                    ',' if depth == 0 => Some(at),
+                    ',' | '}' if depth == 0 => Some(at),
                     _ => None,
                 })
-                .unwrap_or(body.len());
+            }
+            .unwrap_or(body.len());
             let arm = &body[..end];
-            if ["Disconnect", "Rejected", "rejected()"]
-                .iter()
-                .any(|terminal| arm.contains(terminal))
+            if arm.contains("Disconnect")
+                || (!arm.contains("park_command(")
+                    && (arm.contains("Rejected") || arm.contains("rejected()")))
             {
                 violations.push(format!(
                     "{name}: compact source byte {offset}: FIFO exhaustion becomes disconnect/reject"
@@ -259,10 +279,10 @@ fn fifo_source_violations(name: &str, source: &str) -> Vec<String> {
 }
 
 #[test]
-fn command_nine_and_movement_fifo_exhaustion_stays_parked_or_retryable() {
+fn holder_fifo_command_nine_and_movement_exhaustion_stays_parked_or_retryable() {
     let violations: Vec<_> = FIFO_CONSUMERS
-        .into_iter()
-        .flat_map(|(name, source)| fifo_source_violations(name, source))
+        .iter()
+        .flat_map(|&(name, source)| fifo_source_violations(name, source))
         .collect();
     assert!(violations.is_empty(), "{violations:#?}");
 }
@@ -345,7 +365,7 @@ fn swallowed_checkout_offsets(code: &str, check_legacy: bool) -> Vec<usize> {
             && tail.starts_with('{')
             && let Some(end) = closing_delimiter(tail, '{', '}')
         {
-            for (offset, _) in tail[..end].match_indices("Err(_)=>") {
+            for _ in tail[..end].match_indices("Err(_)=>") {
                 violations.push(offset);
             }
         }
@@ -354,7 +374,7 @@ fn swallowed_checkout_offsets(code: &str, check_legacy: bool) -> Vec<usize> {
 }
 
 #[test]
-fn checkout_refusals_are_not_erased_by_transport_source() -> std::io::Result<()> {
+fn holder_fifo_checkout_refusals_are_not_erased_by_transport_source() -> std::io::Result<()> {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/gameplay_transport");
     let mut pending = vec![root.clone()];
     let mut violations = Vec::new();
@@ -389,8 +409,326 @@ fn checkout_refusals_are_not_erased_by_transport_source() -> std::io::Result<()>
     Ok(())
 }
 
+mod checkout_sources {
+    use super::LEGACY_UNTYPED_CHECKOUTS;
+    use std::collections::HashMap;
+    use std::path::Path;
+    use syn::buffer::{Cursor, TokenBuffer};
+    use syn::visit::{self, Visit};
+    use syn::{Expr, Pat};
+
+    #[derive(Default)]
+    struct CheckoutAudit {
+        legacy: Vec<String>,
+        erased: Vec<String>,
+        bindings: Vec<HashMap<String, bool>>,
+    }
+
+    fn checkout_name(name: &str) -> bool {
+        (name.starts_with("checkout_") && name != "checkout_outcome")
+            || matches!(
+                name,
+                "try_spell_lane_permit"
+                    | "fixture_checkout"
+                    | "read_item_loop_move_receipt_with_corpse"
+                    | "task_board_lane_after_kills"
+                    | "checkpoint_equipment_clock"
+                    | "refresh_clock_equipment_effects"
+                    | "retry_equipment_checkpoint"
+                    | "settle_equipment_move"
+                    | "reconcile_cask_collision"
+            )
+    }
+
+    fn path_name(expr: &Expr) -> Option<String> {
+        if let Expr::Path(path) = expr {
+            return path.path.segments.last().map(|name| name.ident.to_string());
+        }
+        None
+    }
+
+    fn token_idents(mut cursor: Cursor<'_>, visit: &mut impl FnMut(&syn::Ident)) {
+        while !cursor.eof() {
+            if let Some((group, _, _, next)) = cursor.any_group() {
+                token_idents(group, visit);
+                cursor = next;
+            } else if let Some((ident, next)) = cursor.ident() {
+                visit(&ident);
+                cursor = next;
+            } else if let Some((_, next)) = cursor.token_tree() {
+                cursor = next;
+            } else {
+                break;
+            }
+        }
+    }
+
+    fn discarded(name: &str, mapper: Option<&Expr>) -> bool {
+        match name {
+            "ok" | "unwrap_or" | "unwrap_or_default" | "unwrap_or_else" | "map_or"
+            | "map_or_else" | "is_ok" | "is_ok_and" | "is_err" => true,
+            "map_err" => {
+                matches!(mapper, Some(Expr::Closure(closure)) if closure.inputs.iter().any(|pattern| {
+                    match pattern {
+                        Pat::Wild(_) => true,
+                        Pat::Ident(binding) => {
+                            struct Reads<'a>(&'a syn::Ident, bool);
+                            impl<'ast> Visit<'ast> for Reads<'_> {
+                                fn visit_expr_path(&mut self, path: &'ast syn::ExprPath) {
+                                    self.1 |= path.path.is_ident(self.0);
+                                    visit::visit_expr_path(self, path);
+                                }
+                                fn visit_macro(&mut self, mac: &'ast syn::Macro) {
+                                    token_idents(TokenBuffer::new2(mac.tokens.clone()).begin(), &mut |ident| {
+                                        self.1 |= ident == self.0;
+                                    });
+                                }
+                            }
+                            let mut reads = Reads(&binding.ident, false);
+                            reads.visit_expr(&closure.body);
+                            !reads.1
+                        }
+                        _ => false,
+                    }
+                }))
+            }
+            _ => false,
+        }
+    }
+
+    impl CheckoutAudit {
+        fn checkout(&self, expr: &Expr) -> bool {
+            match expr {
+                Expr::Await(expr) => self.checkout(&expr.base),
+                Expr::Group(expr) => self.checkout(&expr.expr),
+                Expr::Paren(expr) => self.checkout(&expr.expr),
+                Expr::Reference(expr) => self.checkout(&expr.expr),
+                Expr::Block(expr) => self.checkout_block(&expr.block),
+                Expr::If(expr) => {
+                    self.checkout_block(&expr.then_branch)
+                        || expr
+                            .else_branch
+                            .as_ref()
+                            .is_some_and(|(_, branch)| self.checkout(branch))
+                }
+                Expr::MethodCall(call) => {
+                    let name = call.method.to_string();
+                    checkout_name(&name) || self.checkout(&call.receiver)
+                }
+                Expr::Call(call) => path_name(&call.func).is_some_and(|name| {
+                    checkout_name(&name)
+                        || ((name == "checkout_outcome" || name == "classify")
+                            && call.args.first().is_some_and(|arg| self.checkout(arg)))
+                }),
+                Expr::Path(_) => path_name(expr).is_some_and(|name| {
+                    self.bindings
+                        .iter()
+                        .rev()
+                        .find_map(|scope| scope.get(&name))
+                        .copied()
+                        .unwrap_or(false)
+                }),
+                _ => false,
+            }
+        }
+
+        fn checkout_block(&self, block: &syn::Block) -> bool {
+            matches!(block.stmts.last(), Some(syn::Stmt::Expr(expr, None)) if self.checkout(expr))
+        }
+    }
+
+    impl<'ast> Visit<'ast> for CheckoutAudit {
+        fn visit_block(&mut self, block: &'ast syn::Block) {
+            self.bindings.push(HashMap::new());
+            visit::visit_block(self, block);
+            self.bindings.pop();
+        }
+
+        fn visit_local(&mut self, local: &'ast syn::Local) {
+            visit::visit_local(self, local);
+            let checkout = local
+                .init
+                .as_ref()
+                .is_some_and(|init| self.checkout(&init.expr));
+            if let Pat::Ident(binding) = &local.pat
+                && let Some(scope) = self.bindings.last_mut()
+            {
+                scope.insert(binding.ident.to_string(), checkout);
+            }
+        }
+
+        fn visit_expr_assign(&mut self, assign: &'ast syn::ExprAssign) {
+            visit::visit_expr_assign(self, assign);
+            let checkout = self.checkout(&assign.right);
+            if let Some(name) = path_name(&assign.left)
+                && let Some(binding) = self
+                    .bindings
+                    .iter_mut()
+                    .rev()
+                    .find_map(|scope| scope.get_mut(&name))
+            {
+                *binding |= checkout;
+            }
+        }
+
+        fn visit_ident(&mut self, ident: &'ast syn::Ident) {
+            if let Some(name) = LEGACY_UNTYPED_CHECKOUTS.iter().find(|name| ident == **name) {
+                self.legacy.push((*name).to_owned());
+            }
+        }
+
+        fn visit_macro(&mut self, mac: &'ast syn::Macro) {
+            visit::visit_macro(self, mac);
+            token_idents(
+                TokenBuffer::new2(mac.tokens.clone()).begin(),
+                &mut |ident| {
+                    self.visit_ident(ident);
+                },
+            );
+        }
+
+        fn visit_expr_match(&mut self, expr: &'ast syn::ExprMatch) {
+            for arm in &expr.arms {
+                if let Pat::TupleStruct(pattern) = &arm.pat
+                    && pattern.elems.iter().any(|pat| matches!(pat, Pat::Wild(_)))
+                    && (pattern.path.is_ident("Err") && self.checkout(&expr.expr)
+                        || pattern
+                            .path
+                            .segments
+                            .iter()
+                            .rev()
+                            .take(2)
+                            .map(|name| &name.ident)
+                            .eq(["Failed", "CheckoutOutcome"]))
+                {
+                    self.erased.push("wildcard checkout failure".to_owned());
+                }
+            }
+            visit::visit_expr_match(self, expr);
+        }
+
+        fn visit_expr_method_call(&mut self, call: &'ast syn::ExprMethodCall) {
+            let name = call.method.to_string();
+            if self.checkout(&call.receiver) && discarded(&name, call.args.first()) {
+                self.erased.push(name);
+            }
+            visit::visit_expr_method_call(self, call);
+        }
+
+        fn visit_expr_call(&mut self, call: &'ast syn::ExprCall) {
+            let mut args = call.args.iter();
+            if let Some(name) = path_name(&call.func)
+                && args.next().is_some_and(|arg| self.checkout(arg))
+                && discarded(&name, args.next())
+            {
+                self.erased.push(name);
+            }
+            visit::visit_expr_call(self, call);
+        }
+    }
+
+    fn audit_sources() -> std::io::Result<CheckoutAudit> {
+        let dispatch = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let server = dispatch.join("../../../apps/game-server");
+        let mut pending = vec![
+            dispatch.join("src"),
+            dispatch.join("tests"),
+            server.join("src"),
+            server.join("tests"),
+        ];
+        let mut results = CheckoutAudit::default();
+        while let Some(directory) = pending.pop() {
+            for entry in std::fs::read_dir(directory)? {
+                let entry = entry?;
+                let path = entry.path();
+                if entry.file_type()?.is_dir() {
+                    pending.push(path);
+                } else if path.extension().is_some_and(|ext| ext == "rs")
+                    && path
+                        .file_name()
+                        .is_some_and(|name| name != "holder_fifo_contract_tests.rs")
+                {
+                    let source = std::fs::read_to_string(&path)?;
+                    let mut audit = CheckoutAudit::default();
+                    match syn::parse_file(&source) {
+                        Ok(syntax) => audit.visit_file(&syntax),
+                        Err(error) => match syn::parse_str::<Expr>(&source) {
+                            Ok(expression) => audit.visit_expr(&expression),
+                            Err(_) => {
+                                return Err(std::io::Error::other(format!(
+                                    "{}: {error}",
+                                    path.display()
+                                )));
+                            }
+                        },
+                    }
+                    results.legacy.extend(
+                        audit
+                            .legacy
+                            .into_iter()
+                            .map(|name| format!("{}: legacy checkout `{name}`", path.display())),
+                    );
+                    results.erased.extend(
+                        audit
+                            .erased
+                            .into_iter()
+                            .map(|name| format!("{}: checkout erased by `{name}`", path.display())),
+                    );
+                }
+            }
+        }
+        Ok(results)
+    }
+
+    #[test]
+    fn holder_fifo_no_legacy_checkouts() -> std::io::Result<()> {
+        let audit = audit_sources()?;
+        assert!(audit.legacy.is_empty(), "{:#?}", audit.legacy);
+        Ok(())
+    }
+
+    #[test]
+    fn holder_fifo_no_indirect_checkout_erasure() -> std::io::Result<()> {
+        let audit = audit_sources()?;
+        assert!(audit.erased.is_empty(), "{:#?}", audit.erased);
+        Ok(())
+    }
+
+    #[test]
+    fn holder_fifo_checkout_audit_follows_bindings_and_ufcs() -> syn::Result<()> {
+        let source = syn::parse_file(
+            r#"
+            use DurabilityRoot::try_issue_semantic_pass as old_checkout;
+            async fn audit(root: Root) {
+                let pending = root.checkout_ready();
+                let result = pending.await;
+                { let result = unrelated(); result.ok(); }
+                result.map_err(|_error| Refused);
+                Result::ok(root.checkout_ready());
+                let step = root.checkout_ready().await;
+                step.unwrap_or(fallback);
+                root.checkout_ready().map_err(|error| wrap(error));
+                legacy_macro!(root.try_acquire_ready());
+                match step { CheckoutOutcome::Failed(_) => Refused, _ => Some(()) };
+            }
+        "#,
+        )?;
+        let mut audit = CheckoutAudit::default();
+        audit.visit_file(&source);
+        assert_eq!(
+            audit.legacy,
+            ["try_issue_semantic_pass", "try_acquire_ready"]
+        );
+        assert_eq!(
+            audit.erased,
+            ["map_err", "ok", "unwrap_or", "wildcard checkout failure"]
+        );
+        Ok(())
+    }
+}
+
 #[test]
-fn source_guard_detects_both_checkout_error_erasures() {
+fn holder_fifo_source_guard_detects_checkout_error_erasures() {
     assert_eq!(
         swallowed_checkout_offsets(
             &compact_code("root.checkout_cursor().await.map_err(|_| ())"),
@@ -416,7 +754,25 @@ fn source_guard_detects_both_checkout_error_erasures() {
 }
 
 #[test]
-fn holder_checkout_errors_map_only_through_checkout_outcome() {
+fn holder_fifo_source_guard_distinguishes_retry_from_disconnect() {
+    let retry = "match step { ItemMoveStep::Retry => { retry() } _ => Dispatch::Disconnect }";
+    let fatal = "match step { ItemMoveStep::Retry => { Dispatch::Disconnect } _ => retry() }";
+    assert!(fifo_source_violations("retry.rs", retry).is_empty());
+    assert_eq!(fifo_source_violations("fatal.rs", fatal).len(), 1);
+    let distinct = "match step { CheckoutOutcome::Busy(busy) => ItemMoveStep::HolderBusy(busy), CheckoutOutcome::Failed(_) => Dispatch::Disconnect }";
+    assert!(fifo_source_violations("distinct.rs", distinct).is_empty());
+    let parked = "match checkout { CheckoutOutcome::Busy(busy) => { park_command(busy); return StepOutcome::rejected(); } _ => accept() }";
+    assert!(fifo_source_violations("parked.rs", parked).is_empty());
+    let rejected = "match checkout { CheckoutOutcome::Busy(_) => { return StepOutcome::rejected(); } _ => accept() }";
+    assert_eq!(fifo_source_violations("rejected.rs", rejected).len(), 1);
+    assert_eq!(
+        fifo_source_violations("legacy.rs", "root.read_equipment_move_receipt(fence)").len(),
+        1
+    );
+}
+
+#[test]
+fn holder_fifo_checkout_errors_map_only_through_checkout_outcome() {
     let mut violations = Vec::new();
     for (name, source) in CHECKOUT_ROUTES {
         let code = compact_code(source);

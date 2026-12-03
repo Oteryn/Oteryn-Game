@@ -18,6 +18,7 @@ use super::item_move::{
 };
 use super::item_ref_admission::{NativeItemWeights, definition_ref, pinned_index};
 use super::item_view::{ItemKey, ViewItem};
+use super::timed_item_clock::ClockCheckpointError;
 use super::{FreshAdmissionStore, GameSessionId, GameSessionState};
 use crate::content::native_gameplay::NativeGameplayState;
 use crate::content::{ReferenceItemField, ReferenceItemTarget};
@@ -311,7 +312,21 @@ pub(super) async fn read_fenced_house_equipment(
     session: GameSessionId,
     fence: crate::durability::item_transfer::CurrentCharacterItemFence,
 ) -> Option<character_equipment::EquipmentSnapshot> {
-    read_house_equipment_for(admission, actor, session, fence, false).await
+    match ClockCheckpointError::classify(
+        read_house_equipment_for(admission, actor, session, fence, false)
+            .await
+            .map_err(ClockCheckpointError::from),
+    ) {
+        super::CheckoutOutcome::Acquired(snapshot) => Some(snapshot),
+        super::CheckoutOutcome::Busy(busy) => {
+            super::flag_busy(busy);
+            None
+        }
+        super::CheckoutOutcome::Failed(error) => {
+            error.report();
+            None
+        }
+    }
 }
 
 pub(super) async fn read_house_clock_equipment(
@@ -319,18 +334,21 @@ pub(super) async fn read_house_clock_equipment(
     actor: crate::foundation::ExactActorRef,
     session: GameSessionId,
     fence: crate::durability::item_transfer::CurrentCharacterItemFence,
-) -> Option<character_equipment::EquipmentSnapshot> {
+) -> Result<character_equipment::EquipmentSnapshot, character_equipment::EquipmentError> {
     read_house_equipment_for(admission, actor, session, fence, true).await
 }
 
-async fn read_house_equipment_for(
+pub(in crate::gameplay_transport) async fn read_house_equipment_for(
     admission: &ComposedFreshAdmission<'_, '_, '_>,
     actor: crate::foundation::ExactActorRef,
     session: GameSessionId,
     fence: crate::durability::item_transfer::CurrentCharacterItemFence,
     clock: bool,
-) -> Option<character_equipment::EquipmentSnapshot> {
-    let digest = house_equipment_digest(admission, actor, session, fence).await?;
+) -> Result<character_equipment::EquipmentSnapshot, character_equipment::EquipmentError> {
+    use character_equipment::EquipmentError;
+    let digest = house_equipment_digest(admission, actor, session, fence)
+        .await
+        .ok_or(EquipmentError::Rejected("house equipment fence"))?;
     let read = if clock {
         admission
             .root
@@ -353,15 +371,14 @@ async fn read_house_equipment_for(
                 digest,
             )
             .await
-    }
-    .ok()?;
+    }?;
     if read.fence() != &fence
         || read.equipment().content_digest != digest
         || house_equipment_digest(admission, actor, session, fence).await != Some(digest)
     {
-        return None;
+        return Err(EquipmentError::Rejected("house equipment fence changed"));
     }
-    Some(read.equipment().clone())
+    Ok(read.equipment().clone())
 }
 
 // A durable read can wait while native custody changes. Prove the same resident,
@@ -452,25 +469,86 @@ async fn equipment_view(
 /// The equipment receipt of command 9's CommandRef. A session without an item fence has none.
 pub(super) async fn committed_equipment_move(
     admission: &ComposedFreshAdmission<'_, '_, '_>,
+    actor: crate::foundation::ExactActorRef,
     command: UseCommand,
 ) -> Option<EquipmentMoveReplay> {
     let Some(fence) = command.item_fence else {
         return Some(EquipmentMoveReplay::Absent);
     };
     let command_id = CommandId::new(command.command_id).ok()?;
-    super::AdmissionRetryBudget::for_command(admission.root)
-        .retry_command_guard(async || {
-            admission
-                .root
-                .read_equipment_move_receipt(
-                    admission.character,
-                    fence.character_id,
-                    CommandRef::new(command.game_session_id, command_id),
-                )
-                .await
-        })
+    use super::{AdmissionRefusal, AdmissionRetryBudget, CheckoutOutcome};
+    let budget = AdmissionRetryBudget::for_command(admission.root);
+    loop {
+        match admission
+            .root
+            .checkout_equipment_move_receipt(
+                admission.character,
+                fence.character_id,
+                CommandRef::new(command.game_session_id, command_id),
+            )
+            .await
+            .checkout_outcome()
+        {
+            CheckoutOutcome::Acquired(EquipmentMoveReplay::Moved) => break,
+            CheckoutOutcome::Acquired(replay) => return Some(replay),
+            CheckoutOutcome::Busy(busy) => {
+                if !budget
+                    .retries_unavailable(AdmissionRefusal::Unavailable)
+                    .await
+                {
+                    super::park_command(busy);
+                    return None;
+                }
+            }
+            CheckoutOutcome::Failed(
+                crate::durability::DurabilityError::RootPassDeadlineExceeded,
+            ) if budget.retries_changed_snapshot().await => continue,
+            CheckoutOutcome::Failed(error) => {
+                super::report_checkout_failure(&error);
+                return None;
+            }
+        }
+    }
+    let session = command.game_session_id;
+    if !admission
+        .states
+        .timed_items
+        .sessions
+        .lock()
         .await
-        .ok()
+        .get(&session)
+        .is_some_and(|clock| clock.equipment_move_refresh_pending)
+    {
+        return Some(EquipmentMoveReplay::Moved);
+    }
+    let _permit = match admission.try_spell_lane_permit().await.checkout_outcome() {
+        CheckoutOutcome::Acquired(permit) => permit,
+        CheckoutOutcome::Busy(busy) => {
+            super::park_command(busy);
+            return None;
+        }
+        CheckoutOutcome::Failed(error) => {
+            super::report_checkout_failure(&error);
+            return None;
+        }
+    };
+    let house = admission
+        .runtime
+        .lock()
+        .await
+        .house_actor_state(actor, session)
+        .is_ok();
+    match settle_equipment_move(admission, &budget, actor, fence, house).await {
+        CheckoutOutcome::Acquired(()) => Some(EquipmentMoveReplay::Moved),
+        CheckoutOutcome::Busy(busy) => {
+            super::park_command(busy);
+            None
+        }
+        CheckoutOutcome::Failed(error) => {
+            error.report();
+            None
+        }
+    }
 }
 
 /// One equip or unequip of command 9 through the equipment owner. A dead actor, a pending spell
@@ -570,7 +648,7 @@ async fn move_equipment_inner(
         return refused(RejectionStage::EquipmentHouse);
     }
     // Lock order (SPELL-LOCK-2 §1.2): the lane before any Channel guard; the move is a key-33
-    // writer. `None` is retryable with no side effect while the lane is fenced.
+    // writer. Holder exhaustion is retryable with no equipment move applied.
     // EXTRA can qualify a death's talisman reward. Settle earlier deaths before
     // changing that slot, then retain the lane returned by the queue recheck.
     let changes_extra = match &request {
@@ -579,13 +657,18 @@ async fn move_equipment_inner(
         ) => durable_slot(*slot) == Some(10),
         MoveRequest::Hotkey { slot, .. } => *slot == 10,
     };
-    let permit = if changes_extra {
+    let lane = if changes_extra {
         admission.task_board_lane_after_kills().await
     } else {
-        admission.spell_lane_permit().await
+        admission.try_spell_lane_permit().await.checkout_outcome()
     };
-    let Some(_permit) = permit else {
-        return EquipmentMoveResult::Unknown;
+    let _permit = match lane {
+        super::CheckoutOutcome::Acquired(permit) => permit,
+        super::CheckoutOutcome::Busy(busy) => return EquipmentMoveResult::Busy(busy),
+        super::CheckoutOutcome::Failed(error) => {
+            super::report_checkout_failure(&error);
+            return refused(RejectionStage::EquipmentAvailability);
+        }
     };
     let trade_ready = match &request {
         MoveRequest::Hotkey { .. } => admission
@@ -610,15 +693,25 @@ async fn move_equipment_inner(
     }
     let retry = super::AdmissionRetryBudget::for_command(admission.root);
     // The clock retains its pending occurrence if a checkpoint needs reconciliation.
-    if !retry
-        .retry_until(async || {
+    match retry
+        .retry_equipment_checkpoint(async || {
             admission
-                .checkpoint_timed_equipment(actor, session, true)
+                .checkpoint_equipment_clock(actor, session, true)
                 .await
         })
         .await
     {
-        return EquipmentMoveResult::Unknown;
+        super::CheckoutOutcome::Acquired(()) => {}
+        super::CheckoutOutcome::Busy(busy) => return EquipmentMoveResult::Busy(busy),
+        super::CheckoutOutcome::Failed(error) => {
+            let commit_unknown = error.commit_unknown();
+            error.report();
+            return if commit_unknown {
+                EquipmentMoveResult::Unknown
+            } else {
+                refused(RejectionStage::EquipmentAvailability)
+            };
+        }
     }
     let native = {
         let runtime = admission.runtime.lock().await;
@@ -731,34 +824,17 @@ async fn move_equipment_inner(
         .forget_weapon(actor, command.game_session_id);
     match committed {
         super::CheckoutOutcome::Acquired(Ok(receipt)) => {
-            // Keep the lane permit across the checkpoint, fresh read and publication.
-            let checkpointed = retry
-                .retry_until(async || {
-                    admission
-                        .checkpoint_timed_equipment(actor, session, true)
-                        .await
-                })
-                .await;
-            #[cfg(test)]
-            let checkpointed =
-                checkpointed && !FAIL_POST_EQUIP_REFRESH.with(|fail| fail.replace(false));
-            let refreshed = checkpointed
-                && retry
-                    .retry_until(async || {
-                        admission
-                            .refresh_clock_equipment_effects(actor, session, fence, house)
-                            .await
-                            .is_ok()
-                    })
-                    .await;
-
+            let refreshed = settle_equipment_move(admission, &retry, actor, fence, house).await;
             // The equip already committed. Publish its one-shot effect even if
             // the follow-up read cannot produce a client acknowledgement.
             apply_noxious_claw_equip(admission, actor, session, &receipt).await;
-            if refreshed {
-                EquipmentMoveResult::Committed
-            } else {
-                EquipmentMoveResult::Unknown
+            match refreshed {
+                super::CheckoutOutcome::Acquired(()) => EquipmentMoveResult::Committed,
+                super::CheckoutOutcome::Busy(busy) => EquipmentMoveResult::Busy(busy),
+                super::CheckoutOutcome::Failed(error) => {
+                    error.report();
+                    EquipmentMoveResult::Unknown
+                }
             }
         }
         super::CheckoutOutcome::Acquired(Err(EquipmentMoveRefusal::Rejected)) => {
@@ -766,7 +842,87 @@ async fn move_equipment_inner(
         }
         super::CheckoutOutcome::Acquired(Err(refusal)) => EquipmentMoveResult::Refused(refusal),
         super::CheckoutOutcome::Busy(busy) => EquipmentMoveResult::Busy(busy),
-        super::CheckoutOutcome::Failed(_) => EquipmentMoveResult::Unknown,
+        super::CheckoutOutcome::Failed(error) => {
+            super::report_checkout_failure(&error);
+            if matches!(
+                error,
+                crate::durability::DurabilityError::CommitOutcomeUnknown
+            ) {
+                EquipmentMoveResult::Unknown
+            } else {
+                refused(RejectionStage::EquipmentCommit)
+            }
+        }
+    }
+}
+
+async fn settle_equipment_move(
+    admission: &ComposedFreshAdmission<'_, '_, '_>,
+    retry: &super::AdmissionRetryBudget<'_>,
+    actor: crate::foundation::ExactActorRef,
+    fence: crate::durability::item_transfer::CurrentCharacterItemFence,
+    house: bool,
+) -> super::CheckoutOutcome<(), ClockCheckpointError> {
+    use super::CheckoutOutcome;
+    let session = fence.game_session_id;
+    let checkpoint = retry
+        .retry_equipment_checkpoint(async || {
+            admission
+                .checkpoint_equipment_clock(actor, session, true)
+                .await
+        })
+        .await;
+    let refreshed = match checkpoint {
+        CheckoutOutcome::Acquired(()) => {
+            retry
+                .retry_equipment_checkpoint(async || {
+                    #[cfg(test)]
+                    if FAIL_POST_EQUIP_REFRESH.with(|fail| fail.replace(false)) {
+                        return Err(ClockCheckpointError::rejected("post-move refresh"));
+                    }
+                    if admission
+                        .refresh_clock_equipment_effects(actor, session, fence, house)
+                        .await?
+                    {
+                        Ok(())
+                    } else {
+                        Err(ClockCheckpointError::rejected("post-move refresh"))
+                    }
+                })
+                .await
+        }
+        CheckoutOutcome::Busy(busy) => CheckoutOutcome::Busy(busy),
+        CheckoutOutcome::Failed(error) => CheckoutOutcome::Failed(error),
+    };
+    let mut clocks = admission.states.timed_items.sessions.lock().await;
+    if matches!(refreshed, CheckoutOutcome::Busy(_)) {
+        clocks
+            .entry(session)
+            .or_default()
+            .equipment_move_refresh_pending = true;
+    } else if matches!(refreshed, CheckoutOutcome::Acquired(()))
+        && let Some(clock) = clocks.get_mut(&session)
+    {
+        clock.equipment_move_refresh_pending = false;
+    }
+    refreshed
+}
+
+impl super::AdmissionRetryBudget<'_> {
+    async fn retry_equipment_checkpoint<T>(
+        &self,
+        mut step: impl AsyncFnMut() -> Result<T, ClockCheckpointError>,
+    ) -> super::CheckoutOutcome<T, ClockCheckpointError> {
+        loop {
+            let outcome = ClockCheckpointError::classify(step().await);
+            if !matches!(outcome, super::CheckoutOutcome::Busy(_))
+                || !self
+                    .retries_unavailable(super::connection::AdmissionRefusal::Unavailable)
+                    .await
+            {
+                return outcome;
+            }
+        }
     }
 }
 

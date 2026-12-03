@@ -99,12 +99,17 @@ pub(super) async fn observe(
 ) -> Option<Result<Option<world_map::MapUpdate>, world_map::MapViewError>> {
     let scope = admission.runtime.lock().await.binding().runtime_scope();
     let bundle = admission.bundle_map()?.overlay.base().digest();
-    loop_move::map_pickup::reconcile_ground_origins(admission, scope, bundle).await?;
-
     // Initial snapshots (admission, resume) are never deferred: they wait for the holder
     // within the session's recovery window, then fail closed as an unserved map. Only a
     // live poll that keeps its sent cursors may report "unchanged" and try again later.
     let initial = view.awaiting_snapshot();
+    match loop_move::map_pickup::reconcile_ground_origins(admission, scope, bundle).await {
+        Ok(reconciled) => reconciled?,
+        Err(busy) => {
+            super::park_command(busy);
+            return if initial { None } else { Some(Ok(None)) };
+        }
+    }
     let retry = if initial {
         AdmissionRetryBudget::for_initial_read(admission.root)
     } else {
