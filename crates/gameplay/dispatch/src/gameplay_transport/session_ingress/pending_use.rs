@@ -29,6 +29,7 @@ pub(in crate::gameplay_transport) enum RotationReply {
 
 pub(in crate::gameplay_transport) enum ItemMutationReceipt {
     Move,
+    HouseMove(crate::durability::house_scope_handoff::HouseId),
     MailboxPost {
         item: [u8; 16],
         mailbox: u64,

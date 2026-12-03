@@ -339,9 +339,18 @@ async fn recover_mailbox_post(
     pool: &sqlx::PgPool,
     request: LoopMove,
 ) -> TestResult<u64> {
-    use super::super::item_mutation_receipt::{recover, reserve};
-    use crate::gameplay_transport::session_ingress::ItemMutationReceipt;
-    use oteryn_protocol_oteryn::item_view as items;
+    use super::super::item_mutation_receipt::recover;
+    use crate::foundation::{CommandId, CommandRef};
+    use crate::gameplay_transport::{
+        connection::{ConnectionEnd, serve_admitted},
+        mail::MAILBOX_MOVE_RESPONSE_WITHHELD,
+        tcp_tls::{read_frame, write_frame},
+    };
+    use oteryn_protocol_oteryn::{
+        ClientCommandValue, MessageType, decode_snapshot_chunk, decode_wire_envelope,
+        encode_client_command, item_view as items, world_map as map,
+    };
+
     let LoopTarget::Ground(at) = request.target else {
         return Err("mailbox position".into());
     };
@@ -350,40 +359,126 @@ async fn recover_mailbox_post(
         &[4, 6, 12, 18, 37, 62, 115, 153],
     )
     .ok_or("mailbox move capabilities")?;
-    let wire = items::encode_item_move_intent_with_equip_drop(
-        &items::ItemMoveIntent {
-            source: std::num::NonZeroU64::MIN,
-            destination: items::ItemMoveDestination::Ground(WorldTilePosition {
-                floor: -at.floor,
-                ..at
-            }),
-        },
-        true,
-    )
-    .map_err(debug)?;
-    let (stream, reference) = reserve(owner, &admitted, &wire)?;
-    owner.mark_item_mutation(reference, ItemMutationReceipt::Move);
-    let command_id = reference.command_id().get();
-    let (result, committed) =
-        crate::durability::with_stalled_commit_response(owner.move_loop_item(
-            admitted.runtime_actor.ok_or("actor")?,
-            UseCommand {
-                game_session_id: admitted.game_session_id,
-                command_id,
-                item_fence: admitted.item_fence,
+    let index = owner
+        .active_generation
+        .and_then(|active| active.native_gameplay())
+        .and_then(|native| native.item_index())
+        .ok_or("mail item index")?;
+    let letter = index
+        .definition_ref("Item", "oteryn:item.tibia.i3505", "definition-r1")
+        .ok_or("letter definition")?;
+    let mailbox = map::MapDefinition::Item(
+        index
+            .definition_ref("Item", "oteryn:item.tibia.i3501", "definition-r1")
+            .ok_or("mailbox definition")?,
+    );
+    let command_id = admitted.continuity.next_command_id;
+    let reference = CommandRef::new(
+        admitted.game_session_id,
+        CommandId::new(command_id).map_err(debug)?,
+    );
+    let (mut server, mut client) = tokio::io::duplex(1 << 20);
+    let serving = async move {
+        MAILBOX_MOVE_RESPONSE_WITHHELD
+            .scope(std::cell::Cell::new(false), async {
+                let end = serve_admitted(&mut server, admitted, owner, SCENARIO_LIVENESS).await;
+                (end, MAILBOX_MOVE_RESPONSE_WITHHELD.with(std::cell::Cell::get))
+            })
+            .await
+    };
+    let driving = async {
+        let (mut source, mut destination) = (None, None);
+        loop {
+            let frame = read_frame(&mut client).await?;
+            let envelope = decode_wire_envelope(&frame).map_err(debug)?;
+            if envelope.message_type() == MessageType::SnapshotCommit {
+                break;
+            }
+            if envelope.message_type() != MessageType::SnapshotChunk {
+                continue;
+            }
+            for domain in decode_snapshot_chunk(envelope.payload()).map_err(debug)?.1 {
+                if domain.domain_id == items::STATE_DOMAIN_CHARACTER_INVENTORY {
+                    let inventory =
+                        items::decode_character_inventory_with_equip_drop(domain.payload, true)
+                            .map_err(debug)?;
+                    source = inventory
+                        .entries
+                        .iter()
+                        .find(|entry| entry.item_definition_ref == letter)
+                        .map(|entry| entry.handle);
+                } else if domain.domain_id == map::STATE_DOMAIN_WORLD_MAP_VIEW {
+                    let snapshot = map::decode_world_map_snapshot(domain.payload).map_err(debug)?;
+                    destination = snapshot.tiles.into_iter().find_map(|tile| {
+                        let position = tile.position;
+                        if (position.x, position.y, position.floor) != (at.x, at.y, -at.floor) {
+                            return None;
+                        }
+                        tile.items
+                            .iter()
+                            .any(|entry| {
+                                entry.definition == mailbox
+                                    && matches!(entry.origin, map::MapOrigin::Handle(_))
+                            })
+                            .then_some(WorldTilePosition {
+                                x: position.x,
+                                y: position.y,
+                                floor: position.floor,
+                            })
+                    });
+                }
+            }
+        }
+        let wire = items::encode_item_move_intent_with_equip_drop(
+            &items::ItemMoveIntent {
+                source: source.ok_or("snapshot letter handle")?,
+                destination: items::ItemMoveDestination::Ground(
+                    destination.ok_or("snapshot mailbox tile")?,
+                ),
             },
-            request,
-        ))
-        .await;
+            true,
+        )
+        .map_err(debug)?;
+        let frame = encode_client_command(
+            admitted.continuity.connection_generation,
+            &ClientCommandValue {
+                command_id,
+                command_type: items::COMMAND_TYPE_ITEM_MOVE_INTENT,
+                payload: &wire,
+            },
+        )
+        .map_err(debug)?;
+        write_frame(&mut client, &frame).await?;
+        loop {
+            match read_frame(&mut client).await {
+                Ok(frame) => assert_ne!(
+                    decode_wire_envelope(&frame).map_err(debug)?.message_type(),
+                    MessageType::CommandResult,
+                    "the interrupted Mail Move must await recovery"
+                ),
+                Err(error) if error.kind() == std::io::ErrorKind::UnexpectedEof => break,
+                Err(error) => return Err(error.into()),
+            }
+        }
+        Ok::<_, Box<dyn std::error::Error>>(())
+    };
+    let ((end, committed), result) = tokio::time::timeout(std::time::Duration::from_secs(30), async {
+        tokio::join!(serving, driving)
+    })
+    .await?;
+    result?;
+    let ConnectionEnd::AdmittedThenDisconnected(lost) = end else {
+        return Err(format!("Mail Move connection ended with {end:?}").into());
+    };
     assert!(committed, "the original Mail write reached PostgreSQL COMMIT");
-    assert_eq!(result, LoopMoveResult::Unknown);
-    drop(stream);
+    assert_eq!(lost.game_session_id, reference.game_session_id());
+    assert_eq!(lost.continuity.next_command_id, command_id);
     super::super::maintain_ready(owner.root).await?;
 
     sqlx::query("ALTER TABLE game_mail_operations RENAME TO fixture_mail_operations_unavailable")
         .execute(pool)
         .await?;
-    let unavailable = owner.recover_pending_use_receipt(&admitted).await;
+    let unavailable = owner.recover_pending_use_receipt(&lost).await;
     sqlx::query("ALTER TABLE fixture_mail_operations_unavailable RENAME TO game_mail_operations")
         .execute(pool)
         .await?;
@@ -395,7 +490,8 @@ async fn recover_mailbox_post(
             .pending_reconciliation(reference)
     );
 
-    let (_, reply) = recover(owner, admitted, reference).await?;
+    let (recovered, reply) = recover(owner, lost, reference).await?;
+    assert_eq!(recovered.continuity.next_command_id, command_id + 1);
     assert_eq!(
         items::decode_item_move_result(&reply).map_err(debug)?,
         items::ItemMoveOutcome::Moved

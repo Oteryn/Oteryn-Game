@@ -85,6 +85,42 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             ItemMutationReceipt::Move => {
                 return self.recover_item_move(lost, reference, fence).await;
             }
+            ItemMutationReceipt::HouseMove(house) => {
+                use crate::durability::consume_transform::HouseReceiptContext;
+                use crate::durability::item_loop_move::LoopMoveReplay;
+                use oteryn_protocol_oteryn::item_view::ItemMoveOutcome;
+
+                let current = {
+                    let runtime = self.runtime.lock().await;
+                    HouseReceiptContext::from_native_owner(
+                        &runtime,
+                        lost.runtime_actor?,
+                        reference.game_session_id(),
+                        fence,
+                    )
+                    .ok()?
+                };
+                if current.house() != house {
+                    return None;
+                }
+                let replay = self
+                    .root
+                    .read_house_item_loop_move_receipt(
+                        self.character,
+                        self.holder,
+                        &current,
+                        reference,
+                    )
+                    .await
+                    .ok()??;
+                let outcome = match replay {
+                    LoopMoveReplay::Moved => ItemMoveOutcome::Moved,
+                    LoopMoveReplay::Absent | LoopMoveReplay::Conflicting => {
+                        ItemMoveOutcome::Rejected
+                    }
+                };
+                return ingress.complete_item_move(reference, outcome);
+            }
             ItemMutationReceipt::MailboxPost { item, mailbox } => {
                 use crate::durability::mail::{MailPostOutcome, MailPostTarget};
                 use oteryn_protocol_oteryn::item_view::ItemMoveOutcome;

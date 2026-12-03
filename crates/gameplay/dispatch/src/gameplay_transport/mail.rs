@@ -117,6 +117,11 @@ const MAILBOX_KEYS: [&str; 6] = [
     "oteryn:item.tibia.i23402",
 ];
 
+#[cfg(test)]
+tokio::task_local! {
+    pub(super) static MAILBOX_MOVE_RESPONSE_WITHHELD: std::cell::Cell<bool>;
+}
+
 /// A carried letter or parcel moved onto a mailbox tile posts it, as Canary `Tile::addThing`
 /// hands the thing to the tile's mailbox (`tile.cpp:1695`) and `Mailbox::sendItem` moves it into
 /// the recipient's Inbox (`mailbox.cpp:74`). `None` for an item that is no unstamped letter or
@@ -129,18 +134,25 @@ pub(super) async fn post_moved(
     mailbox: u64,
 ) -> Option<LoopMoveResult> {
     owner.mark_item_mutation(command, ItemMutationReceipt::MailboxPost { item, mailbox });
-    match owner
-        .root
-        .post_admitted_mail(
-            owner.character,
-            owner.holder,
-            fence,
-            command.command_id().get(),
-            item,
-            mailbox,
-        )
-        .await
-    {
+    let post = owner.root.post_admitted_mail(
+        owner.character,
+        owner.holder,
+        fence,
+        command.command_id().get(),
+        item,
+        mailbox,
+    );
+    #[cfg(test)]
+    let post = async {
+        if MAILBOX_MOVE_RESPONSE_WITHHELD.try_with(|_| ()).is_ok() {
+            let (result, reached) = crate::durability::with_stalled_commit_response(post).await;
+            let _ = MAILBOX_MOVE_RESPONSE_WITHHELD.try_with(|withheld| withheld.set(reached));
+            result
+        } else {
+            post.await
+        }
+    };
+    match post.await {
         Ok(MailPostOutcome::Posted | MailPostOutcome::AlreadyPosted) => {
             Some(LoopMoveResult::Committed)
         }

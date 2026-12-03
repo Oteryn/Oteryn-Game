@@ -138,40 +138,10 @@ pub(super) async fn scenario(
             },
         )
     };
-    // Keep the original Move reservation when the committed House response is lost.
-    use super::super::item_mutation_receipt::{recover, reserve};
-    use crate::gameplay_transport::session_ingress::ItemMutationReceipt;
-    use oteryn_protocol_oteryn::item_view as items;
-    let wire = items::encode_item_move_intent_for(
-        &items::ItemMoveIntent {
-            source: std::num::NonZeroU64::MIN,
-            destination: items::ItemMoveDestination::Container(
-                std::num::NonZeroU64::new(2).ok_or("container handle")?,
-                None,
-            ),
-        },
-        items::ItemMoveSelection {
-            container_tree: true,
-            ..Default::default()
-        },
-    )
-    .map_err(debug)?;
-    let (stream, reference) = reserve(owner, &admitted, &wire)?;
-    owner.mark_item_mutation(reference, ItemMutationReceipt::Move);
-    let move_id = reference.command_id().get();
-    assert!(owner.quest_catalogue.is_some());
     assert_eq!(
-        move_item(move_id, bag, LoopTarget::Container(cupboard)).await,
+        move_item(100, bag, LoopTarget::Container(cupboard)).await,
         LoopMoveResult::Committed
     );
-    drop(stream);
-    let (_, reply) = recover(owner, admitted, reference).await?;
-    assert_eq!(
-        items::decode_item_move_result(&reply).map_err(debug)?,
-        items::ItemMoveOutcome::Moved,
-    );
-    eprintln!("NAMED_HOUSE_MOVE_RECEIPT_PG committed move recovered with quest catalogue");
-
     let Some(ContainerObservation::Container { entries, .. }) = observe(cupboard).await else {
         return Err("full cupboard remains observable".into());
     };
@@ -601,11 +571,15 @@ pub(super) async fn wire_move(
     admitted: AdmittedSession,
     cupboard: std::num::NonZeroU32,
     bag: std::num::NonZeroU32,
+    fault: Option<crate::gameplay_transport::loop_move::HouseMoveCommitFault>,
 ) -> TestResult {
     use crate::gameplay_transport::{connection::{serve_admitted, IDLE_LIVENESS}, tcp_tls::{read_frame, write_frame}};
     use oteryn_protocol_oteryn::{ClientCommandValue, CommandStatus, MessageType, decode_wire_envelope, decode_snapshot_chunk, encode_client_command, decode_command_result};
     use oteryn_protocol_oteryn::{container_tree as tree, item_view as item, world_map as map};
+    use crate::gameplay_transport::loop_move::{HOUSE_MOVE_COMMIT_FAULT, HouseMoveCommitFault};
     use tokio::io::AsyncWriteExt;
+    const OPEN: u64 = 1;
+    const MOVE: u64 = 2;
     let actor = admitted.runtime_actor.ok_or("House container actor")?;
     let fence = admitted.item_fence.ok_or("House container fence")?;
     assert_eq!(
@@ -618,8 +592,13 @@ pub(super) async fn wire_move(
     );
     let move_sent = std::cell::Cell::new(None);
     let (mut server, mut client) = tokio::io::duplex(1 << 20);
-    let server = async {
-        serve_admitted(&mut server, admitted, owner, IDLE_LIVENESS).await
+    let server = async move {
+        let connection = serve_admitted(&mut server, admitted, owner, IDLE_LIVENESS);
+        if let Some(fault) = fault {
+            HOUSE_MOVE_COMMIT_FAULT.scope(fault, connection).await
+        } else {
+            connection.await
+        }
     };
     let send = |id, command_type, payload: &[u8]| {
         encode_client_command(admitted.continuity.connection_generation, &ClientCommandValue {
@@ -654,17 +633,27 @@ pub(super) async fn wire_move(
         }
         let destination = destination.ok_or("House cupboard handle")?;
         let open = tree::encode_container_view_intent(&tree::ContainerViewIntent::Open { handle: destination, replace_view: None }).map_err(debug)?;
-        write_frame(&mut client, &send(1, tree::COMMAND_TYPE_CONTAINER_VIEW_INTENT, &open)?).await?;
+        write_frame(&mut client, &send(OPEN, tree::COMMAND_TYPE_CONTAINER_VIEW_INTENT, &open)?).await?;
         let selection = item::ItemMoveSelection { equip_drop: true, container_tree: true, world_interaction: true, manual_sort: true };
         loop {
-            let raw = read_frame(&mut client).await?;
+            let raw = match read_frame(&mut client).await {
+                Ok(raw) => raw,
+                Err(error)
+                    if error.kind() == std::io::ErrorKind::UnexpectedEof
+                        && fault.is_some()
+                        && move_sent.get().is_some() =>
+                {
+                    break;
+                }
+                Err(error) => return Err(error.into()),
+            };
             let envelope = decode_wire_envelope(&raw).map_err(debug)?;
             if envelope.message_type() != MessageType::CommandResult {
                 continue;
             }
             let reply = decode_command_result(envelope.payload()).map_err(debug)?;
             assert_eq!(reply.status, CommandStatus::Accepted);
-            if reply.command_id == 1 {
+            if reply.command_id == OPEN {
                 assert_eq!(
                     tree::decode_container_view_result(reply.payload).map_err(debug)?,
                     tree::ContainerViewOutcome::Opened
@@ -680,11 +669,12 @@ pub(super) async fn wire_move(
                 move_sent.set(Some(tokio::time::Instant::now()));
                 write_frame(
                     &mut client,
-                    &send(2, item::COMMAND_TYPE_ITEM_MOVE_INTENT, &payload)?,
+                    &send(MOVE, item::COMMAND_TYPE_ITEM_MOVE_INTENT, &payload)?,
                 )
                 .await?;
             } else {
-                assert_eq!(reply.command_id, 2);
+                assert_eq!(reply.command_id, MOVE);
+                assert!(fault.is_none(), "the interrupted Move must await recovery");
                 assert_eq!(item::decode_item_move_result_for(reply.payload, selection).map_err(debug)?, item::ItemMoveOutcome::Moved);
                 break;
             }
@@ -710,14 +700,56 @@ pub(super) async fn wire_move(
             .last_activity()
             .is_some_and(|activity| activity >= sent)
     );
+    if let Some(fault) = fault {
+        use super::super::item_mutation_receipt::recover;
+        use crate::foundation::{CommandId, CommandRef};
+        use crate::gameplay_transport::connection::ControlLossResult;
+        let reference = CommandRef::new(
+            current.game_session_id,
+            CommandId::new(MOVE).map_err(debug)?,
+        );
+        assert!(owner.quest_catalogue.is_some());
+        assert_eq!(current.continuity.next_command_id, MOVE);
+        super::super::maintain_ready(owner.root).await?;
+        assert_eq!(
+            owner
+                .lose_control_for_cause(current, std::time::Duration::ZERO, None)
+                .await,
+            ControlLossResult::Recorded
+        );
+        assert!(
+            owner
+                .runtime
+                .lock()
+                .await
+                .house_player_control_facts(actor, current.game_session_id)
+                .map_err(debug)?
+                .control_loss
+                .is_some()
+        );
+        let (recovered, reply) = recover(owner, current, reference).await?;
+        assert_eq!(recovered.continuity.next_command_id, MOVE + 1);
+        let expected = match fault {
+            HouseMoveCommitFault::LostResponse => item::ItemMoveOutcome::Moved,
+            HouseMoveCommitFault::Rollback => item::ItemMoveOutcome::Rejected,
+        };
+        assert_eq!(item::decode_item_move_result(&reply).map_err(debug)?, expected);
+        eprintln!("NAMED_HOUSE_MOVE_RECEIPT_PG {fault:?}: {expected:?}");
+    }
+    let rolled_back = fault == Some(HouseMoveCommitFault::Rollback);
     let order: Vec<Vec<u8>> = sqlx::query_scalar(
         "SELECT uuid_send(item_instance_id) FROM game_item_nested_entries WHERE parent_item_instance_id=encode($1,'hex')::uuid ORDER BY placement_ordinal DESC",
     )
     .bind(id(71).as_slice())
     .fetch_all(&h.pool)
     .await?;
-    assert_eq!(order, vec![id(73).to_vec(), id(72).to_vec()]);
+    let expected_order = if rolled_back {
+        vec![id(73).to_vec()]
+    } else {
+        vec![id(73).to_vec(), id(72).to_vec()]
+    };
+    assert_eq!(order, expected_order);
     let receipts: i64 = sqlx::query_scalar("SELECT count(*) FROM game_item_container_sort_receipts").fetch_one(&h.pool).await?;
-    assert_eq!(receipts, 1);
+    assert_eq!(receipts, i64::from(!rolled_back));
     Ok(())
 }
