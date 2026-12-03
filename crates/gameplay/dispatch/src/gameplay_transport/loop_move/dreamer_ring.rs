@@ -156,7 +156,9 @@ pub(super) async fn reconcile(
         {
             CheckoutOutcome::Acquired(offering) => break offering,
             CheckoutOutcome::Busy(_)
-                if budget.retries_unavailable(AdmissionRefusal::Unavailable).await => {}
+                if budget
+                    .retries_unavailable(AdmissionRefusal::Unavailable)
+                    .await => {}
             CheckoutOutcome::Busy(busy) => {
                 super::super::park_command(busy);
                 return false;

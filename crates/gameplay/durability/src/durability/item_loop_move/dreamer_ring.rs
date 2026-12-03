@@ -104,7 +104,9 @@ impl DurabilityRoot {
     ) -> crate::durability::CheckoutResult<Option<DreamerRingTarget>> {
         use crate::durability::{CheckoutOutcome, CheckoutResult};
         let Ok(record) = recovery.record_for(self) else {
-            return CheckoutResult::from_outcome(CheckoutOutcome::Failed(DurabilityError::Unavailable));
+            return CheckoutResult::from_outcome(CheckoutOutcome::Failed(
+                DurabilityError::Unavailable,
+            ));
         };
         let pass = match self.checkout_semantic_pass().checkout_outcome() {
             CheckoutOutcome::Acquired(pass) => pass,
