@@ -142,13 +142,19 @@ pub(super) async fn scenario(
     use super::super::item_mutation_receipt::{recover, reserve};
     use crate::gameplay_transport::session_ingress::ItemMutationReceipt;
     use oteryn_protocol_oteryn::item_view as items;
-    let wire = items::encode_item_move_intent(&items::ItemMoveIntent {
-        source: std::num::NonZeroU64::MIN,
-        destination: items::ItemMoveDestination::Container(
-            std::num::NonZeroU64::new(2).ok_or("container handle")?,
-            None,
-        ),
-    })
+    let wire = items::encode_item_move_intent_for(
+        &items::ItemMoveIntent {
+            source: std::num::NonZeroU64::MIN,
+            destination: items::ItemMoveDestination::Container(
+                std::num::NonZeroU64::new(2).ok_or("container handle")?,
+                None,
+            ),
+        },
+        items::ItemMoveSelection {
+            container_tree: true,
+            ..Default::default()
+        },
+    )
     .map_err(debug)?;
     let (stream, reference) = reserve(owner, &admitted, &wire)?;
     owner.mark_item_mutation(reference, ItemMutationReceipt::Move);

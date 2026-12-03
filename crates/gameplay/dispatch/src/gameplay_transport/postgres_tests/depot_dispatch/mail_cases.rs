@@ -335,7 +335,7 @@ fn inbox_capabilities(
 
 async fn recover_mailbox_post(
     owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
-    admitted: crate::gameplay_transport::connection::AdmittedSession,
+    mut admitted: crate::gameplay_transport::connection::AdmittedSession,
     pool: &sqlx::PgPool,
     request: LoopMove,
 ) -> TestResult<u64> {
@@ -345,10 +345,21 @@ async fn recover_mailbox_post(
     let LoopTarget::Ground(at) = request.target else {
         return Err("mailbox position".into());
     };
-    let wire = items::encode_item_move_intent(&items::ItemMoveIntent {
-        source: std::num::NonZeroU64::MIN,
-        destination: items::ItemMoveDestination::Ground(at),
-    })
+    admitted.continuity.selected_capabilities = SelectedCapabilities::select(
+        owner.offered_capabilities(),
+        &[4, 6, 12, 18, 37, 62, 115, 153],
+    )
+    .ok_or("mailbox move capabilities")?;
+    let wire = items::encode_item_move_intent_with_equip_drop(
+        &items::ItemMoveIntent {
+            source: std::num::NonZeroU64::MIN,
+            destination: items::ItemMoveDestination::Ground(WorldTilePosition {
+                floor: -at.floor,
+                ..at
+            }),
+        },
+        true,
+    )
     .map_err(debug)?;
     let (stream, reference) = reserve(owner, &admitted, &wire)?;
     owner.mark_item_mutation(reference, ItemMutationReceipt::Move);
