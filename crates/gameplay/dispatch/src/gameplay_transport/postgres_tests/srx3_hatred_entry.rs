@@ -400,6 +400,7 @@ fn run_hatred_entry(advance_source_activation: bool) -> TestResult {
                 .fetch_one(&h.pool).await?,1);
             assert_eq!(sqlx::query_scalar::<_,i64>("SELECT count(*) FROM game_item_use_records WHERE cause_kind=5 AND source_definition_production_key='oteryn:item.tibia.i33793' AND source_quantity_before=1 AND source_quantity_after=0 AND channel_id IS NULL AND activity_instance_id IS NOT NULL")
                 .fetch_one(&h.pool).await?,1);
+            assert_burning_native_think(&view, burning, before + 10).await?;
             drop(view);
             drop(registered);
             drop(owner);
@@ -408,4 +409,65 @@ fn run_hatred_entry(advance_source_activation: bool) -> TestResult {
             h.cleanup().await
         })
     })
+}
+
+async fn assert_burning_native_think(
+    view: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    burning: crate::foundation::ExactActorRef,
+    remaining: u64,
+) -> TestResult {
+    use super::srx3_native_source_cast_fixtures::{
+        next_native_melee_deadline, settle_monster_melee_at, settle_monster_melee_at_until,
+    };
+    use oteryn_gameplay_encounters::bosses::goshnars_hatred::BurningForm;
+
+    let clock = async || {
+        view.states
+            .spell_states
+            .lock()
+            .await
+            .soul_war_callbacks
+            .hatred_entry_for_test()
+    };
+    let mut now = view.owner_now().get();
+    let mut thought = false;
+    for _ in 0..8 {
+        now = next_native_melee_deadline(view).await?.max(now);
+        // The source scheduler reserves the native Think. The test only supplies
+        // its semantic time; it never manufactures a Burning occurrence.
+        if settle_monster_melee_at_until(view, now, async || {
+            clock().await != Some((remaining, true))
+        })
+        .await?
+        {
+            thought = true;
+            break;
+        }
+    }
+    assert!(
+        thought,
+        "the admitted Burning actor must receive a native Think"
+    );
+    assert_eq!(
+        clock().await,
+        Some((remaining - 1, true)),
+        "a native Think consumes one tick of the Sorrow-extended clock"
+    );
+    settle_monster_melee_at(view, now).await?;
+    assert_eq!(
+        clock().await,
+        Some((remaining - 1, true)),
+        "revisiting the same semantic instant cannot consume another tick"
+    );
+    assert!(
+        view.runtime
+            .lock()
+            .await
+            .matches_live_creature_identity(burning, BurningForm::Ashes.key().as_bytes()),
+        "the first tick keeps its original Burning incarnation and form"
+    );
+    eprintln!(
+        "SRX3_HATRED_NATIVE_THINK actual_entry=true sorrow=true first_tick=true same_instant=true"
+    );
+    Ok(())
 }

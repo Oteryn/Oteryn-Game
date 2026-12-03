@@ -363,6 +363,36 @@
       "note": "A privacy-safe local node health snapshot was served."
     },
     {
+      "event": "platform_loyalty_stream_disabled",
+      "level": "info",
+      "span": false,
+      "fields": [
+        "reason"
+      ],
+      "codes": [],
+      "note": "The optional Loyalty stream could not be prepared. Required streams are evaluated independently."
+    },
+    {
+      "event": "platform_streams_disabled",
+      "level": "info",
+      "span": false,
+      "fields": [
+        "reason"
+      ],
+      "codes": [],
+      "note": "Optional Platform streams could not be prepared."
+    },
+    {
+      "event": "premium_snapshot_client_disabled",
+      "level": "info",
+      "span": false,
+      "fields": [
+        "reason"
+      ],
+      "codes": [],
+      "note": "The optional Premium snapshot client could not be prepared."
+    },
+    {
       "event": "public_projections",
       "level": "info",
       "span": false,

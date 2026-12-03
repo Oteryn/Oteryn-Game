@@ -219,12 +219,15 @@ fn scenario_case(
     );
     let hot_cuisine_books = name == "m42-hot-cookbooks";
     let katana_lever = name == "katana-hidden-lever";
+    use super::super::courtyard_sightline_fixtures as courtyard;
+    let courtyard_sightline = name == courtyard::NAME;
     let hunter_hymn = name == "hunter-hymn-piano";
     use super::super::questpc7_eligibility_fixtures::{MAKE_BELIEVE_CASE, POCARO, WAYLAND};
     let make_believe = name == MAKE_BELIEVE_CASE;
     let spike_pad = name.starts_with("spike/transform-");
     let native_crop = make_believe
         || spike_pad
+        || courtyard_sightline
         || classic_native.is_some()
         || hot_cuisine_books
         || pinned_qc_world
@@ -338,6 +341,8 @@ fn scenario_case(
             y: 32254,
             floor: -8,
         }
+    } else if courtyard_sightline {
+        courtyard::START
     } else if m03_use {
         Position {
             x: 32429,
@@ -1330,6 +1335,14 @@ fn scenario_case(
                 route,
                 start,
             )?
+        } else if courtyard_sightline {
+            super::super::qc_pinned_world::crop(
+                generation
+                    .native_gameplay()
+                    .ok_or("courtyard native policies")?,
+                start,
+                &[trigger, courtyard::DIAL],
+            )?
         } else if bigfoot_daily {
             super::super::bigfoot_dailies_fixtures::world(
                 name,
@@ -2309,7 +2322,12 @@ fn scenario_case(
         }
         .map_err(debug)?;
         owner.quest_catalogue = Some(std::sync::Arc::new(lowered.catalogue().clone()));
-        if koshei || alawars_vault || (frontier && !recover_bait) || make_believe {
+        if courtyard_sightline
+            || koshei
+            || alawars_vault
+            || (frontier && !recover_bait)
+            || make_believe
+        {
             let journal =
                 oteryn_gameplay_quests::quest::log::loader::load_embedded_quest_log(&lowered)?;
             owner.quest_log_content = Some(
@@ -2548,7 +2566,9 @@ fn scenario_case(
             );
         }
         owner.admit_quest_session(&admitted).await;
-        if let Some(route) = classic_native {
+        if courtyard_sightline {
+            Box::pin(courtyard::exercise(&mut owner, &mut admitted, &h)).await?;
+        } else if let Some(route) = classic_native {
             Box::pin(super::super::classic_quest_native_fixtures::exercise(
                 &mut owner,
                 &mut admitted,

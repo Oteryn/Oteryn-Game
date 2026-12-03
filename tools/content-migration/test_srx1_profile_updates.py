@@ -6,9 +6,24 @@ from pathlib import Path
 
 import dispenser_item_profiles as dispenser
 import house_decoration_actions as house
+from native_profile_composition import require_item_record_bound
 from srx1_profile_updates import coalesce_dispenser_top_order
 
 ROOT = Path(__file__).resolve().parents[2]
+
+
+class ComposedItemProviderBoundary(unittest.TestCase):
+    def test_counts_distinct_keys_after_replacement_and_supplement(self):
+        def record(key):
+            return {'production_definition': {'production_key': f'test:item.{key}'}}
+
+        base = {'records': [record(key) for key in range(12_637)]}
+        updates = {'records': [record(0), record(12_637)]}
+        starter = {'records': [record(12_638)]}
+        require_item_record_bound(base, updates, starter)
+        starter['records'].append(record(12_639))
+        with self.assertRaisesRegex(ValueError, r'ITEM_PROFILE_RECORD_BOUND 12640 > 12639'):
+            require_item_record_bound(base, updates, starter)
 
 
 class SourceOwnerCoalescing(unittest.TestCase):
