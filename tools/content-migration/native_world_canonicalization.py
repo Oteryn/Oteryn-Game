@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import stat
 import subprocess
 import tempfile
@@ -96,6 +97,61 @@ def install_creature_display_names(package: Path) -> None:
         return
 
 
+def sort_staged_definitions(repo_root: Path, package: Path) -> None:
+    """Order overlay rows for native admission before sealing the package."""
+    vocabulary = (
+        repo_root / "crates/gameplay/content/src/content/project/v2.rs"
+    ).read_text(encoding="utf-8")
+    variants = vocabulary.split("pub enum ProjectV2Family {", 1)[1].split("\n}", 1)[0]
+    # ProjectV2Family derives Ord in Rust declaration order. Reference records
+    # instead compare their family strings directly.
+    names = {"Npc": "NPC", "ItemConversion": "item_conversion"}
+    family_order = {
+        names.get(variant, variant): index
+        for index, variant in enumerate(
+            re.findall(r"^    ([A-Za-z]+),$", variants, re.MULTILINE)
+        )
+    }
+    for locator, orderings in (
+        (
+            "declarations.json",
+            {
+                "records": lambda row: (
+                    family_order[row["kind"]],
+                    row["identity"]["key"],
+                ),
+                "authoring_profiles": lambda row: (
+                    family_order[row["target"]["family"]],
+                    row["target"]["key"],
+                    row["target"]["revision"],
+                ),
+            },
+        ),
+        (
+            "reference.json",
+            {
+                "records": lambda row: (
+                    row["identity"]["family"],
+                    row["identity"]["key"],
+                )
+            },
+        ),
+    ):
+        path = package / "definitions" / locator
+        document = json.loads(path.read_bytes())
+        changed = False
+        for field, key in orderings.items():
+            ordered = sorted(document[field], key=key)
+            if ordered != document[field]:
+                document[field] = ordered
+                changed = True
+        if changed:
+            path.write_text(
+                json.dumps(document, ensure_ascii=False, separators=(",", ":")) + "\n",
+                encoding="utf-8",
+            )
+
+
 def complete_world_project(
     repo_root: Path,
     input_root: Path,
@@ -169,6 +225,7 @@ def complete_world_project(
             install_dialogue(repo_root, staging_root)
             install_creature_display_names(staging_root)
             install_authored_contacts(repo_root, staging_root)
+            sort_staged_definitions(repo_root, staging_root)
             refresh(repo_root, staging_root)
             if (repo_root / CTGAP_DIRECTORIES[0]).is_dir():
                 install_ctgap_creatures(repo_root, staging_root)
