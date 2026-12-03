@@ -69,7 +69,7 @@ use super::map_item_mint_audit::{
 };
 use super::runtime_scope_assignment::NodeIncarnationProof;
 use super::spell_owner_commit::SpellLanePermit;
-use super::{DurabilityError, DurabilityRoot};
+use super::{CheckoutOutcome, CheckoutResult, DurabilityError, DurabilityRoot};
 use crate::character_recovery_fence::CharacterRecoveryFenceV1;
 use crate::domain::CharacterId;
 use crate::foundation::{ChannelId, CommandRef, WorldId};
@@ -480,40 +480,10 @@ impl DurabilityRoot {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
                     assert_recovery_fence(&mut tx, &recovery).await?;
-                    let used = sqlx::query(
-                        "UPDATE game_map_item_mint_reservations \
-                            SET work_units_used = work_units_used + 1 \
-                          WHERE game_session_id = encode($1,'hex')::uuid \
-                            AND command_id = $2::text::numeric(20,0) \
-                            AND transaction_id = encode($3,'hex')::uuid \
-                            AND work_units_used < $4 RETURNING work_units_used",
-                    )
-                    .bind(command.game_session_id().as_bytes().as_slice())
-                    .bind(command.command_id().get().to_string())
-                    .bind(transaction_id.as_slice())
-                    .bind(i16::from(RL08_RETRY_WORK_UNITS_MAX))
-                    .fetch_optional(&mut *tx)
-                    .await?;
-                    let Some(used) = used else {
-                        let reserved = sqlx::query(
-                            "SELECT 1 FROM game_map_item_mint_reservations \
-                              WHERE game_session_id = encode($1,'hex')::uuid \
-                                AND command_id = $2::text::numeric(20,0) \
-                                AND transaction_id = encode($3,'hex')::uuid",
-                        )
-                        .bind(command.game_session_id().as_bytes().as_slice())
-                        .bind(command.command_id().get().to_string())
-                        .bind(transaction_id.as_slice())
-                        .fetch_optional(&mut *tx)
-                        .await?;
-                        return Ok(Err(if reserved.is_some() {
-                            MapItemMintError::CapacityExceeded
-                        } else {
-                            MapItemMintError::ConflictingCandidate
-                        }));
+                    let used = match charge_work_unit(&mut tx, command, transaction_id).await? {
+                        Ok(used) => used,
+                        Err(error) => return Ok(Err(error)),
                     };
-                    let used = u8::try_from(used.try_get::<i16, _>("work_units_used")?)
-                        .map_err(|_| DurabilityError::InvalidStoredState)?;
                     commit_semantic_transaction(tx, deadline).await?;
                     Ok(Ok(used))
                 })
@@ -593,16 +563,60 @@ impl DurabilityRoot {
         authority: &ReconciledCharacterAuthority<'_, '_>,
         candidate: &mut MapItemMintCandidate,
     ) -> Result<Option<CommittedMapItemMint>> {
-        let recovery = authority
-            .record_for(self)
-            .map_err(|_| MapItemMintError::AuthorityRejected)?;
-        self.charge_map_item_mint_work_unit(recovery.clone(), candidate)
-            .await?;
+        match self
+            .checkout_map_item_mint_receipt(authority, candidate)
+            .await
+            .checkout_outcome()
+        {
+            CheckoutOutcome::Acquired(receipt) => Ok(receipt),
+            CheckoutOutcome::Busy(_) => Err(DurabilityError::RootUnavailable.into()),
+            CheckoutOutcome::Failed(error) => Err(error),
+        }
+    }
+
+    pub async fn checkout_map_item_mint_receipt(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        candidate: &mut MapItemMintCandidate,
+    ) -> CheckoutResult<Option<CommittedMapItemMint>, MapItemMintError> {
+        let Ok(recovery) = authority.record_for(self) else {
+            return CheckoutResult::from_outcome(CheckoutOutcome::Failed(
+                MapItemMintError::AuthorityRejected,
+            ));
+        };
+        if candidate.work_units_used >= RL08_RETRY_WORK_UNITS_MAX {
+            return CheckoutResult::from_outcome(CheckoutOutcome::Failed(
+                MapItemMintError::CapacityExceeded,
+            ));
+        }
         let command = candidate.request.command;
+        let transaction_id = candidate.transaction_id;
         let binding = candidate.intent_binding;
-        self.try_issue_semantic_pass()?
-            .run(move |holder, deadline| {
+        let pass = match self.checkout_semantic_pass().checkout_outcome() {
+            CheckoutOutcome::Acquired(pass) => pass,
+            CheckoutOutcome::Busy(busy) => {
+                return CheckoutResult::from_outcome(CheckoutOutcome::Busy(busy));
+            }
+            CheckoutOutcome::Failed(error) => {
+                return CheckoutResult::from_outcome(CheckoutOutcome::Failed(error.into()));
+            }
+        };
+        let receipt = pass
+            .run_with_context(candidate, move |holder, deadline, candidate| {
                 Box::pin(async move {
+                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
+                    assert_recovery_fence(&mut tx, &recovery).await?;
+                    match charge_work_unit(&mut tx, command, transaction_id).await? {
+                        Ok(used) => {
+                            commit_semantic_transaction(tx, deadline).await?;
+                            candidate.work_units_used = used;
+                        }
+                        Err(MapItemMintError::CapacityExceeded) => {
+                            candidate.work_units_used = RL08_RETRY_WORK_UNITS_MAX;
+                            return Ok(Err(MapItemMintError::CapacityExceeded));
+                        }
+                        Err(error) => return Ok(Err(error)),
+                    }
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
                     assert_recovery_fence(&mut tx, &recovery).await?;
                     lock_cause(&mut tx, command).await?;
@@ -619,7 +633,12 @@ impl DurabilityRoot {
                     Ok(Ok(Some(committed)))
                 })
             })
-            .await?
+            .await;
+        CheckoutResult::from_outcome(match receipt {
+            Ok(Ok(receipt)) => CheckoutOutcome::Acquired(receipt),
+            Ok(Err(error)) => CheckoutOutcome::Failed(error),
+            Err(error) => CheckoutOutcome::Failed(error.into()),
+        })
     }
 
     /// MAP-PICKUP-1: read-only recovery probe before admitting a hidden origin. Only this
@@ -1283,6 +1302,48 @@ async fn load_receipt(
     .bind(command.command_id().get().to_string())
     .fetch_optional(&mut **tx)
     .await?)
+}
+
+async fn charge_work_unit(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    command: CommandRef,
+    transaction_id: [u8; 16],
+) -> Pass<u8> {
+    let used = sqlx::query(
+        "UPDATE game_map_item_mint_reservations \
+            SET work_units_used = work_units_used + 1 \
+          WHERE game_session_id = encode($1,'hex')::uuid \
+            AND command_id = $2::text::numeric(20,0) \
+            AND transaction_id = encode($3,'hex')::uuid \
+            AND work_units_used < $4 RETURNING work_units_used",
+    )
+    .bind(command.game_session_id().as_bytes().as_slice())
+    .bind(command.command_id().get().to_string())
+    .bind(transaction_id.as_slice())
+    .bind(i16::from(RL08_RETRY_WORK_UNITS_MAX))
+    .fetch_optional(&mut **tx)
+    .await?;
+    let Some(used) = used else {
+        let reserved = sqlx::query(
+            "SELECT 1 FROM game_map_item_mint_reservations \
+              WHERE game_session_id = encode($1,'hex')::uuid \
+                AND command_id = $2::text::numeric(20,0) \
+                AND transaction_id = encode($3,'hex')::uuid",
+        )
+        .bind(command.game_session_id().as_bytes().as_slice())
+        .bind(command.command_id().get().to_string())
+        .bind(transaction_id.as_slice())
+        .fetch_optional(&mut **tx)
+        .await?;
+        return Ok(Err(if reserved.is_some() {
+            MapItemMintError::CapacityExceeded
+        } else {
+            MapItemMintError::ConflictingCandidate
+        }));
+    };
+    let used = u8::try_from(used.try_get::<i16, _>("work_units_used")?)
+        .map_err(|_| DurabilityError::InvalidStoredState)?;
+    Ok(Ok(used))
 }
 
 fn decode_receipt(

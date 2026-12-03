@@ -21,7 +21,7 @@ fn dead_archer_terrain_receipt_recovery_advances_quest_once() -> TestResult {
         return Ok(());
     }
     super::kill_reward_e2e_fixtures::scenario_thread::run("dead-archer-terrain-recovery", || {
-        scenario_with_voice("oteryn:item.tibia.i3457", 867, 868, &[], None, true)
+        scenario_with_voice("oteryn:item.tibia.i3457", 867, 868, &[], None, true, None)
     })
 }
 
@@ -132,20 +132,26 @@ fn run_case_with_decay(tool: &'static str, before: u16, after: u16, decay: Vec<u
 }
 
 fn scenario(tool: &str, before: u16, after: u16, decay: &[u16]) -> TestResult {
-    scenario_with_voice(tool, before, after, decay, None, false)
+    scenario_with_voice(tool, before, after, decay, None, false, None)
 }
 
 #[test]
 fn worldchg_voice_active_gobbler_wire_and_replay() -> TestResult {
-    worldchg_voice_case(true)
+    worldchg_voice_case(true, None)
 }
 
 #[test]
 fn worldchg_voice_inactive_gobbler_refuses_without_writes() -> TestResult {
-    worldchg_voice_case(false)
+    worldchg_voice_case(false, None)
 }
 
-fn worldchg_voice_case(active: bool) -> TestResult {
+#[test]
+fn worldchg_voice_holder_fifo_at_inventory_and_cold_cursor() -> TestResult {
+    worldchg_voice_case(true, Some(false))?;
+    worldchg_voice_case(true, Some(true))
+}
+
+fn worldchg_voice_case(active: bool, busy_at_cursor: Option<bool>) -> TestResult {
     if crate::bestiary_postgres_harness::configured_admin().is_none() {
         return Ok(());
     }
@@ -153,8 +159,16 @@ fn worldchg_voice_case(active: bool) -> TestResult {
     std::thread::Builder::new()
         .stack_size(256 << 20)
         .spawn(move || {
-            scenario_with_voice("oteryn:item.tibia.i12077", 12059, 12065, &[], Some(active), false)
-                .map_err(|e| e.to_string())
+            scenario_with_voice(
+                "oteryn:item.tibia.i12077",
+                12059,
+                12065,
+                &[],
+                Some(active),
+                false,
+                busy_at_cursor,
+            )
+            .map_err(|e| e.to_string())
         })?
         .join()
         .map_err(|_| "voice wire panic")??;
@@ -173,6 +187,7 @@ fn scenario_with_voice(
     decay: &[u16],
     voice: Option<bool>,
     recover_quest: bool,
+    busy_at_cursor: Option<bool>,
 ) -> TestResult {
     run(async |admin| {
         let harness =
@@ -463,10 +478,38 @@ fn scenario_with_voice(
             result?;
             return cleanup;
         }
-        let (mut next, result, payload) =
-            exchange(&owner, admitted, 1, &payload, reference(shovel))
-                .await
-                .map_err(|e| format!("initial use: {e}"))?;
+        let operation = exchange(&owner, admitted, 1, &payload, reference(shovel));
+        let (mut next, result, payload) = if let Some(at_cursor) = busy_at_cursor {
+            let barrier =
+                std::sync::Arc::new((tokio::sync::Notify::new(), tokio::sync::Notify::new()));
+            let operation =
+                crate::gameplay_transport::item_craft::terrain::TERRAIN_CHECKOUT_BARRIER
+                    .scope((at_cursor, std::sync::Arc::clone(&barrier)), async {
+                        Some(operation.await)
+                    });
+            super::vertical_move_fixtures::queue_behind_busy_holder_then(
+                &owner,
+                &barrier,
+                operation,
+                0,
+                async || {
+                    drop(owner.spell_lane.try_acquire().ok_or(
+                        "terrain waited for the holder while holding the Channel lane",
+                    )?);
+                    let count: i64 =
+                        sqlx::query_scalar("SELECT count(*) FROM game_terrain_tool_receipts")
+                            .fetch_one(&harness.pool)
+                            .await?;
+                    assert_eq!(count, 0);
+                    Ok(())
+                },
+            )
+            .await?
+            .ok_or("terrain dispatch did not answer")?
+        } else {
+            operation.await
+        }
+        .map_err(|e| format!("initial use: {e}"))?;
         if voice == Some(false) {
             assert_eq!(result, UseDisposition::Rejected);
             for query in [

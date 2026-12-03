@@ -45,6 +45,14 @@ fn m06_holder_fifo_map_pickup_after_mint_queues_when_holder_is_busy() -> TestRes
 }
 
 #[test]
+fn m06_holder_fifo_uncertain_mint_keeps_origin_and_retries_receipt() -> TestResult {
+    let Ok(_admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+        return Ok(());
+    };
+    scenario_after_mint(AfterMint::BusyReceipt, false, 0, None)
+}
+
+#[test]
 fn map_pickup_dispatch_refusals_write_nothing_and_preserve_the_handle() -> TestResult {
     scenario(false, true, 0, None)
 }
@@ -161,6 +169,7 @@ enum AfterMint {
     Crash,
     /// The holder is checked out between MINT and the Ground reread.
     BusyHolder,
+    BusyReceipt,
 }
 
 fn scenario(crash: bool, full: bool, epoch: u64, teleport: Option<Teleport>) -> TestResult {
@@ -996,14 +1005,18 @@ fn scenario_after_mint(
                 );
                 sqlx::raw_sql("DROP TRIGGER test_map_pickup_crash ON game_item_loop_move_receipts; DROP FUNCTION test_map_pickup_crash()") .execute(&harness.pool).await?;
             }
-            if after_mint == AfterMint::BusyHolder {
+            if matches!(after_mint, AfterMint::BusyHolder | AfterMint::BusyReceipt) {
+                let ItemKey::MapBase { placement_key, .. } = key else {
+                    return Err("expected a map placement".into());
+                };
                 busy_holder_after_mint(
                     &owner,
-                    deps.actor,
-                    command,
-                    &payload,
-                    &mut items,
                     &harness.pool,
+                    (placement_key, command),
+                    after_mint,
+                    item_move(
+                        &owner, deps.actor, command, &payload, SELECTION, false, &mut items,
+                    ),
                 )
                 .await?;
             }
@@ -1220,27 +1233,29 @@ async fn refuse_ground_drop_checkout(
 /// replay resumes from the MINT receipt instead of disconnecting.
 async fn busy_holder_after_mint(
     owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
-    actor: crate::foundation::ExactActorRef,
-    command: UseCommand,
-    payload: &[u8],
-    items: &mut SessionItemView,
     pool: &sqlx::PgPool,
+    (placement_key, command): (u64, UseCommand),
+    phase: AfterMint,
+    moving: impl Future<Output = ItemMoveStep>,
 ) -> TestResult {
     use crate::durability::DurabilityRoot;
     use crate::gameplay_transport::{
-        HOLDER_TICKET_REGISTERED, loop_move::map_pickup::AFTER_MAP_MINT,
+        HOLDER_TICKET_REGISTERED,
+        loop_move::map_pickup::{AFTER_MAP_MINT, MAP_MINT_ACK_LOST},
     };
     use std::sync::Arc;
     use tokio::sync::Notify;
 
     let barrier = Arc::new((Notify::new(), Notify::new()));
     let registered = Arc::new(Notify::new());
+    let hook = if phase == AfterMint::BusyReceipt {
+        &MAP_MINT_ACK_LOST
+    } else {
+        &AFTER_MAP_MINT
+    };
     let moving = DurabilityRoot::with_holder_owner(HOLDER_TICKET_REGISTERED.scope(
         Arc::clone(&registered),
-        AFTER_MAP_MINT.scope(
-            std::cell::RefCell::new(Some(Arc::clone(&barrier))),
-            item_move(owner, actor, command, payload, SELECTION, false, items),
-        ),
+        hook.scope(std::cell::RefCell::new(Some(Arc::clone(&barrier))), moving),
     ));
     tokio::pin!(moving);
     tokio::select! {
@@ -1261,6 +1276,17 @@ async fn busy_holder_after_mint(
             "pickup ended before queueing behind the holder: {result:?}"
         ).into()),
         () = registered.notified() => {}
+    }
+    if phase == AfterMint::BusyReceipt {
+        let command = CommandRef::new(
+            command.game_session_id,
+            CommandId::new(command.command_id).map_err(debug)?,
+        );
+        assert_eq!(
+            owner.states.loop_ground.pending_origin(placement_key),
+            Some(Some(command))
+        );
+        assert_eq!(mint_and_move_counts(pool).await?, (1, 0, 1));
     }
     drop(
         owner

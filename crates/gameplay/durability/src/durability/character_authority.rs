@@ -196,17 +196,62 @@ impl DurabilityRoot {
         authority: &ReconciledCharacterAuthority<'_, '_>,
         character_id: CharacterId,
     ) -> Result<CharacterAuthorityRecord> {
+        use super::{CheckoutOutcome, HolderBusy};
+        match self
+            .checkout_current_character(authority, character_id)
+            .await
+            .checkout_outcome()
+        {
+            CheckoutOutcome::Acquired(record) => Ok(record),
+            CheckoutOutcome::Busy(HolderBusy) => Err(DurabilityError::RootUnavailable.into()),
+            CheckoutOutcome::Failed(error) => Err(error),
+        }
+    }
+
+    pub(super) async fn checkout_current_character(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        character_id: CharacterId,
+    ) -> super::CheckoutResult<CharacterAuthorityRecord, CharacterAuthorityError> {
+        use super::{CheckoutOutcome, CheckoutResult};
         let character = *character_id.as_bytes();
-        let recovery = authority.record_for(self)?;
-        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
-            let mut tx = begin_semantic_transaction(holder, deadline).await?;
-            assert_recovery_fence(&mut tx, &recovery).await?;
-            let Some(record) = read_current_character_in_transaction(&mut tx, character).await? else {
-                return Ok(Err(CharacterAuthorityError::Rejected));
-            };
-            commit_semantic_read(tx, deadline).await?;
-            Ok(Ok(record))
-        })).await?
+        let recovery = match authority.record_for(self) {
+            Ok(recovery) => recovery,
+            Err(error) => return CheckoutResult::from_outcome(CheckoutOutcome::Failed(error)),
+        };
+        let pass = match self.checkout_semantic_pass().checkout_outcome() {
+            CheckoutOutcome::Acquired(pass) => pass,
+            CheckoutOutcome::Busy(busy) => {
+                return CheckoutResult::from_outcome(CheckoutOutcome::Busy(busy));
+            }
+            CheckoutOutcome::Failed(error) => {
+                return CheckoutResult::from_outcome(CheckoutOutcome::Failed(error.into()));
+            }
+        };
+        let result = pass
+            .run(move |holder, deadline| {
+                Box::pin(async move {
+                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
+                    assert_recovery_fence(&mut tx, &recovery).await?;
+                    let Some(record) =
+                        read_current_character_in_transaction(&mut tx, character).await?
+                    else {
+                        return Ok(Err(CharacterAuthorityError::Rejected));
+                    };
+                    commit_semantic_read(tx, deadline).await?;
+                    Ok(Ok(record))
+                })
+            })
+            .await;
+        CheckoutResult::from_outcome(
+            match result
+                .map_err(CharacterAuthorityError::from)
+                .and_then(|result| result)
+            {
+                Ok(record) => CheckoutOutcome::Acquired(record),
+                Err(error) => CheckoutOutcome::Failed(error),
+            },
+        )
     }
 
     /// Read a live session and its current Character revision in one fenced pass.

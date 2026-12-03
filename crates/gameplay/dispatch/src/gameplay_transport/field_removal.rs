@@ -300,15 +300,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     ) -> super::CheckoutResult<()> {
         let mut window = permit.open_commit_window(pending, park);
         window.mark_already_committed();
-        let pass = match super::CheckoutResult::classify(self.root.try_issue_semantic_pass())
-            .checkout_outcome()
-        {
+        let pass = match self.root.checkout_semantic_pass().checkout_outcome() {
             super::CheckoutOutcome::Acquired(pass) => pass,
             super::CheckoutOutcome::Busy(busy) => {
-                return super::CheckoutResult(super::CheckoutOutcome::Busy(busy));
+                return super::CheckoutResult::from_outcome(super::CheckoutOutcome::Busy(busy));
             }
             super::CheckoutOutcome::Failed(error) => {
-                return super::CheckoutResult(super::CheckoutOutcome::Failed(error));
+                return super::CheckoutResult::from_outcome(super::CheckoutOutcome::Failed(error));
             }
         };
         let mut context = (self, &mut window);
@@ -332,7 +330,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         window.install();
         self.states.loop_ground.invalidate();
-        super::CheckoutResult(super::CheckoutOutcome::Acquired(()))
+        super::CheckoutResult::from_outcome(super::CheckoutOutcome::Acquired(()))
     }
 }
 

@@ -410,7 +410,7 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                 CheckoutOutcome::Acquired(permit)
             })
             .await;
-            CheckoutResult(match result {
+            CheckoutResult::from_outcome(match result {
                 _ if refused => CheckoutOutcome::Busy(HolderBusy),
                 outcome => outcome,
             })
@@ -425,7 +425,7 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
         unresolved: UnresolvedLane,
     ) -> super::super::CheckoutResult<SpellLanePermit> {
         use super::super::{CheckoutOutcome, CheckoutResult};
-        let acquired = |permit| CheckoutResult(CheckoutOutcome::Acquired(permit));
+        let acquired = |permit| CheckoutResult::from_outcome(CheckoutOutcome::Acquired(permit));
         // Locked while the attempt is still parked in the lane, so a cancellation here keeps it
         // there; the move into the caster's marker below has no await.
         let mut states = self.states.spell_states.lock().await;
@@ -458,7 +458,7 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
             }
             UnresolvedSpellCommit::FieldRemoval(removal) => {
                 drop(states);
-                return CheckoutResult(
+                return CheckoutResult::from_outcome(
                     match self
                         .resolve_field_removal(&mut permit, *removal)
                         .await

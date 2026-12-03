@@ -182,6 +182,31 @@ impl RevisionSlot {
         self.load_cursor(root_revision(root, authority)).await
     }
 
+    pub async fn checkout_cursor(
+        &mut self,
+        root: &DurabilityRoot,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+    ) -> super::CheckoutResult<CharacterRevision, CharacterAuthorityError> {
+        use super::{CheckoutOutcome, CheckoutResult};
+        let outcome = if let Some(revision) = *self.cursor {
+            CheckoutOutcome::Acquired(revision)
+        } else {
+            match root
+                .checkout_current_character(authority, self.character_id)
+                .await
+                .checkout_outcome()
+            {
+                CheckoutOutcome::Acquired(record) => {
+                    *self.cursor = Some(record.revision);
+                    CheckoutOutcome::Acquired(record.revision)
+                }
+                CheckoutOutcome::Busy(busy) => CheckoutOutcome::Busy(busy),
+                CheckoutOutcome::Failed(error) => CheckoutOutcome::Failed(error),
+            }
+        };
+        CheckoutResult::from_outcome(outcome)
+    }
+
     async fn load_cursor<L, LFut>(
         &mut self,
         mut load: L,

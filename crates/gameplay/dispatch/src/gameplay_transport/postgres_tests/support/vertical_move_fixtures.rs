@@ -1214,7 +1214,7 @@ async fn queue_behind_busy_holder<T: std::fmt::Debug>(
 
 /// [`queue_behind_busy_holder`] that runs `queued` once the command holds its FIFO
 /// ticket, before the holder is returned.
-async fn queue_behind_busy_holder_then<T: std::fmt::Debug>(
+pub(super) async fn queue_behind_busy_holder_then<T: std::fmt::Debug>(
     owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
     barrier: &std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>,
     operation: impl std::future::Future<Output = Option<T>>,

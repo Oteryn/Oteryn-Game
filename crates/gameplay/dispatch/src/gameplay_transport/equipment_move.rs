@@ -696,7 +696,7 @@ async fn move_equipment_inner(
         house.then(|| *admission.channel_id.as_bytes()),
     );
     let commit = || {
-        admission.root.commit_equipment_intent(
+        admission.root.checkout_equipment_intent(
             admission.character,
             admission.holder,
             &fence,
@@ -707,18 +707,18 @@ async fn move_equipment_inner(
     };
     let committed = if source_selection {
         retry
-            .retry_unavailable(async || match commit().await {
-                Err(crate::durability::DurabilityError::RootUnavailable) => {
+            .retry_unavailable(async || match commit().await.checkout_outcome() {
+                super::CheckoutOutcome::Busy(_) => {
                     Err(super::connection::AdmissionRefusal::Unavailable)
                 }
                 result => Ok(result),
             })
             .await
-            .unwrap_or(Err(crate::durability::DurabilityError::RootUnavailable))
+            .unwrap_or(super::CheckoutOutcome::Busy(super::HolderBusy))
     } else {
-        commit().await
+        commit().await.checkout_outcome()
     };
-    if let Ok(Ok(receipt)) = &committed {
+    if let super::CheckoutOutcome::Acquired(Ok(receipt)) = &committed {
         admission.commit_moved_imbuements(session, &receipt.removed_from_equipment);
     }
     // ATTACK-2: the swing weapon read before this move is no longer the equipment's, whatever
@@ -730,7 +730,7 @@ async fn move_equipment_inner(
         .await
         .forget_weapon(actor, command.game_session_id);
     match committed {
-        Ok(Ok(receipt)) => {
+        super::CheckoutOutcome::Acquired(Ok(receipt)) => {
             // Keep the lane permit across the checkpoint, fresh read and publication.
             let checkpointed = retry
                 .retry_until(async || {
@@ -761,9 +761,12 @@ async fn move_equipment_inner(
                 EquipmentMoveResult::Unknown
             }
         }
-        Ok(Err(EquipmentMoveRefusal::Rejected)) => refused(RejectionStage::EquipmentCommit),
-        Ok(Err(refusal)) => EquipmentMoveResult::Refused(refusal),
-        Err(_) => EquipmentMoveResult::Unknown,
+        super::CheckoutOutcome::Acquired(Err(EquipmentMoveRefusal::Rejected)) => {
+            refused(RejectionStage::EquipmentCommit)
+        }
+        super::CheckoutOutcome::Acquired(Err(refusal)) => EquipmentMoveResult::Refused(refusal),
+        super::CheckoutOutcome::Busy(busy) => EquipmentMoveResult::Busy(busy),
+        super::CheckoutOutcome::Failed(_) => EquipmentMoveResult::Unknown,
     }
 }
 

@@ -2300,15 +2300,43 @@ impl DurabilityRoot {
     }
 
     fn try_issue_semantic_pass_at(&self, caller: Site) -> Result<IssuedSemanticPass, DurabilityError> {
-        let deadline = self.semantic_deadline()?;
-        let holder = self.try_acquire_ready_at(caller, true)?;
+        use super::CheckoutOutcome;
+        match self.checkout_semantic_pass_at(caller).checkout_outcome() {
+            CheckoutOutcome::Acquired(pass) => Ok(pass),
+            CheckoutOutcome::Busy(_) => Err(DurabilityError::RootUnavailable),
+            CheckoutOutcome::Failed(error) => Err(error),
+        }
+    }
+
+    #[track_caller]
+    pub fn checkout_semantic_pass(&self) -> super::CheckoutResult<IssuedSemanticPass> {
+        self.checkout_semantic_pass_at(std::panic::Location::caller())
+    }
+
+    fn checkout_semantic_pass_at(&self, caller: Site) -> super::CheckoutResult<IssuedSemanticPass> {
+        use super::{CheckoutOutcome, CheckoutResult};
+        let deadline = match self.semantic_deadline() {
+            Ok(deadline) => deadline,
+            Err(error) => return CheckoutResult::from_outcome(CheckoutOutcome::Failed(error)),
+        };
+        let holder = match CheckoutResult::classify(self.try_acquire_ready_at(caller, true))
+            .checkout_outcome()
+        {
+            CheckoutOutcome::Acquired(holder) => holder,
+            CheckoutOutcome::Busy(busy) => {
+                return CheckoutResult::from_outcome(CheckoutOutcome::Busy(busy));
+            }
+            CheckoutOutcome::Failed(error) => {
+                return CheckoutResult::from_outcome(CheckoutOutcome::Failed(error));
+            }
+        };
         let issued = Instant::now();
-        Ok(IssuedSemanticPass {
+        CheckoutResult::from_outcome(CheckoutOutcome::Acquired(IssuedSemanticPass {
             runtime: self.runtime.clone(),
             holder,
             deadline,
             owner: PassOwner::new(caller, issued),
-        })
+        }))
     }
 
     /// [`Self::try_issue_semantic_pass`] for work owed to an outer operation

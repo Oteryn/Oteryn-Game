@@ -528,7 +528,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .gate_source_world()
             .is_some_and(|room| room.source_world().is_some());
         let needs_objects = needs_field_pass || (!source_doors && self.bundle_map().is_none());
-        let optional_pvp = self.observe_special_movement_policy(actor, session).await;
+        let optional_pvp = match self.observe_special_movement_policy(actor, session).await {
+            Ok(policy) => policy,
+            Err(_) => return movement_failure(crate::movement::MovementError::Blocked),
+        };
         let (permit, mut runtime, states, objects, field_pass) = loop {
             let permit = match self.try_spell_lane_permit().await.checkout_outcome() {
                 crate::gameplay_transport::CheckoutOutcome::Acquired(permit) => permit,

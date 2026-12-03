@@ -11,13 +11,22 @@ use oteryn_protocol_oteryn::world_object::{
 
 #[test]
 fn m09_standard_fishing_wire_consumes_bait_and_replays_without_duplicate_fish() -> TestResult {
+    run_fishing(false)
+}
+
+#[test]
+fn m09_fishing_checkout_busy_queues_and_credits_once() -> TestResult {
+    run_fishing(true)
+}
+
+fn run_fishing(contend: bool) -> TestResult {
     if crate::bestiary_postgres_harness::configured_admin().is_none() {
         return Ok(());
     }
     let started = std::time::Instant::now();
     std::thread::Builder::new()
         .stack_size(256 << 20)
-        .spawn(|| scenario().map_err(|e| e.to_string()))?
+        .spawn(move || scenario(contend).map_err(|e| e.to_string()))?
         .join()
         .map_err(|_| "fishing e2e panic")??;
     eprintln!(
@@ -27,8 +36,11 @@ fn m09_standard_fishing_wire_consumes_bait_and_replays_without_duplicate_fish() 
     Ok(())
 }
 
-fn scenario() -> TestResult {
+fn scenario(contend: bool) -> TestResult {
     run(async |admin| {
+        use crate::gameplay_transport::item_craft::{
+            FISHING_CHECKOUT_BARRIER, FISHING_CREDIT_ATTEMPTS,
+        };
         let harness =
             Harness::create_with_admission_seed(admin, "standard_fishing", true, false).await?;
         super::reset();
@@ -184,8 +196,34 @@ fn scenario() -> TestResult {
         let payload = encode_item_use_intent(&intent).map_err(debug)?;
         let mut caught = None;
         for command_id in 1..=128 {
-            let (next, result, actual) =
-                exchange(&owner, admitted, command_id, &payload, reference(rod)).await?;
+            let operation = exchange(&owner, admitted, command_id, &payload, reference(rod));
+            let (next, result, actual) = if contend {
+                FISHING_CREDIT_ATTEMPTS.scope(std::cell::Cell::new(0), async {
+                    let barrier = std::sync::Arc::new((tokio::sync::Notify::new(), tokio::sync::Notify::new()));
+                    let operation = FISHING_CHECKOUT_BARRIER.scope(std::sync::Arc::clone(&barrier), operation);
+                    let mut operation = std::pin::pin!(operation);
+                    let result = tokio::select! {
+                        result = &mut operation => {
+                            let result = result?;
+                            assert_eq!(result.1, UseDisposition::NothingToUse);
+                            result
+                        }
+                        () = barrier.0.notified() => {
+                            barrier.0.notify_one();
+                            super::vertical_move_fixtures::queue_behind_busy_holder_then(&owner, &barrier, async { Some(operation.await) }, 0, async || {
+                                assert_eq!(FISHING_CREDIT_ATTEMPTS.with(std::cell::Cell::get), 0);
+                                let count: i64 = sqlx::query_scalar("SELECT count(*) FROM game_item_craft_records").fetch_one(&harness.pool).await?;
+                                assert_eq!(count, 0);
+                                Ok(())
+                            }).await?.ok_or("fishing did not answer after checkout")??
+                        }
+                    };
+                    assert_eq!(FISHING_CREDIT_ATTEMPTS.with(std::cell::Cell::get), 1);
+                    Ok::<_, Box<dyn std::error::Error>>(result)
+                }).await?
+            } else {
+                operation.await?
+            };
             admitted = next;
             match result {
                 UseDisposition::Committed => {

@@ -170,6 +170,133 @@ fn compact_code(source: &str) -> String {
         .collect()
 }
 
+fn closing_delimiter(code: &str, open: char, close: char) -> Option<usize> {
+    let mut depth = 0;
+    for (offset, token) in code.char_indices() {
+        if token == open {
+            depth += 1;
+        } else if token == close {
+            depth -= 1;
+            if depth == 0 {
+                return Some(offset);
+            }
+        }
+    }
+    None
+}
+
+fn swallowed_checkout_offsets(code: &str, check_legacy: bool) -> Vec<usize> {
+    let legacy_calls = [
+        "read_item_use_inventory",
+        "read_current_character",
+        "read_item_loop_move_receipt_with_corpse",
+        "read_corpse_schedule_page",
+        "reconcile_map_item_mint",
+        "try_issue_semantic_pass",
+        "try_spell_lane_permit",
+        "special_movement_policy",
+    ];
+    let mut violations = Vec::new();
+    for (offset, _) in code.match_indices('.') {
+        let suffix = &code[offset + 1..];
+        let Some(arg_start) =
+            suffix.find(|token: char| !token.is_ascii_alphanumeric() && token != '_')
+        else {
+            continue;
+        };
+        let (name, args) = suffix.split_at(arg_start);
+        if !args.starts_with('(')
+            || !(name.starts_with("checkout_") || (check_legacy && legacy_calls.contains(&name)))
+        {
+            continue;
+        }
+        let Some(arg_end) = closing_delimiter(args, '(', ')') else {
+            continue;
+        };
+        let tail = &args[arg_end + 1..];
+        let tail = tail.strip_prefix(".await").unwrap_or(tail);
+        if tail.starts_with(".map_err(|_|())") {
+            violations.push(offset);
+        }
+        let direct_match = code[..offset].rfind("match").is_some_and(|start| {
+            !code[start + "match".len()..offset].contains(['{', '}', ';', '='])
+        });
+        if direct_match
+            && tail.starts_with('{')
+            && let Some(end) = closing_delimiter(tail, '{', '}')
+        {
+            for (offset, arm) in tail[..end].match_indices("Err(_)=>") {
+                let start = offset + arm.len();
+                let body = tail[start..end].trim_start_matches('{');
+                let body = body.strip_prefix("return").unwrap_or(body);
+                let result = body
+                    .split(|token: char| {
+                        !token.is_ascii_alphanumeric() && token != '_' && token != ':'
+                    })
+                    .next()
+                    .unwrap_or_default();
+                if matches!(
+                    result.rsplit("::").next(),
+                    Some("Unknown" | "Rejected" | "Disconnect" | "Done")
+                ) {
+                    violations.push(offset);
+                }
+            }
+        }
+    }
+    violations
+}
+
+#[test]
+fn checkout_refusals_are_not_erased_by_transport_source() -> std::io::Result<()> {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/gameplay_transport");
+    let mut pending = vec![root.clone()];
+    let mut violations = Vec::new();
+    while let Some(directory) = pending.pop() {
+        for entry in std::fs::read_dir(directory)? {
+            let path = entry?.path();
+            if path.is_dir() {
+                if path
+                    .file_name()
+                    .is_some_and(|name| name != "postgres_tests")
+                {
+                    pending.push(path);
+                }
+            } else if path.extension().is_some_and(|extension| extension == "rs")
+                && !path
+                    .file_name()
+                    .is_some_and(|name| name.to_string_lossy().ends_with("tests.rs"))
+            {
+                let code = compact_code(&std::fs::read_to_string(&path)?);
+                let check_legacy = CHECKOUT_ROUTES
+                    .iter()
+                    .any(|(name, _)| path == root.join(name));
+                violations.extend(
+                    swallowed_checkout_offsets(&code, check_legacy)
+                        .into_iter()
+                        .map(|offset| format!("{}: compact source byte {offset}", path.display())),
+                );
+            }
+        }
+    }
+    assert!(violations.is_empty(), "{violations:#?}");
+    Ok(())
+}
+
+#[test]
+fn source_guard_detects_both_checkout_error_erasures() {
+    assert_eq!(
+        swallowed_checkout_offsets(
+            &compact_code("root.checkout_cursor().await.map_err(|_| ())"),
+            false
+        )
+        .len(),
+        1
+    );
+    assert_eq!(swallowed_checkout_offsets(&compact_code("match root.read_corpse_schedule_page().await { Err(_) => return LoopMoveResult::Unknown, Ok(value) => value } "), true).len(), 1);
+    assert!(swallowed_checkout_offsets(&compact_code("match root.checkout_cursor().await.checkout_outcome() { CheckoutOutcome::Busy(busy) => return Err(busy), CheckoutOutcome::Failed(_) => return LoopMoveResult::Unknown } "), false).is_empty());
+}
+
 #[test]
 fn holder_checkout_errors_map_only_through_checkout_outcome() {
     let mut violations = Vec::new();

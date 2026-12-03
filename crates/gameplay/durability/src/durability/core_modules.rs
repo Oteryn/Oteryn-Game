@@ -184,6 +184,39 @@ pub use db::{
 };
 pub use schema::{MigrationExecutor, SchemaCompatibility};
 
+#[must_use]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct HolderBusy;
+
+#[must_use = "handle holder contention before dropping a checkout"]
+pub struct CheckoutResult<T, E = DurabilityError>(CheckoutOutcome<T, E>);
+
+pub enum CheckoutOutcome<T, E = DurabilityError> {
+    Acquired(T),
+    Busy(HolderBusy),
+    Failed(E),
+}
+
+impl<T, E> CheckoutResult<T, E> {
+    pub fn from_outcome(outcome: CheckoutOutcome<T, E>) -> Self {
+        Self(outcome)
+    }
+
+    pub fn checkout_outcome(self) -> CheckoutOutcome<T, E> {
+        self.0
+    }
+}
+
+impl<T> CheckoutResult<T> {
+    pub fn classify(result: Result<T, DurabilityError>) -> Self {
+        Self(match result {
+            Ok(value) => CheckoutOutcome::Acquired(value),
+            Err(DurabilityError::RootUnavailable) => CheckoutOutcome::Busy(HolderBusy),
+            Err(error) => CheckoutOutcome::Failed(error),
+        })
+    }
+}
+
 #[cfg(test)]
 include!("core_modules_linkage_tests.rs");
 

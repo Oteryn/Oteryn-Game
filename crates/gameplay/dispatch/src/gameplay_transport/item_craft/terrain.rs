@@ -45,6 +45,18 @@ tokio::task_local! {
     /// Parks a Secret Agent jam just before its durable commit checks out the holder.
     pub(in crate::gameplay_transport) static AGENT_JAM_BARRIER:
         std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>;
+    pub(in crate::gameplay_transport) static TERRAIN_CHECKOUT_BARRIER:
+        (bool, std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>);
+}
+
+#[cfg(test)]
+async fn pause_terrain_checkout(cursor: bool) {
+    if let Ok(Some(barrier)) = TERRAIN_CHECKOUT_BARRIER.try_with(|(at_cursor, barrier)| {
+        (*at_cursor == cursor).then(|| std::sync::Arc::clone(barrier))
+    }) {
+        barrier.0.notify_one();
+        barrier.1.notified().await;
+    }
 }
 
 impl ComposedFreshAdmission<'_, '_, '_> {
@@ -243,13 +255,19 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         else {
             return Ok(Some(UseOutcome::rejected()));
         };
-        let inventory = retry_item_use_holder(&retry, async || {
-            self.root
-                .read_item_use_inventory(self.character, self.holder, fence)
-                .await
-        })
-        .await;
-        let (Ok(inventory), Some(index)) = (inventory, native.item_index()) else {
+        #[cfg(test)]
+        pause_terrain_checkout(false).await;
+        let inventory = match self
+            .root
+            .checkout_item_use_inventory(self.character, self.holder, fence)
+            .await
+            .checkout_outcome()
+        {
+            super::super::CheckoutOutcome::Acquired(inventory) => inventory,
+            super::super::CheckoutOutcome::Busy(busy) => return Err(JamRouteError::Busy(busy)),
+            super::super::CheckoutOutcome::Failed(_) => return Ok(Some(UseOutcome::rejected())),
+        };
+        let Some(index) = native.item_index() else {
             return Ok(Some(UseOutcome::rejected()));
         };
         let tool = match intent.target {
@@ -629,14 +647,22 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             else {
                 return Ok(Some(outcome(UseDisposition::Rejected)));
             };
-            xp_fence.expected_character_revision = slot
-                .cursor(self.root, self.character)
+            #[cfg(test)]
+            pause_terrain_checkout(true).await;
+            xp_fence.expected_character_revision = match slot
+                .checkout_cursor(self.root, self.character)
                 .await
-                .map_err(|_| ())?;
+                .checkout_outcome()
+            {
+                super::super::CheckoutOutcome::Acquired(revision) => revision,
+                super::super::CheckoutOutcome::Busy(busy) => return Err(JamRouteError::Busy(busy)),
+                super::super::CheckoutOutcome::Failed(_) => return Err(JamRouteError::Failed),
+            };
             let experience = Box::new(TerrainExperience {
                 fence: xp_fence,
                 request: ExperienceAwardRequest {
-                    occurrence: voice_experience_occurrence(command_ref).map_err(|_| ())?,
+                    occurrence: voice_experience_occurrence(command_ref)
+                        .map_err(|_| JamRouteError::Failed)?,
                     amount: oteryn_simulation_determinism::ExactI64::new(20),
                     context: binding.context.clone(),
                     policy_revision: binding.policy_revision.clone(),

@@ -78,6 +78,16 @@ fn m06_holder_fifo_parks_door_after_drain_entry_control_loss() -> TestResult {
 }
 
 #[test]
+fn m06_holder_fifo_parks_door_on_control_loss_inside_relocation() -> TestResult {
+    closing_case(
+        true,
+        false,
+        DoorInterleave::BusyHolder(DoorContention::ControlLossDuringRelocation),
+        false,
+    )
+}
+
+#[test]
 fn m06_next_step_waits_for_pending_door_with_cold_ground_projection() -> TestResult {
     closing_case(
         true,
@@ -166,6 +176,11 @@ fn m06_holder_fifo_special_movement_preflight_queues_behind_a_busy_holder() -> T
         return Ok(());
     };
     closing_case(false, false, DoorInterleave::SpecialPolicyBusy, false)
+}
+
+#[test]
+fn m06_holder_fifo_quest_door_use_retries_busy_movement_policy() -> TestResult {
+    closing_case(false, false, DoorInterleave::DoorUsePolicyBusy, false)
 }
 
 #[test]
@@ -267,6 +282,7 @@ enum DoorInterleave {
     BossPublicationInPreflight,
     /// The detached special-movement policy read meets a checked-out holder.
     SpecialPolicyBusy,
+    DoorUsePolicyBusy,
     /// An inbox observation's lane permit meets a checked-out holder.
     InboxLaneBusy,
     HolderWaitUnderLane,
@@ -281,6 +297,7 @@ enum DoorContention {
     RetainedTradeBeforeDoor,
     TradeCheckout,
     ControlLossBeforeCallback,
+    ControlLossDuringRelocation,
 }
 
 fn closing_case(
@@ -749,8 +766,37 @@ fn scenario(
         }
         // Advance the owner clock beyond the declared USE rate gate without sleeping.
         owner.clock_origin -= std::time::Duration::from_secs(1);
-        let (next, result, _) =
-            super::item_craft_fixtures::exchange(&owner, next, 2, &payload, None).await?;
+        let operation = super::item_craft_fixtures::exchange(&owner, next, 2, &payload, None);
+        let (next, result, _) = if matches!(interleave, DoorInterleave::DoorUsePolicyBusy) {
+            use crate::gameplay_transport::paced_movement::special_movement::SPECIAL_MOVEMENT_POLICY_CHECKOUT;
+            use std::sync::Arc;
+            use tokio::sync::Notify;
+
+            let barrier = Arc::new((Notify::new(), Notify::new()));
+            let operation = SPECIAL_MOVEMENT_POLICY_CHECKOUT
+                .scope(Arc::clone(&barrier), async { Some(operation.await) });
+            super::vertical_move_fixtures::queue_behind_busy_holder_then(
+                &owner,
+                &barrier,
+                operation,
+                0,
+                async || {
+                    assert!(owner.spell_lane.try_acquire().is_some());
+                    assert!(!map.enterable(station_pos));
+                    assert_eq!(
+                        map.facts()
+                            .doors()
+                            .revision(crate::map::boot::tests::door_key()),
+                        0
+                    );
+                    Ok(())
+                },
+            )
+            .await?
+            .ok_or("quest door USE returned no result")??
+        } else {
+            operation.await?
+        };
         assert_eq!(result, UseDisposition::Committed);
         if verify_trade {
             assert!(!owner.states.player_trades.open(next.game_session_id));
@@ -777,6 +823,12 @@ fn scenario(
                 .revision(crate::map::boot::tests::door_key()),
             1
         );
+        if matches!(interleave, DoorInterleave::DoorUsePolicyBusy) {
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            return harness.cleanup().await;
+        }
         if let DoorInterleave::SpecialPolicyBusy | DoorInterleave::InboxLaneBusy = interleave {
             let inbox = matches!(interleave, DoorInterleave::InboxLaneBusy);
             queued_behind_busy_holder_read(&owner, deps.actor, fence, inbox).await?;
@@ -1986,7 +2038,7 @@ async fn step_behind_pending_door(
     use crate::durability::{DurabilityError, DurabilityRoot};
     use crate::gameplay_transport::{
         HOLDER_TICKET_REGISTERED,
-        loop_move::map_pickup::STEP_DOOR_ITEM_MOVED,
+        loop_move::{DOOR_RELOCATION_PROOF, map_pickup::STEP_DOOR_ITEM_MOVED},
         paced_movement::{STEP_CALLBACK_BARRIER, STEP_TRADE_CHECKOUT_BARRIER, StepCallback},
     };
     use oteryn_protocol_oteryn::world_spatial::{StepDirection, StepDisposition};
@@ -2000,16 +2052,36 @@ async fn step_behind_pending_door(
     } else {
         StepCallback::Door
     };
-    let leave = STEP_CALLBACK_BARRIER.scope(
-        (phase, Arc::clone(&barrier)),
-        owner.paced_step(actor, session, StepDirection::West),
-    );
+    let relocation = Arc::new((Notify::new(), Notify::new()));
+    let leave = async {
+        let step = STEP_CALLBACK_BARRIER.scope(
+            (phase, Arc::clone(&barrier)),
+            owner.paced_step(actor, session, StepDirection::West),
+        );
+        if contention == DoorContention::ControlLossDuringRelocation {
+            DOOR_RELOCATION_PROOF
+                .scope(Arc::clone(&relocation), step)
+                .await
+        } else {
+            step.await
+        }
+    };
     tokio::pin!(leave);
     tokio::select! {
         () = barrier.0.notified() => {}
         result = &mut leave => return Err(format!("STEP ended before the door callback: {result:?}").into()),
     }
-    if contention == DoorContention::ControlLossBeforeCallback {
+    if matches!(
+        contention,
+        DoorContention::ControlLossBeforeCallback | DoorContention::ControlLossDuringRelocation
+    ) {
+        if contention == DoorContention::ControlLossDuringRelocation {
+            barrier.1.notify_one();
+            tokio::select! {
+                () = relocation.0.notified() => {}
+                result = &mut leave => return Err(format!("STEP ended before the relocation proof: {result:?}").into()),
+            }
+        }
         owner
             .runtime
             .lock()
@@ -2023,7 +2095,11 @@ async fn step_behind_pending_door(
                 },
             )
             .map_err(debug)?;
-        barrier.1.notify_one();
+        if contention == DoorContention::ControlLossDuringRelocation {
+            relocation.1.notify_one();
+        } else {
+            barrier.1.notify_one();
+        }
         assert_eq!(leave.await.0.disposition, StepDisposition::Moved);
         assert!(
             map.enterable(doorway),

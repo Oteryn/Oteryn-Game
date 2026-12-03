@@ -385,7 +385,10 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
         permit: &crate::durability::spell_owner_commit::SpellLanePermit,
         now: u64,
     ) -> Result<bool, super::LaneStepError> {
-        let room = self.rooms().gate_monster_ai().ok_or(())?;
+        let room = self
+            .rooms()
+            .gate_monster_ai()
+            .ok_or(super::LaneStepError::Unavailable)?;
         if room.pinned_activity_source_room()
             != Some(crate::content::bosses::activity_template::PinnedActivitySourceRoom::Primal)
         {
@@ -394,30 +397,39 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
         let native = self
             .active_generation
             .and_then(|active| active.native_gameplay())
-            .ok_or(())?;
+            .ok_or(super::LaneStepError::Unavailable)?;
         let (due, step) = {
             let runtime = self.runtime.lock().await;
-            runtime.owner_fence().map_err(|_| ())?;
+            runtime
+                .owner_fence()
+                .map_err(|_| super::LaneStepError::Unavailable)?;
             if native.source_digest() != runtime.content_pin().server_artifact_digest()
                 || room.compiled().server_digest() != native.source_digest()
                 || !native.qualifies_primal_callbacks(native.source_digest())
             {
                 return Err(super::LaneStepError::Unavailable);
             }
-            let states = self.states.spell_states.try_lock().map_err(|_| ())?;
+            let states = self
+                .states
+                .spell_states
+                .try_lock()
+                .map_err(|_| super::LaneStepError::Unavailable)?;
             if states.source_death_action.is_some()
                 || self
                     .states
                     .attack
                     .try_lock()
-                    .map_err(|_| ())?
+                    .map_err(|_| super::LaneStepError::Unavailable)?
                     .kills()
-                    .core_head()?
+                    .core_head()
+                    .map_err(|()| super::LaneStepError::Unavailable)?
                     .is_some()
             {
                 return Ok(false);
             }
-            let Some(due) = selected_primal_source_due(&runtime, &states, native, now)? else {
+            let Some(due) = selected_primal_source_due(&runtime, &states, native, now)
+                .map_err(|()| super::LaneStepError::Unavailable)?
+            else {
                 return Ok(false);
             };
             let step = states
@@ -433,7 +445,8 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
                 .await?;
         } else {
             self.drain_primal_retained_through(permit, None, due, now)
-                .await?;
+                .await
+                .map_err(|()| crate::gameplay_transport::LaneStepError::Unavailable)?;
         }
         Ok(true)
     }
@@ -811,21 +824,25 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
         let runtime = self.runtime.lock().await;
         let mut states = self.states.spell_states.lock().await;
         if let Some(due) = selected_due {
-            runtime.owner_fence().map_err(|_| ())?;
+            runtime
+                .owner_fence()
+                .map_err(|_| LaneStepError::Unavailable)?;
             let native = self
                 .active_generation
                 .and_then(|active| active.native_gameplay())
-                .ok_or(())?;
+                .ok_or(LaneStepError::Unavailable)?;
             if states.source_death_action.is_some()
                 || self
                     .states
                     .attack
                     .try_lock()
-                    .map_err(|_| ())?
+                    .map_err(|_| LaneStepError::Unavailable)?
                     .kills()
-                    .core_head()?
+                    .core_head()
+                    .map_err(|()| LaneStepError::Unavailable)?
                     .is_some()
-                || selected_primal_source_due(&runtime, &states, native, execution_now)?
+                || selected_primal_source_due(&runtime, &states, native, execution_now)
+                    .map_err(|()| LaneStepError::Unavailable)?
                     != Some(due)
             {
                 return Err(LaneStepError::Unavailable);

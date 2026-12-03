@@ -17,6 +17,8 @@ tokio::task_local! {
     /// Parks one map pickup between its committed MINT and the Ground reread.
     pub(in crate::gameplay_transport) static AFTER_MAP_MINT:
         std::cell::RefCell<Option<std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>>>;
+    pub(in crate::gameplay_transport) static MAP_MINT_ACK_LOST:
+        std::cell::RefCell<Option<std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>>>;
 }
 
 pub(super) async fn move_map_item(
@@ -25,8 +27,9 @@ pub(super) async fn move_map_item(
     command: UseCommand,
     request: LoopMove,
     permit: &SpellLanePermit,
-    source_origin: Option<SourceItemOrigin>,
+    source: Option<(SourceItemOrigin, &std::sync::atomic::AtomicBool)>,
 ) -> LoopMoveResult {
+    let source_origin = source.map(|(origin, _)| origin);
     let door_origin = source_origin.map(SourceItemOrigin::tile);
     let ground_cache = &admission.states.loop_ground;
     let refused = LoopMoveResult::Refused;
@@ -233,6 +236,7 @@ pub(super) async fn move_map_item(
             entry,
             hops: teleport_hops.as_deref(),
             script: source_origin,
+            control_lost: source.map(|(_, lost)| lost),
             corpse_source: None,
             bundle: base.digest(),
             frame: placement_context,
@@ -312,10 +316,11 @@ pub(super) async fn move_map_item(
     let committed = if hidden {
         admission
             .root
-            .reconcile_map_item_mint(admission.character, &mut candidate)
+            .checkout_map_item_mint_receipt(admission.character, &mut candidate)
             .await
+            .checkout_outcome()
     } else {
-        match admission
+        let result = admission
             .root
             .commit_map_item_mint(
                 permit,
@@ -324,12 +329,24 @@ pub(super) async fn move_map_item(
                 fence,
                 &mut candidate,
             )
-            .await
+            .await;
+        #[cfg(test)]
+        let result = if result.is_ok()
+            && let Ok(Some(barrier)) = MAP_MINT_ACK_LOST.try_with(std::cell::RefCell::take)
         {
+            barrier.0.notify_one();
+            barrier.1.notified().await;
+            Err(MapItemMintError::Unavailable(
+                crate::durability::DurabilityError::CommitOutcomeUnknown,
+            ))
+        } else {
+            result
+        };
+        match result {
             Ok(
                 MapItemMintOutcome::Committed(minted)
                 | MapItemMintOutcome::AlreadyCommitted(minted),
-            ) => Ok(Some(minted)),
+            ) => super::super::CheckoutOutcome::Acquired(Some(minted)),
             Err(MapItemMintError::Unavailable(error))
                 if super::super::checkout_outcome(&error).is_some() =>
             {
@@ -342,12 +359,11 @@ pub(super) async fn move_map_item(
                 return LoopMoveResult::Busy;
             }
             // An uncertain commit keeps the origin hidden until reconciliation proves its state.
-            Err(MapItemMintError::Unavailable(_)) => {
-                admission
-                    .root
-                    .reconcile_map_item_mint(admission.character, &mut candidate)
-                    .await
-            }
+            Err(MapItemMintError::Unavailable(_)) => admission
+                .root
+                .checkout_map_item_mint_receipt(admission.character, &mut candidate)
+                .await
+                .checkout_outcome(),
             Err(
                 error @ (MapItemMintError::InvalidInput
                 | MapItemMintError::AuthorityRejected
@@ -365,11 +381,13 @@ pub(super) async fn move_map_item(
                 pending_origin(ground_cache, placement_key, None);
                 return mint_error(error);
             }
-            Err(error @ MapItemMintError::CapacityExceeded) => Err(error),
+            Err(error @ MapItemMintError::CapacityExceeded) => {
+                super::super::CheckoutOutcome::Failed(error)
+            }
         }
     };
     let minted = match committed {
-        Ok(Some(minted)) => {
+        super::super::CheckoutOutcome::Acquired(Some(minted)) => {
             let _ = pickup::settle_origin(
                 &mut overlay,
                 placement_key,
@@ -378,7 +396,7 @@ pub(super) async fn move_map_item(
             pending_origin(ground_cache, placement_key, None);
             minted
         }
-        Ok(None) => {
+        super::super::CheckoutOutcome::Acquired(None) => {
             let _ = pickup::settle_origin(
                 &mut overlay,
                 placement_key,
@@ -387,7 +405,11 @@ pub(super) async fn move_map_item(
             pending_origin(ground_cache, placement_key, None);
             return LoopMoveResult::Unknown;
         }
-        Err(error) => {
+        super::super::CheckoutOutcome::Busy(_) => {
+            let _ = pickup::settle_origin(&mut overlay, placement_key, MintResolution::Unknown);
+            return LoopMoveResult::Busy;
+        }
+        super::super::CheckoutOutcome::Failed(error) => {
             let _ = pickup::settle_origin(&mut overlay, placement_key, MintResolution::Unknown);
             return mint_error(error);
         }

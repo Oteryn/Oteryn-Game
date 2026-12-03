@@ -3,12 +3,12 @@ use super::connection::{FreshAdmissionAuthority, UseCommand, UseOutcome};
 use super::item_ref_admission::{NativeItemWeights, pinned_index};
 use super::item_view::{ItemKey, SessionItemView};
 use super::{AdmissionRefusal, AdmissionRetryBudget, ComposedFreshAdmission};
-use crate::durability::DurabilityError;
 use crate::durability::item_craft::{
     CRUSHER_KEY, GroundSculpture, ItemCraftRequest, SculptureGroundTarget,
 };
 use crate::durability::item_mint::TypedDefinitionRef;
-use crate::durability::item_use::ItemUseError;
+use crate::durability::item_use::{ItemUseError, ItemUseInventory};
+use crate::durability::{CheckoutOutcome, CheckoutResult, DurabilityError};
 use crate::foundation::{CommandId, CommandRef, ExactActorRef};
 use crate::map::view::{self, MapEntryKey, MapFacts};
 use oteryn_gameplay_items::item_craft::carried_cooking_conversion;
@@ -19,6 +19,42 @@ use oteryn_simulation_determinism::{
     DecisionOccurrenceId, GameplayDecisionRoot, deterministic_decision_u64,
 };
 use sha2::{Digest, Sha256};
+
+#[derive(Default)]
+struct CraftAttempt {
+    lane_busy: bool,
+    fishing_try: Option<u64>,
+}
+
+enum CraftInventoryError {
+    Busy,
+    Failed,
+}
+
+impl CraftInventoryError {
+    fn use_outcome(self) -> Option<UseOutcome> {
+        match self {
+            Self::Busy => None,
+            Self::Failed => Some(UseOutcome::rejected()),
+        }
+    }
+}
+
+impl CraftAttempt {
+    fn inventory(
+        &mut self,
+        result: CheckoutResult<ItemUseInventory, ItemUseError>,
+    ) -> Result<ItemUseInventory, CraftInventoryError> {
+        match result.checkout_outcome() {
+            CheckoutOutcome::Acquired(inventory) => Ok(inventory),
+            CheckoutOutcome::Busy(_) => {
+                self.lane_busy = true;
+                Err(CraftInventoryError::Busy)
+            }
+            CheckoutOutcome::Failed(_) => Err(CraftInventoryError::Failed),
+        }
+    }
+}
 
 mod dispenser;
 #[cfg(test)]
@@ -34,6 +70,8 @@ pub(super) mod terrain;
 tokio::task_local! {
     pub(super) static HARVEST_OPERAND_BARRIER: std::sync::Arc<tokio::sync::Barrier>;
     pub(super) static CRAFT_RECEIPT_BARRIER: std::cell::RefCell<Option<std::sync::Arc<tokio::sync::Barrier>>>;
+    pub(super) static FISHING_CHECKOUT_BARRIER: std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>;
+    pub(super) static FISHING_CREDIT_ATTEMPTS: std::cell::Cell<u32>;
 }
 
 pub(super) async fn dispatch<A: FreshAdmissionAuthority>(
@@ -212,7 +250,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         let budget = AdmissionRetryBudget::for_command(self.root);
         loop {
-            let mut lane_busy = false;
+            let mut attempt = CraftAttempt::default();
             let (outcome, refused) =
                 crate::durability::observe_checkout_refusal(self.use_cooking_conversion_once(
                     actor,
@@ -220,21 +258,47 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     &intent,
                     source,
                     target,
-                    &mut lane_busy,
+                    &mut attempt,
                 ))
                 .await;
-            if !(refused || lane_busy)
+            if !(refused || attempt.lane_busy)
                 || outcome
                     .as_ref()
                     .is_some_and(|result| result.disposition == UseDisposition::Committed)
             {
+                if outcome.is_some()
+                    && let Some(now) = attempt.fishing_try
+                    && let Some(native) = self
+                        .active_generation
+                        .and_then(crate::content::ActiveGeneration::native_gameplay)
+                {
+                    #[cfg(test)]
+                    let _ = FISHING_CREDIT_ATTEMPTS.try_with(|count| count.set(count.get() + 1));
+                    let mut due = Vec::new();
+                    {
+                        let runtime = self.runtime.lock().await;
+                        let mut states = self.states.spell_states.lock().await;
+                        super::attack::skill_training::train_hit(
+                            &mut states,
+                            &runtime,
+                            native.training_formula(),
+                            actor,
+                            command.game_session_id,
+                            SkillFamily::Fishing,
+                            now,
+                            |_| FISHING_TRIES_PER_USE,
+                            &mut due,
+                        );
+                    }
+                    self.save_trained_levels(due).await;
+                }
                 return outcome;
             }
             if !budget
                 .retries_unavailable(AdmissionRefusal::Unavailable)
                 .await
             {
-                return outcome;
+                return None;
             }
         }
     }
@@ -246,7 +310,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         intent: &UseIntent,
         source: Option<ItemKey>,
         target: Option<ItemKey>,
-        lane_busy: &mut bool,
+        attempt: &mut CraftAttempt,
     ) -> Option<UseOutcome> {
         let disposition = |d| {
             Some(UseOutcome {
@@ -266,7 +330,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let permit = match self.try_spell_lane_permit().await.checkout_outcome() {
             super::CheckoutOutcome::Acquired(permit) => permit,
             super::CheckoutOutcome::Busy(_) => {
-                *lane_busy = true;
+                attempt.lane_busy = true;
                 return None;
             }
             super::CheckoutOutcome::Failed(_) => return None,
@@ -344,14 +408,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
             drop(states);
             drop(runtime);
-            let Ok(inventory) = retry_item_use_holder(&retry, async || {
+            let inventory = match attempt.inventory(
                 self.root
-                    .read_item_use_inventory(self.character, self.holder, fence)
-                    .await
-            })
-            .await
-            else {
-                return disposition(UseDisposition::Rejected);
+                    .checkout_item_use_inventory(self.character, self.holder, fence)
+                    .await,
+            ) {
+                Ok(inventory) => inventory,
+                Err(error) => return error.use_outcome(),
             };
             let mut carried = inventory
                 .backpack
@@ -389,10 +452,22 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 let (Some(index), Some(map)) = (native.item_index(), self.bundle_map()) else {
                     return disposition(UseDisposition::Rejected);
                 };
-                let Some(ground) =
-                    super::loop_move::loop_ground(self, map.overlay.base(), Some(index)).await
-                else {
-                    return disposition(UseDisposition::Rejected);
+                let ground = match super::loop_move::loop_ground_in_lane(
+                    self,
+                    &permit,
+                    map.overlay.base(),
+                    index,
+                )
+                .await
+                {
+                    Ok(ground) => ground,
+                    Err(super::loop_move::LaneGroundError::HolderBusy(_)) => {
+                        attempt.lane_busy = true;
+                        return None;
+                    }
+                    Err(super::loop_move::LaneGroundError::Unavailable) => {
+                        return disposition(UseDisposition::Rejected);
+                    }
                 };
                 let Some((pos, _)) = ground.ground_entry(&ingredient) else {
                     return disposition(UseDisposition::Rejected);
@@ -531,14 +606,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .as_ref()
                 .is_some_and(|s| oteryn_gameplay_items::fishing::is_water(&s.production_key))
         {
-            let Ok(inventory) = retry_item_use_holder(&retry, async || {
+            let inventory = match attempt.inventory(
                 self.root
-                    .read_item_use_inventory(self.character, self.holder, fence)
-                    .await
-            })
-            .await
-            else {
-                return disposition(UseDisposition::Rejected);
+                    .checkout_item_use_inventory(self.character, self.holder, fence)
+                    .await,
+            ) {
+                Ok(inventory) => inventory,
+                Err(error) => return error.use_outcome(),
             };
             let entries = inventory
                 .backpack
@@ -607,38 +681,26 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let roll = u32::try_from(crate::spell::uniform_draw(draw, 1, 100_000)).ok()?;
             catch_roll = roll;
             fishing_skill = skill;
-            let mut due = Vec::new();
-            {
-                let runtime = self.runtime.lock().await;
-                let mut states = self.states.spell_states.lock().await;
-                super::attack::skill_training::train_hit(
-                    &mut states,
-                    &runtime,
-                    native.training_formula(),
-                    actor,
-                    command.game_session_id,
-                    SkillFamily::Fishing,
-                    now,
-                    |_| FISHING_TRIES_PER_USE,
-                    &mut due,
-                );
-            }
-            self.save_trained_levels(due).await;
+            attempt.fishing_try = Some(now);
             let consumable = if mechanical_sewer { nail } else { worm };
             if !oteryn_gameplay_items::fishing::catches(skill, roll) || consumable.is_none() {
                 return disposition(UseDisposition::NothingToUse);
             }
             request.tool = Some(rod);
             request.source = consumable?;
+            #[cfg(test)]
+            if let Ok(barrier) = FISHING_CHECKOUT_BARRIER.try_with(std::sync::Arc::clone) {
+                barrier.0.notify_one();
+                barrier.1.notified().await;
+            }
         }
-        let Ok(inventory) = retry_item_use_holder(&retry, async || {
+        let inventory = match attempt.inventory(
             self.root
-                .read_item_use_inventory(self.character, self.holder, fence)
-                .await
-        })
-        .await
-        else {
-            return disposition(UseDisposition::Rejected);
+                .checkout_item_use_inventory(self.character, self.holder, fence)
+                .await,
+        ) {
+            Ok(inventory) => inventory,
+            Err(error) => return error.use_outcome(),
         };
         let tool = inventory
             .backpack
@@ -808,6 +870,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
         })
         .await;
+        if let Err(error) = &result
+            && super::checkout_outcome(error).is_some()
+        {
+            attempt.lane_busy = true;
+            return None;
+        }
         let result = write_disposition(result).ok()?;
         drop(ground_change);
         drop(permit);

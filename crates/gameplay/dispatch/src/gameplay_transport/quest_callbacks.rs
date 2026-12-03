@@ -1517,6 +1517,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     Some(pending.expected),
                 )
                 .await;
+            let optional_pvp = match self
+                .special_movement_policy(&permit, pending.actor, pending.session)
+                .await
+            {
+                Ok(policy) => policy,
+                Err(busy) => {
+                    super::flag_busy(busy);
+                    return false;
+                }
+            };
             if stateless_observation_required(callback) {
                 // A timed-out read has no unknown personal value/receipt to reconcile.
                 // Its now-known result follows the normal native return-on-failure path.
@@ -1525,9 +1535,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 };
                 records.remove(&pending.session);
             }
-            let optional_pvp = self
-                .special_movement_policy(&permit, pending.actor, pending.session)
-                .await;
             let mut runtime = self.runtime.lock().await;
             // A cancelled replay of an already settled receipt may have parked a
             // new turn. Release it under this owner before revalidating the roster.
@@ -2116,10 +2123,24 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             } else {
                 None
             };
-            let permit = match selection_permit {
-                Some(permit) => permit,
-                None => match self.spell_lane_permit().await {
-                    Some(permit) => permit,
+            let (permit, optional_pvp) = match selection_permit {
+                Some(permit) if source_lever => (permit, None),
+                Some(permit) => match self.special_movement_policy(&permit, actor, command.game_session_id).await {
+                    Ok(policy) => (permit, policy),
+                    Err(_) => {
+                        drop(permit);
+                        match self.queued_special_movement_policy(actor, command.game_session_id, false).await {
+                            Some(value) => value,
+                            None => return UseDisposition::Rejected,
+                        }
+                    }
+                },
+                None if source_lever => match self.spell_lane_permit().await {
+                    Some(permit) => (permit, None),
+                    None => return UseDisposition::Rejected,
+                },
+                None => match self.queued_special_movement_policy(actor, command.game_session_id, false).await {
+                    Some(value) => value,
                     None => return UseDisposition::Rejected,
                 },
             };
@@ -2162,12 +2183,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let observation=match self.observe_stateless_world_callback(
                 &permit,fence,actor,command.game_session_id,map,callback,resolved.placement_key,target.expected_revision,None,
             ).await {Ok(observation)=>observation,Err(disposition)=>return disposition};
-            let optional_pvp = if source_lever {
-                // Encounter staging checks protection-zone entry for every member.
-                None
-            } else {
-                self.special_movement_policy(&permit, actor, command.game_session_id).await
-            };
             let read_only_gate = if callback.is_read_only() {
                 let (Some(fence), Some(catalogue)) = (fence, self.quest_catalogue.as_ref()) else {
                     return UseDisposition::Rejected;
@@ -2658,7 +2673,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     Some(entered),
                 )
                 .await;
-            let optional_pvp = self.special_movement_policy(permit, actor, session).await;
+            let optional_pvp = match self.special_movement_policy(permit, actor, session).await {
+                Ok(policy) => policy,
+                Err(busy) => {
+                    super::flag_busy(busy);
+                    return (UseDisposition::StaleState, None, None);
+                }
+            };
             let mut guards = Some(self.lock_callback_guards().await);
             let Some((runtime, states)) = guards.as_mut() else {
                 return (UseDisposition::StaleState, optional_pvp, None);

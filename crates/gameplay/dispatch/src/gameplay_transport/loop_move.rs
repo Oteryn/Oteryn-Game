@@ -766,6 +766,14 @@ where
         loop {
             match read().await {
                 Ok(value) => return Some(value),
+                Err(error)
+                    if busy(&error)
+                        && (crate::durability::holder_wait_forbidden()
+                            || super::NO_HOLDER_WAIT.try_with(|_| ()).is_ok()) =>
+                {
+                    super::flag_busy(super::HolderBusy);
+                    return None;
+                }
                 Err(error) if busy(&error) => {
                     tokio::time::sleep(std::time::Duration::from_millis(5)).await
                 }
@@ -1060,19 +1068,29 @@ pub(super) async fn committed_loop_move(
     };
     let command_id = CommandId::new(command.command_id).ok()?;
     let command = CommandRef::new(command.game_session_id, command_id);
-    let (replay, corpse) = super::AdmissionRetryBudget::for_command(admission.root)
-        .retry_command_guard(async || {
-            admission
-                .root
-                .read_item_loop_move_receipt_with_corpse(
-                    admission.character,
-                    fence.character_id,
-                    command,
-                )
-                .await
-        })
-        .await
-        .ok()?;
+    let budget = super::AdmissionRetryBudget::for_command(admission.root);
+    let (replay, corpse) = loop {
+        match admission
+            .root
+            .read_item_loop_move_receipt_with_corpse(
+                admission.character,
+                fence.character_id,
+                command,
+            )
+            .await
+            .checkout_outcome()
+        {
+            super::CheckoutOutcome::Acquired(receipt) => break receipt,
+            super::CheckoutOutcome::Busy(_)
+                if budget
+                    .retries_unavailable(super::connection::AdmissionRefusal::Unavailable)
+                    .await =>
+            {
+                continue;
+            }
+            super::CheckoutOutcome::Busy(_) | super::CheckoutOutcome::Failed(_) => return None,
+        }
+    };
     // A committed Dreamer offering whose acknowledgement was lost publishes before the replay.
     if replay == LoopMoveReplay::Moved
         && !dreamer_ring::reconcile(admission, fence.character_id, command).await
@@ -1080,8 +1098,27 @@ pub(super) async fn committed_loop_move(
         return None;
     }
     if let Some(item) = corpse {
-        let _permit = admission.queued_spell_lane_permit().await?;
-        publish_current_corpse_custody(admission, fence, item).await?;
+        loop {
+            let result = {
+                let _permit = admission.queued_spell_lane_permit().await?;
+                super::without_holder_wait(publish_current_corpse_custody(admission, fence, item))
+                    .await
+            };
+            match result {
+                Ok(published) => {
+                    published?;
+                    break;
+                }
+                Err(_)
+                    if budget
+                        .retries_unavailable(super::connection::AdmissionRefusal::Unavailable)
+                        .await =>
+                {
+                    continue;
+                }
+                Err(_) => return None,
+            }
+        }
     }
     Some(replay)
 }
@@ -1092,12 +1129,26 @@ async fn publish_current_corpse_custody(
     admission: &ComposedFreshAdmission<'_, '_, '_>,
     fence: CurrentCharacterItemFence,
     item: [u8; 16],
-) -> Option<()> {
-    let schedule = admission
+) -> Result<Option<()>, super::HolderBusy> {
+    let schedule = match admission
         .root
-        .read_corpse_schedule_page(admission.character, fence.runtime_scope, Some(item))
+        .checkout_corpse_schedule_page(admission.character, fence.runtime_scope, Some(item))
         .await
-        .ok()?;
+        .checkout_outcome()
+    {
+        super::CheckoutOutcome::Acquired(schedule) => schedule,
+        super::CheckoutOutcome::Busy(busy) => return Err(busy),
+        super::CheckoutOutcome::Failed(_) => return Ok(None),
+    };
+    Ok(project_current_corpse_custody(admission, fence, item, schedule).await)
+}
+
+async fn project_current_corpse_custody(
+    admission: &ComposedFreshAdmission<'_, '_, '_>,
+    fence: CurrentCharacterItemFence,
+    item: [u8; 16],
+    schedule: crate::durability::item_decay_retire::CorpseDecaySchedule,
+) -> Option<()> {
     let current = schedule
         .corpses
         .iter()
@@ -1215,6 +1266,7 @@ tokio::task_local! {
         std::cell::Cell<bool>,
     );
     pub(super) static FAIL_GROUND_MOVE_READ_ONCE: std::cell::Cell<bool>;
+    pub(super) static DOOR_RELOCATION_PROOF: std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>;
 }
 
 async fn move_loop_item_attempt(
@@ -1719,6 +1771,7 @@ async fn move_loop_item_attempt(
                 entry,
                 hops: Some(hops),
                 script: None,
+                control_lost: None,
                 corpse_source: pickup.zip(ground.as_deref()).filter(|_| floor_only_corpse),
                 bundle: base.digest(),
                 frame: *frame,
@@ -1821,7 +1874,7 @@ async fn move_loop_item_attempt(
         && (ordinary_move || receipt.replayed)
     {
         let corpse = if receipt.replayed {
-            let Ok((LoopMoveReplay::Moved, corpse)) = admission
+            match admission
                 .root
                 .read_item_loop_move_receipt_with_corpse(
                     admission.character,
@@ -1829,10 +1882,12 @@ async fn move_loop_item_attempt(
                     command_ref,
                 )
                 .await
-            else {
-                return LoopMoveResult::Unknown;
-            };
-            corpse
+                .checkout_outcome()
+            {
+                super::CheckoutOutcome::Acquired((LoopMoveReplay::Moved, corpse)) => corpse,
+                super::CheckoutOutcome::Busy(_) => return LoopMoveResult::Busy,
+                _ => return LoopMoveResult::Unknown,
+            }
         } else {
             admission
                 .runtime
@@ -1841,12 +1896,14 @@ async fn move_loop_item_attempt(
                 .has_corpse_item_binding(item)
                 .then_some(item)
         };
-        if let Some(item) = corpse
-            && publish_current_corpse_custody(admission, fence, item)
-                .await
-                .is_none()
-        {
-            return LoopMoveResult::Unknown;
+        if let Some(item) = corpse {
+            let published = match publish_current_corpse_custody(admission, fence, item).await {
+                Ok(published) => published,
+                Err(_) => return LoopMoveResult::Busy,
+            };
+            if published.is_none() {
+                return LoopMoveResult::Unknown;
+            }
         }
     }
     if matches!(committed, Ok(Err(_))) {
@@ -2065,6 +2122,8 @@ impl SourceItemOrigin {
     }
 }
 
+pub(super) struct SourceRelocationControlLost;
+
 /// A qualified source script uses the existing item-loop receipt/custody writer.
 /// Its caller holds the lane and proves the authored source/destination pair;
 /// voluntary moves retain their ordinary one-cell reach check.
@@ -2080,6 +2139,40 @@ pub(super) async fn relocate_source_item(
     item: ItemKey,
     origin: SourceItemOrigin,
     to: TilePos,
+) -> Result<LoopMoveResult, SourceRelocationControlLost> {
+    let control_lost = std::sync::atomic::AtomicBool::new(false);
+    let outcome = relocate_source_item_attempt(
+        admission,
+        permit,
+        actor,
+        command,
+        item,
+        origin,
+        to,
+        &control_lost,
+    )
+    .await;
+    if matches!(outcome, LoopMoveResult::Refused(_))
+        && control_lost.load(std::sync::atomic::Ordering::Relaxed)
+    {
+        return Err(SourceRelocationControlLost);
+    }
+    Ok(outcome)
+}
+
+#[allow(
+    clippy::too_many_arguments,
+    reason = "one fenced source script item relocation"
+)]
+async fn relocate_source_item_attempt(
+    admission: &ComposedFreshAdmission<'_, '_, '_>,
+    permit: &crate::durability::spell_owner_commit::SpellLanePermit,
+    actor: ExactActorRef,
+    command: UseCommand,
+    item: ItemKey,
+    origin: SourceItemOrigin,
+    to: TilePos,
+    control_lost: &std::sync::atomic::AtomicBool,
 ) -> LoopMoveResult {
     let from = origin.tile();
     let destination = oteryn_protocol_oteryn::item_view::WorldTilePosition {
@@ -2099,7 +2192,7 @@ pub(super) async fn relocate_source_item(
                 slot: None,
             },
             permit,
-            Some(origin),
+            Some((origin, control_lost)),
         )
         .await;
     }
@@ -2114,11 +2207,13 @@ pub(super) async fn relocate_source_item(
     };
     let (native, ground, proof) = {
         let (mut runtime, states) = ground_teleport::move_guards(admission).await;
-        if !runtime
-            .player_control_facts(actor, command.game_session_id)
-            .is_ok_and(|facts| facts.control_loss.is_none())
-        {
-            return LoopMoveResult::Refused(LoopMoveRefusal::Rejected);
+        match runtime.player_control_facts(actor, command.game_session_id) {
+            Ok(facts) if facts.control_loss.is_some() => {
+                control_lost.store(true, std::sync::atomic::Ordering::Relaxed);
+                return LoopMoveResult::Refused(LoopMoveRefusal::Rejected);
+            }
+            Ok(_) => {}
+            Err(_) => return LoopMoveResult::Refused(LoopMoveRefusal::Rejected),
         }
         let native = native_for_move(
             &runtime,
@@ -2151,6 +2246,7 @@ pub(super) async fn relocate_source_item(
                 entry: destination,
                 hops: None,
                 script: Some(origin),
+                control_lost: Some(control_lost),
                 corpse_source: None,
                 bundle: map.overlay.base().digest(),
                 frame,
@@ -2766,6 +2862,26 @@ mod tests {
                 );
             });
         Ok(())
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn holder_fifo_contract_tests_projection_does_not_wait_inside_lane_attempt() {
+        let started = tokio::time::Instant::now();
+        let attempts = std::cell::Cell::new(0);
+        let outcome = crate::gameplay_transport::without_holder_wait(async {
+            Ok(projection_read(
+                || {
+                    attempts.set(attempts.get() + 1);
+                    std::future::ready(Err::<(), _>(true))
+                },
+                |temporary| *temporary,
+            )
+            .await)
+        })
+        .await;
+        assert_eq!(outcome, Err(crate::gameplay_transport::HolderBusy));
+        assert_eq!(attempts.get(), 1);
+        assert_eq!(tokio::time::Instant::now(), started);
     }
 
     #[test]

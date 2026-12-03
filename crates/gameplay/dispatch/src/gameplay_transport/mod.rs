@@ -1585,13 +1585,7 @@ tokio::task_local! {
     static NO_HOLDER_WAIT: std::cell::Cell<bool>;
 }
 
-/// A lane-held phase met a checked-out durability holder. Nothing after the
-/// phase's last commit was written. Its owner releases the Channel lane and
-/// retries through the holder FIFO ([`AdmissionRetryBudget::retries_unavailable`]).
-/// It deliberately has no conversion into a refusal or an unknown outcome.
-#[must_use]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) struct HolderBusy;
+pub(super) use crate::durability::{CheckoutOutcome, CheckoutResult, HolderBusy};
 
 /// The one mapping of a holder checkout error. A refused checkout
 /// (`RootUnavailable`) issued nothing, so at every exit that has committed
@@ -1603,25 +1597,10 @@ pub(super) fn checkout_outcome(error: &crate::durability::DurabilityError) -> Op
     matches!(error, crate::durability::DurabilityError::RootUnavailable).then_some(HolderBusy)
 }
 
-#[must_use = "handle holder contention before dropping a checkout"]
-struct CheckoutResult<T>(CheckoutOutcome<T>);
-
-enum CheckoutOutcome<T> {
-    Acquired(T),
-    Busy(HolderBusy),
-    Failed(crate::durability::DurabilityError),
-}
-
 #[derive(Debug)]
 enum LaneStepError {
     Busy(HolderBusy),
     Unavailable,
-}
-
-impl From<()> for LaneStepError {
-    fn from(_: ()) -> Self {
-        Self::Unavailable
-    }
 }
 
 impl LaneStepError {
@@ -1635,22 +1614,6 @@ impl LaneStepError {
             }
             _ => Self::Unavailable,
         }
-    }
-}
-
-impl<T> CheckoutResult<T> {
-    fn classify(result: Result<T, crate::durability::DurabilityError>) -> Self {
-        Self(match result {
-            Ok(value) => CheckoutOutcome::Acquired(value),
-            Err(error) => match checkout_outcome(&error) {
-                Some(busy) => CheckoutOutcome::Busy(busy),
-                None => CheckoutOutcome::Failed(error),
-            },
-        })
-    }
-
-    fn checkout_outcome(self) -> CheckoutOutcome<T> {
-        self.0
     }
 }
 

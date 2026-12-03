@@ -271,7 +271,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     finish(&mut runtime, &mut states, &pending)
                 }
             }
-            .map_err(LaneStepError::from);
+            .map_err(|()| LaneStepError::Unavailable);
         }
         if pending.selected.is_none() {
             let fence = self
@@ -289,7 +289,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 let runtime = self.runtime.lock().await;
                 runtime
                     .validate_source_actor_reservation(&pending.reservation, &pending.movement)
-                    .map_err(|_| ())?;
+                    .map_err(|_| LaneStepError::Unavailable)?;
             }
             let read = self
                 .root
@@ -307,12 +307,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let mut states = self.states.spell_states.lock().await;
             runtime
                 .validate_source_actor_reservation(&pending.reservation, &pending.movement)
-                .map_err(|_| ())?;
+                .map_err(|_| LaneStepError::Unavailable)?;
             let native = self
                 .active_generation
                 .and_then(|generation| generation.native_gameplay())
-                .ok_or(())?;
-            let room = self.effective_rooms().gate_field_step_ingress().ok_or(())?;
+                .ok_or(LaneStepError::Unavailable)?;
+            let room = self
+                .effective_rooms()
+                .gate_field_step_ingress()
+                .ok_or(LaneStepError::Unavailable)?;
             let selected = pending
                 .movement
                 .qualify_current_next(
@@ -323,10 +326,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     &pending.completed_items,
                     pending.fire_finished,
                 )
-                .ok_or(())?;
+                .ok_or(LaneStepError::Unavailable)?;
             let Some(selected) = selected else {
                 if pending.movement.source_ground_steps().is_empty() {
-                    finish(&mut runtime, &mut states, &pending)?;
+                    finish(&mut runtime, &mut states, &pending)
+                        .map_err(|()| LaneStepError::Unavailable)?;
                 } else {
                     pending.quest_finished = true;
                     let entry = states
@@ -336,7 +340,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         .find(|entry| {
                             entry.movement.event_identity() == pending.movement.event_identity()
                         })
-                        .ok_or(())?;
+                        .ok_or(LaneStepError::Unavailable)?;
                     *entry = pending;
                 }
                 return Ok(());
@@ -347,13 +351,21 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .pending
                 .iter_mut()
                 .find(|entry| entry.movement.event_identity() == pending.movement.event_identity())
-                .ok_or(())?;
+                .ok_or(LaneStepError::Unavailable)?;
             *entry = pending.clone();
         }
-        let (input, fence) = pending.selected.as_ref().ok_or(())?;
-        let catalogue = self.quest_catalogue.as_ref().ok_or(())?;
+        let (input, fence) = pending
+            .selected
+            .as_ref()
+            .ok_or(LaneStepError::Unavailable)?;
+        let catalogue = self
+            .quest_catalogue
+            .as_ref()
+            .ok_or(LaneStepError::Unavailable)?;
         let action = SoulWarSourceAction::Step(input.clone());
-        let request = action.request(fence).map_err(|_| ())?;
+        let request = action
+            .request(fence)
+            .map_err(|_| LaneStepError::Unavailable)?;
         if input.kind() == SourceStepKind::Remorse {
             // A known second Remorse must have a representable counter/icon
             // successor before its Item can commit. The physical reservation
@@ -362,16 +374,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let states = self.states.spell_states.lock().await;
             runtime
                 .validate_source_actor_reservation(&pending.reservation, &pending.movement)
-                .map_err(|_| ())?;
+                .map_err(|_| LaneStepError::Unavailable)?;
             states
                 .get(
                     &runtime,
                     pending.movement.actor(),
                     pending.movement.session(),
                 )
-                .ok_or(())?
+                .ok_or(LaneStepError::Unavailable)?
                 .stage_soul_war_torment_counter(0)
-                .ok_or(())?;
+                .ok_or(LaneStepError::Unavailable)?;
         }
         let mut slot = self.revision_sequencer.acquire(fence.character_id).await;
         // Retain the original fence after selection. The sole writer reconciles
@@ -408,9 +420,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 Some(match input.kind() {
                     SourceStepKind::SpiteFire
                         if change.track == rule::SPITE_FIRE
-                            && change.after >= change.before.checked_add(56).ok_or(())? =>
+                            && change.after
+                                >= change
+                                    .before
+                                    .checked_add(56)
+                                    .ok_or(LaneStepError::Unavailable)? =>
                     {
-                        AppliedStep::Fire(input.recovery_remaining_micros(change.after).ok_or(())?)
+                        AppliedStep::Fire(
+                            input
+                                .recovery_remaining_micros(change.after)
+                                .ok_or(LaneStepError::Unavailable)?,
+                        )
                     }
                     SourceStepKind::Remorse
                         if change.track == rule::REMORSE
@@ -435,7 +455,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let mut states = self.states.spell_states.lock().await;
         runtime
             .validate_source_actor_reservation(&pending.reservation, &pending.movement)
-            .map_err(|_| ())?;
+            .map_err(|_| LaneStepError::Unavailable)?;
         if let Some(AppliedStep::Remorse { reset: true }) = committed {
             let current = states
                 .get(
@@ -443,8 +463,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     pending.movement.actor(),
                     pending.movement.session(),
                 )
-                .ok_or(())?;
-            let next = current.stage_soul_war_torment_counter(0).ok_or(())?;
+                .ok_or(LaneStepError::Unavailable)?;
+            let next = current
+                .stage_soul_war_torment_counter(0)
+                .ok_or(LaneStepError::Unavailable)?;
             if next.revision() != current.revision()
                 && !states.commit(
                     &runtime,
@@ -507,7 +529,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .pending
             .iter_mut()
             .find(|entry| entry.movement.event_identity() == pending.movement.event_identity())
-            .ok_or(())?;
+            .ok_or(LaneStepError::Unavailable)?;
         *entry = pending;
         Ok(())
     }

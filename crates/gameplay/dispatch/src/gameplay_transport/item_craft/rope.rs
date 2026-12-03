@@ -186,13 +186,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             Err(_) => return Err(busy()),
             Ok(Err(_)) => return Ok(Some(UseOutcome::rejected())),
         }
-        let optional_pvp = crate::gameplay_transport::without_holder_wait(async {
-            Ok(self
-                .special_movement_policy(&permit, actor, command.game_session_id)
-                .await)
-        })
-        .await
-        .map_err(RopeUseError::HolderBusy)?;
+        let optional_pvp = self
+            .special_movement_policy(&permit, actor, command.game_session_id)
+            .await
+            .map_err(RopeUseError::HolderBusy)?;
         let mut runtime = self.runtime.lock().await;
         let mut states = self.states.spell_states.lock().await;
         let now = self.owner_now();
@@ -294,18 +291,21 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             )
                             .await
                             {
-                                LoopMoveResult::Committed => {
+                                Ok(LoopMoveResult::Committed) => {
                                     break 'relocate UseDisposition::Committed;
                                 }
-                                LoopMoveResult::Unknown => {
+                                Ok(LoopMoveResult::Unknown) => {
                                     return Err(RopeUseError::OutcomeUnknown);
                                 }
-                                LoopMoveResult::Refused(LoopMoveRefusal::NoRoom) => continue,
+                                Ok(LoopMoveResult::Refused(LoopMoveRefusal::NoRoom)) => continue,
                                 // Nothing moved; the pull read is retried whole.
-                                LoopMoveResult::Busy => return Err(busy()),
-                                LoopMoveResult::Retry
-                                | LoopMoveResult::TooFar
-                                | LoopMoveResult::Refused(_) => break,
+                                Ok(LoopMoveResult::Busy) => return Err(busy()),
+                                Ok(
+                                    LoopMoveResult::Retry
+                                    | LoopMoveResult::TooFar
+                                    | LoopMoveResult::Refused(_),
+                                )
+                                | Err(loop_move::SourceRelocationControlLost) => break,
                             }
                         }
                         UseDisposition::NotPossible
