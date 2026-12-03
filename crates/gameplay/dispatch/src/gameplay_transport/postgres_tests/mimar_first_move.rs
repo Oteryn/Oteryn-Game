@@ -1,0 +1,190 @@
+//! The native Moonstone Miner corpse is the first-move crystal's source of custody.
+use super::fixture::{Harness, debug, run};
+use super::{AdmittedSession, ComposedFreshAdmission, TestResult, reset};
+use crate::durability::item_loop_move::QuickLootInput;
+use crate::foundation::{CommandStatus, MovementLocalPosition};
+use crate::gameplay_transport::connection::UseCommand;
+use oteryn_gameplay_entities::content_adapters::NativeGameplayRuntimeExt;
+use oteryn_protocol_oteryn::quick_loot::{
+    QuickLootAction, QuickLootItemResult, QuickLootRequest, decode_quick_loot_result,
+};
+
+const CRYSTAL: &str = "oteryn:item.tibia.i54267";
+const MINER: &str = "oteryn:creature.moonstone_miner";
+const PICKUP: u64 = 60_002;
+
+#[test]
+fn mimar_crystal_corpse_pickup_arms_one_deadline_postgres() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    super::kill_reward_e2e_fixtures::scenario_thread::run("mimar-crystal-first-move", || run(case))
+}
+
+async fn case(admin: String) -> TestResult {
+    reset();
+    let scene = super::srx3_soul_war_world_fixture_fixtures::source_world(MovementLocalPosition {
+        x: 33615,
+        y: 31421,
+        floor: 10,
+    })?;
+    let deps = scene.dependencies()?;
+    let h = Harness::create_with_admission_seed(admin, "mimar_crystal_first_move", false, false)
+        .await?;
+    let evidence = super::house_transfer_fixtures::RecoverySource::start(&h).await?;
+    super::house_transfer_fixtures::prepare_owned_session(&h).await?;
+    let seal = h.recovery.seal_current().map_err(debug)?;
+    let authority = h
+        .root
+        .open_character_authority(&seal)
+        .await
+        .map_err(debug)?;
+    let mut owner = deps.owner(&h, &authority);
+    owner.evidence = &evidence.evidence;
+    owner.active_generation = scene.controller.active();
+    owner.rooms = crate::gameplay_transport::SeamRooms::new(Some(&scene.room), Some(&scene.room));
+    super::boss_activity_fixtures::issue_content_and_reset(&h, &scene.pin).await?;
+    let mut admitted = deps.admitted;
+    super::srx3_activity_source_fixture::prepare_player(&h, &owner, &mut admitted, 250).await?;
+    owner
+        .active_generation
+        .and_then(|active| active.native_gameplay())
+        .ok_or("native Moonstone Miner policies")?
+        .install_companion_policies(&mut *owner.runtime.lock().await)
+        .map_err(debug)?;
+    super::qengine_kill_stories_fixtures::death(&owner, &admitted, MINER, 60_000).await?;
+
+    let (crystal, corpse): (sqlx::types::Uuid, sqlx::types::Uuid) = sqlx::query_as(
+        "SELECT item.item_instance_id, entry.parent_item_instance_id
+         FROM game_item_corpse_container_entries entry
+         JOIN game_item_instances item USING(item_instance_id)
+         JOIN game_item_mint_receipts loot USING(item_instance_id)
+         JOIN game_item_mint_receipts body ON body.item_instance_id=entry.parent_item_instance_id
+         WHERE item.definition_production_key=$1 AND item.quantity=1 AND item.lifecycle=1
+           AND item.minted_transaction_id=loot.transaction_id
+           AND body.loot_purpose_key='CORPSE_MATERIALIZATION'",
+    )
+    .bind(CRYSTAL)
+    .fetch_one(&h.pool)
+    .await?;
+    let crystal_id = *crystal.as_bytes();
+    assert!(
+        schedules(&h, crystal).await?.is_empty(),
+        "minting is not a pickup"
+    );
+
+    // Without a backpack, the owner sees the crystal but cannot move it.
+    let failed = quick_loot(&owner, admitted, *corpse.as_bytes(), PICKUP - 1).await?;
+    assert_eq!(
+        decode_quick_loot_result(&failed).map_err(debug)?.items,
+        vec![QuickLootItemResult {
+            item: crystal_id,
+            accepted: false
+        }]
+    );
+    assert!(schedules(&h, crystal).await?.is_empty());
+
+    super::item_look_fixtures::seed_main_backpack(&h, &[]).await?;
+    let before = database_millis(&h).await?;
+    let result = quick_loot(&owner, admitted, *corpse.as_bytes(), PICKUP).await?;
+    let after = database_millis(&h).await?;
+    assert_eq!(
+        decode_quick_loot_result(&result).map_err(debug)?.items,
+        vec![QuickLootItemResult {
+            item: crystal_id,
+            accepted: true
+        }]
+    );
+    let armed = schedules(&h, crystal).await?;
+    let [(source, ordinal, duration, expires, no_target)] = armed.as_slice() else {
+        return Err(format!("expected one first-move schedule, got {armed:?}").into());
+    };
+    assert_eq!((*duration, *no_target), (30_000, true));
+    assert!((before..=after).contains(&(expires - 30_000)));
+    let owner_line: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM game_item_loop_move_lines line
+         JOIN game_item_loop_move_receipts move USING(transaction_id)
+         JOIN game_item_container_entries carried
+           ON carried.item_instance_id=line.item_instance_id
+          AND carried.placed_transaction_id=line.transaction_id
+         JOIN game_mimar_pickup_origins pickup ON pickup.item_instance_id=line.item_instance_id
+         WHERE line.item_instance_id=$1 AND line.transaction_id=$2
+           AND line.line_ordinal=$3 AND move.command_id=$4
+           AND pickup.observed_at_ms+30000=$5)",
+    )
+    .bind(crystal)
+    .bind(source)
+    .bind(i16::try_from(*ordinal)?)
+    .bind(i64::try_from(PICKUP)?)
+    .bind(expires)
+    .fetch_one(&h.pool)
+    .await?;
+    assert!(owner_line, "the first committed pickup owns the schedule");
+
+    let replay = quick_loot(&owner, admitted, *corpse.as_bytes(), PICKUP).await?;
+    assert_eq!(replay, result);
+    assert_eq!(schedules(&h, crystal).await?, armed, "replay cannot rearm");
+    eprintln!("MIMAR_FIRST_MOVE POSTGRES_CASE_COMPLETED native_pickup_and_replay");
+    drop(owner);
+    drop(authority);
+    drop(seal);
+    h.cleanup().await
+}
+
+async fn quick_loot(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+    corpse: [u8; 16],
+    command_id: u64,
+) -> TestResult<Vec<u8>> {
+    let fence = owner
+        .current_quest_fence(admitted.game_session_id)
+        .await
+        .map_err(debug)?
+        .ok_or("loot item fence")?;
+    let (status, result) = owner
+        .execute_quick_loot(
+            admitted,
+            UseCommand {
+                game_session_id: admitted.game_session_id,
+                command_id,
+                item_fence: Some(fence.item_fence()),
+            },
+            QuickLootInput::Legacy(QuickLootRequest {
+                action: QuickLootAction::Click,
+                corpse: Some(corpse),
+                category: None,
+                recipient: None,
+                recipient_id: None,
+                fallback_to_main: false,
+                filter_mode: None,
+                filter_definition_ref: None,
+            }),
+        )
+        .await
+        .ok_or("Quick Loot response")?;
+    assert_eq!(status, CommandStatus::Accepted);
+    Ok(result)
+}
+
+async fn schedules(
+    h: &Harness,
+    item: sqlx::types::Uuid,
+) -> TestResult<Vec<(sqlx::types::Uuid, i32, i64, i64, bool)>> {
+    Ok(sqlx::query_as(
+        "SELECT source_transaction_id, source_ordinal, duration_millis, expires_at_unix_ms,
+                target_production_key IS NULL
+         FROM game_spell_item_temporal_schedules WHERE item_instance_id=$1",
+    )
+    .bind(item)
+    .fetch_all(&h.pool)
+    .await?)
+}
+
+async fn database_millis(h: &Harness) -> TestResult<i64> {
+    Ok(
+        sqlx::query_scalar("SELECT floor(extract(epoch FROM clock_timestamp())*1000)::bigint")
+            .fetch_one(&h.pool)
+            .await?,
+    )
+}
