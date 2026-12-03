@@ -21,11 +21,17 @@ fn assignment_read_gets_full_pass_budget_after_tokio_clock_advance() -> fixture:
                     tokio::time::pause();
                     tokio::time::advance(DB_PASS_DEADLINE * 2).await;
                     let started = tokio::time::Instant::now();
-                    let pass = h.root.try_issue_semantic_pass();
+                    use oteryn_gameplay_durability::durability::CheckoutOutcome;
+                    let pass = h.root.checkout_semantic_pass().checkout_outcome();
                     tokio::time::resume();
                     let result = async {
+                        let pass = match pass {
+                            CheckoutOutcome::Acquired(pass) => pass,
+                            CheckoutOutcome::Busy(_) => return Err("fixture holder busy".into()),
+                            CheckoutOutcome::Failed(error) => return Err(error.into()),
+                        };
                         let deadline: tokio::time::Instant =
-                            pass?.run(|_, deadline| Box::pin(async move { Ok(deadline) }))
+                            pass.run(|_, deadline| Box::pin(async move { Ok(deadline) }))
                                 .await?;
                         let budget = deadline.saturating_duration_since(started);
                         if budget != DB_PASS_DEADLINE {

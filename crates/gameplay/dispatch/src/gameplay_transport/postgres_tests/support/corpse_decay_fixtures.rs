@@ -463,9 +463,7 @@ pub(super) async fn qualify_first_transform(
 
     // The fixture pool has one holder. Verify it retained the restricted
     // role, so replacing the connection cannot turn this into an admin test.
-    let role: String = owner
-        .root
-        .try_issue_semantic_pass()?
+    let role: String = crate::gameplay_transport::fixture_checkout(owner.root.checkout_semantic_pass())?
         .run(|holder, _| {
             Box::pin(async move {
                 Ok(sqlx::query_scalar("SELECT current_user::text")
@@ -827,7 +825,7 @@ pub(super) async fn restart_rat_session(
     harness: &Harness,
     session: crate::foundation::GameSessionId,
 ) -> TestResult<(crate::foundation::ExactActorRef, crate::durability::item_transfer::CurrentCharacterItemFence)> {
-    owner.root.try_issue_semantic_pass()?.run(|holder, _| Box::pin(async move {
+    crate::gameplay_transport::fixture_checkout(owner.root.checkout_semantic_pass())?.run(|holder, _| Box::pin(async move {
         sqlx::query("RESET ROLE").execute(&mut **holder).await?;
         Ok(())
     })).await?;

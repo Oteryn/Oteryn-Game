@@ -66,7 +66,7 @@ fn private_channel_initial_list_recovers_after_busy_admission() -> TestResult {
                     let owner = deps.owner(&h, &authority);
                     deps.initialize(&owner).await;
                     // Deterministically model a scheduler taking the sole holder during join.
-                    let busy = h.root.try_issue_semantic_pass().map_err(debug)?;
+                    let busy = crate::gameplay_transport::fixture_checkout(h.root.checkout_semantic_pass()).map_err(debug)?;
                     assert!(
                         wire::snapshot(&owner, deps.admitted, ChatRoomSet::default())
                             .await

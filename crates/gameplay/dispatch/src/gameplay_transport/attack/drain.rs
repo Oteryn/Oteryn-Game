@@ -317,17 +317,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let Some(active) = self.active_generation else {
                 return;
             };
-            let read = if let Ok(pass) = self.root.try_issue_semantic_pass() {
-                let mut context = (
-                    self,
-                    &mut *runtime,
-                    &*states,
-                    &pvp_permit,
-                    active,
-                    room,
-                    &source_players,
-                );
-                pass.run_with_context(&mut context,move |holder,deadline,context| Box::pin(async move {
+            let read = match self.root.checkout_semantic_pass().checkout_outcome() {
+                crate::durability::CheckoutOutcome::Acquired(pass) => {
+                    let mut context = (
+                        self,
+                        &mut *runtime,
+                        &*states,
+                        &pvp_permit,
+                        active,
+                        room,
+                        &source_players,
+                    );
+                    pass.run_with_context(&mut context,move |holder,deadline,context| Box::pin(async move {
                 use crate::durability::spell_item_transaction::{begin_spell_owner_transaction,assert_spell_item_scope_in_transaction,check_scope_transaction};
                 let (owner,runtime,states,permit,active,room,sources)=context;
                 let mut tx=begin_spell_owner_transaction(holder,deadline).await?;
@@ -340,8 +341,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 tx.rollback().await?;
                 Ok(())
             })).await
-            } else {
-                Err(crate::durability::DurabilityError::Unavailable)
+                }
+                crate::durability::CheckoutOutcome::Busy(busy) => {
+                    crate::gameplay_transport::flag_busy(busy);
+                    Err(crate::durability::DurabilityError::RootUnavailable)
+                }
+                crate::durability::CheckoutOutcome::Failed(error) => {
+                    crate::gameplay_transport::report_checkout_failure(&error);
+                    Err(error)
+                }
             };
             if read.is_err() {
                 // An unavailable source enrichment refuses its own affected

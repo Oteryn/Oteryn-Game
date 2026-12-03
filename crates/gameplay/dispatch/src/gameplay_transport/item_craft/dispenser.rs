@@ -369,9 +369,19 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
             if remaining == Some(0) && dispenser["source_kind"].as_i64() == Some(3) {
                 self.states.loop_ground.invalidate();
-                super::super::loop_move::reconcile_cask_collision(self)
-                    .await
-                    .ok_or(())?;
+                match super::super::loop_move::reconcile_cask_collision(self).await {
+                    crate::durability::CheckoutOutcome::Acquired(()) => {}
+                    crate::durability::CheckoutOutcome::Busy(busy) => {
+                        super::super::park_command(busy);
+                        return Err(());
+                    }
+                    crate::durability::CheckoutOutcome::Failed(error) => {
+                        super::super::operator_event(&format!(
+                            "event=dispenser_cask_collision_failed error={error:?}"
+                        ));
+                        return Err(());
+                    }
+                }
             }
             if receipt.fresh
                 && let Some(charges) = remaining

@@ -98,6 +98,16 @@ pub struct PreparedFamiliarLogout {
     request: FamiliarStateRequest,
     before: PlayerSpellState,
 }
+impl PreparedFamiliarLogout {
+    pub(in crate::gameplay_transport) fn belongs_to(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        end: FamiliarActorEnd,
+    ) -> bool {
+        self.actor == actor && self.session == session && self.end == end
+    }
+}
 #[cfg(test)]
 impl PreparedFamiliarLogout {
     pub(in crate::gameplay_transport) fn test_original(
@@ -202,6 +212,8 @@ pub(in crate::gameplay_transport) enum FamiliarLogoutSave {
     Saved,
     NotApplicable,
     FencedOut,
+    /// The holder refused checkout before any clean-end write was issued.
+    CheckoutBusy,
     Unknown,
 }
 /// What the durable reads behind a familiar actor-end save proved. A failed read proves
@@ -850,7 +862,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 Some(FamiliarCleanEndResolution::Committed(_)) => FamiliarLogoutSave::Saved,
                 // A later legal attempt may prepare a new snapshot only after
                 // this read proved that the original did not commit.
-                Some(FamiliarCleanEndResolution::Absent) | None => FamiliarLogoutSave::Unknown,
+                Some(FamiliarCleanEndResolution::Absent) => FamiliarLogoutSave::CheckoutBusy,
+                None => FamiliarLogoutSave::Unknown,
             };
         }
         let Some(content) = self.active_generation.and_then(|a| a.native_gameplay()) else {
@@ -910,7 +923,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .and_then(|l| l.clean_end_game_session_id.as_ref())
                 == Some(&writer.game_session_id)
             {
-                return FamiliarLogoutSave::NotApplicable;
+                return FamiliarLogoutSave::Saved;
             }
             let now = self.owner_now();
             let Ok(owned) = runtime.owned_companions(actor, session) else {
@@ -979,12 +992,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 },
                 before: before.clone(),
             };
-            if states.pending_familiar_logouts.try_reserve(1).is_err() {
+            if states
+                .pending_familiar_logouts
+                .iter()
+                .any(|pending| pending.actor == actor && pending.session == session)
+                || states.pending_familiar_logouts.try_reserve(1).is_err()
+            {
                 return FamiliarLogoutSave::Unknown;
             }
             states.pending_familiar_logouts.push(prepared.clone());
             prepared
         };
+        drop((states, runtime, _measurement));
         // Both actor ends are clean ends (FAMILIARS0 §5): the transaction re-proves the logout's
         // ACTIVE exact transport, or the grace expiry's RECONNECTABLE control-loss epoch past
         // its deadline, before it writes the clean-end marker.
@@ -995,9 +1014,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         #[cfg(test)]
         let held_for_test = FAMILIAR_CLEAN_END_FAULT
             .try_with(|fault| {
-                (*fault == Some(false))
-                    .then(|| self.root.try_issue_semantic_pass().ok())
-                    .flatten()
+                (*fault == Some(false)).then(|| {
+                    match crate::gameplay_transport::fixture_checkout(
+                        self.root.checkout_semantic_pass(),
+                    ) {
+                        Ok(holder) => holder,
+                        Err(error) => unreachable!("fixture could not reserve its holder: {error}"),
+                    }
+                })
             })
             .ok()
             .flatten();
@@ -1041,31 +1065,38 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 | CharacterProgressionError::RespawnPending,
             ) => {
                 // A definite refusal wrote no clean end. Login reconciles the familiar.
-                states
+                self.states
+                    .spell_states
+                    .lock()
+                    .await
                     .pending_familiar_logouts
-                    .retain(|v| v.actor != actor || v.session != session || v.end != end);
+                    .retain(|v| v != &prepared);
                 return FamiliarLogoutSave::FencedOut;
             }
+            Err(CharacterProgressionError::Unavailable(
+                crate::durability::DurabilityError::RootUnavailable,
+            )) => return FamiliarLogoutSave::CheckoutBusy,
             Err(_) => return FamiliarLogoutSave::Unknown,
         };
         if !committed.matches_request(&prepared.fence, &prepared.request) {
             return FamiliarLogoutSave::Unknown;
         }
-        let fresh = match self.familiar_logout_fence(session, end).await.into_save() {
-            Ok(fresh) => fresh,
-            Err(save) => return save,
+        let Ok(fresh) = self.familiar_logout_fence(session, end).await.into_save() else {
+            return FamiliarLogoutSave::Unknown;
         };
+        let runtime = self.runtime.lock().await;
+        let mut states = self.states.spell_states.lock().await;
         let mut expected = prepared.fence;
         expected.expected_character_revision = committed.committed_character_revision();
         if fresh != expected
             || !logout_owner(&runtime, &fresh, actor, session, end)
+            || !states.current_cooldown_transport(actor, session, fresh.connection_generation.get())
             || states.get(&runtime, actor, session) != Some(&prepared.before)
+            || !states.pending_familiar_logouts.contains(&prepared)
         {
             return FamiliarLogoutSave::Unknown;
         }
-        states
-            .pending_familiar_logouts
-            .retain(|v| v.actor != actor || v.session != session || v.end != end);
+        states.pending_familiar_logouts.retain(|v| v != &prepared);
         FamiliarLogoutSave::Saved
     }
 
@@ -1130,6 +1161,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let runtime = self.runtime.lock().await;
         let mut states = self.states.spell_states.lock().await;
         if !logout_owner(&runtime, &fresh, actor, session, end)
+            || !states.current_cooldown_transport(actor, session, fresh.connection_generation.get())
             || runtime.content_pin().server_artifact_digest() != original.request.policy_digest
             || states.get(&runtime, actor, session).is_none()
         {
@@ -2893,7 +2925,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 })
                 .unwrap_or(false)
             {
-                let held = self.root.try_issue_semantic_pass().map_err(|_| ())?;
+                let held = match self.root.checkout_semantic_pass().checkout_outcome() {
+                    super::super::CheckoutOutcome::Acquired(pass) => pass,
+                    super::super::CheckoutOutcome::Busy(_) => return Err(WriteCheckoutUnavailable),
+                    super::super::CheckoutOutcome::Failed(error) => {
+                        return Err(FamiliarLoginError::Preparation("fixture_checkout", error));
+                    }
+                };
                 assert!(
                     !self.root.is_ready(),
                     "the fixture must have exactly one holder"
@@ -2946,7 +2984,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 );
                 held.run(|_, _| Box::pin(async { Ok(()) }))
                     .await
-                    .map_err(|_| ())?;
+                    .map_err(FamiliarLoginError::FinalFence)?;
                 assert!(
                     self.root.is_ready(),
                     "the held connection must be idle again"

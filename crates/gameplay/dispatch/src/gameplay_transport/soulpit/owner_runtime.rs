@@ -382,7 +382,7 @@ impl<'a, 'o, 'f, 's> ActivityHandoffOwnerRuntime for Owner<'a, 'o, 'f, 's> {
         Box::pin(async move {
             let _permit = self
                 .admission
-                .try_spell_lane_permit()
+                .queued_spell_lane()
                 .await
                 .map_err(|error| durable(error.into()).at("try_spell_lane_permit"))?;
             self.refresh_survivors().await?;
@@ -615,7 +615,7 @@ pub(super) async fn cleanup_terminal<'a, 'f, 's>(
     };
     let view = admission.runtime_view(registered);
     let _permit = view
-        .try_spell_lane_permit()
+        .queued_spell_lane()
         .await
         .map_err(|error| durable(error.into()).at("try_spell_lane_permit"))?;
     {

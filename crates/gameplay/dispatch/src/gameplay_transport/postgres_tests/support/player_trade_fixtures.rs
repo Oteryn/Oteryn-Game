@@ -628,7 +628,7 @@ async fn scenario(h: &Harness, params: ScenarioParams) -> TestResult {
     let initialized = if offer_contention {
         use crate::gameplay_transport::player_trade::{CheckError, preflight::read_retry};
         let held = read_retry(&h.root, async || {
-            h.root.try_acquire_ready().map_err(CheckError::from)
+            crate::gameplay_transport::fixture_checkout(h.root.checkout_ready()).map_err(CheckError::from)
         })
         .await
         .map_err(debug)?;
@@ -809,7 +809,7 @@ async fn scenario(h: &Harness, params: ScenarioParams) -> TestResult {
         let offered = if offer_contention {
             use crate::gameplay_transport::player_trade::{CheckError, preflight::read_retry};
             let held = read_retry(&h.root, async || {
-                h.root.try_acquire_ready().map_err(CheckError::from)
+                crate::gameplay_transport::fixture_checkout(h.root.checkout_ready()).map_err(CheckError::from)
             })
             .await
             .map_err(debug)?;
@@ -1106,9 +1106,8 @@ async fn scenario(h: &Harness, params: ScenarioParams) -> TestResult {
             }
             {
                 use crate::gameplay_transport::player_trade::{CheckError, preflight::read_retry};
-                let permit = owner.spell_lane_permit().await.ok_or("inspection lane")?;
                 let held = read_retry(&h.root, async || {
-                    h.root.try_acquire_ready().map_err(CheckError::from)
+                    crate::gameplay_transport::fixture_checkout(h.root.checkout_ready()).map_err(CheckError::from)
                 })
                 .await
                 .map_err(debug)?;
@@ -1120,9 +1119,8 @@ async fn scenario(h: &Harness, params: ScenarioParams) -> TestResult {
                     drop(states);
                     drop(runtime);
                 }
-                let mut read = std::pin::pin!(
-                    owner.inspection_trade_item(&permit, a_admitted, a.next, true, 0,)
-                );
+                let mut read =
+                    std::pin::pin!(owner.inspection_trade_item(a_admitted, a.next, true, 0));
                 let first = std::future::poll_fn(|cx| {
                     std::task::Poll::Ready(std::future::Future::poll(read.as_mut(), cx))
                 })
@@ -1130,6 +1128,10 @@ async fn scenario(h: &Harness, params: ScenarioParams) -> TestResult {
                 assert!(
                     first.is_pending(),
                     "busy holder must wait, not hide the current offer: {first:?}"
+                );
+                assert!(
+                    owner.spell_lane.try_observe_read_fence().is_some(),
+                    "the trade reader must release its live turn before waiting for the holder"
                 );
                 drop(held);
                 let (instance, definition, count) = read
@@ -1528,8 +1530,7 @@ async fn scenario(h: &Harness, params: ScenarioParams) -> TestResult {
                 .await
                 .map_err(|_| "fixture lane unresolved")?;
             crate::gameplay_transport::player_trade::preflight::read_retry(&h.root, async || {
-                h.root
-                    .try_issue_semantic_pass()
+                crate::gameplay_transport::fixture_checkout(h.root.checkout_semantic_pass())
                     .map_err(crate::gameplay_transport::player_trade::CheckError::from)
             })
             .await
@@ -1703,7 +1704,8 @@ async fn read_priority_case(
     ));
     assert_eq!(
         trade_command_handoff(
-            &h.root,
+            h,
+            owner,
             reserved_trade_command(
                 owner,
                 admitted[1],
@@ -1725,24 +1727,20 @@ async fn read_priority_case(
         .ok_or("ready trade")?;
     assert_eq!(state.phase, 2);
     let trade_id = state.trade_id.ok_or("trade id")?;
-    assert_eq!(
-        trade_command_handoff(
-            &h.root,
-            reserved_trade_command(
-                owner,
-                admitted[0],
-                &mut streams[0],
-                2,
-                Intent::Look {
-                    trade_id,
-                    counter_offer: true
-                },
-                None,
-            )
-        )
-        .await?,
-        ResultCode::Offered,
-    );
+    trade_inspection_retries_busy_spell_lane(
+        owner,
+        admitted[0],
+        state.counter.ok_or("current counter offer")?,
+    )
+    .await?;
+    trade_inspection_and_look_finish_in_fifo_order(
+        h,
+        owner,
+        admitted[0],
+        &mut streams[0],
+        trade_id,
+    )
+    .await?;
     let (_, looked, _) = owner
         .trade_observation(admitted[0].game_session_id)
         .await
@@ -1763,7 +1761,8 @@ async fn read_priority_case(
     );
     assert_eq!(
         trade_command_handoff(
-            &h.root,
+            h,
+            owner,
             reserved_trade_command(
                 owner,
                 admitted[1],
@@ -1819,12 +1818,142 @@ async fn reserved_trade_command(
     Ok(result)
 }
 
+async fn trade_inspection_retries_busy_spell_lane(
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+    counter: wire::Offer,
+) -> TestResult {
+    use crate::durability::DurabilityRoot;
+    use crate::gameplay_transport::HOLDER_TICKET_REGISTERED;
+    use oteryn_protocol_oteryn::inspection::Request;
+    use std::sync::Arc;
+    use tokio::sync::Notify;
+
+    let lane = owner.spell_lane.try_acquire().ok_or("hold spell lane")?;
+    let registered = Arc::new(Notify::new());
+    let inspection = DurabilityRoot::with_holder_owner(HOLDER_TICKET_REGISTERED.scope(
+        Arc::clone(&registered),
+        owner.inspection_command(
+            admitted,
+            2,
+            Request::Trade {
+                counter: true,
+                index: 0,
+            },
+            None,
+        ),
+    ));
+    let mut inspection = std::pin::pin!(inspection);
+    tokio::select! {
+        () = registered.notified() => {},
+        reply = &mut inspection => {
+            return Err(format!("trade inspection returned before entering the holder FIFO: {reply:?}").into());
+        }
+    }
+    drop(lane);
+    let reply = inspection.await;
+    assert_eq!(reply.status, 1);
+    assert_eq!(reply.items.len(), 1);
+    assert_eq!(reply.items[0].definition_ref, counter.definition);
+    assert_eq!(reply.items[0].count, counter.count);
+    Ok(())
+}
+
+async fn trade_inspection_and_look_finish_in_fifo_order(
+    h: &Harness,
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+    stream: &mut crate::gameplay_transport::session_ingress::SessionCommandStream,
+    trade_id: [u8; 16],
+) -> TestResult {
+    use crate::durability::DurabilityRoot;
+    use crate::gameplay_transport::{HOLDER_TICKET_REGISTERED, inspection::TRADE_BEFORE_METADATA};
+    use oteryn_protocol_oteryn::inspection::Request;
+    use std::sync::Arc;
+    use tokio::sync::Notify;
+
+    let held = crate::gameplay_transport::fixture_checkout(h.root.checkout_background_semantic_pass())?;
+    let registered = Arc::new(Notify::new());
+    let barrier = Arc::new((Notify::new(), Notify::new()));
+    let inspection = DurabilityRoot::with_holder_owner(HOLDER_TICKET_REGISTERED.scope(
+        Arc::clone(&registered),
+        TRADE_BEFORE_METADATA.scope(
+            Arc::clone(&barrier),
+            owner.inspection_command(
+                admitted,
+                2,
+                Request::Trade {
+                    counter: true,
+                    index: 0,
+                },
+                None,
+            ),
+        ),
+    ));
+    let mut inspection = std::pin::pin!(inspection);
+    tokio::select! {
+        () = registered.notified() => {},
+        reply = &mut inspection => panic!("inspection returned before the holder: {reply:?}"),
+    }
+    held.run(|_, _| Box::pin(async { Ok(()) })).await?;
+    tokio::select! {
+        () = barrier.0.notified() => {},
+        reply = &mut inspection => panic!("inspection returned before metadata: {reply:?}"),
+    }
+    assert!(
+        matches!(
+            crate::gameplay_transport::fixture_checkout(h.root.checkout_semantic_pass()),
+            Err(crate::durability::DurabilityError::RootUnavailable)
+        ),
+        "the first successful trade read must keep the ticket through metadata"
+    );
+    let look_registered = Arc::new(Notify::new());
+    let look = DurabilityRoot::with_holder_owner(HOLDER_TICKET_REGISTERED.scope(
+        Arc::clone(&look_registered),
+        reserved_trade_command(
+            owner,
+            admitted,
+            stream,
+            2,
+            Intent::Look {
+                trade_id,
+                counter_offer: true,
+            },
+            None,
+        ),
+    ));
+    let mut look = std::pin::pin!(look);
+    tokio::time::timeout(crate::gameplay_transport::COMMAND_HOLDER_WINDOW, async {
+        tokio::select! {
+            () = look_registered.notified() => {},
+            result = &mut look => panic!("Look returned before its inspection predecessor: {result:?}"),
+        }
+    })
+    .await?;
+    assert!(
+        owner.runtime.try_lock().is_ok() && owner.spell_lane.try_observe_read_fence().is_some(),
+        "Look must release both owners while waiting for the inspection ticket"
+    );
+    barrier.1.notify_one();
+    let (reply, result) =
+        tokio::time::timeout(crate::gameplay_transport::COMMAND_HOLDER_WINDOW, async {
+            tokio::join!(inspection, look)
+        })
+        .await?;
+    assert_eq!(result?, ResultCode::Offered);
+    assert_eq!(reply.status, 1);
+    assert_eq!(reply.items[0].count, 3);
+    Ok(())
+}
+
 async fn trade_command_handoff(
-    root: &crate::durability::DurabilityRoot,
+    h: &Harness,
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
     command: impl std::future::Future<Output = TestResult<ResultCode>>,
 ) -> TestResult<ResultCode> {
     use std::{future::Future, task::Poll};
-    let held = root.try_issue_background_semantic_pass().map_err(debug)?;
+    let root = &h.root;
+    let held = crate::gameplay_transport::fixture_checkout(root.checkout_background_semantic_pass()).map_err(debug)?;
     let command = crate::durability::DurabilityRoot::with_holder_owner(command);
     let mut command = std::pin::pin!(command);
     let first = std::future::poll_fn(|cx| Poll::Ready(command.as_mut().poll(cx))).await;
@@ -1832,11 +1961,15 @@ async fn trade_command_handoff(
         first.is_pending(),
         "a busy trade read must await the holder"
     );
+    assert!(
+        owner.runtime.try_lock().is_ok() && owner.spell_lane.try_observe_read_fence().is_some(),
+        "a trade command waiting behind an inspection must release runtime and lane"
+    );
     held.run(|_, _| Box::pin(async { Ok(()) })).await?;
     // The waiting command has not been repolled since the holder returned.
     for _ in 0..16 {
         assert!(matches!(
-            root.try_issue_background_semantic_pass(),
+            crate::gameplay_transport::fixture_checkout(root.checkout_background_semantic_pass()),
             Err(crate::durability::DurabilityError::RootUnavailable)
         ));
     }
@@ -1847,7 +1980,7 @@ async fn trade_command_handoff(
         let background = root.clone();
         root.spawn_task(async move {
             assert!(matches!(
-                background.try_issue_semantic_pass(),
+                crate::gameplay_transport::fixture_checkout(background.checkout_semantic_pass()),
                 Err(crate::durability::DurabilityError::RootUnavailable)
             ));
             Ok::<(), crate::durability::DurabilityError>(())
@@ -1858,7 +1991,7 @@ async fn trade_command_handoff(
     })
     .await?;
     let result = command.await?;
-    root.try_issue_background_semantic_pass()?
+    crate::gameplay_transport::fixture_checkout(root.checkout_background_semantic_pass())?
         .run(|_, _| Box::pin(async { Ok(()) }))
         .await?;
     Ok(result)

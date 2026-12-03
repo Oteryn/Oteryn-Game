@@ -61,13 +61,20 @@ pub(super) async fn serve_listener_with_drain<A, I, O>(
         }
     });
     let mut stopped = false;
+    let mut loss_drain_timeout = None;
     // After an accept error (e.g. EMFILE) accepting pauses instead of spinning.
     let mut accept_pause: Option<Pin<Box<tokio::time::Sleep>>> = None;
     poll_fn(|context| {
         let poll_started = std::time::Instant::now();
         if !stopped && stopping.as_mut().poll(context).is_ready() {
             stopped = true;
+            if drain.and_then(|drain| drain.reset()).is_some() {
+                loss_drain_timeout = Some(Box::pin(tokio::time::sleep(RESET_LOSS_DRAIN_WINDOW)));
+            }
         }
+        let loss_drain_elapsed = loss_drain_timeout
+            .as_mut()
+            .is_some_and(|timeout| timeout.as_mut().poll(context).is_ready());
         if let Some(pause) = accept_pause.as_mut()
             && pause.as_mut().poll(context).is_ready()
         {
@@ -102,7 +109,9 @@ pub(super) async fn serve_listener_with_drain<A, I, O>(
             |connection| match timed_poll(connection.as_mut(), context) {
                 Poll::Pending => true,
                 Poll::Ready(lost) => {
-                    if let Some(lost) = lost {
+                    if let Some(lost) = lost
+                        && !loss_drain_elapsed
+                    {
                         let mut lifecycle = Box::pin(DurabilityRoot::with_holder_owner(
                             control_loss_lifecycle(authority, lost, shutdown),
                         ));
@@ -120,7 +129,11 @@ pub(super) async fn serve_listener_with_drain<A, I, O>(
             // slot, even when no remaining connection can wake this listener.
             context.waker().wake_by_ref();
         }
-        lifecycles.retain_mut(|lifecycle| lifecycle.as_mut().poll(context).is_pending());
+        if loss_drain_elapsed {
+            lifecycles.clear();
+        } else {
+            lifecycles.retain_mut(|lifecycle| lifecycle.as_mut().poll(context).is_pending());
+        }
         let polled = poll_started.elapsed();
         if polled >= LISTENER_POLL_REPORT {
             operator_event(&format!(
@@ -142,6 +155,12 @@ pub(super) async fn serve_listener_with_drain<A, I, O>(
 /// One poll of the shared listener task, or of one connection in it, that runs at least this
 /// long is reported (NBDIAG-6): every other connection, including TLS entry, waits meanwhile.
 const LISTENER_POLL_REPORT: Duration = Duration::from_millis(500);
+
+/// Allow one recovery window to record the loss, its original grace, and one
+/// recovery window to release it. This also bounds lifecycles started before
+/// the reset. Boot recovery owns any remaining work after the holder ends.
+const RESET_LOSS_DRAIN_WINDOW: Duration = Duration::from_secs(SAME_SESSION_GRACE_SECONDS as u64)
+    .saturating_add(crate::durability::ROOT_RECOVERY_WINDOW.saturating_mul(2));
 
 /// Polls one connection and reports a poll that kept the shared listener task (NBDIAG-6).
 fn timed_poll(
@@ -491,13 +510,14 @@ pub(super) async fn control_loss_lifecycle<A: FreshAdmissionAuthority>(
     lost: LostControl,
     shutdown: &CancellationToken,
 ) {
+    let deadline =
+        tokio::time::Instant::now() + lost.wait + crate::durability::ROOT_RECOVERY_WINDOW;
     // Cancellation may fall between durable handoff and barrier publication.
     // Resolve retained owner work before losing control of an exact successor.
     let mut lost = lost;
     let settle = async {
         let mut backoff = RECONCILE_BACKOFF;
         loop {
-            let deadline = tokio::time::Instant::now() + crate::durability::ROOT_RECOVERY_WINDOW;
             let settled = connection::join_stage(
                 Some(deadline),
                 Box::pin(async {
@@ -523,7 +543,11 @@ pub(super) async fn control_loss_lifecycle<A: FreshAdmissionAuthority>(
             match settled {
                 Ok(session) => break session,
                 Err(()) => {
-                    tokio::time::sleep(backoff).await;
+                    if tokio::time::Instant::now() >= deadline {
+                        break None;
+                    }
+                    tokio::time::sleep_until((tokio::time::Instant::now() + backoff).min(deadline))
+                        .await;
                     backoff = backoff.saturating_mul(2).min(EXPIRY_MAX_BACKOFF);
                 }
             }
@@ -533,19 +557,27 @@ pub(super) async fn control_loss_lifecycle<A: FreshAdmissionAuthority>(
         return;
     };
     let lost = LostControl { session, ..lost };
-    let scoped = match authority.resolve_native_scope(lost.session).await {
-        Ok(value) => value,
-        Err(()) => return,
-    };
+    let scoped =
+        match super::within_operation(deadline, authority.resolve_native_scope(lost.session)).await
+        {
+            Ok(Ok(value)) => value,
+            Ok(Err(())) | Err(_) => return,
+        };
     let authority = scoped.as_ref().unwrap_or(authority);
     let lifecycle = async {
         let mut wait = lost.wait;
+        // A planned loss has one recovery window. Ordinary disconnects retain
+        // the exact transport for later attempts while the listener is serving.
+        let mut deadline = deadline;
         let mut backoff = RECONCILE_BACKOFF;
         let mut previous_result = None;
         loop {
-            let result = authority
-                .lose_control(lost.session, wait, lost.reset.as_ref())
-                .await;
+            let result = super::within_operation(
+                deadline,
+                authority.lose_control(lost.session, wait, lost.reset.as_ref()),
+            )
+            .await
+            .unwrap_or(ControlLossResult::Unknown);
             if previous_result != Some(result) {
                 operator_event(match result {
                     ControlLossResult::Recorded => "event=control_loss_result kind=recorded",
@@ -584,21 +616,44 @@ pub(super) async fn control_loss_lifecycle<A: FreshAdmissionAuthority>(
                 // LOGOUT-WIRE-1 (§1.6): a release committed without its acknowledgement retires
                 // the actor; an unreadable row keeps the fence and runs again behind the backoff.
                 ControlLossResult::Terminal => {
-                    while authority.reconcile_terminal(lost.session).await
-                        == GraceExpiryResult::Unknown
-                    {
-                        tokio::time::sleep(backoff).await;
-                        backoff = backoff.saturating_mul(2).min(EXPIRY_MAX_BACKOFF);
+                    loop {
+                        match super::within_operation(
+                            deadline,
+                            authority.reconcile_terminal(lost.session),
+                        )
+                        .await
+                        {
+                            Ok(GraceExpiryResult::Unknown)
+                                if tokio::time::Instant::now() < deadline =>
+                            {
+                                tokio::time::sleep_until(
+                                    (tokio::time::Instant::now() + backoff).min(deadline),
+                                )
+                                .await;
+                                backoff = backoff.saturating_mul(2).min(EXPIRY_MAX_BACKOFF);
+                            }
+                            Ok(GraceExpiryResult::Unknown) | Err(_) => break,
+                            Ok(_) => {
+                                authority.finish_activity_connection_lineage(lost.session);
+                                break;
+                            }
+                        }
                     }
-                    authority.finish_activity_connection_lineage(lost.session);
                     break;
                 }
                 ControlLossResult::Unknown => {
-                    // Retained uncertain owner work remains the same operation.
-                    // The independently current session ends a superseded loop.
-                    tokio::time::sleep(backoff).await;
+                    let retry_at = tokio::time::Instant::now() + backoff;
+                    if lost.reset.is_some() && retry_at >= deadline {
+                        // The retiring holder's durable session is left for boot recovery.
+                        break;
+                    }
+                    tokio::time::sleep_until(retry_at).await;
                     backoff = backoff.saturating_mul(2).min(EXPIRY_MAX_BACKOFF);
                     wait = Duration::ZERO;
+                    if lost.reset.is_none() {
+                        deadline =
+                            tokio::time::Instant::now() + crate::durability::ROOT_RECOVERY_WINDOW;
+                    }
                 }
                 ControlLossResult::NotApplicable => {
                     authority.finish_activity_connection_lineage(lost.session);

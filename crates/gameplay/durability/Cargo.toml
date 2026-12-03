@@ -52,5 +52,7 @@ oteryn-gameplay-foundation = { version = "=0.1.0", path = "../foundation", featu
 oteryn-gameplay-content = { version = "=0.1.0", path = "../content", features = ["test-support"] }
 oteryn-gameplay-quests = { version = "=0.1.0", path = "../quests", features = ["test-support"] }
 
+tokio = { workspace = true, features = ["macros", "test-util"] }
+
 [lints]
 workspace = true

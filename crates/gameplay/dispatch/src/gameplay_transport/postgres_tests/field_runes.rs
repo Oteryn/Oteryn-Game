@@ -103,6 +103,37 @@ fn nbroute_field_step_busy_holder_postgres() -> TestResult {
 }
 
 #[test]
+fn committed_field_step_retains_callbacks_after_lane_resume_failure_postgres() -> TestResult {
+    retained_step_case::<false>()
+}
+
+#[test]
+fn committed_field_step_retains_callbacks_after_spite_resolution_failure_postgres() -> TestResult {
+    retained_step_case::<true>()
+}
+
+fn retained_step_case<const SPITE_FAULT: bool>() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    large_stack(|| {
+        run(async |admin| {
+            field_scenario(
+                admin,
+                3188,
+                1,
+                2118,
+                true,
+                false,
+                false,
+                Scenario::RetainedStep(SPITE_FAULT),
+            )
+            .await
+        })
+    })
+}
+
+#[test]
 fn field_runes_postgres_player_contact_ticks_and_incidental_skull() -> TestResult {
     large_stack(|| {
         run(async |admin| {
@@ -332,6 +363,7 @@ fn destroy_scenario(scenario: Scenario) -> bool {
 enum Scenario {
     Ordinary,
     HolderBusy,
+    RetainedStep(bool),
     DestroyField,
     DestroyFar,
     DestroyBlocked,
@@ -347,6 +379,7 @@ enum Scenario {
     NoPvp,
     PzTick,
     NoPvpTick,
+    WorldProtectionTick,
     Death,
     GiftOfLife(bool),
     RevokedCaster,
@@ -614,6 +647,25 @@ fn field_runes_postgres_zone_tick_suppression() -> TestResult {
                 field_scenario(admin.clone(), 3188, 1, 2118, true, false, false, scenario).await?;
             }
             Ok(())
+        })
+    })
+}
+
+#[test]
+fn field_runes_postgres_delayed_tick_uses_published_world_protection_level() -> TestResult {
+    large_stack(|| {
+        run(async |admin| {
+            field_scenario(
+                admin,
+                3188,
+                1,
+                2118,
+                true,
+                false,
+                false,
+                Scenario::WorldProtectionTick,
+            )
+            .await
         })
     })
 }
@@ -1943,7 +1995,7 @@ async fn field_scenario_inner(
                 let state = states
                     .get(&runtime, target, target_session)
                     .ok_or("player state")?;
-                let started_at = state
+                let field = state
                     .owned_conditions()
                     .instances()
                     .iter()
@@ -1953,8 +2005,11 @@ async fn field_scenario_inner(
                             .source
                             .as_deref()
                             .is_some_and(|source| source.starts_with("player:field:"))
-                    })
-                    .map_or(owner.owner_now().get(), |condition| condition.started_at());
+                    });
+                if scenario == Scenario::WorldProtectionTick {
+                    assert!(field.is_some(), "the initial hit installs a delayed PvP condition");
+                }
+                let started_at = field.map_or(owner.owner_now().get(), |condition| condition.started_at());
                 // Periodic evaluation truncates to milliseconds; round the
                 // application instant up so energy's eleven-second tick is due.
                 let started_at = started_at.div_ceil(1_000) * 1_000;
@@ -1980,6 +2035,23 @@ async fn field_scenario_inner(
             } else {
                 None
             };
+            if scenario == Scenario::WorldProtectionTick {
+                // The fixture rewrites its otherwise immutable policy row to isolate the
+                // threshold change. Production reads the same policy through its World guard.
+                let mut tx = harness.pool.begin().await?;
+                sqlx::query("SET LOCAL session_replication_role = replica")
+                    .execute(&mut *tx)
+                    .await?;
+                let changed = sqlx::query(
+                    "UPDATE game_spell_field_world_policies SET protection_level=51 \
+                     WHERE world_id=encode($1,'hex')::uuid AND world_policy_revision='policy-1'",
+                )
+                .bind(id(42).as_slice())
+                .execute(&mut *tx)
+                .await?;
+                assert_eq!(changed.rows_affected(), 1);
+                tx.commit().await?;
+            }
             eprintln!("FIELD-RUNES periodic begin {scenario:?}");
             let tick = owner
                 .tick_spell_periodic_at(target, target_session, periodic_now)
@@ -2029,7 +2101,10 @@ async fn field_scenario_inner(
                 && field_residual_ticks(output) > 0
                 && !matches!(
                     scenario,
-                    Scenario::PzTick | Scenario::NoPvpTick | Scenario::PeriodicPermissionChange
+                    Scenario::PzTick
+                        | Scenario::NoPvpTick
+                        | Scenario::PeriodicPermissionChange
+                        | Scenario::WorldProtectionTick
                 );
             if residual && interrupted.is_none() {
                 assert!(
@@ -2474,7 +2549,7 @@ async fn step_creature_on_field(
         .ok_or("field room")?;
     let pass = tokio::time::timeout(std::time::Duration::from_secs(10), async {
         loop {
-            match owner.root.try_issue_semantic_pass() {
+            match crate::gameplay_transport::fixture_checkout(owner.root.checkout_semantic_pass()) {
                 Ok(pass) => break Ok(pass),
                 Err(crate::durability::DurabilityError::RootUnavailable) => {
                     tokio::time::sleep(std::time::Duration::from_millis(5)).await
@@ -2973,7 +3048,7 @@ async fn drive_player_field(
             .map_err(debug)?;
         // Retain checkout for the entire command budget. No SQL transaction is
         // open while waiting and neither Channel guard is held.
-        let held = owner.root.try_issue_semantic_pass()?;
+        let held = crate::gameplay_transport::fixture_checkout(owner.root.checkout_semantic_pass())?;
         let started = Instant::now();
         let unavailable = owner.acquire_field_step_pass().await;
         assert!(
@@ -2988,21 +3063,24 @@ async fn drive_player_field(
             "command retry budget executed"
         );
         {
-            let mut runtime = owner.runtime.lock().await;
-            let mut states = owner.states.spell_states.lock().await;
+            let mut turn = Some(crate::gameplay_transport::actor_spell::field_step_ingress::FieldStepTurn {
+                permit,
+                runtime: owner.runtime.lock().await,
+                states: owner.states.spell_states.lock().await,
+                objects: Some(owner.door.lock().await),
+            });
             let blocking = std::collections::BTreeSet::<crate::content::LogicalCell>::new();
             let now = owner.owner_now().get();
             let result = owner
                 .step_with_field_ingress(
-                    &mut permit,
+                    &mut turn,
                     unavailable,
-                    &mut runtime,
-                    &mut states,
                     target,
                     session,
                     now,
                     crate::movement::CardinalStep::West,
                     &blocking,
+                    None,
                     None,
                 )
                 .await;
@@ -3010,10 +3088,11 @@ async fn drive_player_field(
                 result,
                 Err(crate::movement::MovementError::NotQualified)
             ));
-            assert_eq!(runtime.read_actor_position(target).map_err(debug)?, origin);
+            assert_eq!(turn.as_ref().ok_or("rejected step turn")?.runtime.read_actor_position(target).map_err(debug)?, origin);
+            permit = turn.take().ok_or("rejected step turn")?.permit;
         }
         held.run(|_, _| Box::pin(async { Ok(()) })).await?;
-        let held = owner.root.try_issue_semantic_pass()?;
+        let held = crate::gameplay_transport::fixture_checkout(owner.root.checkout_semantic_pass())?;
         // Poll checkout once while occupied, then release on that observation.
         // This condition-driven handshake makes the regression red without relying
         // on a guessed sleep, and proves both Channel locks remain available.
@@ -3028,27 +3107,108 @@ async fn drive_player_field(
         assert!(owner.states.spell_states.try_lock().is_ok());
         held.run(|_, _| Box::pin(async { Ok(()) })).await?;
         let pass = pass.await.map_err(debug)?;
-        let mut runtime = owner.runtime.lock().await;
-        let mut states = owner.states.spell_states.lock().await;
+        use crate::gameplay_transport::actor_spell::field_step_ingress::{FIELD_STEP_READ, FieldStepTurn};
+        use std::sync::Arc;
         let blocking = std::collections::BTreeSet::<crate::content::LogicalCell>::new();
         let now = owner.owner_now().get();
+        {
+            let mut turn = Some(FieldStepTurn {
+                permit,
+                runtime: owner.runtime.lock().await,
+                states: owner.states.spell_states.lock().await,
+                objects: Some(owner.door.lock().await),
+            });
+            let read = Arc::new(tokio::sync::Notify::new());
+            let resume = Arc::new(tokio::sync::Notify::new());
+            let stepping = FIELD_STEP_READ.scope(
+                std::cell::Cell::new(Some((Arc::clone(&read), Arc::clone(&resume)))),
+                owner.step_with_field_ingress(&mut turn, Ok(pass), target, session, now,
+                    crate::movement::CardinalStep::West, &blocking, None, None),
+            );
+            tokio::pin!(stepping);
+            tokio::select! {
+                _ = read.notified() => {},
+                result = &mut stepping => return Err(format!("STEP ended before detached read: {result:?}").into()),
+            }
+            assert!(owner.runtime.try_lock().is_ok());
+            assert!(owner.states.spell_states.try_lock().is_ok());
+            assert!(owner.door.try_lock().is_ok());
+            // An intervening owner takes a new lane generation. The previous
+            // SQL read may no longer publish against that predecessor.
+            let intervening = owner.spell_lane.try_observe_read_fence().ok_or("detached lane")?;
+            drop(owner.spell_lane.try_resume_read(&intervening).ok_or("intervening lane owner")?);
+            resume.notify_one();
+            assert!(matches!(stepping.await, Err(crate::movement::MovementError::NotQualified)));
+            assert_eq!(owner.runtime.lock().await.read_actor_position(target).map_err(debug)?, origin);
+        }
+        let pass = owner.acquire_field_step_pass().await.map_err(debug)?;
+        let mut turn = Some(FieldStepTurn {
+            permit: owner.spell_lane_permit().await.ok_or("resumed lane")?,
+            runtime: owner.runtime.lock().await,
+            states: owner.states.spell_states.lock().await,
+            objects: Some(owner.door.lock().await),
+        });
         let result = owner
             .step_with_field_ingress(
-                &mut permit,
+                &mut turn,
                 Ok(pass),
-                &mut runtime,
-                &mut states,
                 target,
                 session,
                 now,
                 crate::movement::CardinalStep::West,
                 &blocking,
                 None,
+                None,
             )
             .await;
         assert!(result.is_ok(), "released holder must move: {result:?}");
-        assert_ne!(runtime.read_actor_position(target).map_err(debug)?, origin);
+        assert_ne!(turn.as_ref().ok_or("resumed step turn")?.runtime.read_actor_position(target).map_err(debug)?, origin);
         eprintln!("NBROUTE-3 executed persistent rejection and released-holder field STEP");
+        return Ok(());
+    }
+    if let Scenario::RetainedStep(spite_fault) = scenario {
+        use crate::gameplay_transport::{
+            actor_spell::field_step_ingress::FIELD_STEP_BEFORE_RESUME,
+            paced_movement::STEP_SPITE_RESOLUTION_FAULT,
+        };
+        use std::sync::Arc;
+        use tokio::sync::Notify;
+        let step = || owner.ordinary_paced_step(target, session, StepDirection::West, None, None);
+        let (outcome, _) = if spite_fault {
+            STEP_SPITE_RESOLUTION_FAULT
+                .scope((target, session, std::cell::Cell::new(false)), async {
+                    let result = step().await;
+                    assert!(STEP_SPITE_RESOLUTION_FAULT.with(|(_, _, fired)| fired.get()));
+                    result
+                })
+                .await
+        } else {
+            let barrier = Arc::new((Notify::new(), Notify::new()));
+            let moved = FIELD_STEP_BEFORE_RESUME.scope(Arc::clone(&barrier), step());
+            tokio::pin!(moved);
+            tokio::select! {
+                () = barrier.0.notified() => {}
+                result = &mut moved => return Err(format!("STEP finished before lane resumption: {result:?}").into()),
+            }
+            let intervening = owner
+                .spell_lane
+                .acquire()
+                .await
+                .map_err(|_| "intervening lane")?;
+            barrier.1.notify_one();
+            let result = moved.await;
+            drop(intervening);
+            result
+        };
+        assert_eq!(outcome.disposition, StepDisposition::Moved);
+        assert!(owner.states.step_publications.contains(target, session));
+        assert!(
+            owner
+                .drain_step_publication(target, session)
+                .await
+                .is_ok_and(|at| at.is_some())
+        );
+        assert!(!owner.states.step_publications.contains(target, session));
         return Ok(());
     }
     let original = player_health(owner, target, session).await?;
@@ -3354,7 +3514,7 @@ async fn qualify_barrier_consumers(
         .ok_or("field room")?;
     let pass = tokio::time::timeout(std::time::Duration::from_secs(10), async {
         loop {
-            match owner.root.try_issue_semantic_pass() {
+            match crate::gameplay_transport::fixture_checkout(owner.root.checkout_semantic_pass()) {
                 Ok(pass) => break Ok(pass),
                 Err(crate::durability::DurabilityError::RootUnavailable) => {
                     tokio::time::sleep(std::time::Duration::from_millis(5)).await

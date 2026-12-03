@@ -38,6 +38,11 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
     async fn staff_refresh(&self, admitted: AdmittedSession) -> bool {
         self.refresh_staff(admitted).await
     }
+
+    fn item_move_holder_root(&self) -> Option<&crate::durability::DurabilityRoot> {
+        Some(self.root)
+    }
+
     #[cfg(test)]
     fn test_durability_root(&self) -> Option<&crate::durability::DurabilityRoot> {
         Some(self.root)
@@ -971,10 +976,10 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
 
     async fn committed_equipment_move(
         &self,
-        _actor: ExactActorRef,
+        actor: ExactActorRef,
         command: connection::UseCommand,
     ) -> Option<item_move::EquipmentMoveReplay> {
-        equipment_move::committed_equipment_move(self, command).await
+        equipment_move::committed_equipment_move(self, actor, command).await
     }
 
     async fn move_equipment(

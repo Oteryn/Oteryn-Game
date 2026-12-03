@@ -143,39 +143,46 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         // Resolve current World membership, since another member can change the roster.
         let mut context = (self, permit, [Arc::clone(&observed)]);
-        let mut parties = self
-            .root
-            .try_issue_semantic_pass()
-            .ok()?
-            .run_with_context(&mut context, move |holder, deadline, context| {
-                Box::pin(async move {
-                    let (owner, permit, observations) = context;
-                    let mut tx = item_tx::begin_spell_owner_transaction(holder, deadline).await?;
-                    let scope = item_tx::assert_spell_item_scope_in_transaction(
-                        &mut tx,
-                        permit,
-                        owner.root,
-                        owner.character,
-                        owner.holder,
-                        binding.runtime_scope(),
-                        binding.scope_generation().get(),
-                    )
-                    .await
-                    .map_err(|_| DurabilityError::Unavailable)?;
-                    let parties = read_world_party_views_for_observations_in_transaction(
-                        &mut tx,
-                        owner.root,
-                        &scope,
-                        observations,
-                    )
-                    .await
-                    .map_err(|_| DurabilityError::Unavailable)?;
-                    tx.rollback().await?;
-                    Ok(parties)
-                })
+        let mut parties = (match self.root.checkout_semantic_pass().checkout_outcome() {
+            crate::durability::CheckoutOutcome::Acquired(pass) => Some(pass),
+            crate::durability::CheckoutOutcome::Busy(busy) => {
+                crate::gameplay_transport::flag_busy(busy);
+                None
+            }
+            crate::durability::CheckoutOutcome::Failed(error) => {
+                crate::gameplay_transport::report_checkout_failure(&error);
+                None
+            }
+        })?
+        .run_with_context(&mut context, move |holder, deadline, context| {
+            Box::pin(async move {
+                let (owner, permit, observations) = context;
+                let mut tx = item_tx::begin_spell_owner_transaction(holder, deadline).await?;
+                let scope = item_tx::assert_spell_item_scope_in_transaction(
+                    &mut tx,
+                    permit,
+                    owner.root,
+                    owner.character,
+                    owner.holder,
+                    binding.runtime_scope(),
+                    binding.scope_generation().get(),
+                )
+                .await
+                .map_err(|_| DurabilityError::Unavailable)?;
+                let parties = read_world_party_views_for_observations_in_transaction(
+                    &mut tx,
+                    owner.root,
+                    &scope,
+                    observations,
+                )
+                .await
+                .map_err(|_| DurabilityError::Unavailable)?;
+                tx.rollback().await?;
+                Ok(parties)
             })
-            .await
-            .ok()?;
+        })
+        .await
+        .ok()?;
         Some((observed, parties.pop()?))
     }
 }

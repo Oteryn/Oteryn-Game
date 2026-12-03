@@ -2638,9 +2638,15 @@ impl DurabilityRoot {
         character_id: CharacterId,
         command: CommandRef,
     ) -> std::result::Result<LoopMoveReplay, DurabilityError> {
-        self.read_item_loop_move_receipt_with_corpse(recovery, character_id, command)
+        match self
+            .read_item_loop_move_receipt_with_corpse(recovery, character_id, command)
             .await
-            .map(|(replay, _)| replay)
+            .checkout_outcome()
+        {
+            super::CheckoutOutcome::Acquired((replay, _)) => Ok(replay),
+            super::CheckoutOutcome::Busy(_) => Err(DurabilityError::RootUnavailable),
+            super::CheckoutOutcome::Failed(error) => Err(error),
+        }
     }
 
     /// A committed move can also identify the materialized corpse whose current
@@ -2650,11 +2656,22 @@ impl DurabilityRoot {
         recovery: &ReconciledCharacterAuthority<'_, '_>,
         character_id: CharacterId,
         command: CommandRef,
-    ) -> std::result::Result<(LoopMoveReplay, Option<[u8; 16]>), DurabilityError> {
-        let record = recovery
-            .record_for(self)
-            .map_err(|_| DurabilityError::Unavailable)?;
-        self.try_issue_semantic_pass()?
+    ) -> super::CheckoutResult<(LoopMoveReplay, Option<[u8; 16]>)> {
+        let Ok(record) = recovery.record_for(self) else {
+            return super::CheckoutResult::from_outcome(super::CheckoutOutcome::Failed(
+                DurabilityError::Unavailable,
+            ));
+        };
+        let pass = match self.checkout_semantic_pass().checkout_outcome() {
+            super::CheckoutOutcome::Acquired(pass) => pass,
+            super::CheckoutOutcome::Busy(busy) => {
+                return super::CheckoutResult::from_outcome(super::CheckoutOutcome::Busy(busy));
+            }
+            super::CheckoutOutcome::Failed(error) => {
+                return super::CheckoutResult::from_outcome(super::CheckoutOutcome::Failed(error));
+            }
+        };
+        super::CheckoutResult::classify(pass
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = super::db::begin_semantic_transaction(holder, deadline).await?;
@@ -2716,7 +2733,7 @@ impl DurabilityRoot {
                     Ok(replay)
                 })
             })
-            .await
+            .await)
     }
 
     /// `container` with its parent and its direct contents (newest first) when it is in

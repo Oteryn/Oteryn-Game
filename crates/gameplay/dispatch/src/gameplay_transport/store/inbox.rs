@@ -13,7 +13,7 @@ pub(super) async fn project(
     let character = *fence.character_id.as_bytes();
     let world = *admitted.world_id.as_bytes();
     let limit = i64::try_from(wire::MAX_INBOX_ENTRIES + 1).ok()?;
-    let rows: Vec<(sqlx::types::Uuid, String, String)> = owner.root.try_issue_semantic_pass().ok()?
+    let rows: Vec<(sqlx::types::Uuid, String, String)> = (match owner.root.checkout_semantic_pass().checkout_outcome() { crate::durability::CheckoutOutcome::Acquired(pass) => Some(pass), crate::durability::CheckoutOutcome::Busy(busy) => { crate::gameplay_transport::flag_busy(busy); None }, crate::durability::CheckoutOutcome::Failed(error) => { crate::gameplay_transport::report_checkout_failure(&error); None }, })?
         .run(move |holder, _deadline| Box::pin(async move {
             Ok(sqlx::query_as(
                 "SELECT r.operation_id, r.fulfilment_unit_id, i.definition_production_key

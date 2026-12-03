@@ -3372,24 +3372,31 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     /// a death appended during that gap leaves the command unavailable until retried.
     pub(super) async fn task_board_lane_after_kills(
         &self,
-    ) -> Option<crate::durability::spell_owner_commit::SpellLanePermit> {
-        let principals = self
-            .states
-            .attack
-            .lock()
-            .await
-            .kills()
-            .pending_principals()?;
+    ) -> super::CheckoutOutcome<crate::durability::spell_owner_commit::SpellLanePermit> {
+        use crate::durability::{CheckoutOutcome, DurabilityError, HolderBusy};
+        let Some(principals) = self.states.attack.lock().await.kills().pending_principals() else {
+            return CheckoutOutcome::Failed(DurabilityError::Unavailable);
+        };
         for session in principals {
-            if self.drain_kill_rewards(session).await != DrainOutcome::Drained {
-                return None;
+            let (drained, busy) =
+                crate::durability::observe_checkout_refusal(self.drain_kill_rewards(session)).await;
+            if drained != DrainOutcome::Drained {
+                return if busy {
+                    CheckoutOutcome::Busy(HolderBusy)
+                } else {
+                    CheckoutOutcome::Failed(DurabilityError::Unavailable)
+                };
             }
         }
-        let permit = self.spell_lane_permit().await?;
+        let permit = match self.try_spell_lane_permit().await.checkout_outcome() {
+            CheckoutOutcome::Acquired(permit) => permit,
+            CheckoutOutcome::Busy(busy) => return CheckoutOutcome::Busy(busy),
+            CheckoutOutcome::Failed(error) => return CheckoutOutcome::Failed(error),
+        };
         if self.states.attack.lock().await.kills().has_pending() {
-            return None;
+            return CheckoutOutcome::Failed(DurabilityError::Unavailable);
         }
-        Some(permit)
+        CheckoutOutcome::Acquired(permit)
     }
 
     fn kill_reward_deferred(&self, stage: &str, target: Option<ExactActorRef>) -> DrainOutcome {

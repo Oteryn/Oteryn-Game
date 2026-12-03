@@ -871,7 +871,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
             _ => None,
         };
-        let pass = self.root.try_issue_semantic_pass().ok()?;
+        let pass = (match self.root.checkout_semantic_pass().checkout_outcome() {
+            crate::durability::CheckoutOutcome::Acquired(pass) => Some(pass),
+            crate::durability::CheckoutOutcome::Busy(busy) => {
+                crate::gameplay_transport::flag_busy(busy);
+                None
+            }
+            crate::durability::CheckoutOutcome::Failed(error) => {
+                crate::gameplay_transport::report_checkout_failure(&error);
+                None
+            }
+        })?;
         let mut context = (self, permit, &*runtime, objects, room, content, entry);
         let equipment = ranged.equipment.clone();
         let projectile = if runtime.is_tibiadrome(entry.actor)
@@ -1201,7 +1211,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     scope_ownership_generation: a.fence.scope_ownership_generation,
                     expected_character_revision: character.revision,
                 };
-            let Ok(pass) = self.root.try_issue_semantic_pass() else {
+            let Some(pass) = (match self.root.checkout_semantic_pass().checkout_outcome() {
+                crate::durability::CheckoutOutcome::Acquired(pass) => Some(pass),
+                crate::durability::CheckoutOutcome::Busy(busy) => {
+                    crate::gameplay_transport::flag_busy(busy);
+                    None
+                }
+                crate::durability::CheckoutOutcome::Failed(error) => {
+                    crate::gameplay_transport::report_checkout_failure(&error);
+                    None
+                }
+            }) else {
                 window.park();
                 return;
             };

@@ -114,7 +114,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         bytes.push(u8::from(enabled));
         let binding: [u8; 32] = Sha256::digest(bytes).into();
         let mut ctx = (self, &permit, &item_fence);
-        let pass = self.root.try_issue_semantic_pass()?;
+        let pass = (match self.root.checkout_semantic_pass().checkout_outcome() {
+            crate::durability::CheckoutOutcome::Acquired(pass) => Ok(pass),
+            crate::durability::CheckoutOutcome::Busy(busy) => {
+                crate::gameplay_transport::flag_busy(busy);
+                Err(crate::durability::DurabilityError::RootUnavailable)
+            }
+            crate::durability::CheckoutOutcome::Failed(error) => Err(error),
+        })?;
         let applied = pass
             .run_with_context(&mut ctx, move |holder, deadline, ctx| {
                 Box::pin(async move {

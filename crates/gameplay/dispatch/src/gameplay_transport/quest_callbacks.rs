@@ -1517,6 +1517,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     Some(pending.expected),
                 )
                 .await;
+            let optional_pvp = match self
+                .special_movement_policy(&permit, pending.actor, pending.session)
+                .await
+            {
+                Ok(policy) => policy,
+                Err(busy) => {
+                    super::flag_busy(busy);
+                    return false;
+                }
+            };
             if stateless_observation_required(callback) {
                 // A timed-out read has no unknown personal value/receipt to reconcile.
                 // Its now-known result follows the normal native return-on-failure path.
@@ -1525,9 +1535,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 };
                 records.remove(&pending.session);
             }
-            let optional_pvp = self
-                .special_movement_policy(&permit, pending.actor, pending.session)
-                .await;
             let mut runtime = self.runtime.lock().await;
             // A cancelled replay of an already settled receipt may have parked a
             // new turn. Release it under this owner before revalidating the roster.
@@ -2116,10 +2123,24 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             } else {
                 None
             };
-            let permit = match selection_permit {
-                Some(permit) => permit,
-                None => match self.spell_lane_permit().await {
-                    Some(permit) => permit,
+            let (permit, optional_pvp) = match selection_permit {
+                Some(permit) if source_lever => (permit, None),
+                Some(permit) => match self.special_movement_policy(&permit, actor, command.game_session_id).await {
+                    Ok(policy) => (permit, policy),
+                    Err(super::HolderBusy) => {
+                        drop(permit);
+                        match self.command_special_movement_policy(actor, command.game_session_id, false).await {
+                            Some(value) => value,
+                            None => return UseDisposition::Rejected,
+                        }
+                    }
+                },
+                None if source_lever => match self.spell_lane_permit().await {
+                    Some(permit) => (permit, None),
+                    None => return UseDisposition::Rejected,
+                },
+                None => match self.command_special_movement_policy(actor, command.game_session_id, false).await {
+                    Some(value) => value,
                     None => return UseDisposition::Rejected,
                 },
             };
@@ -2162,12 +2183,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let observation=match self.observe_stateless_world_callback(
                 &permit,fence,actor,command.game_session_id,map,callback,resolved.placement_key,target.expected_revision,None,
             ).await {Ok(observation)=>observation,Err(disposition)=>return disposition};
-            let optional_pvp = if source_lever {
-                // Encounter staging checks protection-zone entry for every member.
-                None
-            } else {
-                self.special_movement_policy(&permit, actor, command.game_session_id).await
-            };
             let read_only_gate = if callback.is_read_only() {
                 let (Some(fence), Some(catalogue)) = (fence, self.quest_catalogue.as_ref()) else {
                     return UseDisposition::Rejected;
@@ -2365,6 +2380,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         } else {
             entered
         };
+        if super::NO_HOLDER_WAIT
+            .try_with(std::cell::Cell::get)
+            .unwrap_or(false)
+        {
+            return entered;
+        }
         let entered = self
             .step_arena_portal(permit, actor, session, origin, entered)
             .await;
@@ -2436,14 +2457,30 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .all(|(right, _)| world_callbacks::phase::exclusive(left, right))
             })
         {
+            use super::{CheckoutOutcome, CheckoutResult};
+            use crate::durability::character_progression::CharacterProgressionError;
             // The gated action rechecks the selected phase under the Character fence.
+            let mut busy_holder = None;
             let preview = async {
                 let key = selected[0].1;
                 if selected.iter().any(|(_, candidate)| *candidate != key) {
                     return None;
                 }
                 let catalogue = self.quest_catalogue.as_deref()?;
-                let fence = self.current_quest_fence(session).await.ok()??;
+                let fence =
+                    match CheckoutResult::classify(self.current_quest_fence_durable(session).await)
+                        .checkout_outcome()
+                    {
+                        CheckoutOutcome::Acquired(fence) => fence?,
+                        CheckoutOutcome::Busy(busy) => {
+                            busy_holder = Some(busy);
+                            return None;
+                        }
+                        CheckoutOutcome::Failed(error) => {
+                            crate::gameplay_transport::report_checkout_failure(&error);
+                            return None;
+                        }
+                    };
                 #[cfg(test)]
                 if self
                     .states
@@ -2453,11 +2490,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 {
                     return None;
                 }
-                let state = self
+                let state = match self
                     .root
                     .read_character_quest_state(self.character, fence.character_id)
                     .await
-                    .ok()?;
+                {
+                    Ok(state) => state,
+                    Err(CharacterProgressionError::Unavailable(error)) => {
+                        busy_holder = super::checkout_outcome(&error);
+                        return None;
+                    }
+                    Err(_) => return None,
+                };
                 let candidates = selected
                     .iter()
                     .map(|(callback, _)| *callback)
@@ -2488,11 +2532,28 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                                 })
                             })
                 }) {
-                    let inventory = self
+                    let inventory = match self
                         .root
-                        .read_item_use_inventory(self.character, self.holder, fence.item_fence())
+                        .checkout_item_use_inventory(
+                            self.character,
+                            self.holder,
+                            fence.item_fence(),
+                        )
                         .await
-                        .ok()?;
+                        .checkout_outcome()
+                    {
+                        CheckoutOutcome::Acquired(inventory) => inventory,
+                        CheckoutOutcome::Busy(busy) => {
+                            busy_holder = Some(busy);
+                            return None;
+                        }
+                        CheckoutOutcome::Failed(error) => {
+                            crate::gameplay_transport::operator_event(&format!(
+                                "event=holder_checkout_failed error={error:?}"
+                            ));
+                            return None;
+                        }
+                    };
                     let carried = inventory
                         .equipment
                         .iter()
@@ -2511,7 +2572,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .ok()??;
                 Some((chosen, key))
             };
-            match tokio::time::timeout_at(deadline, preview).await {
+            let preview = tokio::time::timeout_at(deadline, preview).await;
+            if let Some(busy) = busy_holder {
+                super::flag_busy(busy);
+                return entered;
+            }
+            match preview {
                 Ok(Some(pair)) => {
                     selected.clear();
                     selected.push(pair);
@@ -2658,7 +2724,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     Some(entered),
                 )
                 .await;
-            let optional_pvp = self.special_movement_policy(permit, actor, session).await;
+            let optional_pvp = match self.special_movement_policy(permit, actor, session).await {
+                Ok(policy) => policy,
+                Err(busy) => {
+                    super::flag_busy(busy);
+                    return (UseDisposition::StaleState, None, None);
+                }
+            };
             let mut guards = Some(self.lock_callback_guards().await);
             let Some((runtime, states)) = guards.as_mut() else {
                 return (UseDisposition::StaleState, optional_pvp, None);

@@ -188,18 +188,25 @@ impl DurabilityRoot {
         request: LoopMoveRequest,
         house_capacity_v2: bool,
     ) -> Result<Result<LoopMoveReceipt, LoopMoveRefusal>, DurabilityError> {
-        self.commit_house_item_loop_move_at(
-            permit,
-            recovery,
-            node,
-            context,
-            command,
-            content,
-            request,
-            house_capacity_v2,
-            None,
-        )
-        .await
+        match self
+            .commit_house_item_loop_move_at(
+                permit,
+                recovery,
+                node,
+                context,
+                command,
+                content,
+                request,
+                house_capacity_v2,
+                None,
+            )
+            .await
+            .checkout_outcome()
+        {
+            crate::durability::CheckoutOutcome::Acquired(result) => Ok(result),
+            crate::durability::CheckoutOutcome::Busy(_) => Err(DurabilityError::RootUnavailable),
+            crate::durability::CheckoutOutcome::Failed(error) => Err(error),
+        }
     }
     /// CONTAINER-MANUAL-SORT-1 (capability 510): with a `slot`, the entry the move placed takes
     /// that slot of its destination's view order in the same transaction, as for a carried
@@ -216,23 +223,25 @@ impl DurabilityRoot {
         request: LoopMoveRequest,
         house_capacity_v2: bool,
         slot: Option<u32>,
-    ) -> Result<Result<LoopMoveReceipt, LoopMoveRefusal>, DurabilityError> {
-        self.commit_loop_with_depot(
-            Some(permit),
-            recovery,
-            node,
-            &context.fence(),
-            command,
-            content,
-            request,
-            None,
-            Some(HouseLoopContext::new(context.clone(), house_capacity_v2)),
-            slot,
-            &[],
-            None,
-            None,
+    ) -> crate::durability::CheckoutResult<Result<LoopMoveReceipt, LoopMoveRefusal>> {
+        crate::durability::CheckoutResult::classify(
+            self.commit_loop_with_depot(
+                Some(permit),
+                recovery,
+                node,
+                &context.fence(),
+                command,
+                content,
+                request,
+                None,
+                Some(HouseLoopContext::new(context.clone(), house_capacity_v2)),
+                slot,
+                &[],
+                None,
+                None,
+            )
+            .await,
         )
-        .await
     }
     /// The original named-House fence and loop command lock qualify a receipt or its absence.
     pub async fn read_house_item_loop_move_receipt(

@@ -125,10 +125,15 @@ pub(in crate::gameplay_transport) async fn execute(
     let retry = crate::gameplay_transport::AdmissionRetryBudget::for_command(owner.root);
     let pass = retry
         .retry_unavailable(async || {
-            owner
-                .root
-                .try_issue_semantic_pass()
-                .map_err(|_| crate::gameplay_transport::connection::AdmissionRefusal::Unavailable)
+            use crate::gameplay_transport::{CheckoutOutcome, connection::AdmissionRefusal, report_checkout_failure};
+            match owner.root.checkout_semantic_pass().checkout_outcome() {
+                CheckoutOutcome::Acquired(pass) => Ok(pass),
+                CheckoutOutcome::Busy(_) => Err(AdmissionRefusal::Unavailable),
+                CheckoutOutcome::Failed(error) => {
+                    report_checkout_failure(&error);
+                    Err(AdmissionRefusal::Rejected)
+                }
+            }
         })
         .await
         .ok()?;

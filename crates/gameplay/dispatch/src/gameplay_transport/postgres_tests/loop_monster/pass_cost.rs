@@ -520,7 +520,7 @@ fn spread_dependencies(
 }
 
 async fn ground_scans(root: &crate::durability::DurabilityRoot) -> TestResult<i64> {
-    root.try_issue_semantic_pass().map_err(debug)?.run(|holder, _| {
+    crate::gameplay_transport::fixture_checkout(root.checkout_semantic_pass()).map_err(debug)?.run(|holder, _| {
         Box::pin(async move {
             // The root has one semantic connection. Flush its previous pass's counters,
             // then read in a separate autocommit statement (no cached stats snapshot).

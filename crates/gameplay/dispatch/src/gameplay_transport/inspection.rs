@@ -1,5 +1,6 @@
 //! INSPECT-1 read-only composition. Handles, current custody and the content pin are
 //! revalidated after metadata I/O; instance identities never leave the server.
+use super::item_look::{ItemObservationError, observe_item};
 use super::item_ref_admission::{definition_ref, pinned_index};
 use super::{
     ComposedFreshAdmission,
@@ -8,9 +9,7 @@ use super::{
 };
 use crate::content::{ReferenceItemField::Known, native_gameplay::ItemProfileRecord};
 use crate::durability::{inspection::ItemMetadata, item_mint::TypedDefinitionRef};
-use crate::durability::spell_owner_commit::{
-    SpellLaneObservation, SpellLanePermit, SpellLaneReadFence,
-};
+use crate::durability::spell_owner_commit::{SpellLaneObservation, SpellLaneReadFence};
 use crate::foundation::{ChannelRuntimeV1, ExactActorRef, GameSessionId};
 use oteryn_protocol_oteryn::inspection::{InspectedItem, Reply, Request};
 use oteryn_protocol_oteryn::world_spatial_entities::EntityRef;
@@ -21,6 +20,12 @@ mod catalogue;
 mod imbuement_text;
 #[path = "inspection/sources.rs"]
 mod sources;
+
+#[cfg(test)]
+tokio::task_local! {
+    pub(super) static TRADE_BEFORE_METADATA:
+        std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>;
+}
 
 macro_rules! authority_methods {
     () => {
@@ -60,24 +65,81 @@ pub(super) async fn inspect(
     request: Request,
     views: Option<&SessionItemView>,
 ) -> Option<Reply> {
-    let mut retry = false;
-    if owner.spell_lane.runtime_scope().channel_id().is_some()
-        || !matches!(request, Request::Item(_) | Request::Player(_))
-    {
-        return inspect_once(owner, admitted, id, request, views, &mut retry).await;
-    }
-    super::AdmissionRetryBudget::for_command(owner.root)
-        .retry_unavailable(async || {
-            let mut retry = false;
-            let reply = inspect_once(owner, admitted, id, request, views, &mut retry).await;
-            if retry {
-                Err(super::connection::AdmissionRefusal::Unavailable)
-            } else {
-                Ok(reply)
-            }
-        })
+    inspect_with_retry(
+        request,
+        || super::AdmissionRetryBudget::for_command(owner.root),
+        async |retry| inspect_once(owner, admitted, id, request, views, retry).await,
+    )
+    .await
+}
+
+async fn inspect_with_retry<'r>(
+    request: Request,
+    budget: impl FnOnce() -> super::AdmissionRetryBudget<'r>,
+    mut attempt: impl AsyncFnMut(&mut InspectionRetry) -> Option<Reply>,
+) -> Option<Reply> {
+    if matches!(
+        request,
+        Request::Item(_) | Request::Player(_) | Request::Trade { .. }
+    ) {
+        let budget = budget();
+        super::within_operation(
+            budget.deadline,
+            Box::pin(retry_inspection(&budget, attempt)),
+        )
         .await
-        .ok()?
+        .ok()
+        .flatten()
+    } else {
+        attempt(&mut InspectionRetry::None).await
+    }
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum InspectionRetry {
+    None,
+    Holder,
+    Changed,
+}
+
+async fn retry_inspection<T>(
+    budget: &super::AdmissionRetryBudget<'_>,
+    mut attempt: impl AsyncFnMut(&mut InspectionRetry) -> Option<T>,
+) -> Option<T> {
+    loop {
+        let mut retry = InspectionRetry::None;
+        let reply = attempt(&mut retry).await;
+        let repeat = match retry {
+            InspectionRetry::None => return reply,
+            InspectionRetry::Holder => budget
+                .retries_unavailable(super::connection::AdmissionRefusal::Unavailable)
+                .await,
+            InspectionRetry::Changed => budget.retries_changed_snapshot().await,
+        };
+        if !repeat {
+            return None;
+        }
+    }
+}
+
+fn item_observation<T>(
+    result: Result<T, ItemObservationError>,
+    retry: &mut InspectionRetry,
+) -> Option<T> {
+    if matches!(result, Err(ItemObservationError::HolderBusy)) {
+        *retry = InspectionRetry::Holder;
+    }
+    result.ok()
+}
+
+fn trade_item_observation<T>(
+    result: Result<T, super::player_trade::CheckError>,
+    retry: &mut InspectionRetry,
+) -> Option<T> {
+    if matches!(result, Err(super::player_trade::CheckError::Unavailable)) {
+        *retry = InspectionRetry::Holder;
+    }
+    result.ok()
 }
 
 async fn inspect_once(
@@ -86,11 +148,14 @@ async fn inspect_once(
     id: u64,
     request: Request,
     views: Option<&SessionItemView>,
-    retry: &mut bool,
+    retry: &mut InspectionRetry,
 ) -> Option<Reply> {
     let actor = admitted.runtime_actor?;
     {
-        let runtime = owner.runtime.lock().await;
+        let runtime = owner
+            .root
+            .without_holder_reservation(owner.runtime.lock())
+            .await;
         runtime.owner_fence().ok()?;
         if runtime
             .player_control_facts(actor, admitted.game_session_id)
@@ -105,20 +170,17 @@ async fn inspect_once(
     match request {
         Request::CatalogueQuery(query) => catalogue::inspect(owner, admitted, query).await,
         Request::Item(handle) => {
-            let read = InspectionRead::begin(owner, retry).await?;
+            let read = InspectionRead::begin(&owner.spell_lane, retry)?;
             let views = views?;
-            let (definition, count, _) = super::item_look::observe_item(
-                owner,
-                actor,
-                admitted.game_session_id,
-                admitted.item_fence,
-                views,
-                handle,
-            )
-            .await
-            .ok()?;
+            #[cfg(test)]
+            pause_item_lookup(false).await;
+            let (definition, count, _) = item_observation(
+                observe_item(owner, actor, admitted.game_session_id, admitted.item_fence, views, handle)
+                    .await,
+                retry,
+            )?;
             let key = views.resolve(handle)?;
-            let metadata = metadata(owner, admitted, key, &definition, count).await?;
+            let metadata = metadata(owner, admitted, key, &definition, count, retry).await?;
             // Unmaterialized map entries have no durable instance attributes. Their
             // first MINT has tier zero and no applied imbuements; this is an actual
             // object inspection rather than a catalogue template. Corpse entities
@@ -137,16 +199,13 @@ async fn inspect_once(
                 })
             });
 
-            let (after, after_count, _) = super::item_look::observe_item(
-                owner,
-                actor,
-                admitted.game_session_id,
-                admitted.item_fence,
-                views,
-                handle,
-            )
-            .await
-            .ok()?;
+            #[cfg(test)]
+            pause_item_lookup(true).await;
+            let (after, after_count, _) = item_observation(
+                observe_item(owner, actor, admitted.game_session_id, admitted.item_fence, views, handle)
+                    .await,
+                retry,
+            )?;
             if after != definition || after_count != count {
                 return None;
             }
@@ -171,7 +230,10 @@ async fn inspect_once(
         }
         Request::Catalogue(reference) => {
             let definition = {
-                let runtime = owner.runtime.lock().await;
+                let runtime = owner
+                    .root
+                    .without_holder_reservation(owner.runtime.lock())
+                    .await;
                 super::item_look::typed_definition(
                     pinned_index(&runtime, owner.active_generation)?,
                     std::num::NonZeroU32::new(reference)?,
@@ -187,21 +249,32 @@ async fn inspect_once(
         Request::Trade { counter, index } => {
             // The trade authority only admits Channel assignments.
             owner.spell_lane.runtime_scope().channel_id()?;
-            let permit = owner.spell_lane_permit().await?;
-            let (instance, definition, count) = owner
-                .inspection_trade_item(&permit, admitted, id, counter, index)
-                .await?;
+            let (instance, definition, count) = trade_item_observation(
+                owner
+                    .inspection_trade_item_once(admitted, id, counter, index)
+                    .await,
+                retry,
+            )?;
+            #[cfg(test)]
+            if let Ok(barrier) = TRADE_BEFORE_METADATA.try_with(std::sync::Arc::clone) {
+                barrier.0.notify_one();
+                barrier.1.notified().await;
+            }
             let metadata = metadata(
                 owner,
                 admitted,
                 ItemKey::Instance(instance),
                 &definition,
                 count,
+                retry,
             )
             .await??;
-            let after = owner
-                .inspection_trade_item(&permit, admitted, id, counter, index)
-                .await?;
+            let after = trade_item_observation(
+                owner
+                    .inspection_trade_item_once(admitted, id, counter, index)
+                    .await,
+                retry,
+            )?;
             if after != (instance, definition.clone(), count) {
                 return None;
             }
@@ -225,14 +298,14 @@ async fn inspect_once(
             {
                 return Some(Reply::refused(6));
             }
-            let read = InspectionRead::begin(owner, retry).await?;
+            let read = InspectionRead::begin(&owner.spell_lane, retry)?;
             let equipment = super::equipment_move::read_current_equipment(owner, session).await?;
             let character = crate::domain::CharacterId::from_bytes(equipment.character).ok()?;
-            let backpack = owner
-                .root
-                .read_character_backpack(owner.character, character)
-                .await
-                .ok()?;
+            let backpack = item_observation(
+                owner.root.read_character_backpack(owner.character, character).await
+                    .map_err(ItemObservationError::corpse_read),
+                retry,
+            )?;
             let mut items = Vec::new();
             if let Some(backpack) = &backpack {
                 let item = &backpack.backpack;
@@ -242,6 +315,7 @@ async fn inspect_once(
                     ItemKey::Instance(item.item_instance_id),
                     &item.definition,
                     item.quantity,
+                    retry,
                 )
                 .await??;
                 items.push(
@@ -256,6 +330,7 @@ async fn inspect_once(
                     ItemKey::Instance(item.item_instance_id),
                     &item.definition,
                     item.quantity,
+                    retry,
                 )
                 .await??;
                 items.push(
@@ -270,11 +345,11 @@ async fn inspect_once(
                 );
             }
             items.sort_by_key(|item| item.slot);
-            if owner
-                .root
-                .read_character_backpack(owner.character, character)
-                .await
-                .ok()?
+            if item_observation(
+                owner.root.read_character_backpack(owner.character, character).await
+                    .map_err(ItemObservationError::corpse_read),
+                retry,
+            )?
                 != backpack
                 || super::equipment_move::read_current_equipment(owner, session).await? != equipment
             {
@@ -307,10 +382,7 @@ async fn inspect_once(
     }
 }
 
-enum InspectionRead {
-    Channel { _permit: SpellLanePermit },
-    Instance(SpellLaneReadFence),
-}
+struct InspectionRead(SpellLaneReadFence);
 
 #[cfg(test)]
 type InspectionPause = (
@@ -320,43 +392,54 @@ type InspectionPause = (
 
 #[cfg(test)]
 tokio::task_local! {
+    pub(super) static PAUSE_ITEM_LOOKUP: std::cell::Cell<Option<(bool, InspectionPause)>>;
     pub(super) static PAUSE_PUBLICATION: std::cell::Cell<Option<InspectionPause>>;
 }
 
-impl InspectionRead {
-    async fn begin(owner: &ComposedFreshAdmission<'_, '_, '_>, retry: &mut bool) -> Option<Self> {
-        if owner.spell_lane.runtime_scope().channel_id().is_some() {
-            return Some(Self::Channel {
-                _permit: owner.spell_lane_permit().await?,
-            });
+#[cfg(test)]
+async fn pause_item_lookup(verification: bool) {
+    let pause = PAUSE_ITEM_LOOKUP.try_with(|slot| match slot.take() {
+        Some((after, pause)) if after == verification => Some(pause),
+        other => {
+            slot.set(other);
+            None
         }
-        let fence = owner.spell_lane.try_observe_read_fence();
-        *retry = fence.is_none();
-        fence.map(Self::Instance)
+    });
+    if let Ok(Some((entered, resume))) = pause {
+        entered.notify_one();
+        resume.notified().await;
+    }
+}
+
+impl InspectionRead {
+    fn begin(lane: &crate::durability::spell_owner_commit::SpellLane, retry: &mut InspectionRetry) -> Option<Self> {
+        let fence = lane.try_observe_read_fence();
+        if fence.is_none() {
+            *retry = InspectionRetry::Changed;
+        }
+        fence.map(Self)
     }
 
     async fn prove_session(
         &self,
         owner: &ComposedFreshAdmission<'_, '_, '_>,
         admitted: AdmittedSession,
-        retry: &mut bool,
+        retry: &mut InspectionRetry,
     ) -> Option<()> {
         use crate::durability::{DurabilityError, SqlxFailureClass};
 
-        if matches!(self, Self::Channel { .. }) {
-            return Some(());
-        }
-        let fence = admitted.item_fence?;
+        let Some(fence) = admitted.item_fence else {
+            return owner.spell_lane.channel_id().is_some().then_some(());
+        };
         let store = super::FreshAdmissionStore::from_root(owner.root.clone());
         let (current, _) = match store.current_session_at(admitted.game_session_id).await {
             Ok(current) => current,
             Err(error) => {
-                *retry = matches!(
-                    error,
-                    DurabilityError::RootUnavailable
-                        | DurabilityError::RootPassDeadlineExceeded
-                        | DurabilityError::Database(SqlxFailureClass::RetryableStatement)
-                );
+                *retry = match error {
+                    DurabilityError::RootUnavailable => InspectionRetry::Holder,
+                    DurabilityError::Database(SqlxFailureClass::RetryableStatement) => InspectionRetry::Changed,
+                    _ => InspectionRetry::None,
+                };
                 return None;
             }
         };
@@ -370,14 +453,14 @@ impl InspectionRead {
     async fn lock_current<'owner>(
         &self,
         owner: &'owner ComposedFreshAdmission<'_, '_, '_>,
-        retry: &mut bool,
+        retry: &mut InspectionRetry,
     ) -> Option<(
         tokio::sync::MutexGuard<'owner, ChannelRuntimeV1>,
         Option<SpellLaneObservation>,
     )> {
-        match self {
-            Self::Channel { .. } => Some((owner.runtime.lock().await, None)),
-            Self::Instance(fence) => {
+        let guards = owner
+            .root
+            .without_holder_reservation(async {
                 #[cfg(test)]
                 if let Ok(Some((entered, resume))) =
                     PAUSE_PUBLICATION.try_with(std::cell::Cell::take)
@@ -385,14 +468,18 @@ impl InspectionRead {
                     entered.notify_one();
                     resume.notified().await;
                 }
-                let guards = owner
+                owner
                     .spell_lane
-                    .try_observe_unchanged(fence)
-                    .and_then(|observation| Some((owner.runtime.try_lock().ok()?, Some(observation))));
-                *retry = guards.is_none();
-                guards
-            }
+                    .try_observe_unchanged(&self.0)
+                    .and_then(|observation| {
+                        Some((owner.runtime.try_lock().ok()?, Some(observation)))
+                    })
+            })
+            .await;
+        if guards.is_none() {
+            *retry = InspectionRetry::Changed;
         }
+        guards
     }
 }
 
@@ -429,7 +516,10 @@ async fn player(
     crate::foundation::ExactActorRef,
     crate::foundation::GameSessionId,
 )> {
-    let mut runtime = owner.runtime.lock().await;
+    let mut runtime = owner
+        .root
+        .without_holder_reservation(owner.runtime.lock())
+        .await;
     player_for(owner, &mut runtime, actor, target)
 }
 
@@ -457,25 +547,19 @@ async fn metadata(
     key: ItemKey,
     definition: &TypedDefinitionRef,
     count: u32,
+    retry: &mut InspectionRetry,
 ) -> Option<Option<ItemMetadata>> {
     let ItemKey::Instance(instance) = key else {
         return Some(None);
     };
-    let metadata = super::AdmissionRetryBudget::for_command(owner.root)
-        .retry_unavailable(async || {
-            owner
-                .root
-                .read_inspection_metadata(owner.character, admitted.world_id, instance)
-                .await
-                .map_err(|error| match error {
-                    crate::durability::DurabilityError::RootUnavailable => {
-                        super::connection::AdmissionRefusal::Unavailable
-                    }
-                    _ => super::connection::AdmissionRefusal::Rejected,
-                })
-        })
-        .await
-        .ok()??;
+    let metadata = item_observation(
+        owner
+            .root
+            .read_inspection_metadata(owner.character, admitted.world_id, instance)
+            .await
+            .map_err(ItemObservationError::carried_read),
+        retry,
+    )??;
     if &metadata.definition != definition || metadata.quantity != count {
         return None;
     }
@@ -488,7 +572,10 @@ async fn project(
     count: u32,
     metadata: Option<&ItemMetadata>,
 ) -> Option<InspectedItem> {
-    let runtime = owner.runtime.lock().await;
+    let runtime = owner
+        .root
+        .without_holder_reservation(owner.runtime.lock())
+        .await;
     runtime.owner_fence().ok()?;
     let reference = definition_ref(pinned_index(&runtime, owner.active_generation)?, definition)?;
     let policy = owner
@@ -1705,7 +1792,10 @@ async fn own_entity(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     actor: ExactActorRef,
 ) -> Option<EntityRef> {
-    let runtime = owner.runtime.lock().await;
+    let runtime = owner
+        .root
+        .without_holder_reservation(owner.runtime.lock())
+        .await;
     own_entity_for(&runtime, actor)
 }
 fn own_entity_for(
@@ -1798,3 +1888,200 @@ mod catalogue_tests;
 #[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "inspection/sources_tests.rs"]
 mod sources_tests;
+
+#[cfg(test)]
+mod item_lookup_tests {
+    use super::*;
+    use crate::durability::{DurabilityError, item_transfer::ItemTransferError};
+
+    #[test]
+    fn busy_inspection_lane_does_not_reserve_the_holder() -> Result<(), Box<dyn std::error::Error>> {
+        use crate::durability::{DurabilityRoot, spell_owner_commit::SpellLane};
+        use crate::foundation::{ChannelId, WorldId};
+        use std::{future::{Future, poll_fn}, task::Poll};
+
+        tokio::runtime::Builder::new_current_thread().enable_time().start_paused(true).build()?
+            .block_on(async {
+                let root = DurabilityRoot::connect_test_runtime("postgres://oteryn@127.0.0.1:1/oteryn")?;
+                let id = [1, 2, 3, 4, 5, 6, 0x70, 8, 0x80, 10, 11, 12, 13, 14, 15, 1];
+                let lane = SpellLane::new(
+                    WorldId::decode(&id).map_err(|error| format!("{error:?}"))?,
+                    ChannelId::decode(&id).map_err(|error| format!("{error:?}"))?,
+                );
+                // A SpellLanePermit forbids holder waits for its owning task.
+                // Contention is between independent owners.
+                let (locked, writer_entered) = tokio::sync::oneshot::channel();
+                let (release_writer, released) = tokio::sync::oneshot::channel();
+                let writer_lane = lane.clone();
+                let writer = tokio::spawn(async move {
+                    let _permit = writer_lane.acquire().await.map_err(|_| "lane writer")?;
+                    locked.send(()).map_err(|_| "inspection stopped")?;
+                    released.await.map_err(|_| "writer release dropped")
+                });
+                writer_entered.await?;
+                let budget = super::super::AdmissionRetryBudget::for_command(&root);
+                let inspection = retry_inspection(&budget, async |retry| {
+                    InspectionRead::begin(&lane, retry)?;
+                    Some(())
+                });
+                tokio::pin!(inspection);
+                assert!(poll_fn(|cx| Poll::Ready(inspection.as_mut().poll(cx))).await.is_pending());
+                assert!(!root.has_holder_waiter());
+                release_writer.send(()).map_err(|_| "lane writer stopped")?;
+                writer.await??;
+                assert_eq!(inspection.await, Some(()));
+                Ok(())
+            })
+    }
+
+    #[test]
+    fn channel_item_inspection_retries_busy_initial_and_verification_lookups()
+    -> Result<(), Box<dyn std::error::Error>> {
+        channel_item_inspection_with_busy_holder(false)
+    }
+
+    #[test]
+    fn channel_item_inspection_refuses_when_holder_stays_busy()
+    -> Result<(), Box<dyn std::error::Error>> {
+        channel_item_inspection_with_busy_holder(true)
+    }
+
+    fn channel_item_inspection_with_busy_holder(
+        stays_busy: bool,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        use crate::durability::spell_owner_commit::SpellLane;
+        use crate::foundation::{ChannelId, WorldId};
+        use std::{
+            future::{Future, poll_fn},
+            task::Poll,
+        };
+
+        tokio::runtime::Builder::new_current_thread()
+            .enable_time()
+            .start_paused(true)
+            .build()?
+            .block_on(async {
+                let id = [1, 2, 3, 4, 5, 6, 0x70, 8, 0x80, 10, 11, 12, 13, 14, 15, 1];
+                let session = GameSessionId::decode(&id).map_err(|error| format!("{error:?}"))?;
+                let lane = SpellLane::new(
+                    WorldId::decode(&id).map_err(|error| format!("{error:?}"))?,
+                    ChannelId::decode(&id).map_err(|error| format!("{error:?}"))?,
+                );
+                let mut statuses = Vec::new();
+                for failing_read in 0..2 {
+                    let holder = tokio::sync::Semaphore::new(1);
+                    let busy = holder.try_acquire()?;
+                    let start = tokio::time::Instant::now();
+                    let window = super::super::COMMAND_HOLDER_WINDOW;
+                    let mut inspect = std::pin::pin!(inspect_with_retry(
+                        Request::Item(std::num::NonZeroU64::MIN),
+                        || super::super::AdmissionRetryBudget {
+                            deadline: start + window,
+                            backoff: super::super::RECONCILE_BACKOFF,
+                            ..super::super::AdmissionRetryBudget::new(&session)
+                        },
+                        async |retry| {
+                            let _read = InspectionRead::begin(&lane, retry)?;
+                            for read in 0..2 {
+                                let observation = if read == failing_read {
+                                    holder.try_acquire().map(drop).map_err(|_| {
+                                        ItemObservationError::carried_read(
+                                            DurabilityError::RootUnavailable,
+                                        )
+                                    })
+                                } else {
+                                    Ok(())
+                                };
+                                item_observation(observation, retry)?;
+                            }
+                            Some(Reply {
+                                status: 1,
+                                requests: Vec::new(),
+                                catalogue: None,
+                                items: Vec::new(),
+                            })
+                        },
+                    ));
+
+                    let first_poll = poll_fn(|cx| Poll::Ready(inspect.as_mut().poll(cx))).await;
+                    assert!(
+                        lane.try_observe_read_fence().is_some(),
+                        "lane held across backoff"
+                    );
+                    let reply = match first_poll {
+                        Poll::Ready(reply) => reply,
+                        Poll::Pending if stays_busy => inspect.await,
+                        Poll::Pending => {
+                            drop(busy);
+                            inspect.await
+                        }
+                    }
+                    .unwrap_or_else(|| Reply::refused(2));
+
+                    assert!(start.elapsed() <= window);
+                    statuses.push(reply.status);
+                }
+                assert_eq!(
+                    statuses,
+                    if stays_busy { [2, 2] } else { [1, 1] },
+                    "initial and verification reply status",
+                );
+                Ok(())
+            })
+    }
+
+    #[test]
+    fn inspection_retries_busy_item_observations() -> Result<(), Box<dyn std::error::Error>> {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_time()
+            .start_paused(true)
+            .build()?;
+        runtime.block_on(async {
+            let busy_errors: [fn() -> ItemObservationError; 2] = [
+                || ItemObservationError::carried_read(DurabilityError::RootUnavailable),
+                || ItemObservationError::corpse_read(DurabilityError::RootUnavailable.into()),
+            ];
+            let session = GameSessionId::decode(&[
+                1, 2, 3, 4, 5, 6, 0x70, 8, 0x80, 10, 11, 12, 13, 14, 15, 1,
+            ])
+            .map_err(|error| format!("{error:?}"))?;
+            let mut outcomes = Vec::new();
+            for (lookup, busy) in ["carried item", "corpse entry"].into_iter().zip(busy_errors) {
+                for (failing_read, phase) in ["initial", "verification"].into_iter().enumerate() {
+                    let budget = super::super::AdmissionRetryBudget::new(&session);
+                    let mut attempts = 0;
+                    let reply = retry_inspection(&budget, async |retry| {
+                        attempts += 1;
+                        for read in 0..2 {
+                            let result = if attempts == 1 && read == failing_read {
+                                Err(busy())
+                            } else {
+                                Ok(())
+                            };
+                            item_observation(result, retry)?;
+                        }
+                        Some(())
+                    })
+                    .await;
+                    let status = if reply.is_some() { 1 } else { 2 };
+                    outcomes.push((lookup, phase, status, attempts));
+                }
+            }
+            assert_eq!(
+                outcomes,
+                [
+                    ("carried item", "initial", 1, 2),
+                    ("carried item", "verification", 1, 2),
+                    ("corpse entry", "initial", 1, 2),
+                    ("corpse entry", "verification", 1, 2),
+                ],
+            );
+
+            let mut retry = InspectionRetry::None;
+            let refusal = ItemObservationError::corpse_read(ItemTransferError::AuthorityRejected);
+            assert!(item_observation::<()>(Err(refusal), &mut retry).is_none());
+            assert_eq!(retry, InspectionRetry::None);
+            Ok(())
+        })
+    }
+}

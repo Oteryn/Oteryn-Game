@@ -1320,6 +1320,22 @@ pub(super) fn world_cells(
     .map_err(debug)
 }
 
+// Construct the whole connection future outside the shared quest scenario's poll frame.
+#[inline(never)]
+fn boxed_quest_connection<'wire>(
+    server: &'wire mut tokio::io::DuplexStream,
+    admitted: AdmittedSession,
+    owner: &'wire crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+) -> std::pin::Pin<
+    Box<
+        impl std::future::Future<Output = crate::gameplay_transport::connection::ConnectionEnd> + 'wire,
+    >,
+> {
+    use crate::gameplay_transport::connection::{IDLE_LIVENESS, serve_admitted};
+
+    Box::pin(serve_admitted(server, admitted, owner, IDLE_LIVENESS))
+}
+
 pub(super) async fn wire(
     owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
     admitted: &mut AdmittedSession,
@@ -1327,7 +1343,7 @@ pub(super) async fn wire(
     kind: u32,
     payload: Vec<u8>,
 ) -> TestResult<Vec<u8>> {
-    use crate::gameplay_transport::connection::{ConnectionEnd, IDLE_LIVENESS, serve_admitted};
+    use crate::gameplay_transport::connection::ConnectionEnd;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     let frame = oteryn_protocol_oteryn::encode_client_command(
         admitted.continuity.connection_generation,
@@ -1371,7 +1387,7 @@ pub(super) async fn wire(
         let result: TestResult<_> = receiving.await;
         result.map_err(|error| error.to_string())
     });
-    let end = serve_admitted(&mut server, *admitted, owner, IDLE_LIVENESS).await;
+    let end = boxed_quest_connection(&mut server, *admitted, owner).await;
     if let ConnectionEnd::AdmittedThenClosed(_, error) = &end {
         eprintln!("quest wire command={id} type={kind} closed={error:?}");
     }

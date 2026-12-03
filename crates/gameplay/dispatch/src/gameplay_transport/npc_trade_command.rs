@@ -191,6 +191,9 @@ pub(super) async fn trade(
         .await
     {
         Ok(Some(receipt)) if answers(&receipt, &intent, mode) => {
+            if include_equipped {
+                refresh_sold_equipment(admission, actor, session, fence).await?;
+            }
             if receipt.npc_key == crate::durability::quest_state::carlos_trade::NPC {
                 drop(permit);
                 admission.refresh_quest_session(session, false).await;
@@ -538,16 +541,33 @@ pub(super) async fn trade(
             .lock()
             .await
             .forget_weapon(actor, session);
-        if admission
-            .refresh_clock_equipment_effects(actor, session, fence, false)
-            .await
-            != Ok(true)
-        {
-            // The receipt is committed. Rejoin must reload equipment before the receipt is sent.
-            return Err(Box::new(NpcTradeStep::Unknown));
-        }
+        refresh_sold_equipment(admission, actor, session, fence).await?;
     }
     outcome
+}
+
+async fn refresh_sold_equipment(
+    admission: &ComposedFreshAdmission<'_, '_, '_>,
+    actor: ExactActorRef,
+    session: GameSessionId,
+    fence: crate::durability::item_transfer::CurrentCharacterItemFence,
+) -> Result<(), Box<NpcTradeStep>> {
+    match super::timed_item_clock::ClockCheckpointError::classify(
+        admission
+            .refresh_clock_equipment_effects(actor, session, fence, false)
+            .await,
+    ) {
+        super::CheckoutOutcome::Acquired(true) => Ok(()),
+        super::CheckoutOutcome::Acquired(false) => Err(Box::new(NpcTradeStep::Unknown)),
+        super::CheckoutOutcome::Busy(busy) => {
+            super::park_command(busy);
+            Err(Box::new(NpcTradeStep::Unknown))
+        }
+        super::CheckoutOutcome::Failed(error) => {
+            error.report();
+            Err(Box::new(NpcTradeStep::Unknown))
+        }
+    }
 }
 
 /// The step of a commit result: any committed outcome is `OK`; a storage failure is unknown; every

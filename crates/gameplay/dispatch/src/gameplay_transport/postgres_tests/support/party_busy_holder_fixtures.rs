@@ -15,7 +15,7 @@ pub(super) async fn check(
     h: &Harness,
 ) -> TestResult {
     let observer = admitted[0].runtime_actor.ok_or("party observer")?;
-    let held = owner.root.try_issue_semantic_pass()?;
+    let held = crate::gameplay_transport::fixture_checkout(owner.root.checkout_semantic_pass())?;
     let projection = owner.observe_named_visible_entities_result(observer).await;
     assert!(
         matches!(projection, Err(AdmissionRefusal::Unavailable)),
@@ -37,7 +37,7 @@ pub(super) async fn check(
 
     let mut view = SessionPartyView::default();
     let payload = encode_party_intent(PartyIntent::Invite(targets[1])).map_err(debug)?;
-    let held = owner.root.try_issue_semantic_pass()?;
+    let held = crate::gameplay_transport::fixture_checkout(owner.root.checkout_semantic_pass())?;
     let mut invite = std::pin::pin!(owner.party_wire_command(
         admitted[0],
         700,

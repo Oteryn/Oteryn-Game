@@ -63,7 +63,7 @@ pub(super) trait AssignmentProbe: Send {
     fn probe(&mut self) -> impl Future<Output = Probe> + Send;
 }
 
-/// Reads through `try_issue_semantic_pass`: it never waits for the
+/// Reads through `checkout_semantic_pass`: it never waits for the
 /// connection, so a busy connection is `Busy` at once.
 struct RootProbe {
     root: DurabilityRoot,

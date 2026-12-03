@@ -403,8 +403,15 @@ impl State {
             }
             _ => {}
         }
-        self.spatial(stream, authority, admitted, false, moved_to)
-            .await
+        let deadline = crate::gameplay_transport::operation_deadline(
+            crate::gameplay_transport::COMMAND_HOLDER_WINDOW,
+        );
+        crate::gameplay_transport::within_operation(
+            deadline,
+            self.spatial(stream, authority, admitted, false, moved_to),
+        )
+        .await
+        .map_err(|_| ServeEnd::Disconnected)?
     }
 
     async fn item_delta<S: AsyncWrite + Unpin>(
@@ -542,12 +549,14 @@ impl State {
                     &entities,
                     self.items.as_mut(),
                     (sequence, self.spatial_revision),
-                    moved_to.is_some(),
+                    (moved_to.is_some(), periodic),
                 )
                 .await;
             let (_, revision) = match projection {
                 Ok(published) => published,
-                Err(ObservationError::HolderBusy) => return Ok(()),
+                Err(ObservationError::HolderBusy | ObservationError::Changed { .. }) => {
+                    return Ok(());
+                }
                 Err(ObservationError::RespawnPending) if periodic => {
                     return Ok(());
                 }

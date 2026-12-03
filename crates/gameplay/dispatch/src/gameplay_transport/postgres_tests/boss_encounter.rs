@@ -174,7 +174,7 @@ async fn qualify_fence_changes(
                 if label == "Character eligibility" && expected == CommandStatus::Rejected {
                     owner.root.request_ready();
                     assert!(owner.root.maintain_ready_once().await.map_err(debug)?);
-                    let holder = owner.root.try_acquire_ready().map_err(debug)?;
+                    let holder = crate::gameplay_transport::fixture_checkout(owner.root.checkout_ready()).map_err(debug)?;
                     holder.close().await?;
                     owner.root.request_ready();
                     assert!(!owner.root.is_ready());
@@ -233,7 +233,7 @@ async fn qualify_fence_changes(
             // without first provoking a failed checkout to request readiness.
             // The join polls the reader before returning the borrowed holder.
             maintain_ready(owner).await?;
-            let mut holder = owner.root.try_acquire_ready().map_err(debug)?;
+            let mut holder = crate::gameplay_transport::fixture_checkout(owner.root.checkout_ready()).map_err(debug)?;
             assert!(!owner.root.is_ready());
             let reading = async {
                 maintain_ready(owner).await?;

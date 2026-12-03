@@ -23,12 +23,12 @@ use super::{
 use crate::content::ActiveGeneration;
 use crate::content::item_ref::ItemDefinitionIndex;
 use crate::content::native_gameplay::NativeGameplayState;
-use crate::durability::DurabilityError;
 use crate::durability::item_mint::TypedDefinitionRef;
 use crate::durability::item_transfer::{
     ItemStackClass, ItemTransferDestination, ItemTransferError, ItemTransferOutcome,
     ItemTransferRequest, ItemWeightLookup, ItemWeightRefused,
 };
+use crate::durability::{CheckoutOutcome, DurabilityError};
 use crate::foundation::{ChannelRuntimeV1, ExactActorRef};
 use crate::gameplay_transport::item_move::CorpsePickupError;
 use std::num::NonZeroU32;
@@ -406,8 +406,14 @@ pub(super) async fn take_corpse_entry(
         barrier.0.notify_one();
         barrier.1.notified().await;
     }
-    let unavailable =
-        || ItemTransferError::Unavailable(crate::durability::DurabilityError::Unavailable);
+    let checkout_permit = async || match admission.try_spell_lane_permit().await.checkout_outcome()
+    {
+        CheckoutOutcome::Acquired(permit) => Ok(permit),
+        CheckoutOutcome::Busy(_) => Err(ItemTransferError::Unavailable(
+            DurabilityError::RootUnavailable,
+        )),
+        CheckoutOutcome::Failed(error) => Err(ItemTransferError::Unavailable(error)),
+    };
     let session = command.game_session_id;
     let ItemKey::Entity(identity) = corpse else {
         return Err(rejected());
@@ -453,10 +459,7 @@ pub(super) async fn take_corpse_entry(
         Ok((snapshot, target))
     };
     let expected = {
-        let _lane = admission
-            .spell_lane_permit()
-            .await
-            .ok_or_else(unavailable)?;
+        let _lane = checkout_permit().await?;
         let (runtime, states) = admission.runtime_with_spell_states().await;
         capture(&runtime, &states)?
     };
@@ -482,10 +485,7 @@ pub(super) async fn take_corpse_entry(
             &weights,
         )
         .await?;
-    let permit = admission
-        .spell_lane_permit()
-        .await
-        .ok_or_else(unavailable)?;
+    let permit = checkout_permit().await?;
     {
         let (runtime, states) = admission.runtime_with_spell_states().await;
         if capture(&runtime, &states)? != expected
