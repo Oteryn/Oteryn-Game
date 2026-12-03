@@ -180,24 +180,7 @@ async fn depot_expiry(
     use crate::foundation::{CommandId, CommandRef};
     use crate::gameplay_transport::item_ref_admission::NativeItemWeights;
 
-    super::qengine_kill_stories_fixtures::death(owner, &admitted, MINER, PICKUP + 2).await?;
-    let (crystal, corpse): (sqlx::types::Uuid, sqlx::types::Uuid) = sqlx::query_as(
-        "SELECT item_instance_id, parent_item_instance_id
-         FROM game_item_corpse_container_entries
-         JOIN game_item_instances USING(item_instance_id)
-         WHERE definition_production_key=$1 AND quantity=1 AND lifecycle=1",
-    )
-    .bind(CRYSTAL)
-    .fetch_one(&h.pool)
-    .await?;
-    let picked_up = quick_loot(owner, admitted, *corpse.as_bytes(), PICKUP + 3).await?;
-    assert_eq!(
-        decode_quick_loot_result(&picked_up).map_err(debug)?.items,
-        vec![QuickLootItemResult {
-            item: *crystal.as_bytes(),
-            accepted: true
-        }],
-    );
+    let crystal = pickup_next(h, owner, admitted, PICKUP + 2).await?;
     let armed = schedules(h, crystal).await?;
     assert_eq!(armed.len(), 1);
 
@@ -263,22 +246,11 @@ async fn depot_expiry(
     assert_eq!(fresh.total, 1, "fresh crystal survives a deadline pass");
     assert_eq!(fresh.entries[0].item.item_instance_id, *crystal.as_bytes());
 
-    // Age just this fixture's clock while preserving the original pickup proof.
-    let due = database_millis(h).await? - 1;
-    let mut tx = h.pool.begin().await?;
-    sqlx::query("SET LOCAL session_replication_role=replica")
-        .execute(&mut *tx)
-        .await?;
-    sqlx::query(
-        "UPDATE game_mimar_pickup_origins SET observed_at_ms=$2::bigint-30000 WHERE item_instance_id=$1",
-    )
-    .bind(crystal)
-    .bind(due)
-    .execute(&mut *tx)
-    .await?;
-    sqlx::query("UPDATE game_spell_item_temporal_schedules SET expires_at_unix_ms=$2 WHERE item_instance_id=$1")
-        .bind(crystal).bind(due).execute(&mut *tx).await?;
-    tx.commit().await?;
+    let detached = pickup_next(h, owner, admitted, PICKUP + 5).await?;
+    let instance = super::activity_runtime_fixtures::allocate_ready_instance(h, 198).await?;
+    let bag = detach_backpack(h, instance, detached).await?;
+    let carried = pickup_next(h, owner, admitted, PICKUP + 7).await?;
+    age_deadlines(h, &[crystal, detached, carried]).await?;
 
     owner
         .states
@@ -298,7 +270,126 @@ async fn depot_expiry(
          WHERE item_instance_id=$1",
     ).bind(crystal).fetch_one(&h.pool).await?;
     assert_eq!(retired, (2, 0, 5));
+    let detached_state: (i16, i64, bool, bool) = sqlx::query_as(
+        "SELECT i.lifecycle,i.quantity,
+                EXISTS(SELECT 1 FROM game_item_container_entries e JOIN game_item_ground_locations g
+                       ON g.item_instance_id=e.parent_item_instance_id
+                       WHERE e.item_instance_id=i.item_instance_id AND g.item_instance_id=$2
+                         AND g.scope_kind=2 AND g.instance_id=$3),
+                EXISTS(SELECT 1 FROM game_spell_item_temporal_receipts r WHERE r.item_instance_id=i.item_instance_id)
+         FROM game_item_instances i WHERE i.item_instance_id=$1",
+    )
+    .bind(detached)
+    .bind(bag)
+    .bind(sqlx::types::Uuid::from_bytes(instance.instance_id().ok_or("Instance id")?))
+    .fetch_one(&h.pool)
+    .await?;
+    assert_eq!(
+        detached_state,
+        (1, 1, true, false),
+        "Channel cannot retire Instance backpack contents"
+    );
+    let carried_state: (i16, i64, i16) = sqlx::query_as(
+        "SELECT i.lifecycle,i.quantity,r.custody_kind FROM game_item_instances i
+         JOIN game_spell_item_temporal_receipts r USING(item_instance_id)
+         WHERE i.item_instance_id=$1",
+    )
+    .bind(carried)
+    .fetch_one(&h.pool)
+    .await?;
+    assert_eq!(
+        carried_state,
+        (2, 0, 2),
+        "same pass retires the current backpack's crystal"
+    );
+    eprintln!("MIMAR_FIRST_MOVE POSTGRES_CASE_COMPLETED instance_backpack_scope");
     eprintln!("MIMAR_FIRST_MOVE POSTGRES_CASE_COMPLETED depot_expiry");
+    Ok(())
+}
+
+async fn pickup_next(
+    h: &Harness,
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+    command: u64,
+) -> TestResult<sqlx::types::Uuid> {
+    super::qengine_kill_stories_fixtures::death(owner, &admitted, MINER, command).await?;
+    let (crystal, corpse): (sqlx::types::Uuid, sqlx::types::Uuid) = sqlx::query_as(
+        "SELECT item_instance_id, parent_item_instance_id
+         FROM game_item_corpse_container_entries
+         JOIN game_item_instances USING(item_instance_id)
+         WHERE definition_production_key=$1 AND quantity=1 AND lifecycle=1",
+    )
+    .bind(CRYSTAL)
+    .fetch_one(&h.pool)
+    .await?;
+    let picked_up = quick_loot(owner, admitted, *corpse.as_bytes(), command + 1).await?;
+    assert_eq!(
+        decode_quick_loot_result(&picked_up).map_err(debug)?.items,
+        vec![QuickLootItemResult {
+            item: *crystal.as_bytes(),
+            accepted: true
+        }],
+    );
+    Ok(crystal)
+}
+
+async fn detach_backpack(
+    h: &Harness,
+    instance: crate::foundation::RuntimeScopeRefV1,
+    crystal: sqlx::types::Uuid,
+) -> TestResult<sqlx::types::Uuid> {
+    let (parent, world): (sqlx::types::Uuid, sqlx::types::Uuid) = sqlx::query_as(
+        "SELECT parent_item_instance_id,world_id FROM game_item_container_entries WHERE item_instance_id=$1",
+    )
+    .bind(crystal)
+    .fetch_one(&h.pool)
+    .await?;
+    assert_eq!(world.as_bytes(), instance.world_id().as_bytes());
+    // Reproduce the persisted death shape while leaving the Channel session live.
+    let mut tx = h.pool.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role=replica")
+        .execute(&mut *tx)
+        .await?;
+    let replacement: sqlx::types::Uuid = sqlx::query_scalar(
+        "INSERT INTO game_item_instances(item_instance_id,world_id,definition_family,definition_production_key,
+                                          definition_revision_ref,quantity,lifecycle,minted_transaction_id)
+         SELECT game_character_uuid_v7(),world_id,definition_family,definition_production_key,
+                definition_revision_ref,1,1,game_character_uuid_v7()
+         FROM game_item_instances WHERE item_instance_id=$1 RETURNING item_instance_id",
+    ).bind(parent).fetch_one(&mut *tx).await?;
+    let equipped = sqlx::query(
+        "UPDATE game_item_container_slots SET item_instance_id=$2,placed_transaction_id=game_character_uuid_v7()
+         WHERE item_instance_id=$1 AND world_id=$3",
+    ).bind(parent).bind(replacement).bind(world).execute(&mut *tx).await?;
+    assert_eq!(equipped.rows_affected(), 1);
+    sqlx::query(
+        "INSERT INTO game_item_ground_locations(item_instance_id,world_id,scope_kind,instance_id,
+            runtime_scope_ownership_generation,spatial_position,corpse_ref,map_revision,
+            content_revision,native_room_placement_context,stack_ordinal)
+         VALUES($1,$2,2,$3,1,'\\x010007'::bytea,'\\x01'::bytea,'map-r1','content-1','\\x01'::bytea,9170201)",
+    )
+    .bind(parent)
+    .bind(world)
+    .bind(sqlx::types::Uuid::from_bytes(instance.instance_id().ok_or("Instance id")?))
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(parent)
+}
+
+async fn age_deadlines(h: &Harness, crystals: &[sqlx::types::Uuid]) -> TestResult {
+    // Age only the case's clocks, maintaining the original origin-to-deadline relation.
+    let due = database_millis(h).await? - 1;
+    let mut tx = h.pool.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role=replica")
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query("UPDATE game_mimar_pickup_origins SET observed_at_ms=$2::bigint-30000 WHERE item_instance_id=ANY($1)")
+        .bind(crystals).bind(due).execute(&mut *tx).await?;
+    sqlx::query("UPDATE game_spell_item_temporal_schedules SET expires_at_unix_ms=$2 WHERE item_instance_id=ANY($1)")
+        .bind(crystals).bind(due).execute(&mut *tx).await?;
+    tx.commit().await?;
     Ok(())
 }
 
