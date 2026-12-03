@@ -104,6 +104,7 @@ pub(super) async fn store(
             catalog_revision: page.catalog_revision.clone(),
             price: offer.price,
             currency: offer.currency.clone(),
+            requested_name: None,
         }),
     )
     .await;

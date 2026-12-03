@@ -147,6 +147,7 @@ fn entry_room_twist_of_fate_uses_character_service_delivery()
         catalog_revision: catalogue.rules.revision().into(),
         price: offer.price_coins,
         currency: currency_text(offer.currency).into(),
+        requested_name: None,
     })
     .expect("qualification request encodes");
     let (request, customization) =
