@@ -100,6 +100,100 @@ fn store_catalogue_admits_the_exercise_weapon_offers() {
 }
 
 #[test]
+fn entry_room_twist_of_fate_uses_character_service_delivery()
+-> Result<(), Box<dyn std::error::Error>> {
+    use crate::content::{
+        ContentActivationController, NativeEntryActivationIssuance, NodeBootQuiescence,
+        activate_native_entry_room, qualify_native_entry_room,
+    };
+    use oteryn_protocol_oteryn::{GameSessionId, WorldId};
+
+    let id = |tag| [1, 0, 0, 0, 0, 0, 0x70, 0, 0x80, 0, 0, 0, 0, 0, 0, tag];
+    let world = WorldId::decode(&id(1))?;
+    let room = qualify_native_entry_room(world)?;
+    let mut activation = ContentActivationController::new();
+    activate_native_entry_room(
+        &mut activation,
+        &NodeBootQuiescence::before_channel_runtime(),
+        world,
+        &NativeEntryActivationIssuance {
+            world_id: world,
+            activation_sequence: 1,
+            server_artifact_digest: room.compiled().server_digest(),
+            client_artifact_digest: room.compiled().client_digest(),
+            frame_binding_digest: room.frame_binding().digest(),
+        },
+    )?;
+    let generation = activation.active().expect("activated entry room");
+    assert!(generation.native_gameplay().is_none());
+
+    let game_session_id = GameSessionId::decode(&id(2))?;
+    let offer_key = "store:blessing:twist_of_fate";
+    let catalogue = BLESSING_CATALOGUE.as_ref().expect("blessing catalogue");
+    let offer = catalogue
+        .rules
+        .offers_in_category(
+            catalogue::BLESSING_CATEGORY,
+            None,
+            wire::MAX_STORE_PAGE_ENTRIES,
+        )
+        .expect("first blessing catalogue page")
+        .into_iter()
+        .find(|offer| offer.key == offer_key)
+        .expect("Twist of Fate on the first page");
+    let payload = wire::encode_purchase_request(&wire::StorePurchaseRequest {
+        purchase_request_id: *game_session_id.as_bytes(),
+        offer_key: offer.key.clone(),
+        catalog_revision: catalogue.rules.revision().into(),
+        price: offer.price_coins,
+        currency: currency_text(offer.currency).into(),
+    })
+    .expect("qualification request encodes");
+    let (request, customization) =
+        wire::decode_purchase_request_with_hireling(&payload).expect("dispatch decodes request");
+    assert!(customization.is_none());
+    let catalogue = catalogue_for_key(&request.offer_key).expect("dispatch selects catalogue");
+    assert!(crate::content::store_cosmetics::offer(&request.offer_key).is_none());
+    assert!(catalogue.hireling(&request.offer_key).is_none());
+    let fresh_character = rules::CharacterStoreView::default();
+    let quote = rules::build_quote(&catalogue.rules, &request.offer_key, &fresh_character)
+        .expect("fresh character can quote Twist of Fate");
+    assert_eq!(request.catalog_revision, quote.catalog_revision);
+    assert_eq!(request.price, quote.price);
+    assert_eq!(request.currency, currency_text(quote.currency));
+    assert_eq!(
+        platform_unit_kind(&request.catalog_revision, &request.offer_key),
+        Some("COSMETIC"),
+        "Platform carries the character service as a COSMETIC unit"
+    );
+    assert!(matches!(offer.delivery, rules::DeliveryKind::Unlock { .. }));
+
+    let effects = rules::plan_delivery(
+        &catalogue.rules,
+        &rules::DeliveryIntent {
+            operation_id: rules::OperationId(id(3)),
+            account_id: crate::domain::AccountId::from_bytes(id(4))?,
+            character_id: crate::domain::CharacterId::from_bytes(id(5))?,
+            world_id: crate::domain::WorldId::from_bytes(*world.as_bytes())?,
+            fulfilment_unit_id: uuid_text(&id(6)),
+            offer_key: request.offer_key,
+            catalog_revision: request.catalog_revision,
+            quantity: 1,
+        },
+        &fresh_character,
+    )
+    .expect("delivery plan without native gameplay");
+    let [rules::DeliveryEffect::GrantUnlock { unlock_key }] = effects.as_slice() else {
+        return Err(format!("expected a character unlock, got {effects:?}").into());
+    };
+    assert_eq!(
+        catalogue::blessing_storage_key(unlock_key),
+        Some("oteryn:blessing.twist_of_fate")
+    );
+    Ok(())
+}
+
+#[test]
 fn charm_expansion_store_offer_matches_crystal_and_is_one_per_character() {
     let catalogue = CATALOGUE.as_ref().expect("embedded catalogue");
     let offer = catalogue.rules.offer("store:charm-expansion").expect("offer");

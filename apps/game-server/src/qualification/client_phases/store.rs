@@ -14,7 +14,11 @@ async fn command(
         .gated_command(wire::CAPABILITY_STORE_V1, kind, &payload)
         .await?;
     if reply.status != CommandStatus::Accepted {
-        return Err(format!("store command {kind} status={:?}", reply.status).into());
+        return Err(format!(
+            "store command {kind} status={:?} command_id={}",
+            reply.status, reply.command_id
+        )
+        .into());
     }
     Ok(reply.payload)
 }
@@ -36,16 +40,36 @@ async fn catalogue(
         .map_err(|error| format!("store catalogue decode: {error:?}").into())
 }
 
+async fn purchase_journal_stage(url: &str, request_id: &[u8; 16]) -> &'static str {
+    let lookup = async {
+        let mut db = sqlx::PgConnection::connect(url).await?;
+        sqlx::query_scalar::<_, i16>(
+            "SELECT state FROM store_purchase_requests WHERE purchase_request_id = $1::uuid",
+        )
+        .bind(uuid_text(request_id))
+        .fetch_optional(&mut db)
+        .await
+    };
+    match tokio::time::timeout(Duration::from_secs(2), lookup).await {
+        Ok(Ok(None)) => "absent",
+        Ok(Ok(Some(1))) => "sent",
+        Ok(Ok(Some(2))) => "answered",
+        _ => "unknown",
+    }
+}
+
 pub(super) async fn store(
     client: &mut DevClientSession,
     url: &str,
     world_bundle: bool,
 ) -> TestResult {
-    if !world_bundle {
-        evidence("mechanic=store skipped=entry_room_has_no_native_item_content");
-        return Ok(());
-    }
-    let (category, offer_key) = ("consumables.exercise-weapons", "store:exercise-sword");
+    // The entry-room fixture has no native item definitions. A blessing uses the
+    // same Store debit and receipt path, with a character entitlement as its effect.
+    let (category, offer_key) = if world_bundle {
+        ("consumables.exercise-weapons", "store:exercise-sword")
+    } else {
+        ("consumables.blessings", "store:blessing:twist_of_fate")
+    };
     let page = catalogue(client, category).await?;
     let offer = page
         .offers
@@ -71,7 +95,7 @@ pub(super) async fn store(
 
     // This journey submits exactly one purchase per admitted session.
     let request_id = *client.join_snapshot().game_session_id.as_bytes();
-    let bytes = command(
+    let purchase = command(
         client,
         wire::COMMAND_TYPE_STORE_PURCHASE,
         wire::encode_purchase_request(&wire::StorePurchaseRequest {
@@ -82,7 +106,17 @@ pub(super) async fn store(
             currency: offer.currency.clone(),
         }),
     )
-    .await?;
+    .await;
+    let bytes = match purchase {
+        Ok(bytes) => bytes,
+        Err(error) => {
+            let stage = purchase_journal_stage(url, &request_id).await;
+            return Err(format!(
+                "store purchase offer={offer_key} journal={stage} failed: {error}"
+            )
+            .into());
+        }
+    };
     let result = wire::decode_purchase_result(&bytes)
         .map_err(|error| format!("store purchase decode: {error:?}"))?;
     let (wire::StorePurchaseCode::Accepted, Some(order), Some(operation)) =
@@ -142,12 +176,16 @@ pub(super) async fn store(
                      FROM store_delivery_receipts r JOIN store_receipt_outbox o USING (operation_id)
                      LEFT JOIN game_item_instances i USING (item_instance_id)
                      WHERE r.operation_id = $1::uuid AND r.result = 'COMMITTED'
-                       AND r.purchase_request_id IS NULL",
+                       AND r.purchase_request_id IS NOT DISTINCT FROM $2::uuid",
                 )
                 .bind(&operation_id)
+                .bind((!world_bundle).then(|| uuid_text(&request_id)))
                 .fetch_one(&mut db)
                 .await?;
-            if item.as_deref() != Some("oteryn:item.tibia.i28552") || entitlement.is_some() {
+            if item.as_deref() != world_bundle.then_some("oteryn:item.tibia.i28552")
+                || entitlement.as_deref()
+                    != (!world_bundle).then_some("store-blessing:oteryn:blessing.twist_of_fate")
+            {
                 return Err(format!("store unexpected delivery for operation={operation_id}").into());
             }
             if acknowledged {
