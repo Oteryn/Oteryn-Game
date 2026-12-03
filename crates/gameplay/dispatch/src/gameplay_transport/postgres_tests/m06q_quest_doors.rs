@@ -146,6 +146,22 @@ fn m06_holder_fifo_step_releases_ticket_while_boss_publication_waits() -> TestRe
 }
 
 #[test]
+fn m06_holder_fifo_special_movement_preflight_queues_behind_a_busy_holder() -> TestResult {
+    let Ok(_admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+        return Ok(());
+    };
+    closing_case(false, false, DoorInterleave::SpecialPolicyBusy, false)
+}
+
+#[test]
+fn m06_holder_fifo_inbox_observe_queues_its_lane_behind_a_busy_holder() -> TestResult {
+    let Ok(_admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+        return Ok(());
+    };
+    closing_case(false, false, DoorInterleave::InboxLaneBusy, false)
+}
+
+#[test]
 fn m06_holder_fifo_step_releases_lane_ticket_when_boss_publication_begins_in_preflight()
 -> TestResult {
     let Ok(_admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
@@ -234,6 +250,10 @@ enum DoorInterleave {
     /// A STEP took its lane-entry ticket; the boss publication begins during its
     /// detached preflight.
     BossPublicationInPreflight,
+    /// The detached special-movement policy read meets a checked-out holder.
+    SpecialPolicyBusy,
+    /// An inbox observation's lane permit meets a checked-out holder.
+    InboxLaneBusy,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -740,6 +760,14 @@ fn scenario(
                 .revision(crate::map::boot::tests::door_key()),
             1
         );
+        if let DoorInterleave::SpecialPolicyBusy | DoorInterleave::InboxLaneBusy = interleave {
+            let inbox = matches!(interleave, DoorInterleave::InboxLaneBusy);
+            queued_behind_busy_holder_read(&owner, deps.actor, fence, inbox).await?;
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            return harness.cleanup().await;
+        }
         if let DoorInterleave::BossPublication | DoorInterleave::BossPublicationInPreflight =
             interleave
         {
@@ -1728,6 +1756,96 @@ async fn direct_use_with_busy_door(
             .step_publications
             .contains(actor, fence.game_session_id)
     );
+    Ok(())
+}
+
+/// A read that holds nothing queues on the holder FIFO behind a checked-out
+/// holder and finishes once it returns, instead of reading the busy holder as
+/// an absent policy or lane.
+async fn queued_behind_busy_holder_read(
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    actor: crate::foundation::ExactActorRef,
+    fence: crate::durability::item_transfer::CurrentCharacterItemFence,
+    inbox: bool,
+) -> TestResult {
+    use crate::durability::DurabilityRoot;
+    use crate::gameplay_transport::{COMMAND_HOLDER_WINDOW, HOLDER_TICKET_REGISTERED};
+    use std::sync::Arc;
+    use tokio::sync::Notify;
+
+    let session = fence.game_session_id;
+    // The policy this harness reads with a free holder; a queued read must match it.
+    let baseline = if inbox {
+        None
+    } else {
+        Some(format!(
+            "{:?}",
+            owner.observe_special_movement_policy(actor, session).await
+        ))
+    };
+    let holder = tokio::time::timeout(
+        COMMAND_HOLDER_WINDOW,
+        owner.root.issue_ready_semantic_pass(),
+    )
+    .await??;
+    let trade_session = if inbox {
+        // A retained trade request makes the lane permit check out the holder.
+        let mut trade_fence = fence;
+        trade_fence.character_id = crate::domain::CharacterId::from_bytes(id(73)).map_err(debug)?;
+        trade_fence.game_session_id =
+            crate::foundation::GameSessionId::decode(&id(84)).map_err(debug)?;
+        let binding = owner.runtime.lock().await.binding();
+        owner
+            .states
+            .player_trades
+            .retain_test_request(binding, trade_fence)?;
+        Some(trade_fence.game_session_id)
+    } else {
+        None
+    };
+    let registered = Arc::new(Notify::new());
+    let read = DurabilityRoot::with_holder_owner(HOLDER_TICKET_REGISTERED.scope(
+        Arc::clone(&registered),
+        async {
+            if inbox {
+                crate::gameplay_transport::loop_move::observe_container_with_house_capacity(
+                    owner,
+                    actor,
+                    Some(fence),
+                    crate::gameplay_transport::item_view::ItemKey::Inbox,
+                    false,
+                )
+                .await
+                .map(|_| String::new())
+            } else {
+                Some(format!(
+                    "{:?}",
+                    owner.observe_special_movement_policy(actor, session).await
+                ))
+            }
+        },
+    ));
+    tokio::pin!(read);
+    tokio::select! {
+        biased;
+        result = &mut read => {
+            return Err(format!("the read ended before queueing behind the busy holder: {result:?}").into());
+        }
+        () = registered.notified() => {}
+    }
+    if let Some(trade_session) = trade_session {
+        owner
+            .states
+            .player_trades
+            .remove_test_request(trade_session)?;
+    }
+    holder.run(|_, _| Box::pin(async { Ok(()) })).await?;
+    let result = tokio::time::timeout(COMMAND_HOLDER_WINDOW, read)
+        .await?
+        .ok_or("the queued read found nothing once the holder returned")?;
+    if let Some(baseline) = baseline {
+        assert_eq!(result, baseline, "the busy holder changed the observed policy");
+    }
     Ok(())
 }
 

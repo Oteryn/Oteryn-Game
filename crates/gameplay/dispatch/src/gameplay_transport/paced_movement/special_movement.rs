@@ -241,7 +241,7 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
     /// Sample the fenced World policy before taking the movement runtime/state guards.
     /// STEP only observes this policy. Its transaction proves the session
     /// and mode independently of the short-lived physical lane predecessor.
-    pub(super) async fn observe_special_movement_policy(
+    pub(in crate::gameplay_transport) async fn observe_special_movement_policy(
         &self,
         actor: ExactActorRef,
         session: GameSessionId,
