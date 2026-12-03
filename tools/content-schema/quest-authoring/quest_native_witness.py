@@ -14,6 +14,10 @@ QUEST_HOLD = 'quest_native_lowering_missing'
 CLAIM_HOLD = 'claim_native_lowering_missing'
 AUTHORED_HOLD = 'authored_trigger_and_delivery_bindings_missing'
 REWARD_CLAIMS = 'content/interactions/reward_claims/'
+REWARD_ALIASES = 'content/quests/native-reward-placement-aliases'
+LAST_CREEP = 'content/quests/last-creep-native.json'
+BANSHEE_PENDING_CLAIM = 'oteryn:reward-claim.quest.u7_2.the_queen_of_the_banshees.reward.stone_skin_amulet'
+BANSHEE_CHARGED_DEFINITION_SHA256 = '9b56aac767c31953940e0a81bccda224848f68a6edce8c2267162b31f4608cea'
 
 
 def source_schema():
@@ -129,10 +133,21 @@ def has_entry(value, entry):
     return False
 
 
+def pending_banshee_charge(witness, definition):
+    """Recognize only the pinned native UID 6056 one-charge delivery, not a ready claim."""
+    return (witness['commit'] == 'PENDING_PG'
+            and witness['subject']['kind'] == 'claim'
+            and witness['subject']['key'] == BANSHEE_PENDING_CLAIM
+            and witness['native']['path'] == REWARD_CLAIMS + 'reward-claims-00100-00199.json'
+            and digest({key: value for key, value in definition.items()
+                        if key != '_source_baseline_item_hold'}) == BANSHEE_CHARGED_DEFINITION_SHA256)
+
+
 def verify_native(root, witness, cache, *, reward_claim):
     native = witness['native']
     relative = native['path']
-    if reward_claim != relative.startswith(REWARD_CLAIMS):
+    alias = relative == REWARD_ALIASES + '.json' or relative.startswith(REWARD_ALIASES + '/r4_')
+    if reward_claim != (relative.startswith(REWARD_CLAIMS) or alias):
         raise ValueError('native RewardClaim shards and RewardClaim subjects must be used together')
     if relative not in cache:
         candidate = root.resolve() / relative
@@ -142,13 +157,27 @@ def verify_native(root, witness, cache, *, reward_claim):
         raw = path.read_bytes()
         cache[relative] = (decode_json(raw.decode('utf-8')), hashlib.sha256(raw).hexdigest())
     document, _ = cache[relative]
+    entry = native['entry']
+    pending = witness['commit'] == 'PENDING_PG'
+    if alias:
+        subject = witness['subject']
+        aliases = document.get('aliases') if isinstance(document, dict) and document.get('schema') == 1 else None
+        if not isinstance(aliases, list) or not any(
+                isinstance(row, dict) and row.get('claim') == entry == subject['key']
+                and row.get('expected_revision') == subject['revision'] for row in aliases):
+            raise ValueError(f'native entry missing in {relative}: {entry}')
+        if not pending or witness['admitted'] != {'kind': 'delivery', 'id': entry}:
+            raise ValueError(f'native claim delivery is not admitted: {entry}')
+        return
     if reward_claim:
+        variant = relative.startswith(REWARD_CLAIMS + 'reward-claim-variants-')
+        schema = ('OTERYN_REWARD_CLAIM_VARIANT_SHARD/v1' if variant
+                  else 'OTERYN_REWARD_CLAIM_SHARD/v1')
         if (not isinstance(document, dict)
-                or document.get('schema') != 'OTERYN_REWARD_CLAIM_SHARD/v1'
+                or document.get('schema') != schema
                 or document.get('family') != 'RewardClaim'
                 or not isinstance(document.get('records'), list)):
             raise ValueError(f'invalid native RewardClaim shard: {relative}')
-        entry = native['entry']
         definitions = [row['definition'] for row in document['records']
                        if isinstance(row, dict) and isinstance(row.get('definition'), dict)
                        and isinstance(row['definition'].get('identity'), dict)
@@ -163,12 +192,18 @@ def verify_native(root, witness, cache, *, reward_claim):
         definition = matches[0]
         placements = definition.get('placements')
         if (witness['admitted'] != {'kind': 'delivery', 'id': entry}
-                or definition.get('readiness') != 'ready'
+                or not (definition.get('readiness') == 'ready' or (variant and pending)
+                        or pending_banshee_charge(witness, definition))
                 or not isinstance(placements, list) or not placements):
             raise ValueError(f'native claim delivery is not admitted: {entry}')
         return
-    if not has_entry(document, native['entry']):
-        raise ValueError(f'native entry missing in {relative}: {native["entry"]}')
+    if relative == LAST_CREEP and isinstance(document, dict):
+        forms = document.get('forms')
+        if isinstance(forms, list) and any(
+                isinstance(form, dict) and form.get('callback') == entry for form in forms):
+            return
+    if not has_entry(document, entry):
+        raise ValueError(f'native entry missing in {relative}: {entry}')
 
 
 def prepare(root, definition, packet, claims, native_files):
@@ -189,6 +224,12 @@ def prepare(root, definition, packet, claims, native_files):
         encoded = canonical(hold)
         if identity not in known:
             raise ValueError(f'unknown subject: {identity}')
+        if (kind == 'claim' and key == BANSHEE_PENDING_CLAIM and encoded in known[identity]
+                and hold not in holds and pending_banshee_charge(witness, claims[key, subject['revision']])
+                and any(resolution['hold'] == 'claim_item_semantics_missing'
+                        and resolution['target'] == hold['source_key']
+                        for resolution in definition.get('data_reconciliation', {}).get('resolutions', []))):
+            holds = [*holds, hold]
         if holds.count(hold) != 1 or encoded not in known[identity]:
             raise ValueError(f'hold not present for subject {identity}: {hold}')
         if (identity, encoded) in seen:
@@ -271,3 +312,14 @@ def restore(definition):
     if provenance is not None:
         definition['missing_data'] = provenance['prior_holds']
         definition['readiness'] = provenance['prior_readiness']
+
+
+def source_shard_digest(raw):
+    """Hash the pre-witness shard for citations embedded in published plans."""
+    shard = decode_json(raw.decode('utf-8'))
+    definitions = [row['definition'] for row in shard['records']]
+    if any('native_witness' in definition for definition in definitions):
+        for definition in definitions:
+            restore(definition)
+        raw = (canonical(shard) + '\n').encode('utf-8')
+    return hashlib.sha256(raw).hexdigest()

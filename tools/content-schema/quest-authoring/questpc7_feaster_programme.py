@@ -2,6 +2,8 @@
 import hashlib
 import json
 
+from quest_native_witness import source_shard_digest
+
 from quest_data_reconcile import prepare, restore
 
 QUEST='oteryn:quest.feaster_of_souls_quest'
@@ -50,7 +52,7 @@ def build(root):
         raise ValueError('QUESTPC7_FEASTER_DEFINITION_DRIFT')
     stages=d['oteryn_recipe']['payload']['recipe']['stages']
     if [(s['kind'],s['count']) for s in stages[:6]]!=[('talk',1),('use',3),('use',1),('use',1),('use',20),('use',20)]:raise ValueError('QUESTPC7_FEASTER_PREFIX_RECIPE_DRIFT')
-    canonical=f'canonical:{path}:1#/records/{index}/definition:sha256:{hashlib.sha256(raw).hexdigest()}'
+    canonical=f'canonical:{path}:1#/records/{index}/definition:sha256:{source_shard_digest(raw)}'
     sources=[canonical,'https://www.tibiawiki.com.br/index.php?title=Feaster_of_Souls_Quest&oldid=421868','https://www.tibiawiki.com.br/index.php?title=Para_Norbert&oldid=419674']
     requirements=dict(min_level=250,premium=True,completed_quests=[])
     def cb(name,trigger,site,storage,reply,target=None):

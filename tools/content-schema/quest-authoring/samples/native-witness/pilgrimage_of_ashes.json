@@ -1,0 +1,28 @@
+{
+  "schema": "OTERYN_QUEST_NATIVE_WITNESS/v1",
+  "quest_key": "oteryn:quest.pilgrimage_of_ashes",
+  "quest_revision": "quest-r1",
+  "witnesses": [
+    {
+      "subject": {
+        "kind": "quest",
+        "key": "oteryn:quest.pilgrimage_of_ashes",
+        "revision": "quest-r1"
+      },
+      "hold": {
+        "code": "quest_native_lowering_missing"
+      },
+      "recipe_digest": "sha256:d1da41340c69a2edfe1fc7adf4f01518789a9e5ebd74a876df7130126b608115",
+      "native": {
+        "path": "content/quests/authored-bindings/qmech-m01c-pilgrimage.json",
+        "entry": "s8"
+      },
+      "admitted": {
+        "kind": "event",
+        "id": "oteryn:quest-reward/m01c-pilgrimage-s8"
+      },
+      "pg_case": "r4_d01_pilgrimage_of_ashes_ordered_completion_and_cold_replay",
+      "commit": "PENDING_PG"
+    }
+  ]
+}

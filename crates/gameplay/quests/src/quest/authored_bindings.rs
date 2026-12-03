@@ -11,7 +11,7 @@ mod imported_recipe;
 mod occurrence;
 pub use occurrence::{
     Occurrence, PersonalEventProfile, counter_canonical_quest, counter_helper_quest,
-    personal_event_offered, personal_event_profile,
+    personal_event_offered, personal_event_profile, wyda_blood_herb_opening,
 };
 mod npc_keys;
 pub use npc_keys::native_dialogue_npcs;
@@ -31,8 +31,8 @@ use sha2::{Digest, Sha256};
 use std::collections::BTreeSet;
 
 pub const MAX_BINDING_BYTES: usize = 8 * 1024 * 1024;
-pub const MAX_BOUND_QUESTS: usize = 128;
-pub const MAX_BOUND_STAGES: usize = 2048;
+pub const MAX_BOUND_QUESTS: usize = 512;
+pub const MAX_BOUND_STAGES: usize = 8_192;
 // The base loader caps its registry separately, and each authored world callback uses one stage.
 const MAX_COMPOSED_WORLD_CALLBACKS: usize =
     super::world_callbacks::MAX_EMBEDDED_CALLBACKS + MAX_BOUND_STAGES;

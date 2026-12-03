@@ -72,6 +72,7 @@ pub(in crate::gameplay_transport::actor_spell::native_combat_cast) async fn use_
             .map(|(_, tile)| tile)
         }),
         SpellTarget::None => Some(from),
+        SpellTarget::SelfOrigin => None,
     };
     if let Some(target) = target {
         match legality::reach_refusal(

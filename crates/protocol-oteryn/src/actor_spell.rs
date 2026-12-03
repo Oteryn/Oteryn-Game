@@ -27,6 +27,8 @@ pub const SNAPSHOT_TYPE_ACTOR_VITALS_V1: u32 = 1;
 /// WU26-14 `SPELL_AIM_MODE_V1`: with it selected, the cast intent may carry field 5 `aim_mode`.
 /// Without it, field 5 fails closed as any unknown field does.
 pub const CAPABILITY_SPELL_AIM_MODE_V1: u32 = 480;
+/// Enables target intent SELF_ORIGIN without client coordinates.
+pub const CAPABILITY_SPELL_SELF_ORIGIN_V1: u32 = 724;
 
 pub const CAPABILITY_ACTOR_LIVE_STATE_V1: u32 = 605;
 pub const COMMAND_TYPE_MANA_SHIELD_REMAINING: u32 = 6372;
@@ -80,6 +82,8 @@ pub enum SpellTarget {
     AttackTarget,
     /// `SPELL_TARGET_INTENT_POSITION = 3` with its `target_position`.
     Position(SpellTargetPosition),
+    /// Resolve the spell origin from the authoritative current caster tile.
+    SelfOrigin,
 }
 
 impl SpellTarget {
@@ -88,6 +92,7 @@ impl SpellTarget {
             Self::None => 1,
             Self::AttackTarget => 2,
             Self::Position(_) => 3,
+            Self::SelfOrigin => 4,
         }
     }
 }
@@ -127,7 +132,7 @@ pub struct AimedSpellCastIntent {
 impl AimedSpellCastIntent {
     fn check(&self) -> Result<(), ActorSpellError> {
         let consistent = match self.aim_mode {
-            None => true,
+            None => self.intent.target != SpellTarget::SelfOrigin || !self.intent.aim_at_target,
             Some(mode) => {
                 !self.intent.aim_at_target
                     && matches!(
@@ -362,7 +367,7 @@ pub fn encode_spell_cast_intent(intent: &SpellCastIntent) -> Vec<u8> {
 }
 
 pub fn decode_spell_cast_intent(payload: &[u8]) -> Result<SpellCastIntent, ActorSpellError> {
-    decode_intent_fields(payload, false).map(|aimed| aimed.intent)
+    decode_intent_fields(payload, false, false).map(|aimed| aimed.intent)
 }
 
 /// WU26-14: the intent of a session holding `SPELL_AIM_MODE_V1`, with field 5 `aim_mode` emitted
@@ -384,7 +389,7 @@ pub fn encode_aimed_spell_cast_intent(
 pub fn decode_aimed_spell_cast_intent(
     payload: &[u8],
 ) -> Result<AimedSpellCastIntent, ActorSpellError> {
-    decode_intent_fields(payload, true)
+    decode_intent_fields(payload, true, false)
 }
 
 /// The command type 3 decoder of the session's negotiated profile, resolved for the cast owners
@@ -393,16 +398,18 @@ pub fn decode_spell_cast_intent_selected(
     selected: &[u32],
     payload: &[u8],
 ) -> Result<SpellCastIntent, ActorSpellError> {
-    if selected.contains(&CAPABILITY_SPELL_AIM_MODE_V1) {
-        decode_aimed_spell_cast_intent(payload).map(|aimed| aimed.resolved())
-    } else {
-        decode_spell_cast_intent(payload)
-    }
+    decode_intent_fields(
+        payload,
+        selected.contains(&CAPABILITY_SPELL_AIM_MODE_V1),
+        selected.contains(&CAPABILITY_SPELL_SELF_ORIGIN_V1),
+    )
+    .map(|aimed| aimed.resolved())
 }
 
 fn decode_intent_fields(
     payload: &[u8],
     aim_mode_selected: bool,
+    self_origin_selected: bool,
 ) -> Result<AimedSpellCastIntent, ActorSpellError> {
     if payload.len() > MAX_SPELL_CAST_INTENT_BYTES {
         return Err(ActorSpellError::LimitExceeded);
@@ -445,6 +452,9 @@ fn decode_intent_fields(
         (Some(1), None) => SpellTarget::None,
         (Some(2), None) => SpellTarget::AttackTarget,
         (Some(3), Some(position)) => SpellTarget::Position(position),
+        (Some(4), None) if self_origin_selected && aim.is_none() && aim_mode.is_none() => {
+            SpellTarget::SelfOrigin
+        }
         _ => return Err(ActorSpellError::Malformed),
     };
     let aim_mode = match aim_mode {
@@ -632,6 +642,54 @@ pub fn decode_actor_vitals(payload: &[u8]) -> Result<ActorVitals, ActorSpellErro
 #[cfg(test)]
 #[allow(clippy::expect_used)]
 mod tests {
+    #[test]
+    fn self_origin_requires_selection_and_excludes_position_and_aim_fields() {
+        let wire = [8, 1, 16, 4];
+        let selection = [
+            CAPABILITY_SPELL_AIM_MODE_V1,
+            CAPABILITY_SPELL_SELF_ORIGIN_V1,
+        ];
+        let intent = SpellCastIntent {
+            spell: NonZeroU32::MIN,
+            target: SpellTarget::SelfOrigin,
+            aim_at_target: false,
+        };
+        assert_eq!(encode_spell_cast_intent(&intent), wire);
+        assert_eq!(
+            decode_spell_cast_intent_selected(&selection, &wire),
+            Ok(intent)
+        );
+        assert_eq!(
+            decode_spell_cast_intent_selected(&selection[..1], &wire),
+            Err(ActorSpellError::Malformed),
+        );
+        assert_eq!(
+            decode_spell_cast_intent(&wire),
+            Err(ActorSpellError::Malformed)
+        );
+        for suffix in [[26, 0], [32, 0], [32, 1], [40, 0], [40, 1]] {
+            let extended = [wire.as_slice(), suffix.as_slice()].concat();
+            assert_eq!(
+                decode_spell_cast_intent_selected(&selection, &extended),
+                Err(ActorSpellError::Malformed),
+            );
+        }
+        let position = SpellCastIntent {
+            target: SpellTarget::Position(SpellTargetPosition {
+                x: 2,
+                y: 3,
+                floor: 7,
+            }),
+            ..intent
+        };
+        let wire = encode_spell_cast_intent(&position);
+        assert_eq!(
+            decode_spell_cast_intent_selected(&selection, &wire),
+            Ok(position)
+        );
+        assert_eq!(decode_spell_cast_intent_selected(&[], &wire), Ok(position));
+    }
+
     use super::*;
     use serde_json::Value;
 

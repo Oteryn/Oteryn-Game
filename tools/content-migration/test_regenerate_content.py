@@ -1248,7 +1248,7 @@ def test_downstream_quest_producers_follow_inputs_and_precede_consumers() -> Non
         < events.index(native)
     )
     quest_prefix = "tools/content-schema/quest-authoring/"
-    tree = next(
+    tree, final_tree = (
         index
         for index, command in enumerate(events)
         if command[:2] == ("python3", quest_prefix + "quest_tree_authoring.py")
@@ -1276,7 +1276,8 @@ def test_downstream_quest_producers_follow_inputs_and_precede_consumers() -> Non
         events.index(native), events.index(("world-metadata",)), events.index(variant)
     )
     indices = [events.index(command) for command in commands[2:]]
-    assert indices == sorted(indices) and final_inputs < indices[0]
+    assert indices == sorted(indices)
+    assert max(final_inputs, callback_runs[-1]) < final_tree < indices[0]
     assert indices[-1] < events.index(check), (
         "freshness checks must see all real producers"
     )

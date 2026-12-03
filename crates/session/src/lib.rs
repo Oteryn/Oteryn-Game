@@ -170,8 +170,8 @@ use oteryn_protocol_oteryn::actor_spell::{self, AimedSpellCastIntent, SpellAimMo
 /// Spell types a client names when it casts and draws vitals: re-exported so the client needs no
 /// direct `protocol-oteryn` edge (ADR-0020 section 1).
 pub use oteryn_protocol_oteryn::actor_spell::{
-    ActorVitals, CAPABILITY_SPELL_AIM_MODE_V1, SpellCastDisposition, SpellCastIntent, SpellTarget,
-    SpellTargetPosition,
+    ActorVitals, CAPABILITY_SPELL_AIM_MODE_V1, CAPABILITY_SPELL_SELF_ORIGIN_V1,
+    SpellCastDisposition, SpellCastIntent, SpellTarget, SpellTargetPosition,
 };
 pub use oteryn_protocol_oteryn::actor_spell_v2;
 use oteryn_protocol_oteryn::attack::{self, CAPABILITY_ATTACK_V1};

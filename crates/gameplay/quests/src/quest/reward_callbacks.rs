@@ -23,6 +23,8 @@ mod published_markers;
 mod questpc7_registry_bounds;
 #[cfg(test)]
 mod questpc8_exchange_tests;
+#[cfg(test)]
+mod r4a3_callback_entries;
 pub use corpse::CorpseTarget;
 #[cfg(test)]
 mod corpse_tests;
@@ -1109,13 +1111,10 @@ fn the_common_elane_sale_is_the_only_fresh_sale_when_both_are_registered() -> Re
 pub const PARCEL_TRACK_PREFIX: &str = "oteryn:quest-progress/spike/lower/parcel/";
 pub const PARCEL_GREETING: &str = "Do you have something to deliver?";
 
-static CALLBACKS: OnceLock<Result<Vec<RewardCallback>, String>> = OnceLock::new();
+static CALLBACK_DOCUMENT: OnceLock<Result<Document, String>> = OnceLock::new();
 
 pub fn parcel_outpost(x: i32, y: i32, floor: i16) -> Option<&'static str> {
-    let rows = CALLBACKS
-        .get_or_init(|| embedded_document().map(|document| document.callbacks))
-        .as_ref()
-        .ok()?;
+    let rows = embedded_callbacks().ok()?;
     let row = rows.iter().find(|row| {
         row.npc == "oteryn:npc.gnome_trooper"
             && row
@@ -1139,15 +1138,10 @@ pub fn load() -> Result<Vec<RewardCallback>, String> {
 }
 
 fn embedded_callbacks() -> Result<&'static [RewardCallback], String> {
-    // The embedded sources do not change between quest receipts.
-    CALLBACKS
-        .get_or_init(|| embedded_document().map(|document| document.callbacks))
-        .as_ref()
-        .map(Vec::as_slice)
-        .map_err(Clone::clone)
+    Ok(&load_document()?.callbacks)
 }
 
-fn embedded_document() -> Result<Document, String> {
+fn embedded_document(native: &[(&str, &str)], npc: &[(&str, &str)]) -> Result<Document, String> {
     let mut document = parse_documents(DOCUMENTS)?;
     let first = sinatuki::feeding_rows(&document.callbacks)?;
     let template = first.first().ok_or("empty Sinatuki feeding catalogue")?;
@@ -1164,11 +1158,95 @@ fn embedded_document() -> Result<Document, String> {
     document
         .callbacks
         .extend(super::world_change_journals::npc_callbacks()?);
-    validate_document_with_capacity(document, 256 * DOCUMENTS.len())
+    let capacity = questpc7_registry_bounds::PER_DOCUMENT * DOCUMENTS.len();
+    let mut document = validate_document_with_capacity(document, capacity)?;
+    if native.is_empty() && npc.is_empty() {
+        return Ok(document);
+    }
+
+    let entry_budget = super::authored_bindings::MAX_BOUND_STAGES;
+    if native.len().saturating_add(npc.len()) > entry_budget {
+        return Err("reward callback entry document bounds".into());
+    }
+    // Preserve the published precedence and check only collisions involving new rows.
+    for &(name, text) in native.iter().chain(npc) {
+        let entry = parse_registry_document(text).map_err(|error| format!("{name}: {error}"))?;
+        for callback in entry.callbacks {
+            if document.callbacks.iter().any(|existing| {
+                existing.key == callback.key || same_callback_event(existing, &callback)
+            }) {
+                return Err(format!(
+                    "{name}: reward callback collision {}",
+                    callback.key
+                ));
+            }
+            document.callbacks.push(callback);
+        }
+        document.tracks.extend(entry.tracks);
+        document.item_disguises.extend(entry.item_disguises);
+        if document.callbacks.len() > capacity + entry_budget
+            || document.tracks.len() > capacity + entry_budget
+        {
+            return Err(format!("{name}: reward callback entry bounds"));
+        }
+    }
+    validate_document_with_capacity(document, capacity + entry_budget)
+}
+
+fn same_callback_event(left: &RewardCallback, right: &RewardCallback) -> bool {
+    match (&left.world_claim, &right.world_claim) {
+        (Some(left), Some(right)) => return left.key == right.key,
+        (Some(_), None) | (None, Some(_)) => return false,
+        (None, None) => {}
+    }
+    match (&left.carried_item, &right.carried_item) {
+        (Some(left_item), Some(right_item)) => {
+            return left_item == right_item
+                && left.carried_target == right.carried_target
+                && left.creature_target == right.creature_target
+                && left.fresh_corpse == right.fresh_corpse
+                && left.corpse_target.is_some() == right.corpse_target.is_some()
+                && left.self_target.is_some() == right.self_target.is_some()
+                && left.peer_requires.is_some() == right.peer_requires.is_some()
+                && areas_overlap(left.self_target.as_ref(), right.self_target.as_ref());
+        }
+        (Some(_), None) | (None, Some(_)) => return false,
+        (None, None) => {}
+    }
+    left.npc == right.npc
+        && left.topic == right.topic
+        && areas_overlap(left.npc_area.as_ref(), right.npc_area.as_ref())
+        // Two phrase selectors can both accept a single utterance.
+        && (left.msg_contains && right.msg_contains
+            || left.keywords.iter().chain(&right.keywords)
+                .any(|word| left.matches_keyword(word) && right.matches_keyword(word)))
+}
+
+fn areas_overlap(left: Option<&SelfTarget>, right: Option<&SelfTarget>) -> bool {
+    left.zip(right).is_none_or(|(left, right)| {
+        left.minimum.floor == right.minimum.floor
+            && left.minimum.x <= right.maximum.x
+            && right.minimum.x <= left.maximum.x
+            && left.minimum.y <= right.maximum.y
+            && right.minimum.y <= left.maximum.y
+    })
 }
 
 pub(super) fn item_disguises() -> Result<Vec<super::item_disguises::Rule>, String> {
-    parse_documents(DOCUMENTS).map(|document| document.item_disguises)
+    Ok(load_document()?.item_disguises.clone())
+}
+
+fn parse_registry_document(text: &str) -> Result<Document, String> {
+    let document: Document = serde_json::from_str(text).map_err(|error| error.to_string())?;
+    if document.callbacks.len() > questpc7_registry_bounds::PER_DOCUMENT
+        || document.tracks.len() > questpc7_registry_bounds::PER_DOCUMENT
+    {
+        return Err("reward callback bounds".into());
+    }
+    if document.schema != 1 {
+        return Err("reward callback schema".into());
+    }
+    Ok(document)
 }
 
 fn parse_documents(sources: &[&str]) -> Result<Document, String> {
@@ -1183,18 +1261,7 @@ fn parse_documents(sources: &[&str]) -> Result<Document, String> {
         return Err("reward callback source bounds".into());
     }
     for source in sources {
-        let document: Document = serde_json::from_str(source).map_err(|e| e.to_string())?;
-        if document.callbacks.len() > 256 || document.tracks.len() > 256 {
-            return Err("reward callback bounds".into());
-        }
-        if document.schema != 1 {
-            return Err("reward callback schema".into());
-        }
-        if document.callbacks.len() > questpc7_registry_bounds::PER_DOCUMENT
-            || document.tracks.len() > questpc7_registry_bounds::PER_DOCUMENT
-        {
-            return Err("reward callback bounds".into());
-        }
+        let document = parse_registry_document(source)?;
         combined.item_disguises.extend(document.item_disguises);
         combined.tracks.extend(document.tracks);
         combined.callbacks.extend(document.callbacks);
@@ -1347,8 +1414,16 @@ fn external_track_owners() -> Result<&'static [(String, String)], String> {
         .map_err(Clone::clone)
 }
 
-fn load_document() -> Result<Document, String> {
-    parse_documents(DOCUMENTS)
+fn load_document() -> Result<&'static Document, String> {
+    CALLBACK_DOCUMENT
+        .get_or_init(|| {
+            embedded_document(
+                crate::r4_entries::R4_NATIVE_REWARD_CALLBACKS,
+                crate::r4_entries::R4_NPC_CALLBACKS,
+            )
+        })
+        .as_ref()
+        .map_err(Clone::clone)
 }
 #[cfg(test)]
 fn parse_document(text: &str) -> Result<Document, String> {
@@ -2041,7 +2116,14 @@ fn reward_rule_key(callback: &RewardCallback) -> Result<String, String> {
 pub(crate) fn declare_tracks(
     catalogue: QuestStateCatalogue,
 ) -> Result<QuestStateCatalogue, String> {
-    extend_callbacks(catalogue, Vec::new(), load_document()?.tracks)
+    // The generated Sinatuki track is installed with the full callback registry.
+    let declarations = load_document()?
+        .tracks
+        .iter()
+        .filter(|track| track.key != sinatuki::CONTRIBUTION)
+        .cloned()
+        .collect();
+    extend_callbacks(catalogue, Vec::new(), declarations)
 }
 
 // Active Outfit definition on main at 871c1dec7, after NPC and reward activation.
@@ -2181,7 +2263,7 @@ pub fn extend(catalogue: QuestStateCatalogue) -> Result<QuestStateCatalogue, Str
             hash: MAKESHIFT_NPC_PREDECESSOR,
             defaults: BTreeMap::from([(MAKESHIFT_QUALIFICATION.into(), 0)]),
         });
-    let document = embedded_document()?;
+    let document = load_document()?;
     // Keep published quest snapshots readable after the dialogue and selector changes.
     for (quest, hash) in [
         (
@@ -2217,7 +2299,11 @@ pub fn extend(catalogue: QuestStateCatalogue) -> Result<QuestStateCatalogue, Str
             });
         }
     }
-    extend_document(catalogue, document)
+    extend_callbacks(
+        catalogue,
+        document.callbacks.clone(),
+        document.tracks.clone(),
+    )
 }
 
 #[cfg(test)]
@@ -2236,6 +2322,7 @@ fn extend_fixture_callbacks(
     )
 }
 
+#[cfg(test)]
 fn extend_document(
     catalogue: QuestStateCatalogue,
     document: Document,
@@ -2873,8 +2960,8 @@ pub(super) fn retain_outfit_reward_predecessor(
         return Err("outfit reward predecessor missing NPC successor".into());
     }
     // Foreign rewards can write Outfit tracks through exact participant effects.
-    // Use the same validated source and constructor as the active reward owner.
-    let document = embedded_document()?;
+    // Use the published callback sources and the same constructor as the active owner.
+    let document = embedded_document(&[], &[])?;
     let callbacks = document
         .callbacks
         .into_iter()
@@ -5765,7 +5852,7 @@ mod outfit_reward_predecessor_tests {
     }
 
     fn complete_rewards(before: &QuestStateCatalogue) -> Result<QuestStateCatalogue, String> {
-        let mut document = embedded_document()?;
+        let mut document = embedded_document(&[], &[])?;
         assert_eq!(
             document
                 .callbacks

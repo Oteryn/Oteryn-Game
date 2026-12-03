@@ -212,6 +212,7 @@ pub(super) async fn prepare_inner(
 ) -> Result<PreparedNativeCombatCast, SpellCastDisposition> {
     let root = owner.root;
     if !applicable(spell)
+        || (intent.target == SpellTarget::SelfOrigin && !permits_self_origin(spell))
         || book.indexed(intent.spell) != Some(spell)
         || content.spell_book().indexed(intent.spell) != Some(spell)
         || (matches!(spell.carrier, crate::spell::Carrier::Rune { .. }) && rune.is_none())
@@ -498,7 +499,7 @@ async fn prepare_spatial(
             let (dx, dy) = delta(d);
             offset(caster_position, dx, dy)?
         }
-        (None, SpellTarget::None) => caster_position,
+        (None, SpellTarget::None | SpellTarget::SelfOrigin) => caster_position,
         (None, SpellTarget::AttackTarget) => {
             let target = attack_target_tile.ok_or(SpellCastDisposition::TargetRequired)?;
             attack_target_origin(caster_position, target, directional)?.0
@@ -827,11 +828,23 @@ async fn qualify_targets(
             .find(|m| u64::from(m.actor.actor_local_id()) == c.id)
             .and_then(|m| m.state.master.map(|m| u64::from(m.actor.actor_local_id()))),
     });
+    // Self origin satisfies target qualification without adding the caster to damage selection.
+    let target = if intent.target == SpellTarget::SelfOrigin {
+        let caster = u64::from(actor.actor_local_id());
+        Some(crate::spell::target::CastTarget {
+            caster,
+            creature: caster,
+            actor: crate::spell::combat_execution::actor_atom(actor),
+            master: None,
+        })
+    } else {
+        target
+    };
     let operational = OperationalCastFacts {
         caster_position,
         target_position: matches!(
             intent.target,
-            SpellTarget::Position(_) | SpellTarget::AttackTarget
+            SpellTarget::Position(_) | SpellTarget::AttackTarget | SpellTarget::SelfOrigin
         )
         .then_some(origin),
         target,

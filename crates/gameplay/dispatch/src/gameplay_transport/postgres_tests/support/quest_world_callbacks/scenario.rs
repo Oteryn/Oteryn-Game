@@ -36,6 +36,15 @@ pub(crate) fn scenario(name: &str, trigger: Position, lever_fixture: bool) -> Te
     scenario_case(name, trigger, lever_fixture, None)
 }
 
+pub(crate) fn install_rooms<'a>(
+    owner: &mut super::super::ComposedFreshAdmission<'a, '_, '_>,
+    room: &'a crate::content::QualifiedNativeEntryRoom,
+    native_crop: bool,
+) {
+    owner.rooms =
+        crate::gameplay_transport::SeamRooms::new(native_crop.then_some(room), Some(room));
+}
+
 #[allow(
     dead_code,
     reason = "per-quest stateless PG cases are independently picked after the common harness"
@@ -2308,8 +2317,7 @@ fn scenario_case(
         owner.active_generation = Some(generation);
         owner.movement_cells = (&cells).into();
         if let Some(room) = bundle_room.as_ref() {
-            owner.rooms =
-                crate::gameplay_transport::SeamRooms::new(native_crop.then_some(room), Some(room));
+            install_rooms(&mut owner, room, native_crop);
         }
         use oteryn_gameplay_quests::quest::{authored_bindings::Bindings, loader};
         let lowered = if name == "qengine-rewards-eroth-start" {

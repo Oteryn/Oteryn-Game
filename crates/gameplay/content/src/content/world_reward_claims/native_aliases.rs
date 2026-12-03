@@ -50,48 +50,77 @@ struct Document {
 pub(super) fn load() -> Result<&'static [NativePlacementAlias], ClaimsError> {
     static DATA: OnceLock<Result<Vec<NativePlacementAlias>, ClaimsError>> = OnceLock::new();
     DATA.get_or_init(|| {
-        parse(include_str!(
-            "../../../../../../content/quests/native-reward-placement-aliases.json"
-        ))
+        parse_entries(
+            include_str!("../../../../../../content/quests/native-reward-placement-aliases.json"),
+            crate::r4_entries::R4_NATIVE_REWARD_PLACEMENT_ALIASES,
+        )
     })
     .as_ref()
     .map(Vec::as_slice)
     .map_err(Clone::clone)
 }
 
-fn parse(text: &str) -> Result<Vec<NativePlacementAlias>, ClaimsError> {
-    let document: Document =
-        serde_json::from_str(text).map_err(|_| ClaimsError("invalid native placement aliases"))?;
-    if document.schema != 1 || document.aliases.len() > 64 {
-        return Err(ClaimsError("native alias bounds"));
-    }
+fn parse_entries(
+    shared: &str,
+    entries: &[(&str, &str)],
+) -> Result<Vec<NativePlacementAlias>, ClaimsError> {
+    let mut aliases = Vec::new();
+    let mut claims = BTreeSet::new();
     let mut sources = BTreeSet::new();
     let mut targets = BTreeSet::new();
-    for alias in &document.aliases {
-        let p = alias.project_position;
-        if !alias.claim.starts_with("oteryn:reward-claim.")
-            || ProductionKey::new(&alias.claim).is_err()
-            || DefinitionRevisionRef::new(&alias.expected_revision).is_err()
-            || alias.expected_source_uid == 0
-            || alias.appearance == 0
-            || alias.ordinal > 63
-            || p.z > 15
-            || alias.sources.is_empty()
-            || alias.sources.len() > 8
-            || alias.sources.iter().any(|s| s.is_empty() || s.len() > 1024)
-            || !sources.insert((
-                alias.claim.clone(),
-                alias.expected_source_uid,
-                p.x,
-                p.y,
-                p.z,
-            ))
-            || !targets.insert((p.x, p.y, p.z, alias.ordinal))
+    for (entry, text) in
+        std::iter::once((false, shared)).chain(entries.iter().map(|&(_, text)| (true, text)))
+    {
+        let document: Document = serde_json::from_str(text)
+            .map_err(|_| ClaimsError("invalid native placement aliases"))?;
+        if document.schema != 1
+            || document.aliases.len() > 64
+            || (entry && document.aliases.is_empty())
         {
-            return Err(ClaimsError("invalid or ambiguous native placement alias"));
+            return Err(ClaimsError("native alias bounds"));
         }
+        if document
+            .aliases
+            .iter()
+            .any(|alias| claims.contains(&alias.claim))
+        {
+            return Err(ClaimsError(
+                "native placement alias claim has multiple documents",
+            ));
+        }
+        for alias in &document.aliases {
+            let p = alias.project_position;
+            if !alias.claim.starts_with("oteryn:reward-claim.")
+                || ProductionKey::new(&alias.claim).is_err()
+                || DefinitionRevisionRef::new(&alias.expected_revision).is_err()
+                || alias.expected_source_uid == 0
+                || alias.appearance == 0
+                || alias.ordinal > 63
+                || p.z > 15
+                || alias.sources.is_empty()
+                || alias.sources.len() > 8
+                || alias.sources.iter().any(|s| s.is_empty() || s.len() > 1024)
+                || !sources.insert((
+                    alias.claim.clone(),
+                    alias.expected_source_uid,
+                    p.x,
+                    p.y,
+                    p.z,
+                ))
+                || !targets.insert((p.x, p.y, p.z, alias.ordinal))
+            {
+                return Err(ClaimsError("invalid or ambiguous native placement alias"));
+            }
+        }
+        claims.extend(document.aliases.iter().map(|alias| alias.claim.clone()));
+        aliases.extend(document.aliases);
     }
-    Ok(document.aliases)
+    Ok(aliases)
+}
+
+#[cfg(test)]
+fn parse(text: &str) -> Result<Vec<NativePlacementAlias>, ClaimsError> {
+    parse_entries(text, &[])
 }
 
 impl NativePlacementAlias {
@@ -163,6 +192,10 @@ impl NativePlacementAlias {
         Ok((cell, key))
     }
 }
+#[cfg(test)]
+#[path = "r4a5_native_placement_aliases.rs"]
+mod r4a5_native_placement_aliases;
+
 #[cfg(test)]
 mod tests {
     use super::*;

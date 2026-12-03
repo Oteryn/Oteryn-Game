@@ -25,6 +25,7 @@ pub fn cast_command(
             spell,
             direction: None,
         }),
+        TargetOption::SelfOrigin => Some(CombatCommand::CastSelfOrigin(spell)),
         TargetOption::TowardsCursor => cursor.map(|cursor| CombatCommand::CastCursor {
             spell,
             position: cursor.position,

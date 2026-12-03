@@ -1,5 +1,6 @@
 """Fixture-only tests for the post-SOURCE native witness projection."""
 import copy
+import hashlib
 import json
 import tempfile
 import unittest
@@ -7,6 +8,7 @@ from pathlib import Path
 
 import quest_tree_authoring as tree
 from quest_completion_authoring import digest
+from quest_native_witness import source_shard_digest
 from test_quest_tree_authoring import source_claim, source_quest
 
 QUEST_HOLD = {'code': 'quest_native_lowering_missing'}
@@ -84,6 +86,22 @@ class NativeWitnessTests(unittest.TestCase):
         self.apply()
         self.assertEqual(self.definition['missing_data'], [])
         self.assertEqual(self.definition['readiness'], 'definition_ready')
+
+    def test_published_citation_ignores_only_native_witness_projection(self):
+        shard = {'records': self.rows}
+        raw = json.dumps(shard, indent=2).encode('utf-8')
+        self.assertEqual(source_shard_digest(raw), hashlib.sha256(raw).hexdigest())
+
+        self.definition['missing_data'] = [QUEST_HOLD]
+        source_bytes = tree.compact(shard).encode('utf-8')
+        source_digest = hashlib.sha256(source_bytes).hexdigest()
+        self.write(self.witness())
+        self.apply()
+        self.assertEqual(self.definition['readiness'], 'definition_ready')
+        self.assertEqual(source_shard_digest(tree.compact(shard).encode('utf-8')), source_digest)
+
+        self.recipe['stages'].append({'key': 's2'})
+        self.assertNotEqual(source_shard_digest(tree.compact(shard).encode('utf-8')), source_digest)
 
     def write_reward_shard(self, path, *definitions):
         shard = self.root / path
@@ -168,6 +186,39 @@ class NativeWitnessTests(unittest.TestCase):
         self.write(self.reward_claim_witness('content/interactions/reward_claims/index.json', None))
         with self.assertRaisesRegex(ValueError, 'not valid under any of the given schemas'):
             self.apply()
+
+    def test_banshee_reconciled_charge_keeps_native_hold_pending(self):
+        from quest_native_witness import DIRECTORY, restore
+        root = HERE.parents[2]
+        packet = tree.read(root, f'{DIRECTORY}/the_queen_of_the_banshees_quest.json')
+        witness, = packet['witnesses']
+        path = witness['native']['path']
+        self.claim, = (row['definition'] for row in tree.read(root, path)['records']
+                       if row['definition']['identity']['key'] == witness['subject']['key'])
+        self.definition['claims'] = [self.claim['identity']]
+        self.definition['missing_data'] = [QUEST_HOLD]
+        self.definition['data_reconciliation'] = {'resolutions': [{
+            'hold': 'claim_item_semantics_missing', 'target': witness['hold']['source_key'],
+        }]}
+        witness['recipe_digest'] = 'sha256:' + digest(self.recipe)
+        self.write_reward_shard(path, self.claim)
+        before = copy.deepcopy(self.rows)
+        self.write(witness | {'commit': 'a' * 40})
+        with self.assertRaisesRegex(ValueError, 'hold not present'):
+            self.apply()
+        self.write(witness)
+        altered = copy.deepcopy(self.claim)
+        altered['native_contents']['placements'][0]['root_charges_remaining'] = 2
+        self.write_reward_shard(path, altered)
+        with self.assertRaisesRegex(ValueError, 'native claim delivery is not admitted'):
+            self.apply()
+        self.assertEqual(self.rows, before)
+        self.write_reward_shard(path, self.claim)
+        self.apply()
+        self.assertEqual(self.definition['missing_data'], [QUEST_HOLD, witness['hold']])
+        self.assertEqual(self.definition['native_witness']['witnesses'], [witness | {'status': 'pending'}])
+        restore(self.definition)
+        self.assertEqual(self.rows, before)
 
     def test_pending_pg_records_provenance_and_keeps_hold(self):
         self.definition['missing_data'] = [QUEST_HOLD]

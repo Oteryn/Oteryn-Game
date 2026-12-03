@@ -1,4 +1,16 @@
+// This crate uses only the shared per-entry generator.
+#[allow(dead_code)]
+#[path = "../quests/build_authored_bindings.rs"]
+mod build_authored_bindings;
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let root = std::path::PathBuf::from(std::env::var("CARGO_MANIFEST_DIR")?);
+    let out = std::path::PathBuf::from(std::env::var("OUT_DIR")?);
+    build_authored_bindings::generate_r4_entries(
+        &root,
+        &out,
+        &["native-reward-placement-aliases"],
+    )?;
     // Shared promotion adapters need this harness's private artifact types in their tests.
     emit_cargo_directive("rustc-check-cfg", "cfg(oteryn_gameplay_content_unit_tests)");
     emit_cargo_directive("rustc-cfg", "oteryn_gameplay_content_unit_tests");
