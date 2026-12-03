@@ -66,22 +66,21 @@ pub(super) async fn exercise(
     owner.fixture_interrupt_dreamer_ring_commit(command.game_session_id, command.command_id)?;
     ready(owner).await?;
     assert_eq!(
-        owner
-            .move_loop_item(
-                actor,
-                command,
-                LoopMove {
-                    slot: None,
-                    item: ItemKey::Instance(ring),
-                    count: None,
-                    target: LoopTarget::Ground(WorldTilePosition {
-                        x: 99,
-                        y: 101,
-                        floor: -11,
-                    }),
-                },
-            )
-            .await,
+        Box::pin(owner.move_loop_item(
+            actor,
+            command,
+            LoopMove {
+                slot: None,
+                item: ItemKey::Instance(ring),
+                count: None,
+                target: LoopTarget::Ground(WorldTilePosition {
+                    x: 99,
+                    y: 101,
+                    floor: -11,
+                }),
+            },
+        ))
+        .await,
         LoopMoveResult::Unknown,
         "the acknowledgement of the committed offering is lost"
     );
@@ -115,14 +114,14 @@ pub(super) async fn exercise(
 
         let offering_read = Arc::new((Notify::new(), Notify::new()));
         let queued = Arc::new(Notify::new());
-        let replay = DurabilityRoot::with_holder_owner(HOLDER_TICKET_REGISTERED.scope(
-            Arc::clone(&queued),
-            DREAMER_REPLAY_OFFERING_READ.scope(
-                Arc::clone(&offering_read),
-                owner.committed_loop_move(actor, command),
+        // Keep the command state out of the nested task-local and select frames.
+        let replay = Box::pin(owner.committed_loop_move(actor, command));
+        let mut replay = Box::pin(DurabilityRoot::with_holder_owner(
+            HOLDER_TICKET_REGISTERED.scope(
+                Arc::clone(&queued),
+                DREAMER_REPLAY_OFFERING_READ.scope(Arc::clone(&offering_read), replay),
             ),
         ));
-        tokio::pin!(replay);
         tokio::select! {
             result = &mut replay => return Err(format!("replay ended before reading the offering: {result:?}").into()),
             () = offering_read.0.notified() => {}
@@ -158,7 +157,7 @@ pub(super) async fn exercise(
     };
     ready(owner).await?;
     assert_eq!(
-        owner.committed_loop_move(actor, command).await,
+        Box::pin(owner.committed_loop_move(actor, command)).await,
         Some(LoopMoveReplay::Moved)
     );
     let map = owner.bundle_map().ok_or("map")?;

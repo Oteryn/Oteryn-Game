@@ -125,7 +125,7 @@ pub(super) async fn exercise_drag(
         .map_err(debug)?
         .ok_or("item fence")?
         .item_fence();
-    drag_with_busy_corpse_publication(
+    Box::pin(drag_with_busy_corpse_publication(
         owner,
         h,
         actor,
@@ -144,7 +144,7 @@ pub(super) async fn exercise_drag(
                 floor: at.floor.checked_neg().ok_or("map floor")?,
             }),
         },
-    )
+    ))
     .await?;
     let after = owner
         .runtime
@@ -309,7 +309,7 @@ pub(super) async fn exercise_drag(
     .await?;
     assert_eq!(remaining, 0, "corpse must be empty before pickup");
     assert_eq!(
-        crate::gameplay_transport::loop_move::move_loop_item(
+        Box::pin(crate::gameplay_transport::loop_move::move_loop_item(
             owner,
             actor,
             UseCommand {
@@ -323,7 +323,7 @@ pub(super) async fn exercise_drag(
                 count: None,
                 target: LoopTarget::MainBackpack,
             },
-        )
+        ))
         .await,
         LoopMoveResult::Committed,
     );
@@ -344,14 +344,14 @@ pub(super) async fn exercise_drag(
         .set_corpse_item_ground_position(before.item.item_instance_id, Some(at))
         .map_err(debug)?;
     assert_eq!(
-        crate::gameplay_transport::loop_move::committed_loop_move(
+        Box::pin(crate::gameplay_transport::loop_move::committed_loop_move(
             owner,
             UseCommand {
                 game_session_id: admitted.game_session_id,
                 command_id: 60003,
                 item_fence: Some(fence),
             },
-        )
+        ))
         .await,
         Some(crate::gameplay_transport::item_move::LoopMoveReplay::Moved),
     );
@@ -399,7 +399,7 @@ pub(super) async fn exercise_drag(
     tx.commit().await?;
     owner.drain_source_item_deadlines().await;
     let drag = |command_id, target| {
-        crate::gameplay_transport::loop_move::move_loop_item(
+        Box::pin(crate::gameplay_transport::loop_move::move_loop_item(
             owner,
             actor,
             UseCommand {
@@ -413,7 +413,7 @@ pub(super) async fn exercise_drag(
                 count: None,
                 target,
             },
-        )
+        ))
     };
     let destination = |position: crate::foundation::MovementLocalPosition| {
         Ok::<_, &'static str>(LoopTarget::Ground(WorldTilePosition {
@@ -482,14 +482,14 @@ async fn drag_with_busy_corpse_publication(
 
     let barrier = Arc::new((Notify::new(), Notify::new()));
     let registered = Arc::new(Notify::new());
-    let moving = DurabilityRoot::with_holder_owner(HOLDER_TICKET_REGISTERED.scope(
-        Arc::clone(&registered),
-        BEFORE_FRESH_CORPSE_PUBLICATION.scope(
-            Arc::clone(&barrier),
-            move_loop_item(owner, actor, command, request),
+    // Keep the command state out of the nested task-local and select frames.
+    let moving = Box::pin(move_loop_item(owner, actor, command, request));
+    let mut moving = Box::pin(DurabilityRoot::with_holder_owner(
+        HOLDER_TICKET_REGISTERED.scope(
+            Arc::clone(&registered),
+            BEFORE_FRESH_CORPSE_PUBLICATION.scope(Arc::clone(&barrier), moving),
         ),
     ));
-    tokio::pin!(moving);
     tokio::select! {
         biased;
         result = &mut moving => return Err(format!("corpse move ended before publication: {result:?}").into()),
