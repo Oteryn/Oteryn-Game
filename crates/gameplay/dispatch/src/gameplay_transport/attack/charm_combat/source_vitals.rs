@@ -21,13 +21,14 @@ impl PlayerLethalVitals for CharmSourceVitals<'_> {
         now: SemanticTimeMicros,
     ) -> Option<bool> {
         let state = self.states.get(runtime, target, session)?;
-        let (_, _, gate) = crate::spell::actor_conditions::stage_typed_hit_with_gate(
+        let (_, _, gate) = crate::spell::actor_conditions::stage_typed_hit_after_ruse(
             runtime,
             target,
             state,
             magnitude,
             kind,
             now.get(),
+            false,
         )
         .ok()?;
         Some(gate > 0)
@@ -52,7 +53,8 @@ impl PlayerLethalVitals for CharmSourceVitals<'_> {
         let replay = self
             .states
             .source_hit_is_replay(target, session, occurrence);
-        let gate_magnitude = if conditions.is_some() {
+        let has_conditions = conditions.is_some();
+        let gate_magnitude = if has_conditions {
             self.states.source_incoming_magnitude(
                 runtime,
                 source,
@@ -93,7 +95,7 @@ impl PlayerLethalVitals for CharmSourceVitals<'_> {
                 // Native bites still hit the held player during disconnect grace. Their
                 // own bite ledger retains replay; the generic source-spell refusal differs.
                 let position = runtime.read_actor_position(target).ok()?.position();
-                let hit = states.apply_creature_damage_kind_from(
+                let hit = states.apply_resolved_creature_bite(
                     runtime,
                     target,
                     session,
@@ -147,13 +149,23 @@ impl PlayerLethalVitals for CharmSourceVitals<'_> {
             return None;
         }
         let before = self.states.get(runtime, target, session)?;
-        let (_, _, gate) = crate::spell::actor_conditions::stage_typed_hit_with_gate(
+        let dodged = (!native_bite || has_conditions)
+            && gate_magnitude > 0
+            && crate::spell::actor_conditions::ruse_dodges(
+                runtime,
+                target,
+                before,
+                occurrence.as_bytes(),
+                0,
+            );
+        let (_, _, gate) = crate::spell::actor_conditions::stage_typed_hit_after_ruse(
             runtime,
             target,
             before,
             gate_magnitude,
             kind,
             now.get(),
+            dodged,
         )
         .ok()?;
         let revision = before.revision().checked_add(1)?;

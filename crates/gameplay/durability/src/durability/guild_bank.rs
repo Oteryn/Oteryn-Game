@@ -256,7 +256,13 @@ async fn execute(
             TransferDirection::Withdraw
         };
         let room = if kind == audit::DEPOSIT {
-            rules::GUILD_BALANCE_MAX - guild_before
+            let guild_room: i64 = sqlx::query_scalar(
+                "SELECT greatest(0,game_war_bank_headroom(encode($1,'hex')::uuid))",
+            )
+            .bind(guild.as_slice())
+            .fetch_one(&mut *balances)
+            .await?;
+            nonnegative(guild_room)?
         } else {
             headroom
         };

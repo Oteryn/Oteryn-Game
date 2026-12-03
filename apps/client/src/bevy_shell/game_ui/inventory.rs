@@ -112,6 +112,9 @@ impl Slot {
             }
         }
     }
+    fn offers_quick_loot(&self, play: &super::super::owner::ActivePlay) -> bool {
+        matches!(self.location, Location::Corpse(_)) && play.view.quick_loot_available(&play.link)
+    }
     fn parent_container(
         &self,
         panel: &oteryn_client_ui::container_tree::ContainerPanel,
@@ -182,6 +185,7 @@ enum Control {
     OpenSeparate(Slot),
     MoveUp(Slot, oteryn_session::ItemHandle),
     Context(Slot, oteryn_client_ui::world_interaction::menu::Action),
+    QuickLoot(Slot),
     /// Edit the text of a writable item (letter, book, label) in the writing window.
     Write(Slot),
     /// Inspect a timed item, then use or repair it in the timed item window.

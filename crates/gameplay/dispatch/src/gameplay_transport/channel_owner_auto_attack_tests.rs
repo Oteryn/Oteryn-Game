@@ -460,7 +460,9 @@ fn diamond_arrow_takes_a_scripted_swing_below_and_at_level_150() {
         combat_mode: None,
         items: vec![item(5, 3350), item(10, 35901)],
     };
-    let loadout = ranged::loadout(content, &equipment, &[]).flatten().unwrap();
+    let loadout = ranged::loadout(content, &equipment, &[], FACTS.level)
+        .flatten()
+        .unwrap();
     let entry = owner
         .attack
         .entry(&owner.runtime, owner.player, owner.session)
@@ -2262,4 +2264,80 @@ fn floor_exhaust_pauses_due_attack_without_clearing_target_or_consuming_swing() 
     );
     assert_eq!(entry.next_ordinal, 1);
     assert_eq!(entry.target_ref, Some(owner.rat));
+}
+
+#[test]
+fn transcendence_owner_installs_stage_three_avatar_after_offense()
+-> Result<(), Box<dyn std::error::Error>> {
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| -> Result<(), String> {
+            use crate::gameplay_transport::actor_spell::ChannelSpellStates;
+            use crate::spell::{Vocation, cast::CharacterCastFacts};
+            use oteryn_gameplay_combat_rules::resolution::equipped_offence::EquippedOffence;
+            use oteryn_gameplay_domain::domain::condition::ConditionValues;
+
+            let content = crate::gameplay_transport::equipment_move::equipment_effects_owner::tests::tier_proc_content()
+                .map_err(|error| error.to_string())?;
+            let Owner { runtime, player, session, mut attack, .. } = owner();
+            let mut spells = ChannelSpellStates::default();
+            spells.initialize(&runtime, player, session, CharacterCastFacts {
+                vocation: Vocation::EliteKnight,
+                level: 500,
+                magic_level: 10,
+                max_health: 1_000,
+                max_mana: 500,
+                max_soul: 100,
+            }, (0, 0), at(T0)).ok_or("playable spell actor")?;
+            spells.get_mut(&runtime, player, session).ok_or("live spell state")?
+                .install_equipped_offence(EquippedOffence {
+                    legs_tier: 6,
+                    boots_tier: 3,
+                    ..EquippedOffence::default()
+                });
+            let who = (player, session);
+            attack.record_hit_taken(&runtime, player, session, at(T0));
+            assert!(attack.prepare_transcendence(&runtime, &spells, &content, who, at(T0)).is_none());
+
+            let (now, trial) = (1..=2_000).find_map(|i| {
+                let now = at(T0 + i * 2_000_000 + 17);
+                attack.record_aggressive_spell(&runtime, player, session, now);
+                attack.prepare_transcendence(&runtime, &spells, &content, who, now)
+                    .map(|trial| (now, trial))
+            }).ok_or("deterministic winning Transcendence trial")?;
+            attack.commit_transcendence(&runtime, &mut spells, who, trial);
+            let state = spells.get(&runtime, player, session).ok_or("live spell state")?;
+            let end = now.get() + 7_000_000;
+            assert!(matches!(
+                state.owned_conditions().attributes_at(end - 1),
+                Some(ConditionValues::Attributes {
+                    critical_chance_percent: 100,
+                    critical_extra_percentage_points: 15,
+                    incoming_reduction_percent: 15,
+                    ..
+                })
+            ));
+            assert_eq!(state.owned_conditions().outfit_at(end - 1), Some(1593));
+            assert_eq!(state.owned_conditions().attributes_at(end), None);
+            assert_eq!(state.owned_conditions().outfit_at(end), None);
+            assert!(state.cooldowns.spells.is_empty());
+
+            let mut active_offence = state.equipped_offence();
+            equipped_offence::apply_avatar_critical(&mut active_offence, state, at(end - 1));
+            assert_eq!(active_offence.critical(100, 10_000), 125);
+            let mut expired_offence = state.equipped_offence();
+            equipped_offence::apply_avatar_critical(&mut expired_offence, state, at(end));
+            assert_eq!(expired_offence.critical(100, 10_000), 100);
+
+            let index = attack.index(player, session).ok_or("attack entry")?;
+            let last_trial = attack.entries[index].transcendence_tick_us;
+            let next = at(now.get() + 2_000_000);
+            attack.record_aggressive_spell(&runtime, player, session, next);
+            assert!(attack.prepare_transcendence(&runtime, &spells, &content, who, next).is_none());
+            assert_eq!(attack.entries[index].transcendence_tick_us, last_trial);
+            Ok(())
+        })?
+        .join()
+        .map_err(|_| "Transcendence owner test panicked")??;
+    Ok(())
 }

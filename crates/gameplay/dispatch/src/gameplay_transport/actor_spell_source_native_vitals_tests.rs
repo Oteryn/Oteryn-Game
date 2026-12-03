@@ -743,3 +743,64 @@ fn cloak_hit_without_mirror_reserves_and_stamps_blood_through_owner_commit()
     );
     Ok(())
 }
+
+#[test]
+fn armor_ruse_blocks_an_incoming_source_hit_and_preserves_replay() -> Result<(), &'static str> {
+    use crate::foundation::owner_timer::SemanticTimeMicros;
+    use oteryn_gameplay_combat_rules::resolution::equipped_offence::EquippedOffence;
+
+    let (mut runtime, mut states, actor, session) = ready(0x4d);
+    let state = states
+        .get_mut(&runtime, actor, session)
+        .ok_or("current player")?;
+    state.install_equipped_offence(EquippedOffence {
+        armor_tier: 6,
+        boots_tier: 3,
+        ..EquippedOffence::default()
+    });
+    let before = state.vitals();
+    let revision = state.revision();
+    let occurrence = (1..=1_000)
+        .map(|n| format!("source:ruse:{n}"))
+        .find(|occurrence| {
+            crate::spell::actor_conditions::ruse_dodges(
+                &runtime,
+                actor,
+                state,
+                occurrence.as_bytes(),
+                0,
+            )
+        })
+        .ok_or("deterministic winning Ruse draw")?;
+    let now = SemanticTimeMicros::from_micros(1);
+    let kind = crate::player_lethal::PlayerHitKind::Physical;
+    let hit = states
+        .apply_typed_attack_damage(&mut runtime, actor, session, 40, kind, &occurrence, now)
+        .ok_or("dodged source hit receipt")?;
+    assert_eq!(hit.applied, 0);
+    assert_eq!(hit.health_after, before.health);
+    assert_eq!(hit.vitals_revision, revision);
+
+    let state = states
+        .get_mut(&runtime, actor, session)
+        .ok_or("current player")?;
+    state.install_equipped_offence(EquippedOffence::default());
+    assert_eq!(
+        states.apply_typed_attack_damage(&mut runtime, actor, session, 40, kind, &occurrence, now,),
+        Some(hit)
+    );
+    assert!(
+        states
+            .apply_typed_attack_damage(
+                &mut runtime,
+                actor,
+                session,
+                40,
+                kind,
+                "source:ruse:next",
+                now,
+            )
+            .is_some_and(|hit| hit.applied > 0)
+    );
+    Ok(())
+}
