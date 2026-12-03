@@ -10,12 +10,13 @@ use crate::durability::item_mint::TypedDefinitionRef;
 use crate::foundation::{
     ChannelRuntimeV1, MovementFacing, NpcPlacement, NpcPlacementTable, NpcPlacements,
 };
-use crate::gameplay_transport::connection::{FirstEntryOutcome, FreshAdmissionAuthority};
+use crate::gameplay_transport::connection::FirstEntryOutcome;
 use crate::gameplay_transport::quest_log::QuestLogLines;
 use crate::gameplay_transport::spell_premium_coordinator::{
     SpellPremiumCoordinator, purchase_fixture,
 };
 use crate::map::overlay::TilePos;
+use oteryn_gameplay_entities::content_adapters::NativeGameplayRuntimeExt;
 use oteryn_gameplay_quests::quest::{
     authored_bindings::native_dialogue_npcs, loader::load_embedded_quest_state,
     log::loader::load_embedded_quest_log, reward_callbacks::resolved_callbacks,
@@ -28,7 +29,7 @@ use oteryn_protocol_oteryn::{
     world_object::{UseDisposition, UseIntent, UseTarget, encode_item_use_intent},
     world_spatial_entities::EntityRef,
 };
-use oteryn_world_bundle_compiler::{bundle, compile, source};
+use oteryn_world_bundle_compiler::{bundle, compile, project, source};
 use std::{path::Path, sync::Arc};
 
 const QUEST: &str = "oteryn:quest.authored.drift_watch";
@@ -285,7 +286,7 @@ async fn journey(h: &Harness) -> TestResult {
     owner.quest_catalogue = Some(Arc::new(lowered.catalogue().clone()));
     owner.quest_log_content = Some(journal);
     deps.initialize(&owner).await;
-    owner.admit_progression_session(&admitted).await;
+    owner.admit_progression_session(&mut admitted).await;
     owner.admit_quest_session(&admitted).await;
     owner.admit_premium(id(40), admitted.game_session_id);
     owner.states.chat.install_npc_talk(talk_book);
@@ -330,7 +331,7 @@ fn retained_world(
             identity,
             world: source::world_extent(&root)?,
             build_class: bundle::BuildClass::NonProduction,
-            draft_areas: project.draft_areas(&project.index)?,
+            draft_areas: project::draft_areas(&project.index)?,
             families: &project.families,
         },
         &registry,
