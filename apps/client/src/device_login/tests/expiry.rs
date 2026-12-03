@@ -1,4 +1,26 @@
+use std::pin::Pin;
+
 use super::*;
+
+fn runtime() -> std::io::Result<tokio::runtime::Runtime> {
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+}
+
+async fn pause_on_revocation_request<T>(
+    server: &Server,
+    operation: Pin<&mut impl Future<Output = T>>,
+) -> TestResult {
+    tokio::select! {
+        biased;
+        () = server.request_received.notified() => {},
+        _ = operation => return Err("operation returned before revocation".into()),
+    }
+    // Let real I/O finish sending the request before Tokio advances its timers.
+    tokio::time::pause();
+    Ok(())
+}
 
 #[test]
 fn expired_session_revocation_has_a_recovery_deadline() -> TestResult {
@@ -11,7 +33,7 @@ fn player_cancel_interrupts_expired_session_revocation() -> TestResult {
 }
 
 fn blocked_expiry(cancel_during_revoke: bool) -> TestResult {
-    tokio::runtime::Runtime::new()?.block_on(async {
+    runtime()?.block_on(async {
         let (_release, blocked) = tokio::sync::oneshot::channel();
         let server =
             Server::start_with_blocked_ack(fixture("revoke-response.json")?, blocked).await?;
@@ -34,13 +56,7 @@ fn blocked_expiry(cancel_during_revoke: bool) -> TestResult {
         let result = {
             let ticket = attempt.ticket(&server.client, cancel.clone());
             tokio::pin!(ticket);
-            tokio::time::timeout(Duration::from_secs(3), async {
-                tokio::select! {
-                    _ = &mut ticket => Err("ticket returned before revocation"),
-                    () = server.request_received.notified() => Ok(()),
-                }
-            })
-            .await??;
+            pause_on_revocation_request(&server, ticket.as_mut()).await?;
             let wait = if cancel_during_revoke {
                 cancel.cancel();
                 Duration::from_millis(500)
@@ -71,7 +87,7 @@ fn blocked_expiry(cancel_during_revoke: bool) -> TestResult {
 
 #[test]
 fn next_sign_in_bounds_deferred_revocation_and_retains_credential() -> TestResult {
-    tokio::runtime::Runtime::new()?.block_on(async {
+    runtime()?.block_on(async {
         let (_release, blocked) = tokio::sync::oneshot::channel();
         let server =
             Server::start_with_blocked_ack(fixture("revoke-response.json")?, blocked).await?;
@@ -103,12 +119,12 @@ fn next_sign_in_bounds_deferred_revocation_and_retains_credential() -> TestResul
         let (_retry_release, retry_blocked) = tokio::sync::oneshot::channel();
         let retry =
             Server::start_with_blocked_ack(fixture("revoke-response.json")?, retry_blocked).await?;
-        let next = tokio::time::timeout(
-            Duration::from_secs(3),
-            login.begin(&retry.client, options(), CancellationToken::new()),
-        )
-        .await??
-        .ok_or("next attempt")?;
+        let next = login.begin(&retry.client, options(), CancellationToken::new());
+        tokio::pin!(next);
+        pause_on_revocation_request(&retry, next.as_mut()).await?;
+        let next = tokio::time::timeout(Duration::from_secs(3), next)
+            .await??
+            .ok_or("next attempt")?;
         assert_eq!(pending.len(), 2);
         assert!(next.state.pending == pending);
         Ok(())
@@ -140,7 +156,7 @@ fn durable_recovery_deadline_on_cancel() -> TestResult {
 }
 
 fn blocked_durable_recovery(forget: bool, cancelled: bool) -> TestResult {
-    tokio::runtime::Runtime::new()?.block_on(async {
+    let (_folder, login, credential) = runtime()?.block_on(async {
         let folder = tempfile::tempdir()?;
         let login = manager(Arc::new(MemoryVault::default()), folder.path().into());
         let credential = DeviceCredential::parse(&credential('A'))?;
@@ -155,17 +171,24 @@ fn blocked_durable_recovery(forget: bool, cancelled: bool) -> TestResult {
         let (_release, blocked) = tokio::sync::oneshot::channel();
         let server =
             Server::start_with_blocked_ack(fixture("revoke-response.json")?, blocked).await?;
-        let result = tokio::time::timeout(
-            Duration::from_millis(2200),
-            login.begin(&server.client, options(), cancel),
-        )
-        .await?;
+        let result = {
+            let begin = login.begin(&server.client, options(), cancel);
+            tokio::pin!(begin);
+            pause_on_revocation_request(&server, begin.as_mut()).await?;
+            tokio::time::timeout(Duration::from_millis(2200), begin).await?
+        };
         if cancelled {
             assert!(result.is_err());
         } else {
             assert!(result?.is_none());
         }
         assert_eq!(server.requests.lock().map_err(|_| "requests")?.len(), 1);
+        Ok::<_, Box<dyn std::error::Error>>((folder, login, credential))
+    })?;
+
+    // The retry takes a filesystem lock using a deadline from std::time.
+    // Use a fresh runtime so that deadline and Tokio's clock are aligned.
+    runtime()?.block_on(async {
         let retry = Server::start(vec![(200, fixture("revoke-response.json")?)]).await?;
         drop(
             login
