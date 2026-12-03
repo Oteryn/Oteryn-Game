@@ -1,4 +1,4 @@
-use super::*;
+use super::{lock::JournalLock, *};
 use std::io::Read;
 
 const LEGACY_PREFIX: &str = "sign-out-";
@@ -155,7 +155,7 @@ impl Journal {
         // Only old rotation items are reused. Their retirement is serialized
         // with rotation writes, independently of the intent lock.
         let _rotation = fixed
-            .then(|| crate::atomic_file::try_lock(&folder.join("revocations")))
+            .then(|| publication_lock(folder))
             .transpose()
             .map_err(|_| storage_error())?;
         {
@@ -198,7 +198,7 @@ impl Journal {
 fn publication_intent_lock(
     folder: &Path,
     process_only: bool,
-) -> Result<Option<std::fs::File>, NativeLoginError> {
+) -> Result<Option<JournalLock>, NativeLoginError> {
     match lock_intents(folder) {
         Ok(lock) => Ok(Some(lock)),
         // A process-bound credential can still be fenced in the process queue.
@@ -207,8 +207,8 @@ fn publication_intent_lock(
     }
 }
 
-fn lock_intents(folder: &Path) -> std::io::Result<std::fs::File> {
-    crate::atomic_file::lock(&folder.join(INTENT_LOCK))
+fn lock_intents(folder: &Path) -> std::io::Result<JournalLock> {
+    JournalLock::acquire(&folder.join(INTENT_LOCK))
 }
 
 pub(super) fn reference_digest(reference: &str) -> &str {
@@ -280,5 +280,34 @@ fn remove_legacy_marker(folder: &Path, digest: &str) -> Result<Option<String>, N
         }
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
         Err(_) => Err(storage_error()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn linux_journal_unlocks_when_an_inherited_descriptor_is_still_open()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let folder = tempfile::tempdir()?;
+        for (path, guard) in [
+            (
+                folder.path().join("revocations"),
+                publication_lock(folder.path())?,
+            ),
+            (
+                folder.path().join(INTENT_LOCK),
+                lock_intents(folder.path())?,
+            ),
+        ] {
+            let inherited = guard.0.try_clone()?;
+            drop(guard);
+
+            let next = JournalLock::try_acquire(&path)?;
+            drop(next);
+            drop(inherited);
+        }
+        Ok(())
     }
 }
