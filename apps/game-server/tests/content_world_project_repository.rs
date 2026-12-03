@@ -18,17 +18,17 @@ const DOCUMENTS: [(&str, usize, &str); 11] = [
     (
         "content.lock.json",
         433,
-        "83a4af625ad8fb40158b2deb2f1ab2d7abe0478d0ee5bf80a05515eb9c77c740",
+        "1374438e368624b2a87e9e29b7cda3135d399eb63a1161bcc4fa7ab5c9110ecc",
     ),
     (
         "definitions/declarations.json",
-        28_847_473,
-        "e86136f26ac77640f4d2cd72f45a385da66548d6c885459f0a219218d0f5f592",
+        28_849_369,
+        "187855b4ae964bec42fc2c86fd40d131238095ba00e5bf6b770c8248ab23e47c",
     ),
     (
         "definitions/reference.json",
-        27_954_213,
-        "b45cdebbb020f294c1841dc268a50279bd92f8784bc92b7c78d5beca7175e46c",
+        27_954_523,
+        "a904c901a1db5bf80f8c5f1d82d583509cf528207de45df750238c32104b419e",
     ),
     (
         "editor/author.json",
@@ -38,7 +38,7 @@ const DOCUMENTS: [(&str, usize, &str); 11] = [
     (
         "manifest.json",
         1962,
-        "d9bfa5fcd0b7af80f27c76818a67407445a113e902c32e9118dd2f355462b419",
+        "6306e972055dbb2b66481686f184964e484104f51ab144a984789c813162188b",
     ),
     (
         "presentations/bindings.json",
@@ -48,7 +48,7 @@ const DOCUMENTS: [(&str, usize, &str); 11] = [
     (
         "project.json",
         413,
-        "9605a0b630430b7eeed2c2f41b806806ae29660201685b28f64083c380593e6d",
+        "3f7d80e65fa15558357120b380bdaa420879b815b394bce62b91cf2391767f8b",
     ),
     (
         "provenance/imports.json",
@@ -145,7 +145,7 @@ const WORLD_CATALOGUE_SHARDS: [(&str, &str); 4] = [
 const TREE_CONTRACT: &str =
     "docs/agents/evidence/OTV2-20260925-full-game-content-ruleset-tree-v1.json";
 const TREE_DIRECTORY_NODES: usize = 97;
-const TREE_SHA256: &str = "16bac800561a0741272b6d68c0ab8fe458e4ccd7f7228c91ca7c6ea3d3ca698b";
+const TREE_SHA256: &str = "3b5146a3ccffc64d056f58f39add3b74012f170f8f94006b1bc21d841690e2b1";
 /// A12 (ITEM-ID-1b): the protected Item family less the 4,590 D149 records, on Tibia keys,
 /// plus the 404 donor epoch-2 records and the 62 appearance-only records (ITEM-ADD-1, Snowball 53855, r25 40450),
 /// plus the 68 client-only Crystal market Items minted by E06.
@@ -162,13 +162,13 @@ const CTGAP_CREATURE_BATCH: &str = "ctgap-wiki-creatures-2026-12-02";
 const CREATURE_RECORDS: usize = 28_206;
 const CREATURE_PROFILES: usize = 26_996;
 /// NPC admission wave A (OTERYN_WORLD_PROJECT_V2_NPC_ADMISSION_V1 §7 slice 4).
-const NPCS: usize = 1292;
-const NPC_RECORDS: usize = 2_584;
+const NPCS: usize = 1293;
+const NPC_RECORDS: usize = 2_586;
 // Includes BANK-3's Henricus blessing Service.
 // S10 adds one bank, three promotion and six blessing Service declarations.
 // N3 adds Buddel’s travel Service.
-const NPC_DECLARATIONS: usize = 2549;
-const NPC_DIALOGUES: usize = 855;
+const NPC_DECLARATIONS: usize = 2551;
+const NPC_DIALOGUES: usize = 856;
 const NPC_BINDINGS: usize = 2747;
 /// Encounter admission (OTERYN_WORLD_PROJECT_V2_ENCOUNTER_ADMISSION_V1 §5 slice 4).
 const ENCOUNTERS: usize = 108;
