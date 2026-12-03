@@ -109,8 +109,56 @@ def verify_talk_binding(root, definition, stage_key, reference, *, recipe_stage_
     return callbacks
 
 
+def original_definitions(root, indexed):
+    directory = PurePosixPath("content/quests/original-definitions")
+    index_path = root / directory / "index.json"
+    if not index_path.exists():
+        return {}
+    index = json.loads(index_path.read_bytes())
+    require(index.get("schema") == "OTERYN_FAMILY_INDEX/v1" and index.get("family") == "Quest",
+            "Original Quest definition index")
+    originals = {}
+    for locator in index["shards"]:
+        path = PurePosixPath(locator)
+        require(path.parent == directory and path.suffix == ".json" and path.name != "index.json",
+                "Original Quest definition shard is outside its index")
+        document = json.loads((root / path).read_bytes())
+        require(document.get("family") == "Quest", "Original Quest definition shard family")
+        for row in document["records"]:
+            definition = row["definition"]
+            key = definition["identity"]["key"]
+            require(key not in indexed and key not in originals, "Duplicate original Quest owner")
+            require(definition.get("definition_profile") == "oteryn_authored_v1"
+                    and definition.get("classification") == "ORIGINAL_OTERYN",
+                    "Original Quest definition classification")
+            originals[key] = definition
+    require(len(originals) == index["record_count"], "Original Quest definition count")
+    return originals
+
+
+def verify_original_journey(quest, definition):
+    recipe = definition["recipe"]
+    digest = hashlib.sha256(json.dumps(recipe, sort_keys=True, ensure_ascii=False,
+                                      separators=(",", ":")).encode()).hexdigest()
+    require(definition.get("data_complete") is True and not definition.get("missing_data")
+            and quest.get("recipe_sha256") == digest,
+            "Original Quest registry owner or recipe digest")
+    require([stage["key"] for stage in quest["stages"]] == [stage["key"] for stage in recipe["stages"]],
+            "Original Quest registry stage order differs")
+    lowering = definition["native_lowering"]
+    callbacks = [
+        callback["key"]
+        for stage in quest["stages"]
+        for callback in (stage["trigger"]["callback"], *stage["trigger"].get("alternatives", []))
+    ]
+    require(lowering.get("state") == "READY"
+            and callbacks == lowering["canonical_interaction_refs"],
+            "Original Quest registry interaction identities differ")
+
+
 def planned_talk_bindings(root, stages, definitions):
     """Select chosen TALK evidence from the same registry as the Rust consumer."""
+    originals = original_definitions(root, definitions)
     result = {}
     owners = set()
     seen = set()
@@ -123,6 +171,11 @@ def planned_talk_bindings(root, stages, definitions):
         for quest in document["quests"]:
             require(quest["quest"] not in owners, "Duplicate native binding quest owner")
             owners.add(quest["quest"])
+            if quest["quest"] in originals:
+                # Original journeys are checked against their own canonical index.
+                # The chosen completion plan only projects the main Quest index.
+                verify_original_journey(quest, originals[quest["quest"]])
+                continue
             for stage in quest["stages"]:
                 trigger = stage["trigger"]
                 if trigger["kind"] != "npc_dialogue":
