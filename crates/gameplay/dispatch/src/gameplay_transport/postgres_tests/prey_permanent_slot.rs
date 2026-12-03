@@ -100,6 +100,7 @@ fn scenario() -> TestResult {
             catalog_revision: page.catalog_revision,
             price: offer.price,
             currency: offer.currency,
+            requested_name: None,
         };
         let store_command = |request: &store::StorePurchaseRequest| {
             store::encode_purchase_request(request)

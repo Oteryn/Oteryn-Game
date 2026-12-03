@@ -260,6 +260,7 @@ async fn store_purchase(
         catalog_revision: revision,
         price: 900,
         currency: "TIBIA_COIN".into(),
+        requested_name: None,
     };
     let command = |request: &store::StorePurchaseRequest| {
         store::encode_purchase_request(request)
