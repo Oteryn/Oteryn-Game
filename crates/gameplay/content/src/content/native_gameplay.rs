@@ -97,10 +97,10 @@ const LEGACY_ITEM_PROFILE_ENCODING_LIMIT: usize = 16 * 1024 * 1024;
 // serving Creature provider. Keep this bound separate from all other profiles.
 const MAX_CREATURE_PROFILES: usize = 32 * 1024 * 1024;
 const MAX_RECORDS: usize = 4096;
-/// The base provider has 10,770 records. SRX-1 adds twelve distinct identities,
-/// including the timed equipment forms, and the starter loadout adds ten.
-/// The composed section also has to fit MAX_ITEM_PROFILES.
-const MAX_ITEM_RECORDS: usize = 10_792;
+/// The base provider has 10,796 records, including Crystal's Unnatural Selection
+/// skull (10159) and 26 Item identities for W18 House rotation. SRX1 adds twelve
+/// identities and the starter loadout adds ten. The byte bound still applies.
+const MAX_ITEM_RECORDS: usize = 10_818;
 const LIMITS: [usize; 5] = [
     super::production::FIRST_PRODUCTION_MAX_SERVER_ARTIFACT_BYTES,
     MAX_CATALOG,

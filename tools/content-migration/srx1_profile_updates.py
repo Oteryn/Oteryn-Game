@@ -105,18 +105,20 @@ def condition_ring_updates(root, base, *, draft=False):
     return updates
 
 
-def with_condition_ring_updates(root, base, updates, order, *, draft=False):
+def with_condition_ring_updates(root, base, updates, order, house_overlay, *, draft=False):
+    from house_decoration_actions import apply_top_order
+
     ring_updates = condition_ring_updates(root, base, draft=draft)
     keys = {row["production_definition"]["production_key"] for row in ring_updates}
-    return sorted(
-        [
-            row
-            for row in updates
-            if row["production_definition"]["production_key"] not in keys
-        ]
-        + ring_updates,
-        key=order,
-    )
+    combined = [
+        row
+        for row in updates
+        if row["production_definition"]["production_key"] not in keys
+    ]
+    combined.extend(ring_updates)
+    # Timed items and worn rings can still add or replace rows after House admission.
+    apply_top_order(combined, house_overlay)
+    return sorted(combined, key=order)
 
 
 def compact_item_record(row):
@@ -262,7 +264,9 @@ def generate(
     }
     enriched_by_key.update(projected)
     updates = [row for key, row in enriched_by_key.items() if original.get(key) != row]
-    add_sacred_antler_profile(root, updates, order)
+    add_sacred_antler_profile(root, updates, order, house_overlay)
+    if not updates or len(updates) > 128:
+        raise ValueError("SRX1_ITEM_UPDATE_BOUNDS")
     # Ground-only decoration records can omit unknown field conditions.
     # Keep the separate source records used by exact policy witnesses intact.
     decoration_keys = {
@@ -298,7 +302,7 @@ def generate(
         raise ValueError("SRX1_ITEM_PROVIDER_SIZE")
     generated[profile_path] = base
     updates = with_condition_ring_updates(
-        root, original_document, updates, order, draft=draft
+        root, original_document, updates, order, house_overlay, draft=draft
     )
     if not updates or len(updates) > 128:
         raise ValueError("SRX1_ITEM_UPDATE_BOUNDS")
@@ -337,7 +341,8 @@ def generate(
     generated[manifest_path] = canonical(manifest)
 
 
-def add_sacred_antler_profile(root, records, order):
+def add_sacred_antler_profile(root, records, order, house_overlay):
+    from house_decoration_actions import apply_top_order
     from qengine_reward_item_profiles import capture
 
     # Crystal 201189f8 data/items/items.xml:43832–43836 and the pinned client facts.
@@ -345,6 +350,7 @@ def add_sacred_antler_profile(root, records, order):
     if profile["admission"]["stack_class"] != "NonStackable":
         raise ValueError("Sacred Antler Talisman must be nonstackable")
     omit_unknown_attributes(profile)
+    apply_top_order([profile], house_overlay)
     key = profile["production_definition"]["production_key"]
     existing = [
         row for row in records if row["production_definition"]["production_key"] == key
@@ -363,6 +369,7 @@ if __name__ == "__main__":
     from pathlib import Path
 
     sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from house_decoration_actions import PROFILES as HOUSE_PROFILES
     from import_spell_families import canonical_bytes
     from register_spell_families import NATIVE_MANIFEST, provider_order
 
@@ -378,6 +385,7 @@ if __name__ == "__main__":
     current = update_path.read_bytes()
     updates = json.loads(current)
     manifest = json.loads(manifest_path.read_bytes())
+    house_overlay = json.loads((root / HOUSE_PROFILES).read_bytes())
     if updates["base_sha256"] != manifest["item_profiles"]["sha256"]:
         raise ValueError("Item updates do not bind the current provider")
     if args.write_rings or args.check_rings:
@@ -390,10 +398,10 @@ if __name__ == "__main__":
         ):
             raise ValueError("SRX1_ITEM_UPDATE_PIN")
         updates["records"] = with_condition_ring_updates(
-            root, json.loads(base_bytes), updates["records"], provider_order
+            root, json.loads(base_bytes), updates["records"], provider_order, house_overlay
         )
     else:
-        add_sacred_antler_profile(root, updates["records"], provider_order)
+        add_sacred_antler_profile(root, updates["records"], provider_order, house_overlay)
     data = canonical_bytes(updates)
     if len(data) > 200_000 or len(updates["records"]) > 128:
         raise ValueError("SRX1_ITEM_UPDATE_BOUNDS")

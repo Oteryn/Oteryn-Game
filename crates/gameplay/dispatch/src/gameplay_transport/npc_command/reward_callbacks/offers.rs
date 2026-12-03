@@ -110,6 +110,18 @@ mod tests {
     use super::*;
 
     #[test]
+    fn offer_budget_covers_train_nine_with_the_shaman_candidate_shard() -> Result<(), String> {
+        let mut sources = SOURCES.to_vec();
+        sources.push(include_str!(
+            "../../../../../../../content/quests/npc-offers/shaman-outfits.json"
+        ));
+        let composed = parse(&sources).ok_or("train 9 offer catalogue exceeds its budget")?;
+        let live = embedded().ok_or("registered quest offers")?;
+        assert!(composed.offers.len() > live.offers.len());
+        Ok(())
+    }
+
+    #[test]
     fn frosty_opens_the_colour_menu_for_percht_skull() -> Result<(), String> {
         let registered = embedded().ok_or("registered quest offers")?;
         let opening = registered
@@ -120,18 +132,6 @@ mod tests {
         assert!(opening.matches_topic(0));
         assert!(opening.matches_keyword("percht skull"));
         assert!(opening.matches_keyword("skull"));
-        Ok(())
-    }
-
-    #[test]
-    fn offer_budget_covers_train_nine_with_the_shaman_candidate_shard() -> Result<(), String> {
-        let mut sources = SOURCES.to_vec();
-        sources.push(include_str!(
-            "../../../../../../../content/quests/npc-offers/shaman-outfits.json"
-        ));
-        let composed = parse(&sources).ok_or("train 9 offer catalogue exceeds its budget")?;
-        let live = embedded().ok_or("registered quest offers")?;
-        assert!(composed.offers.len() > live.offers.len());
         Ok(())
     }
 

@@ -49,7 +49,8 @@ PLASMA = {
 }
 PRISMATIC = 16114
 ARBOREAL = 39186
-EQUIP_EXPIRY_PAIRS = {PRISMATIC: 16264, **PLASMA, ARBOREAL: 39187}
+PLASMA_EXPIRY_UPDATES = {base: worn for base, worn in PLASMA.items() if base not in PLASMA_PAIRS}
+EQUIP_EXPIRY_PAIRS = {PRISMATIC: 16264, **PLASMA_EXPIRY_UPDATES, ARBOREAL: 39187}
 
 
 def known(value):
@@ -299,6 +300,7 @@ def check_base_plasma():
 def main():
     import argparse
 
+    from house_decoration_actions import PROFILES as HOUSE_PROFILES, apply_top_order
     from srx1_profile_updates import PATH, encode_updates
 
     parser = argparse.ArgumentParser(description=__doc__)
@@ -319,12 +321,13 @@ def main():
         manifest["item_profiles"]["sha256"] != updates["base_sha256"]
     ):
         raise SystemExit("TIMED_EQUIP_EXPIRY_BASE_PIN")
-    pairs = PLASMA if args.check_plasma else EQUIP_EXPIRY_PAIRS
+    pairs = PLASMA_EXPIRY_UPDATES if args.check_plasma else EQUIP_EXPIRY_PAIRS
     base = {
         row["production_definition"]["production_key"]: row
         for row in json.loads(provider)["records"]
     }
     projected = equip_expiry_updates(root, base.values(), pairs)
+    apply_top_order(projected.values(), json.loads((root / HOUSE_PROFILES).read_bytes()))
     merged = {
         row["production_definition"]["production_key"]: row
         for row in updates["records"]

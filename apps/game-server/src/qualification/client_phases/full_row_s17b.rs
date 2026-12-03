@@ -60,7 +60,7 @@ async fn refused_by_session(
 
 async fn journey(clients: &SeamClients<'_>) -> TestResult<Verdict> {
     let refused = viewer_join(clients).await?;
-    let mut client = connect_world(clients, 0xa2).await?;
+    let mut client = connect_world_without_cast(clients, 0xa2).await?;
     let consent = refused_by_session(
         &mut client,
         cast::CAPABILITY_CAST_CONSENT_V1,
