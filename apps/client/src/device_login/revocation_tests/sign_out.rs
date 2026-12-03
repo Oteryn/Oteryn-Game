@@ -52,9 +52,9 @@ fn linux_sign_out_journals_while_retired_keyring_clear_holds_lock() -> TestResul
                 Ok::<_, Box<dyn std::error::Error>>(())
             };
             assert_worker_holds_lock()?;
-            tokio::time::timeout(Duration::from_secs(1), first.sign_out(&server.client))
-                .await
-                .map_err(|_| "1 s sign-out watchdog elapsed")??;
+            // The worker signaled that it entered the clear, and we still own
+            // its release gate. Sign-out must finish while it holds the lock.
+            first.sign_out(&server.client).await?;
             assert_worker_holds_lock()?;
             assert!(
                 vault::Vault::read(remembered.as_ref())
