@@ -382,14 +382,11 @@ pub(super) async fn execute(
                 return REJECTED;
             };
             let Some(catalogue)=catalogue_for_key(&request.offer_key) else {return REJECTED};
-            match purchase(owner, admitted, catalogue, command_id, request, customization).await {
-                Some(PurchaseReply::Answer(result)) => wire::encode_purchase_result(&result),
-                Some(PurchaseReply::Pending) => return (
-                    CommandStatus::Rejected,
-                    oteryn_protocol_oteryn::COMMAND_BUSY_REFUSAL.to_vec(),
-                ),
-                None => return REJECTED,
-            }
+            let Some(result) = purchase(owner, admitted, catalogue, command_id, request, customization).await
+            else {
+                return REJECTED;
+            };
+            wire::encode_purchase_result(&result)
         }
         wire::COMMAND_TYPE_STORE_HISTORY_PAGE => {
             let Ok(request) = wire::decode_coin_history_request(payload) else { return REJECTED; };
@@ -574,11 +571,6 @@ fn refusal(code: wire::StorePurchaseCode) -> wire::StorePurchaseResult {
     }
 }
 
-enum PurchaseReply {
-    Answer(wire::StorePurchaseResult),
-    Pending,
-}
-
 /// InvalidInput is produced only by local purchase validation/encoding, before transport.
 /// Retain a definite refusal so the normal answer path releases native reservations.
 /// Every post-send error remains uncertain and must reconcile the original request id.
@@ -600,22 +592,16 @@ async fn purchase(
     command_id: u64,
     request: wire::StorePurchaseRequest,
     customization: Option<wire::StoreHirelingCustomization>,
-) -> Option<PurchaseReply> {
+) -> Option<wire::StorePurchaseResult> {
     let account = admitted.controller?.account_id;
     let fence = admitted.item_fence?;
-    let mut pending_legacy = false;
-    let answer = purchase_with_mode(
+    purchase_with_mode(
         owner.store_purchases,
         async { owner.root.has_store_purchase_request(
             request.purchase_request_id, account, *fence.character_id.as_bytes(),
         ).await.ok() },
-        purchase_retained_or_new(owner, admitted, catalogue, command_id, &request, customization, &mut pending_legacy),
-    ).await;
-    if pending_legacy {
-        Some(PurchaseReply::Pending)
-    } else {
-        answer.map(PurchaseReply::Answer)
-    }
+        purchase_retained_or_new(owner, admitted, catalogue, command_id, &request, customization),
+    ).await
 }
 
 /// A removed offer cannot be selected again. Opening the Store can finish its
@@ -741,7 +727,6 @@ async fn purchase_retained_or_new(
     command_id: u64,
     request: &wire::StorePurchaseRequest,
     customization: Option<wire::StoreHirelingCustomization>,
-    pending_legacy: &mut bool,
 ) -> Option<wire::StorePurchaseResult> {
     let account = admitted.controller?.account_id;
     let fence = admitted.item_fence?;
@@ -913,12 +898,10 @@ async fn purchase_retained_or_new(
         match owner.root.prepare_store_twist_of_fate_checkout(
             owner.character, owner.holder, service_fence?, journal.clone(),
         ).await.ok()? {
-            TwistOfFateCheckout::Unavailable => return Some(refusal(wire::StorePurchaseCode::OfferUnavailable)),
-            TwistOfFateCheckout::UnresolvedLegacy => {
-                // A lost Platform answer may conceal a paid order. Preserve the
-                // journal and hold for reconciliation with the original purchase ID.
-                *pending_legacy = true;
-                return None;
+            TwistOfFateCheckout::Unavailable | TwistOfFateCheckout::UnresolvedLegacy => {
+                // A reply-only refusal clears the client confirmation and preserves
+                // any legacy journal and hold for reconciliation.
+                return Some(refusal(wire::StorePurchaseCode::OfferUnavailable));
             }
             TwistOfFateCheckout::Sent(world) => {
                 checkout_world = world;

@@ -572,6 +572,14 @@ async fn recover_after_world_transfer(h: &Harness, interruption: InterruptedChec
         Box::new(FakePlatform(ledger.clone())),
         "oteryn-game/store-consumer".into(),
     ))));
+    let legacy_state = || async {
+        sqlx::query_as::<_, (i16, bool, bool, bool)>(
+            "SELECT p.state, p.answer IS NULL, p.checkout_world_id IS NULL,
+                    EXISTS (SELECT 1 FROM game_store_item_reservations r
+                            WHERE r.purchase_request_id=p.purchase_request_id)
+             FROM store_purchase_requests p WHERE p.purchase_request_id=$1",
+        ).bind(sqlx::types::Uuid::from_bytes(id(79))).fetch_one(&h.pool).await
+    };
     let (status, bytes) = store::execute(
         &owner,
         admitted,
@@ -580,17 +588,14 @@ async fn recover_after_world_transfer(h: &Harness, interruption: InterruptedChec
         &request,
     )
     .await;
-    let code = if unresolved_legacy {
-        assert_eq!(status, CommandStatus::Rejected);
-        assert_eq!(bytes, oteryn_protocol_oteryn::COMMAND_BUSY_REFUSAL);
-        assert!(sent().await?);
-        None
+    assert_eq!(status, CommandStatus::Accepted);
+    let code = wire::decode_purchase_result(&bytes).map_err(debug)?.code;
+    if unresolved_legacy {
+        assert_eq!(code, wire::StorePurchaseCode::OfferUnavailable);
+        assert_eq!(legacy_state().await?, (1, true, true, true));
     } else {
-        assert_eq!(status, CommandStatus::Accepted);
-        let code = wire::decode_purchase_result(&bytes).map_err(debug)?.code;
         assert!(!sent().await?);
-        Some(code)
-    };
+    }
     let replay = store::execute(
         &owner,
         admitted,
@@ -608,19 +613,13 @@ async fn recover_after_world_transfer(h: &Harness, interruption: InterruptedChec
     .fetch_optional(&h.pool)
     .await?;
     if unresolved_legacy {
-        let retained: (i16, bool, bool, bool) = sqlx::query_as(
-            "SELECT p.state, p.answer IS NULL, p.checkout_world_id IS NULL,
-                    EXISTS (SELECT 1 FROM game_store_item_reservations r
-                            WHERE r.purchase_request_id=p.purchase_request_id)
-             FROM store_purchase_requests p WHERE p.purchase_request_id=$1",
-        ).bind(sqlx::types::Uuid::from_bytes(id(79))).fetch_one(&h.pool).await?;
-        assert_eq!(retained, (1, true, true, true));
+        assert_eq!(legacy_state().await?, (1, true, true, true));
         assert_eq!(copies, None);
     }
     let ledger = ledger.lock().map_err(|_| "ledger")?;
     match interruption {
         InterruptedCheckout::Paid | InterruptedCheckout::PaidAfterTransfer => {
-            assert_eq!(code, Some(wire::StorePurchaseCode::Accepted));
+            assert_eq!(code, wire::StorePurchaseCode::Accepted);
             assert_eq!(copies, Some(1));
             assert_eq!(ledger.debits.as_slice(), [8]);
             assert_eq!(ledger.balance, 17);
@@ -628,7 +627,7 @@ async fn recover_after_world_transfer(h: &Harness, interruption: InterruptedChec
             assert_eq!(ledger.purchases, 2);
         }
         InterruptedCheckout::Unfunded => {
-            assert_eq!(code, Some(wire::StorePurchaseCode::InsufficientBalance));
+            assert_eq!(code, wire::StorePurchaseCode::InsufficientBalance);
             assert_eq!(copies, None);
             assert!(ledger.debits.is_empty());
             assert_eq!(ledger.balance, 0);
