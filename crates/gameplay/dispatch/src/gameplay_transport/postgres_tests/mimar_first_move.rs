@@ -41,8 +41,7 @@ async fn case(admin: String) -> TestResult {
         .map_err(debug)?;
     let mut owner = deps.owner(&h, &authority);
     owner.evidence = &evidence.evidence;
-    owner.active_generation = scene.controller.active();
-    owner.rooms = crate::gameplay_transport::SeamRooms::new(Some(&scene.room), Some(&scene.room));
+    super::srx3_activity_source_fixture::install_scene_rooms(&mut owner, &scene);
     super::boss_activity_fixtures::issue_content_and_reset(&h, &scene.pin).await?;
     let mut admitted = deps.admitted;
     super::srx3_activity_source_fixture::prepare_player(&h, &owner, &mut admitted, 250).await?;
