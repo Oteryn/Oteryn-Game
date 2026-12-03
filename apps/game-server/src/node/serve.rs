@@ -4446,6 +4446,26 @@ async fn boot_and_serve(
 mod future_stack_tests;
 
 #[cfg(test)]
+fn fixture_tls_ca() -> Result<rcgen::CertifiedIssuer<'static, rcgen::KeyPair>, rcgen::Error> {
+    let mut parameters = rcgen::CertificateParams::new(Vec::<String>::new())?;
+    parameters.is_ca = rcgen::IsCa::Ca(rcgen::BasicConstraints::Unconstrained);
+    rcgen::CertifiedIssuer::self_signed(parameters, rcgen::KeyPair::generate()?)
+}
+
+#[cfg(test)]
+fn fixture_tls_leaf(
+    ca: &rcgen::CertifiedIssuer<'_, rcgen::KeyPair>,
+    dns_name: &str,
+    usages: Vec<rcgen::ExtendedKeyUsagePurpose>,
+) -> Result<rcgen::CertifiedKey<rcgen::KeyPair>, rcgen::Error> {
+    let mut parameters = rcgen::CertificateParams::new(vec![dns_name.into()])?;
+    parameters.extended_key_usages = usages;
+    let signing_key = rcgen::KeyPair::generate()?;
+    let cert = parameters.signed_by(&signing_key, ca)?;
+    Ok(rcgen::CertifiedKey { cert, signing_key })
+}
+
+#[cfg(test)]
 mod tests {
     #![allow(clippy::expect_used)]
     use super::*;
@@ -4485,14 +4505,23 @@ mod tests {
             LOYALTY_IDENTITY_VAR, SANCTION_IDENTITY_VAR, SECURITY_REVOCATION_IDENTITY_VAR,
         };
 
-        let evidence = issue_client_certificate();
-        let bootstrap = issue_client_certificate();
-        let distinct = issue_client_certificate();
+        let ca_issuer = fixture_tls_ca().expect("fixture CA");
+        let issue = |name| {
+            fixture_tls_leaf(
+                &ca_issuer,
+                name,
+                vec![rcgen::ExtendedKeyUsagePurpose::ClientAuth],
+            )
+            .expect("fixture leaf")
+        };
+        let evidence = issue("evidence.test");
+        let bootstrap = issue("bootstrap.test");
+        let distinct = issue("stream.test");
         let pem = |label: &str, der: &[u8]| {
             let encoded = base64::engine::general_purpose::STANDARD.encode(der);
             format!("-----BEGIN {label}-----\n{encoded}\n-----END {label}-----\n").into_bytes()
         };
-        let ca = pem("CERTIFICATE", distinct.cert.der().as_ref());
+        let ca = pem("CERTIFICATE", ca_issuer.der().as_ref());
         let native = [evidence.cert.der().clone(), bootstrap.cert.der().clone()];
         let prepare = |stream, var, identity: &rcgen::CertifiedKey<rcgen::KeyPair>| {
             let mut identity_pem = pem("CERTIFICATE", identity.cert.der().as_ref());
@@ -4528,14 +4557,16 @@ mod tests {
         }
         assert!(check_prepared_stream_identities(&[], &native).is_ok());
 
-        let directory = std::env::temp_dir().join(format!(
-            "oteryn-prepared-native-{}-{}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .expect("clock")
-                .as_nanos()
-        ));
+        let directory = std::fs::canonicalize(std::env::temp_dir())
+            .expect("fixture parent")
+            .join(format!(
+                "oteryn-prepared-native-{}-{}",
+                std::process::id(),
+                std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .expect("clock")
+                    .as_nanos()
+            ));
         use std::os::unix::fs::DirBuilderExt;
         std::fs::DirBuilder::new()
             .mode(0o700)
@@ -4548,9 +4579,9 @@ mod tests {
             .expect("parse original certificate");
         let leaf = platform_client_leaf(&chain, "runtime-status").expect("runtime status leaf");
         let _status = RuntimeStatusDescriptor::new(
-            ("localhost".into(), 443),
+            ("127.0.0.1".into(), 443),
             "localhost".into(),
-            vec![distinct.cert.der().clone()],
+            vec![ca_issuer.der().clone()],
             chain,
             private_key(
                 "fixture",

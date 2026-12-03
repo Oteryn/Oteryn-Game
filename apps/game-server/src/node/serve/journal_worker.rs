@@ -177,7 +177,9 @@ pub(super) async fn run(
 mod tests {
     use super::*;
     use crate::node::config::tests::NODE;
+    use crate::node::serve::{fixture_tls_ca, fixture_tls_leaf};
     use base64::Engine as _;
+    use rcgen::ExtendedKeyUsagePurpose::{ClientAuth, ServerAuth};
     use std::fs::{self, DirBuilder, OpenOptions};
     use std::io::Write;
     use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, symlink};
@@ -206,7 +208,7 @@ mod tests {
     #[test]
     fn journal_keeps_the_loaded_listener_chain_after_active_rotation()
     -> Result<(), Box<dyn std::error::Error>> {
-        let path = std::env::temp_dir().join(format!(
+        let path = fs::canonicalize(std::env::temp_dir())?.join(format!(
             "oteryn-journal-listener-{}-{}",
             std::process::id(),
             std::time::SystemTime::now()
@@ -220,12 +222,15 @@ mod tests {
                 .mode(0o700)
                 .create(scratch.0.join(generation))?;
         }
-        let issue = || rcgen::generate_simple_self_signed(vec!["localhost".to_owned()]);
-        let evidence = issue()?;
-        let gameplay = issue()?;
-        let journal = issue()?;
+        let ca = fixture_tls_ca()?;
+        let evidence = fixture_tls_leaf(&ca, "evidence.test", vec![ClientAuth])?;
+        let outcomes = fixture_tls_leaf(&ca, "outcomes.test", vec![ClientAuth])?;
+        let gameplay = fixture_tls_leaf(&ca, "localhost", vec![ServerAuth])?;
+        let journal = fixture_tls_leaf(&ca, "localhost", vec![ClientAuth, ServerAuth])?;
         for (filename, leaf) in [
+            ("ca.crt", ca.der()),
             ("evidence.crt", evidence.cert.der()),
+            ("outcomes.crt", outcomes.cert.der()),
             ("first/chain", gameplay.cert.der()),
             ("second/chain", journal.cert.der()),
             ("journal.crt", journal.cert.der()),
@@ -262,8 +267,17 @@ mod tests {
         let mut config = NodeConfig::parse(document.as_bytes())
             .map_err(|error| format!("Journal fixture config: {error:?}"))?;
         config.listener.certificate_chain_file = active.join("chain");
-        config.platform.trust_roots_file = scratch.0.join("evidence.crt");
+        config.platform.trust_roots_file = scratch.0.join("ca.crt");
         config.platform.client_certificate_file = scratch.0.join("evidence.crt");
+        // The default configuration enables T94, so its identity is part of
+        // Journal's mandatory separation checks even without an explicit section.
+        let outcomes = config
+            .platform
+            .world_event_outcomes
+            .as_mut()
+            .filter(|config| config.enabled)
+            .ok_or("default outcomes identity")?;
+        outcomes.client_certificate_file = scratch.0.join("outcomes.crt");
         let export = config.journal.as_mut().ok_or("Journal config")?;
         export.client_certificate_file = scratch.0.join("journal.crt");
         export.client_key_file = scratch.0.join("journal.key");
