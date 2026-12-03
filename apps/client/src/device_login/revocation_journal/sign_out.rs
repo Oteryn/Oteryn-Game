@@ -1,4 +1,4 @@
-use super::*;
+use super::{lock::JournalLock, *};
 use std::io::Read;
 
 const LEGACY_PREFIX: &str = "sign-out-";
@@ -133,7 +133,7 @@ impl Journal {
         folder: &Path,
         digest: &str,
     ) -> Result<bool, NativeLoginError> {
-        let _intent = RotationPublicationLock(lock_intents(folder).map_err(|_| storage_error())?);
+        let _intent = lock_intents(folder).map_err(|_| storage_error())?;
         if current_slot(folder, digest)?.is_some_and(|slot| slot != digest) {
             // A concurrent explicit sign-out already owns this digest.
             self.queue_retired(digest);
@@ -155,7 +155,7 @@ impl Journal {
         // Only old rotation items are reused. Their retirement is serialized
         // with rotation writes, independently of the intent lock.
         let _rotation = fixed
-            .then(|| crate::atomic_file::try_lock(&folder.join("revocations")))
+            .then(|| publication_lock(folder))
             .transpose()
             .map_err(|_| storage_error())?;
         {
@@ -195,26 +195,10 @@ impl Journal {
     }
 }
 
-pub(super) fn publication_lock(folder: &Path) -> Result<RotationPublicationLock, NativeLoginError> {
-    crate::atomic_file::try_lock(&folder.join("revocations"))
-        .map(RotationPublicationLock)
-        .map_err(|_| storage_error())
-}
-
-pub(super) struct RotationPublicationLock(std::fs::File);
-
-impl Drop for RotationPublicationLock {
-    fn drop(&mut self) {
-        // flock is tied to the open file description. A concurrently forked
-        // helper can retain it until exec even though the descriptor is CLOEXEC.
-        let _ = self.0.unlock();
-    }
-}
-
 fn publication_intent_lock(
     folder: &Path,
     process_only: bool,
-) -> Result<Option<std::fs::File>, NativeLoginError> {
+) -> Result<Option<JournalLock>, NativeLoginError> {
     match lock_intents(folder) {
         Ok(lock) => Ok(Some(lock)),
         // A process-bound credential can still be fenced in the process queue.
@@ -223,8 +207,8 @@ fn publication_intent_lock(
     }
 }
 
-fn lock_intents(folder: &Path) -> std::io::Result<std::fs::File> {
-    crate::atomic_file::lock(&folder.join(INTENT_LOCK))
+fn lock_intents(folder: &Path) -> std::io::Result<JournalLock> {
+    JournalLock::acquire(&folder.join(INTENT_LOCK))
 }
 
 pub(super) fn reference_digest(reference: &str) -> &str {
@@ -304,17 +288,26 @@ mod tests {
     use super::*;
 
     #[test]
-    fn linux_rotation_unlocks_when_an_inherited_descriptor_is_still_open()
+    fn linux_journal_unlocks_when_an_inherited_descriptor_is_still_open()
     -> Result<(), Box<dyn std::error::Error>> {
         let folder = tempfile::tempdir()?;
-        let path = folder.path().join("revocations");
-        let publication = publication_lock(folder.path())?;
-        let inherited = publication.0.try_clone()?;
-        drop(publication);
+        for (path, guard) in [
+            (
+                folder.path().join("revocations"),
+                publication_lock(folder.path())?,
+            ),
+            (
+                folder.path().join(INTENT_LOCK),
+                lock_intents(folder.path())?,
+            ),
+        ] {
+            let inherited = guard.0.try_clone()?;
+            drop(guard);
 
-        let next = crate::atomic_file::try_lock(&path)?;
-        drop(next);
-        drop(inherited);
+            let next = JournalLock::try_acquire(&path)?;
+            drop(next);
+            drop(inherited);
+        }
         Ok(())
     }
 }

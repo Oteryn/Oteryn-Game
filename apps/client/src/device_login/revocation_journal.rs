@@ -6,10 +6,14 @@ use std::{path::Path, sync::Mutex};
 
 type ResolveVault = dyn Fn(&str) -> Arc<dyn vault::Vault> + Send + Sync;
 const PREFIX: &str = "revoke-credential-";
+mod lock;
+#[cfg(not(target_os = "linux"))]
+use lock::JournalLock;
+use lock::publication_lock;
 #[cfg(target_os = "linux")]
 mod sign_out;
 #[cfg(target_os = "linux")]
-use sign_out::{current_slot, marker_digest, publication_lock};
+use sign_out::{current_slot, marker_digest};
 
 #[derive(Default)]
 struct ProcessCredential {
@@ -151,7 +155,7 @@ impl Journal {
         // Replay can wait for old clears. Sign-out only needs the durable
         // intent and the remembered-vault clear before returning locally.
         let pending_clear = self.retired_retry.try_lock().is_err();
-        let lock_busy = match crate::atomic_file::try_lock(&folder.join("revocations")) {
+        let lock_busy = match publication_lock(folder) {
             Ok(_) => false,
             Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => true,
             Err(_) => return Err(storage_error()),
@@ -185,7 +189,7 @@ impl Journal {
         if process_only {
             return self.publish_sign_out(folder, credential, true);
         }
-        let _publication = publication_lock(folder)?;
+        let _publication = publication_lock(folder).map_err(|_| storage_error())?;
         let reference = credential_reference(credential.expose());
         #[cfg(target_os = "linux")]
         {
@@ -553,8 +557,8 @@ impl Journal {
         #[cfg(not(target_os = "linux"))]
         {
             let marker = folder.join(format!("{PREFIX}{reference}"));
-            let _publication = crate::atomic_file::lock(&folder.join("revocations"))
-                .map_err(|_| storage_error())?;
+            let _publication =
+                JournalLock::acquire(&folder.join("revocations")).map_err(|_| storage_error())?;
             let marked = marker.try_exists().map_err(|_| storage_error())?;
             // A surviving marker must go through the vault check on replay.
             if marked == clear_only_unmarked {
@@ -573,11 +577,6 @@ impl Journal {
     pub(super) fn has_folder(&self) -> bool {
         self.folder.is_some()
     }
-}
-
-#[cfg(not(target_os = "linux"))]
-fn publication_lock(folder: &Path) -> Result<std::fs::File, NativeLoginError> {
-    crate::atomic_file::try_lock(&folder.join("revocations")).map_err(|_| storage_error())
 }
 
 pub(super) fn sync_directory(path: &Path) -> Result<(), NativeLoginError> {
