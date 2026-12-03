@@ -600,8 +600,8 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
                     .await?
                     .ok_or(DurabilityError::Unavailable)?;
                 let policy = policy.bind(tx);
-                let permitted = policy.mode()
-                    == crate::durability::spell_field_policy::FieldWorldType::PvpEnforced
+                let world = policy.mode().combat_type();
+                let permitted = world.is_hardcore()
                     && before.character_facts().level >= policy.protection_level();
                 if permitted {
                     let tile = captured
@@ -614,7 +614,10 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
                     if !tile.flags().protection_zone && tile.no_pvp_zone() == Some(false) {
                         let black:bool=sqlx::query_scalar("SELECT COALESCE((SELECT skull=2 AND skull_until>clock_timestamp() FROM game_character_pvp_state WHERE character_id=encode($1,'hex')::uuid),false)").bind(fence.character_id.as_bytes().as_slice()).fetch_one(&mut ***tx).await?;
                         let magnitude = if attributed {
-                            oteryn_gameplay_combat_rules::pvp::pvp_damage(amount, black)
+                            oteryn_gameplay_combat_rules::pvp::pvp_damage(
+                                amount,
+                                black && !world.is_retro(),
+                            )
                         } else {
                             amount
                         };

@@ -38,6 +38,9 @@ async fn recover_pending(
             .ok()?,
         None => None,
     };
+    // A linked replacement ID keeps the World it was linked in; a World transfer
+    // does not move it. The original's retained state is checked below in this World.
+    let relink = linked.is_none();
     let pending = match linked {
         Some(purchase) => Some(purchase),
         None => owner
@@ -49,7 +52,7 @@ async fn recover_pending(
     let Some(pending) = pending else {
         return Some(Resume::Fresh);
     };
-    if pending.character_id != *character.as_bytes() || pending.world_id != world {
+    if pending.character_id != *character.as_bytes() || (relink && pending.world_id != world) {
         return None;
     }
 
@@ -90,7 +93,7 @@ async fn recover_pending(
         return Some(Resume::Fresh);
     };
     // Preserve the same outcome if the reply to this replacement ID is also lost.
-    if let Some(retry) = retry {
+    if let Some(retry) = retry.filter(|_| relink) {
         owner
             .root
             .record_store_purchase_retry(
@@ -104,7 +107,7 @@ async fn recover_pending(
             .await
             .ok()?;
     }
-    finish(owner, platform, admitted, &binding, journal, product, state).await
+    finish(owner, platform, admitted, &binding, journal, fence, product, state).await
 }
 
 pub(super) fn product(offer_key: &str) -> Option<PreyStoreProduct> {
@@ -155,7 +158,7 @@ pub(super) async fn resume(
             recovered
         });
     };
-    finish(owner, platform, admitted, &binding, journal, product, retained).await
+    finish(owner, platform, admitted, &binding, journal, fence, product, retained).await
 }
 
 fn journal_for(binding: &rules::PurchaseStoreOffer) -> PurchaseRequest {
@@ -167,12 +170,14 @@ fn journal_for(binding: &rules::PurchaseStoreOffer) -> PurchaseRequest {
     }
 }
 
+#[allow(clippy::too_many_arguments, reason = "the recovery owner passes its exact journal, fence and product")]
 async fn finish(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     platform: &StorePlatform,
     admitted: AdmittedSession,
     binding: &rules::PurchaseStoreOffer,
     journal: PurchaseRequest,
+    fence: CurrentCharacterGameplayFence,
     product: PreyStoreProduct,
     retained: PurchaseRequestState,
 ) -> Option<Resume> {
@@ -193,13 +198,13 @@ async fn finish(
                 quantity: 1,
                 currency: "COINS".into(),
             }, unit_kind).await)?;
-            record_purchase_answer(owner, journal.clone(), binding, &answer).await?
+            retain_platform_answer(owner, binding, &journal, &answer, Some(fence)).await?
         }
     };
     let answer: RetainedAnswer = serde_json::from_slice(&saved).ok()?;
     let code = answer.code()?;
     if code != wire::StorePurchaseCode::Accepted {
-        owner.root.release_refused_prey_store_purchase(owner.character, journal, product).await.ok()?;
+        owner.root.release_refused_prey_store_purchase(owner.character, owner.holder, fence, journal, product).await.ok()?;
         return Some(Resume::Completed(refusal(code)));
     }
     let (order_id, operation_id) = delivery_ids(&answer)?;

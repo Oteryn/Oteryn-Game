@@ -14,7 +14,7 @@ use oteryn_protocol_oteryn::store as wire;
 use std::sync::{Arc,Mutex as SyncMutex};
 
 fn exercise_sword(seed:u8)->TestResult<(u32,Vec<u8>)> {
-    let request=wire::StorePurchaseRequest{purchase_request_id:id(seed),offer_key:"store:exercise-sword".into(),catalog_revision:crate::gameplay_transport::store::active_catalogue_revision().into(),price:25,currency:"TIBIA_COIN".into()};
+    let request=wire::StorePurchaseRequest{purchase_request_id:id(seed),offer_key:"store:exercise-sword".into(),catalog_revision:crate::gameplay_transport::store::active_catalogue_revision().into(),price:25,currency:"TIBIA_COIN".into(),requested_name:None};
     Ok((wire::COMMAND_TYPE_STORE_PURCHASE,wire::encode_purchase_request(&request).map_err(debug)?))
 }
 

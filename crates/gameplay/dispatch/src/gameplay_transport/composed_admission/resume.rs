@@ -288,6 +288,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let _ = self.restore_house_admission_views(&admitted, None).await;
             self.publish_resumed_house_clues(&admitted).await;
         } else {
+            Box::pin(super::super::store::recover_at_login(self, admitted)).await;
             self.admit_quest_session(&admitted).await;
             self.finish_recovered_terrain_use(&admitted).await;
         }

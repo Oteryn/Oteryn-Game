@@ -260,6 +260,7 @@ async fn store_purchase(
         catalog_revision: revision,
         price: 900,
         currency: "TIBIA_COIN".into(),
+        requested_name: None,
     };
     let command = |request: &store::StorePurchaseRequest| {
         store::encode_purchase_request(request)
@@ -422,7 +423,7 @@ async fn release(
     }
     let current = current(owner, admitted).await?;
     assert!(owner.root.reserve_prey_expansion_purchase(owner.character, owner.holder, current, first.clone()).await.map_err(debug)?);
-    assert!(matches!(owner.root.release_refused_prey_expansion_purchase(owner.character, first.clone()).await,
+    assert!(matches!(owner.root.release_refused_prey_expansion_purchase(owner.character, owner.holder, current, first.clone()).await,
         Err(StoreDurabilityError::ConflictingBinding)));
     assert_eq!(reservation_count(h).await?, 1, "an unknown debit outcome must retain its reservation");
     let refused = serde_json::to_vec(&serde_json::json!({
@@ -430,16 +431,16 @@ async fn release(
     }))?;
     owner.root.record_store_answer(first.clone(), refused.clone()).await.map_err(debug)?;
     assert_eq!(owner.root.record_purchase_request(first.clone()).await.map_err(debug)?, PurchaseRequestState::Answered(refused));
-    owner.root.release_refused_prey_expansion_purchase(owner.character, first.clone()).await.map_err(debug)?;
+    owner.root.release_refused_prey_expansion_purchase(owner.character, owner.holder, current, first.clone()).await.map_err(debug)?;
     assert_eq!(reservation_count(h).await?, 0);
     // Retry of the same release is harmless; a fresh request can now reach Platform.
-    owner.root.release_refused_prey_expansion_purchase(owner.character, first).await.map_err(debug)?;
+    owner.root.release_refused_prey_expansion_purchase(owner.character, owner.holder, current, first).await.map_err(debug)?;
     assert!(owner.root.reserve_prey_expansion_purchase(owner.character, owner.holder, current, second.clone()).await.map_err(debug)?);
     let accepted = serde_json::to_vec(&serde_json::json!({
         "result": "ACCEPTED", "order_id": "accepted-order", "operation_ids": ["accepted-operation"],
     }))?;
     owner.root.record_store_answer(second.clone(), accepted).await.map_err(debug)?;
-    assert!(matches!(owner.root.release_refused_prey_expansion_purchase(owner.character, second).await,
+    assert!(matches!(owner.root.release_refused_prey_expansion_purchase(owner.character, owner.holder, current, second).await,
         Err(StoreDurabilityError::ConflictingBinding)));
     assert_eq!(reservation_count(h).await?, 1);
     Ok(())
@@ -458,7 +459,7 @@ async fn malformed_release(
         "result": "INSUFFICIENT_BALANCE", "order_id": "unexpected-order", "operation_ids": [],
     }))?;
     owner.root.record_store_answer(request.clone(), malformed).await.map_err(debug)?;
-    assert!(matches!(owner.root.release_refused_prey_expansion_purchase(owner.character, request.clone()).await,
+    assert!(matches!(owner.root.release_refused_prey_expansion_purchase(owner.character, owner.holder, current(owner, admitted).await?, request.clone()).await,
         Err(StoreDurabilityError::ConflictingBinding)));
     let mut tx = h.pool.begin().await?;
     sqlx::query("SET LOCAL ROLE oteryn_game_runtime").execute(&mut *tx).await?;

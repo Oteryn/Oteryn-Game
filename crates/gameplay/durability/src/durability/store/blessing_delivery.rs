@@ -4,14 +4,23 @@ use super::super::DurabilityRoot;
 use super::super::character_authority::{ReconciledCharacterAuthority, assert_recovery_fence};
 use super::super::character_progression::CurrentCharacterGameplayFence;
 use super::super::db::{
-    begin_semantic_transaction, commit_semantic_transaction, lock_admission_relations,
+    begin_semantic_transaction, commit_semantic_read, commit_semantic_transaction,
+    lock_admission_relations,
 };
 use super::super::runtime_scope_assignment::NodeIncarnationProof;
-use super::codec::{DeliveryIdentity, DeliveryReceipt, StoreValidationError, uuid_v7};
-use super::storage::{
-    ReceiptPayload, StoreDurabilityError, account_matches, assert_store_fence, write_receipt,
+use super::codec::{
+    DeliveryIdentity, DeliveryReceipt, PurchaseRequest, StoreValidationError, uuid_v7,
 };
+use super::purchase::{
+    assert_character_purchase_fence, insert_request_with_checkout_world, lock_request, read_request,
+};
+use super::storage::{
+    PurchaseRequestState, ReceiptPayload, StoreDurabilityError, account_matches,
+    assert_store_fence, write_receipt,
+};
+use crate::foundation::RuntimeScopeRefV1;
 use oteryn_gameplay_content::content::blessing_catalogue::BlessingCatalogue;
+use sqlx::types::Uuid;
 
 pub struct StoreBlessingDelivery {
     pub identity: DeliveryIdentity,
@@ -20,7 +29,76 @@ pub struct StoreBlessingDelivery {
     pub blessing_key: String,
 }
 
+pub enum TwistOfFateCheckout {
+    Unavailable,
+    UnresolvedLegacy,
+    Sent([u8; 16]),
+    Answered(Vec<u8>),
+}
+
 impl DurabilityRoot {
+    /// Authorize fresh checkout under the current World policy and retain the
+    /// World in the Platform request before the debit can be attempted.
+    pub async fn prepare_store_twist_of_fate_checkout(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        node: &NodeIncarnationProof,
+        fence: CurrentCharacterGameplayFence,
+        request: PurchaseRequest,
+    ) -> Result<TwistOfFateCheckout, StoreDurabilityError> {
+        request.validate()?;
+        let RuntimeScopeRefV1::Channel { world_id, .. } = fence.runtime_scope else {
+            return Ok(TwistOfFateCheckout::Unavailable);
+        };
+        let recovery = authority
+            .record_for(self)
+            .map_err(|_| StoreDurabilityError::AuthorityRejected)?;
+        let node = node.clone();
+        let root = self.clone();
+        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
+            let mut tx = begin_semantic_transaction(holder, deadline).await?;
+            assert_recovery_fence(&mut tx, &recovery).await?;
+            lock_admission_relations(&mut tx).await?;
+            lock_request(&mut tx, &request).await?;
+            if !assert_character_purchase_fence(&mut tx, &node, &fence, &request).await? {
+                return Ok(Err(StoreDurabilityError::AuthorityRejected));
+            }
+            let state = match read_request(&mut tx, &request).await {
+                Ok(state) => state,
+                Err(error) => return Ok(Err(error)),
+            };
+            let world = Uuid::from_bytes(*world_id.as_bytes());
+            let checkout = match state {
+                Some(PurchaseRequestState::Answered(bytes)) => TwistOfFateCheckout::Answered(bytes),
+                Some(PurchaseRequestState::Sent) => {
+                    let origin: Option<Uuid> = sqlx::query_scalar(
+                        "SELECT checkout_world_id FROM store_purchase_requests WHERE purchase_request_id=$1",
+                    )
+                    .bind(Uuid::from_bytes(request.purchase_request_id))
+                    .fetch_one(&mut *tx)
+                    .await?;
+                    origin.map_or(TwistOfFateCheckout::UnresolvedLegacy, |world| {
+                        TwistOfFateCheckout::Sent(*world.as_bytes())
+                    })
+                }
+                None => {
+                    let policy = super::super::spell_field_policy::read_world_field_policy_in_transaction(
+                        &mut tx, &root, fence.runtime_scope, fence.scope_ownership_generation.get(),
+                    ).await?;
+                    if policy.is_some_and(|policy| policy.bind(&tx).mode().combat_type().is_retro()) {
+                        TwistOfFateCheckout::Unavailable
+                    } else {
+                        insert_request_with_checkout_world(&mut tx, &request, Some(world)).await?;
+                        commit_semantic_transaction(tx, deadline).await?;
+                        return Ok(Ok(TwistOfFateCheckout::Sent(*world.as_bytes())));
+                    }
+                }
+            };
+            commit_semantic_read(tx, deadline).await?;
+            Ok(Ok(checkout))
+        })).await?
+    }
+
     pub async fn grant_store_blessing(
         &self,
         authority: &ReconciledCharacterAuthority<'_, '_>,

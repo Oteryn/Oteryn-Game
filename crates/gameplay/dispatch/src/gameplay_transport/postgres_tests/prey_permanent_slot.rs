@@ -100,6 +100,7 @@ fn scenario() -> TestResult {
             catalog_revision: page.catalog_revision,
             price: offer.price,
             currency: offer.currency,
+            requested_name: None,
         };
         let store_command = |request: &store::StorePurchaseRequest| {
             store::encode_purchase_request(request)
@@ -136,6 +137,39 @@ fn scenario() -> TestResult {
         ).bind(account.as_slice()).bind(world.as_bytes().as_slice()).bind(operation.as_slice())
             .bind(id(230).as_slice()).fetch_one(&h.pool).await?;
         assert!(proof);
+
+        // The slot belongs to the account in this World. Move its claimer out of the
+        // World (as a World transfer does); the account's character here keeps it.
+        let query = prey_command(&prey::Request::Query)?;
+        let kept = serve(&owner, &mut admitted, std::slice::from_ref(&query)).await?;
+        assert_eq!(kept[0].0, CommandStatus::Accepted);
+        let kept = prey::decode_reply(&kept[0].1).map_err(debug)?;
+        let columns: String = sqlx::query_scalar(
+            "SELECT string_agg(quote_ident(column_name), ',' ORDER BY ordinal_position)
+             FROM information_schema.columns
+             WHERE table_schema=current_schema() AND table_name='game_character_roots'
+               AND is_generated='NEVER' AND column_name NOT IN ('character_id','world_id','name')",
+        ).fetch_one(&h.pool).await?;
+        let mut tx = h.pool.begin().await?;
+        sqlx::query("SET LOCAL session_replication_role = replica").execute(&mut *tx).await?;
+        // Column names come from the catalogue, not from input.
+        sqlx::query(sqlx::AssertSqlSafe(format!(
+            "WITH moved AS (
+                 INSERT INTO game_character_roots (character_id,world_id,name,{columns})
+                 SELECT uuidv7(),uuidv7(),'Moved Claimer',{columns}
+                 FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid
+                 RETURNING character_id
+             )
+             UPDATE game_account_prey_unlocks SET claiming_character_id=(SELECT character_id FROM moved)
+             WHERE account_id=encode($2,'hex')::uuid AND world_id=encode($3,'hex')::uuid
+               AND unlock_kind='PREY_SLOT_PERMANENT'",
+        ))).bind(current.character_id.as_bytes().as_slice()).bind(account.as_slice())
+            .bind(world.as_bytes().as_slice()).execute(&mut *tx).await?;
+        tx.commit().await?;
+        let after = serve(&owner, &mut admitted, std::slice::from_ref(&query)).await?;
+        assert_eq!(after[0].0, CommandStatus::Accepted);
+        let after = prey::decode_reply(&after[0].1).map_err(debug)?;
+        assert_eq!(format!("{:?}", after.slots), format!("{:?}", kept.slots));
         drop(owner);
         drop(authority);
         drop(seal);

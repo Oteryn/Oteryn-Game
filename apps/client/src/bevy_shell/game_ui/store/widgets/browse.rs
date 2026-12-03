@@ -217,14 +217,18 @@ pub(super) fn products(
                 key,
                 Kind::Buy,
                 "Buy…",
-                buy_enabled(panel),
+                buy_enabled(panel, &fields[4]),
             );
-            if !buy_enabled(panel) && !panel.pending {
+            if !buy_enabled(panel, &fields[4]) && !panel.pending {
                 label(
                     commands,
                     skin,
                     details,
-                    "Purchase unavailable: check balance and payment currency",
+                    if store::is_name_change(panel) {
+                        "Purchase unavailable: check the new name and coin balance"
+                    } else {
+                        "Purchase unavailable: check balance and payment currency"
+                    },
                 );
             }
         }

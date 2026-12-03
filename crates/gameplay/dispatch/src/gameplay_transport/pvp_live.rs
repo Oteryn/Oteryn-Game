@@ -14,7 +14,7 @@ use crate::foundation::GameSessionId;
 use crate::foundation::{ChannelRuntimeV1, CommandRef, ExactActorRef, StagedSpellBatch};
 use crate::spell::combat_batch::OwnerCombatBatch;
 use crate::world_runtime::LocalObjectRuntime;
-use oteryn_gameplay_combat_rules::pvp::{PvpActor, PvpTarget, check_pvp_legality};
+use oteryn_gameplay_combat_rules::pvp::{PvpActor, PvpTarget, WorldPvpType, check_pvp_legality};
 use oteryn_protocol_oteryn::actor_spell::SpellCastDisposition;
 use sha2::{Digest, Sha256};
 use sqlx::{Postgres, Transaction};
@@ -699,14 +699,15 @@ pub(super) fn harm_locks(
     (target, target_session): (ExactActorRef, GameSessionId),
 ) -> [(ExactActorRef, GameSessionId, bool); 2] {
     // legal_player_at refuses same-party harm before any of these writers.
-    let war = facts.relation.war_between;
+    // Guild war and Retro Open harm both lock both sides.
+    let both = facts.relation.war_between || facts.world == WorldPvpType::RetroOpen;
     [
         (
             source,
             source_session,
-            war || !facts.relation.target_aggressor_of_actor,
+            both || !facts.relation.target_aggressor_of_actor,
         ),
-        (target, target_session, war),
+        (target, target_session, both),
     ]
 }
 

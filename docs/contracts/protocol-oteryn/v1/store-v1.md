@@ -34,6 +34,22 @@ Command 185 request: UUIDv7 purchase request id, offer key, exact catalog revisi
 
 With selected `HIRELING_MANAGEMENT_V1` (250), optional length-delimited field 6 carries Hireling customization. Its closed nested fields are: 1 = target Hireling UUIDv7; 2 = ASCII name (3–18 bytes); 3 = sex (1 male, 2 female). A new hire requires name and sex, a rename requires target and name, and a sex change requires target only (the sex toggles). Skill/outfit unlocks require no customization. Inapplicable, duplicate, unknown or malformed fields are rejected. The complete request remains bounded to 512 bytes; customization is at most 64 bytes.
 
+Optional length-delimited field 7 carries the requested character name for
+`store:character-name-change` only. It carries up to 128 bytes of UTF-8, with
+syntax and availability determined by Game's CharacterName authority. Field 7
+cannot be combined with field 6. Clients retain the exact name with the
+confirmed request bytes for replay.
+
+The Extra Services offers sell Character Sex Change for 120 coins and Character
+Name Change for 250 coins. The current Channel session is fenced before a fresh
+request reserves the target sex or the globally unique name. Game retains the
+customization and quote under the purchase request ID. Platform debits and
+records the order. Game commits the Character Authority transition and Store
+receipt together, and the Store outbox publishes the receipt. A terminal
+Platform refusal releases the reservation. Name syntax and availability
+refusals use the existing `OfferUnavailable` Store result. A replay with the
+same purchase request returns the original result.
+
 Names follow Crystal `201189f` `data/modules/scripts/gamestore/init.lua:1475-1528,1888-1890`: letters/spaces, no leading space, at most one whitespace group, donor blocked words after removing spaces, and title casing. The normalized customization joins the immutable Game purchase binding. Platform continues to receive its existing unmodified purchase contract; it remains the only debit authority.
 
 Hireling categories `houses.hirelings` and `houses.hireling-dresses` share the Store revision with the item and coin cosmetic sections. Before deployment, export the current Platform S-5 catalogue and run `python3 tools/content-schema/store-authoring/build_runtime_catalogue.py --platform-base <current-s5.json>` in the Game build checkout. The generator retains the Platform Premium Time offers in `rulesets/economy/store/platform-catalogue.json`. Build Game from those combined bytes and import and activate those same bytes on Platform. Game quotes use the digest of the combined catalogue. All sixteen Hireling offers are generated from the pinned donor catalogue. Hireling purchases reserve the ten-slot character limit, character-wide entitlement or inactive target before requesting the debit. Uncertain results keep the reservation for a retry of the same request; terminal refusals release it. Accepted native lamp mint, Hireling identity or entitlement/change, immutable Store receipt and receipt outbox commit together. Replays never debit, mint, grant, rename or toggle twice.

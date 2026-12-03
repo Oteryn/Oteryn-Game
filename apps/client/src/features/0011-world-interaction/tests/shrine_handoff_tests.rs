@@ -9,11 +9,14 @@ use oteryn_session::{
 };
 use std::time::Duration;
 
-struct ShrinePeer(Option<imbuement::ImbuementWindow>);
+enum WorldUsePeer {
+    Shrine(Option<imbuement::ImbuementWindow>),
+    MultiTraining,
+}
 
-impl Stepper for ShrinePeer {
+impl Stepper for WorldUsePeer {
     async fn world_context(&mut self, _: &Command, _: bool) -> Result<String, SessionError> {
-        Ok(if self.0.is_some() {
+        Ok(if matches!(self, Self::Shrine(Some(_))) {
             "Imbuement shrine opened".into()
         } else {
             "Use: requirements not met".into()
@@ -29,8 +32,9 @@ impl Stepper for ShrinePeer {
             (&command.target, command.action),
             (Target::Object(_), Action::Use)
         ));
-        match self.0.take() {
-            Some(window) => Ok(Response::Imbuement(ImbueResponse {
+        match std::mem::replace(self, Self::Shrine(None)) {
+            Self::MultiTraining => Ok(Response::MultiOfflineTraining),
+            Self::Shrine(Some(window)) => Ok(Response::Imbuement(ImbueResponse {
                 status: CommandStatus::Accepted,
                 reply: Some(imbuement::ImbuementReply {
                     result: imbuement::ImbuementResult::Ok,
@@ -38,7 +42,7 @@ impl Stepper for ShrinePeer {
                 }),
                 success: Vec::new(),
             })),
-            None => self
+            Self::Shrine(None) => self
                 .world_context(command, raw_wire)
                 .await
                 .map(Response::Feedback),
@@ -81,7 +85,7 @@ async fn imbuement_shrine_use_opens_panel_through_world_context_handoff() -> Res
     };
 
     outbox
-        .world_context_run(&mut ShrinePeer(None), &command)
+        .world_context_run(&mut WorldUsePeer::Shrine(None), &command)
         .await?;
     assert!(!link.imbue_panel().open);
     assert!(link.imbue_panel().window.is_none());
@@ -99,11 +103,80 @@ async fn imbuement_shrine_use_opens_panel_through_world_context_handoff() -> Res
     };
     link.imbue_item(ItemHandle::MIN);
     outbox
-        .world_context_run(&mut ShrinePeer(Some(window.clone())), &command)
+        .world_context_run(&mut WorldUsePeer::Shrine(Some(window.clone())), &command)
         .await?;
     let panel = link.imbue_panel();
     assert!(panel.open);
     assert_eq!(panel.window, Some(window));
     assert_eq!(panel.item, None);
+    Ok(())
+}
+
+#[test]
+fn multi_training_statue_use_delivers_one_picker_offer() -> Result<(), Box<dyn std::error::Error>> {
+    use crate::combat_input::PlayCommand;
+    use crate::play::PlayView;
+    use oteryn_renderer::TileCoord;
+    use oteryn_session::{
+        ActorPosition,
+        world_map::{
+            MapDefinition, MapItem, MapOrigin, MapTile, MapViewHeader, WorldMapViewSnapshot,
+        },
+    };
+    use std::num::NonZeroU32;
+
+    let mut view = PlayView::new(TileCoord::new(100, 200), 0, &[])?;
+    let position = ActorPosition {
+        x: 101,
+        y: 200,
+        floor: 0,
+    };
+    view.set_live_map(&WorldMapViewSnapshot {
+        header: MapViewHeader {
+            content_generation: [7; 32],
+            bundle_digest: [8; 32],
+            reset_epoch: 1,
+            origin: position,
+            first_visible_floor: 0,
+        },
+        tiles: vec![MapTile {
+            position,
+            items: vec![MapItem {
+                definition: MapDefinition::Item(NonZeroU32::MIN),
+                count: 1,
+                sub_type: 0,
+                origin: MapOrigin::BaseOrdinal {
+                    ordinal: 0,
+                    object_revision: 1,
+                },
+                appearance_id: 52963,
+            }],
+            more: false,
+            ground_speed: 0,
+        }],
+    })?;
+
+    let (link, mut commands, outbox) = play_channel();
+    outbox.world_context_initialize(true, false);
+    let menu = view
+        .world_context(TileCoord::new(101, 200), &link)
+        .ok_or("statue menu")?;
+    assert!(view.world_context_choose(&link, &menu, Action::Use));
+    let PlayCommand::WorldContext(command) = commands.try_recv()? else {
+        return Err("statue USE did not reach the ordinary world context route".into());
+    };
+    assert_eq!(command.target, menu.target);
+    assert!(!link.take_multi_training_offer());
+
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()?
+        .block_on(outbox.world_context_run(&mut WorldUsePeer::MultiTraining, &command))?;
+    assert!(link.take_multi_training_offer());
+    assert!(!link.take_multi_training_offer());
+    assert!(
+        commands.try_recv().is_err(),
+        "opening the picker does not enqueue a logout"
+    );
     Ok(())
 }

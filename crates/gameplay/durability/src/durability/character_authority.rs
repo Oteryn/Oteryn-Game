@@ -261,7 +261,7 @@ impl DurabilityRoot {
         })).await?
     }
 
-    /// Immutable creation sex, read beneath the reconciled Character authority.
+    /// Current sex, read beneath the reconciled Character authority.
     pub async fn read_character_sex(
         &self,
         authority: &ReconciledCharacterAuthority<'_, '_>,
@@ -708,7 +708,7 @@ async fn read_current_character_in_transaction(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     character: [u8; 16],
 ) -> std::result::Result<Option<CharacterAuthorityRecord>, DurabilityError> {
-    let row = sqlx::query("SELECT r.account_id::text, r.character_id::text, r.world_id::text, r.character_revision::text, o.event_id::text, o.transaction_id::text, o.account_id::text AS creation_account_id FROM game_character_roots r JOIN game_character_creation_receipts o USING (character_id) WHERE r.character_id = encode($1,'hex')::uuid AND r.lifecycle = 1 AND NOT game_account_closure_detached(r.character_id)")
+    let row = sqlx::query("SELECT r.account_id::text, r.character_id::text, r.world_id::text, r.character_revision::text, o.event_id::text, o.transaction_id::text, o.account_id::text AS creation_account_id, o.world_id::text AS creation_world_id FROM game_character_roots r JOIN game_character_creation_receipts o USING (character_id) WHERE r.character_id = encode($1,'hex')::uuid AND r.lifecycle = 1 AND NOT game_account_closure_detached(r.character_id)")
         .bind(character.as_slice()).fetch_optional(&mut **tx).await?;
     row.as_ref().map(decode_current_row).transpose()
 }
@@ -722,7 +722,7 @@ pub(super) async fn load_current_character(
     character_id: [u8; 16],
 ) -> std::result::Result<Option<CharacterAuthorityRecord>, DurabilityError> {
     assert_recovery_fence(tx, recovery).await?;
-    let row = sqlx::query("SELECT r.account_id::text, r.character_id::text, r.world_id::text, r.character_revision::text, o.event_id::text, o.transaction_id::text, o.account_id::text AS creation_account_id FROM game_character_roots r JOIN game_character_creation_receipts o USING (character_id) WHERE r.character_id = encode($1,'hex')::uuid AND r.lifecycle = 1 FOR SHARE OF r")
+    let row = sqlx::query("SELECT r.account_id::text, r.character_id::text, r.world_id::text, r.character_revision::text, o.event_id::text, o.transaction_id::text, o.account_id::text AS creation_account_id, o.world_id::text AS creation_world_id FROM game_character_roots r JOIN game_character_creation_receipts o USING (character_id) WHERE r.character_id = encode($1,'hex')::uuid AND r.lifecycle = 1 FOR SHARE OF r")
         .bind(character_id.as_slice())
         .fetch_optional(&mut **tx)
         .await?;
@@ -750,7 +750,7 @@ fn decode_current_row(
         payload: encode_bootstrap(
             &uuid_text(row.try_get("creation_account_id")?)?,
             &character,
-            &world,
+            &uuid_text(row.try_get("creation_world_id")?)?,
         ),
     })
 }
@@ -1331,11 +1331,11 @@ async fn verify_character_audit_payloads(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
 ) -> std::result::Result<(), DurabilityError> {
     // A self-consistent hash is not semantic evidence: every retained payload
-    // must be exactly the registered encoding of its root's identities.
+    // must encode the immutable creation identities.
     let mut after = String::from("00000000-0000-0000-0000-000000000000");
     loop {
         let rows = sqlx::query(
-            "SELECT a.event_id::text, a.payload, c.account_id::text, r.character_id::text, r.world_id::text \
+            "SELECT a.event_id::text, a.payload, c.account_id::text, r.character_id::text, c.world_id::text \
                FROM game_character_audit_outbox a JOIN game_character_roots r USING (character_id) JOIN game_character_creation_receipts c ON c.event_id=a.event_id \
               WHERE a.event_id > $1::uuid ORDER BY a.event_id LIMIT 256",
         )

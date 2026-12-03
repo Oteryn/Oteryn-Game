@@ -20,7 +20,7 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[2]
 GATE = ROOT / ".github/workflows/merge-group-gate.yml"
 LIFECYCLE = ROOT / "tools/agents/tests/test_governance_lifecycle_discovery.py"
-APPROVED = "6a7f14fda50af0f39d58db38f0ea84ba416c2b30"
+APPROVED = "a325a23527bfd417a3a04dc76b3fe1e278aa1f87"
 LIFECYCLE_COMMAND = "python tools/agents/tests/test_governance_lifecycle_discovery.py"
 REGISTERED_POSTGRES_TARGETS = (
     ("durability_postgres", "apps/game-server/tests/durability_postgres.rs"),
@@ -219,7 +219,7 @@ def _atlas_queue_canaries(original: str, core) -> None:
     script = textwrap.dedent(gate.split("        run: |\n", 1)[1])
     base = dict(os.environ, **dict.fromkeys((
         "CANDIDATE", "DEPENDENCY_REVIEW", "CODEQL", "RUST_LINUX", "RUST_DISPATCH",
-        "DURABILITY_POSTGRES", "RUST_WINDOWS", "RUST_SUPPLY_CHAIN",
+        "DURABILITY_POSTGRES", "RUST_WINDOWS", "RUST_LINUX_CLIENT", "RUST_SUPPLY_CHAIN",
         "NODE_BOOT", "SERVER_SEAM", "WORLD_BUNDLE",
     ), "success"))
     for required in ("true", "", "invalid", "False", "0", "false"):
@@ -233,7 +233,7 @@ def _atlas_queue_canaries(original: str, core) -> None:
     assert subprocess.run(["bash", "-c", script], env=base, capture_output=True).returncode != 0
     atlas_only = dict(base, RUST_REQUIRED="false", WINDOWS_REQUIRED="false",
         SERVER_QUALIFICATION_REQUIRED="false", ATLAS_FULLWORLD_REQUIRED="true",
-        RUST_LINUX="skipped", RUST_DISPATCH="skipped", DURABILITY_POSTGRES="skipped", RUST_WINDOWS="skipped",
+        RUST_LINUX="skipped", RUST_DISPATCH="skipped", DURABILITY_POSTGRES="skipped", RUST_WINDOWS="skipped", RUST_LINUX_CLIENT="skipped",
         RUST_SUPPLY_CHAIN="skipped", NODE_BOOT="skipped", SERVER_SEAM="skipped",
         WORLD_BUNDLE_REQUIRED="false", WORLD_BUNDLE="skipped")
     for result in ("success", "skipped"):
@@ -291,7 +291,7 @@ def _world_bundle_queue_canaries(original: str, core) -> None:
     script = textwrap.dedent(gate.split("        run: |\n", 1)[1])
     base = dict(os.environ, **dict.fromkeys((
         "CANDIDATE", "DEPENDENCY_REVIEW", "CODEQL", "ATLAS_FULLWORLD", "RUST_LINUX", "RUST_DISPATCH",
-        "DURABILITY_POSTGRES", "RUST_WINDOWS", "RUST_SUPPLY_CHAIN",
+        "DURABILITY_POSTGRES", "RUST_WINDOWS", "RUST_LINUX_CLIENT", "RUST_SUPPLY_CHAIN",
         "NODE_BOOT", "SERVER_SEAM",
     ), "success"))
     base.pop("WORLD_BUNDLE_REQUIRED", None)
@@ -643,12 +643,17 @@ def main() -> int:
     script = textwrap.dedent(block.split("        run: |\n", 1)[1])
     predicates = (
         "CANDIDATE", "DEPENDENCY_REVIEW", "CODEQL", "ATLAS_FULLWORLD", "WORLD_BUNDLE",
-        "RUST_LINUX", "RUST_DISPATCH", "DURABILITY_POSTGRES", "RUST_WINDOWS", "RUST_SUPPLY_CHAIN",
+        "RUST_LINUX", "RUST_DISPATCH", "DURABILITY_POSTGRES", "RUST_WINDOWS", "RUST_LINUX_CLIENT", "RUST_SUPPLY_CHAIN",
         "NODE_BOOT", "SERVER_SEAM",
     )
     env = dict(os.environ, **dict.fromkeys(predicates, "success"))
     env.pop("SERVER_QUALIFICATION_REQUIRED", None)
     assert subprocess.run(["bash", "-c", script], env=env, check=False).returncode == 0
+    # The desktop result is required even if its environment binding is missing.
+    missing = dict(env)
+    missing.pop("RUST_LINUX_CLIENT")
+    omitted = subprocess.run(["bash", "-c", script], env=missing, capture_output=True)
+    assert omitted.returncode != 0 and b"unbound variable" not in omitted.stderr
     for predicate in predicates:
         for failure in ("failure", "skipped", "cancelled", ""):
             assert subprocess.run(
@@ -662,6 +667,7 @@ def main() -> int:
         RUST_LINUX="skipped", RUST_DISPATCH="skipped",
         DURABILITY_POSTGRES="skipped",
         RUST_WINDOWS="skipped",
+        RUST_LINUX_CLIENT="skipped",
         RUST_SUPPLY_CHAIN="skipped",
         SERVER_QUALIFICATION_REQUIRED="false",
         NODE_BOOT="skipped",
@@ -676,10 +682,10 @@ def main() -> int:
     for result in ("success", "skipped", "failure", "cancelled", ""):
         rc = subprocess.run(["bash", "-c", script], env=dict(client_env, DURABILITY_POSTGRES=result)).returncode
         assert (rc == 0) == (result in {"success", "skipped"}), result
-    server_env = dict(env, RUST_REQUIRED="true", WINDOWS_REQUIRED="false", RUST_WINDOWS="skipped")
+    server_env = dict(env, RUST_REQUIRED="true", WINDOWS_REQUIRED="false", RUST_WINDOWS="skipped", RUST_LINUX_CLIENT="skipped")
     assert subprocess.run(["bash", "-c", script], env=server_env, check=False).returncode == 0
     for predicate in predicates:
-        failures = ("failure", "cancelled", "") if predicate == "RUST_WINDOWS" else ("failure", "skipped", "cancelled", "")
+        failures = ("failure", "cancelled", "") if predicate in {"RUST_WINDOWS", "RUST_LINUX_CLIENT"} else ("failure", "skipped", "cancelled", "")
         for failure in failures:
             assert subprocess.run(
                 ["bash", "-c", script], env=dict(server_env, **{predicate: failure}), check=False
@@ -702,7 +708,7 @@ def main() -> int:
             assert subprocess.run(
                 ["bash", "-c", script], env=dict(docs_env, **{predicate: failure}), check=False
             ).returncode != 0, (predicate, failure)
-    for predicate in ("RUST_LINUX", "RUST_DISPATCH", "DURABILITY_POSTGRES", "RUST_WINDOWS", "RUST_SUPPLY_CHAIN"):
+    for predicate in ("RUST_LINUX", "RUST_DISPATCH", "DURABILITY_POSTGRES", "RUST_WINDOWS", "RUST_LINUX_CLIENT", "RUST_SUPPLY_CHAIN"):
         for failure in ("failure", "cancelled", ""):
             assert subprocess.run(
                 ["bash", "-c", script], env=dict(docs_env, **{predicate: failure}), check=False

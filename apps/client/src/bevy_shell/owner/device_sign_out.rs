@@ -1,5 +1,8 @@
 use super::*;
 
+#[cfg(all(test, target_os = "linux"))]
+mod linux_tests;
+
 enum ForgetAction {
     CancelLogin,
     CancelPicker(u64),
@@ -39,7 +42,16 @@ impl HostOwner {
     }
 
     pub(in crate::bevy_shell) fn cancel_picker(&mut self, id: u64) {
-        self.queue_forget(ForgetAction::CancelPicker(id));
+        if self
+            .selection
+            .pending()
+            .is_some_and(|request| request.id == id && request.training_only())
+        {
+            self.selection
+                .respond(id, crate::character_selection::SelectionAction::Cancel);
+        } else {
+            self.queue_forget(ForgetAction::CancelPicker(id));
+        }
     }
 
     pub fn sign_out_device(&mut self) {
@@ -169,6 +181,10 @@ impl HostOwner {
             ForgetAction::CancelPicker(id) => {
                 self.selection
                     .respond(id, crate::character_selection::SelectionAction::Cancel);
+                #[cfg(target_os = "linux")]
+                if let Some(entry) = &mut self.entry {
+                    entry.cancel_after_sign_out();
+                }
             }
             ForgetAction::SignOut { configured } => {
                 if let Some(entry) = &mut self.entry {

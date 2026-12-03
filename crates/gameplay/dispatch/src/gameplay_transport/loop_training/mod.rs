@@ -2,6 +2,7 @@
 mod exercise;
 #[cfg(test)]
 pub(in crate::gameplay_transport) use exercise::EXERCISE_READBACK_BARRIER;
+mod multi_statue;
 pub(super) mod wire;
 use super::capabilities::OfferedCapability;
 use super::connection::{AdmittedSession, FirstEntryOutcome, FreshAdmissionAuthority, UseCommand};
@@ -707,6 +708,13 @@ fn with_training_offer(base: &'static [OfferedCapability]) -> &'static [OfferedC
             requires: &[CAPABILITY_TRAINING_V1],
         },
     ]);
+    offer.push(OfferedCapability {
+        id: oteryn_protocol_oteryn::world_object::CAPABILITY_MULTI_OFFLINE_TRAINING_V1,
+        requires: &[
+            oteryn_protocol_oteryn::world_object::CAPABILITY_WORLD_INTERACTION_V1,
+            CAPABILITY_OFFLINE_TRAINING_CHOICE_V1,
+        ],
+    });
     offer.sort_unstable_by_key(|entry| entry.id);
     let offer = Box::leak(offer.into_boxed_slice());
     cache.push((base, offer));

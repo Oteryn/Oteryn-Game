@@ -1385,6 +1385,14 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
             .await;
     }
 
+    async fn use_multi_training_statue(
+        &self,
+        admitted: AdmittedSession,
+        target: &oteryn_protocol_oteryn::world_object::WorldObjectTarget,
+    ) -> Option<UseOutcome> {
+        self.offer_multi_training(admitted, target).await
+    }
+
     async fn use_map_item(
         &self,
         actor: ExactActorRef,

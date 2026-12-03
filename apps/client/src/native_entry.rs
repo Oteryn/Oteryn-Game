@@ -120,6 +120,8 @@ pub(crate) async fn enter_observed(
         character_name,
         training_requested,
         channels,
+        #[cfg(bevy_shell)]
+        roster,
         ..
     } = authorized;
 
@@ -147,6 +149,8 @@ pub(crate) async fn enter_observed(
         character_name,
         training_requested,
         channels,
+        #[cfg(bevy_shell)]
+        roster,
         config,
     };
     oteryn_client_runtime::connection::enter(&mut attempt, config.retry_unit, cancellation).await
@@ -202,6 +206,8 @@ struct NativeAttempt<'a> {
     character_name: String,
     training_requested: bool,
     channels: Vec<crate::character_selection::ChannelChoice>,
+    #[cfg(bevy_shell)]
+    roster: Vec<crate::character_selection::CharacterRow>,
     config: &'a NativeLoginConfig,
 }
 
@@ -228,6 +234,10 @@ impl AdmissionAttempt for NativeAttempt<'_> {
             *self.character_id.as_bytes(),
             self.config.preference_path.as_deref(),
         );
+        #[cfg(not(bevy_shell))]
+        capabilities.retain(|id| {
+            *id != oteryn_session::world_context::world_object::CAPABILITY_MULTI_OFFLINE_TRAINING_V1
+        });
         capabilities.extend([
             615,
             616,
@@ -277,6 +287,8 @@ impl AdmissionAttempt for NativeAttempt<'_> {
             world_id: self.grant.world_id.clone(),
             channel_id: self.grant.channel_id.clone(),
             channels: self.channels.clone(),
+            #[cfg(bevy_shell)]
+            roster: self.roster.clone(),
         })
     }
 

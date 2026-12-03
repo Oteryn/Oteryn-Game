@@ -70,7 +70,7 @@ impl DurabilityRoot {
                 }
                 lock_prey_purchase(&mut tx, product, &request).await?;
                 let row = sqlx::query(
-                    "SELECT uuid_send(p.account_id) AS account_id,uuid_send(p.character_id) AS character_id,uuid_send(c.account_id) AS root_account,uuid_send(c.world_id) AS world_id,p.binding_digest,p.state,p.answer,EXISTS(SELECT 1 FROM game_prey_expansion_purchases r WHERE r.purchase_id=p.purchase_request_id AND r.character_id=p.character_id AND r.world_id=c.world_id AND (r.slot_account_id IS NOT NULL)=$2 AND (r.slot_account_id IS NULL OR r.slot_account_id=p.account_id)) AS reserved FROM store_purchase_requests p JOIN game_character_roots c USING(character_id) WHERE p.purchase_request_id=encode($1,'hex')::uuid"
+                    "SELECT uuid_send(p.account_id) AS account_id,uuid_send(p.character_id) AS character_id,uuid_send(c.account_id) AS root_account,uuid_send(c.world_id) AS world_id,p.binding_digest,p.state,p.answer,EXISTS(SELECT 1 FROM game_prey_expansion_purchases r WHERE r.purchase_id=p.purchase_request_id AND r.character_id=p.character_id AND r.world_id=c.world_id AND (r.slot_account_id IS NOT NULL)=$2 AND (r.slot_account_id IS NULL OR r.slot_account_id=p.account_id)) AS reserved,($2 AND EXISTS(SELECT 1 FROM store_delivery_receipts s WHERE s.purchase_request_id=p.purchase_request_id AND s.character_id=p.character_id AND s.account_id=p.account_id AND s.entitlement_key='permanent-prey-slot')) AS delivered FROM store_purchase_requests p JOIN game_character_roots c USING(character_id) WHERE p.purchase_request_id=encode($1,'hex')::uuid"
                 ).bind(request.purchase_request_id.as_slice()).bind(product == PreyStoreProduct::PermanentSlot)
                     .fetch_optional(&mut *tx).await?;
                 let Some(row) = row else {
@@ -86,11 +86,15 @@ impl DurabilityRoot {
                     return Ok(Err(StoreDurabilityError::ConflictingBinding));
                 }
                 let reserved: bool = row.try_get("reserved")?;
+                // A delivered Permanent Prey Slot keeps its reservation in the purchase
+                // World. Its immutable receipt, keyed by this request and buyer, proves
+                // the retained answer after the buyer transfers; the replay grants nothing.
+                let delivered: bool = row.try_get("delivered")?;
                 let state = match row.try_get::<i16,_>("state")? {
                     1 => reserved.then_some(PurchaseRequestState::Sent),
                     2 => {
                         let answer: Vec<u8> = row.try_get("answer")?;
-                        if !reserved && !definitive_refusal(&answer) {
+                        if !reserved && !delivered && !definitive_refusal(&answer) {
                             return Ok(Err(StoreDurabilityError::ConflictingBinding));
                         }
                         Some(PurchaseRequestState::Answered(answer))
@@ -224,14 +228,18 @@ impl DurabilityRoot {
     pub async fn release_refused_prey_expansion_purchase(
         &self,
         authority: &ReconciledCharacterAuthority<'_, '_>,
+        node: &NodeIncarnationProof,
+        fence: CurrentCharacterGameplayFence,
         request: PurchaseRequest,
     ) -> Result<(), StoreDurabilityError> {
-        self.release_refused_prey_store_purchase(authority, request, PreyStoreProduct::ListExpansion).await
+        self.release_refused_prey_store_purchase(authority, node, fence, request, PreyStoreProduct::ListExpansion).await
     }
 
     pub async fn release_refused_prey_store_purchase(
         &self,
         authority: &ReconciledCharacterAuthority<'_, '_>,
+        node: &NodeIncarnationProof,
+        fence: CurrentCharacterGameplayFence,
         request: PurchaseRequest,
         product: PreyStoreProduct,
     ) -> Result<(), StoreDurabilityError> {
@@ -239,10 +247,15 @@ impl DurabilityRoot {
         let recovery = authority
             .record_for(self)
             .map_err(|_| StoreDurabilityError::AuthorityRejected)?;
+        let node = node.clone();
         self.try_issue_semantic_pass()?.run(move |holder, deadline| {
             Box::pin(async move {
                 let mut tx = begin_semantic_transaction(holder, deadline).await?;
                 assert_recovery_fence(&mut tx, &recovery).await?;
+                lock_admission_relations(&mut tx).await?;
+                if !super::purchase::assert_character_purchase_fence(&mut tx, &node, &fence, &request).await? {
+                    return Ok(Err(StoreDurabilityError::AuthorityRejected));
+                }
                 lock_prey_purchase(&mut tx, product, &request).await?;
                 let row = sqlx::query(
                     "SELECT answer,binding_digest FROM store_purchase_requests WHERE purchase_request_id=encode($1,'hex')::uuid AND character_id=encode($2,'hex')::uuid AND account_id=encode($3,'hex')::uuid AND state=2"
@@ -266,7 +279,7 @@ impl DurabilityRoot {
     }
 }
 
-fn definitive_refusal(bytes: &[u8]) -> bool {
+pub(super) fn definitive_refusal(bytes: &[u8]) -> bool {
     let Ok(value) = serde_json::from_slice::<serde_json::Value>(bytes) else {
         return false;
     };
