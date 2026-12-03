@@ -1941,7 +1941,7 @@ async fn move_loop_item_attempt(
     }
     let replayed_ground =
         touches_ground && matches!(&committed, Ok(Ok(receipt)) if receipt.replayed);
-    let retry_fresh_corpse = if touches_ground
+    let fresh_corpse_busy = if touches_ground
         && ordinary_move
         && matches!(&committed, Ok(Ok(receipt)) if !receipt.replayed)
         && admission.runtime.lock().await.has_corpse_item_binding(item)
@@ -1954,44 +1954,48 @@ async fn move_loop_item_attempt(
         match super::without_holder_wait(publish_current_corpse_custody(admission, fence, item))
             .await
         {
-            Ok(Some(())) => false,
+            Ok(Some(())) => None,
             Ok(None) => return LoopMoveResult::Unknown,
-            Err(_) => true,
+            Err(busy) => Some(busy),
         }
     } else {
-        false
+        None
     };
     if matches!(committed, Ok(Err(_))) {
         ground_change.0 = None;
     }
     drop(ground_change);
     drop(permit);
-    // A busy projection cannot retry or terminalize the committed item move.
-    let corpse = if replayed_ground {
-        let Ok(Some((LoopMoveReplay::Moved, corpse))) =
-            read_loop_move_receipt(admission, budget, fence, command_ref).await
-        else {
-            return LoopMoveResult::Unknown;
-        };
-        corpse
-    } else if retry_fresh_corpse {
-        if !budget
+    // Only reconcile the projection after commit. If the holder budget expires,
+    // keep the original command outstanding so replay reads the committed receipt.
+    let publication = if replayed_ground {
+        match read_loop_move_receipt(admission, budget, fence, command_ref).await {
+            Ok(Some((LoopMoveReplay::Moved, Some(item)))) => {
+                retry_corpse_custody_publication(admission, budget, fence, item).await
+            }
+            Ok(Some((LoopMoveReplay::Moved, None))) => Ok(Some(())),
+            Ok(_) => Ok(None),
+            Err(busy) => Err(busy),
+        }
+    } else if let Some(busy) = fresh_corpse_busy {
+        if budget
             .retries_unavailable(super::connection::AdmissionRefusal::Unavailable)
             .await
         {
+            retry_corpse_custody_publication(admission, budget, fence, item).await
+        } else {
+            Err(busy)
+        }
+    } else {
+        Ok(Some(()))
+    };
+    match publication {
+        Ok(Some(())) => {}
+        Ok(None) => return LoopMoveResult::Unknown,
+        Err(busy) => {
+            super::park_command(busy);
             return LoopMoveResult::Unknown;
         }
-        Some(item)
-    } else {
-        None
-    };
-    if let Some(item) = corpse
-        && !matches!(
-            retry_corpse_custody_publication(admission, budget, fence, item).await,
-            Ok(Some(()))
-        )
-    {
-        return LoopMoveResult::Unknown;
     }
     if touches_ground && matches!(committed, Ok(Ok(_))) {
         admission.refresh_terrain_tools().await;

@@ -160,6 +160,7 @@ async fn assert_corpse_drag(
                 floor: at.floor.checked_neg().ok_or("map floor")?,
             }),
         },
+        false,
     ))
     .await?;
     let after = owner
@@ -438,11 +439,26 @@ async fn assert_corpse_drag(
             floor: position.floor.checked_neg().ok_or("map floor")?,
         }))
     };
-    // Due by itself still allows movement. Freeze must read that committed Ground.
-    assert_eq!(
-        drag(60007, destination(at)?).await,
-        LoopMoveResult::Committed
-    );
+    // Due by itself still allows movement. A busy post-commit projection must
+    // park after exhausting its budget; receipt replay must then expose the move.
+    Box::pin(drag_with_busy_corpse_publication(
+        owner,
+        h,
+        actor,
+        UseCommand {
+            game_session_id: admitted.game_session_id,
+            command_id: 60007,
+            item_fence: Some(fence),
+        },
+        LoopMove {
+            slot: None,
+            item: ItemKey::Instance(item),
+            count: None,
+            target: destination(at)?,
+        },
+        true,
+    ))
+    .await?;
 
     let decay_fence = CorpseDecayFence {
         runtime_scope: fence.runtime_scope,
@@ -486,12 +502,13 @@ async fn drag_with_busy_corpse_publication(
     actor: crate::foundation::ExactActorRef,
     command: crate::gameplay_transport::connection::UseCommand,
     request: crate::gameplay_transport::item_move::LoopMove,
+    exhaust_budget: bool,
 ) -> TestResult {
     use crate::durability::DurabilityRoot;
     use crate::gameplay_transport::{
-        COMMAND_HOLDER_WINDOW, HOLDER_TICKET_REGISTERED,
-        item_move::LoopMoveResult,
-        loop_move::{BEFORE_FRESH_CORPSE_PUBLICATION, move_loop_item},
+        COMMAND_HOLDER_WINDOW, HOLDER_TICKET_REGISTERED, HolderBusy, detect_parked_command,
+        item_move::{LoopMoveReplay, LoopMoveResult},
+        loop_move::{BEFORE_FRESH_CORPSE_PUBLICATION, committed_loop_move, move_loop_item},
     };
     use std::sync::Arc;
     use tokio::sync::Notify;
@@ -500,6 +517,7 @@ async fn drag_with_busy_corpse_publication(
     let registered = Arc::new(Notify::new());
     // Keep the command state out of the nested task-local and select frames.
     let moving = Box::pin(move_loop_item(owner, actor, command, request));
+    let moving = Box::pin(detect_parked_command(moving));
     let mut moving = Box::pin(DurabilityRoot::with_holder_owner(
         HOLDER_TICKET_REGISTERED.scope(
             Arc::clone(&registered),
@@ -541,11 +559,23 @@ async fn drag_with_busy_corpse_publication(
             .try_acquire()
             .ok_or("corpse publication queued while holding the Channel lane")?,
     );
-    holder.run(|_, _| Box::pin(async { Ok(()) })).await?;
-    assert_eq!(
-        tokio::time::timeout(COMMAND_HOLDER_WINDOW, moving).await?,
-        LoopMoveResult::Committed,
-    );
+    if exhaust_budget {
+        assert!(matches!(
+            tokio::time::timeout(COMMAND_HOLDER_WINDOW * 2, moving).await?,
+            Err(HolderBusy)
+        ));
+        holder.run(|_, _| Box::pin(async { Ok(()) })).await?;
+        assert_eq!(
+            Box::pin(committed_loop_move(owner, command)).await,
+            Some(LoopMoveReplay::Moved)
+        );
+    } else {
+        holder.run(|_, _| Box::pin(async { Ok(()) })).await?;
+        assert_eq!(
+            tokio::time::timeout(COMMAND_HOLDER_WINDOW, moving).await?,
+            Ok(LoopMoveResult::Committed),
+        );
+    }
     assert_eq!(receipts().await?, 1, "only the projection was retried");
     Ok(())
 }

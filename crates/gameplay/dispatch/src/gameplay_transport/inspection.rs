@@ -1908,7 +1908,17 @@ mod item_lookup_tests {
                     WorldId::decode(&id).map_err(|error| format!("{error:?}"))?,
                     ChannelId::decode(&id).map_err(|error| format!("{error:?}"))?,
                 );
-                let writer = lane.acquire().await.map_err(|_| "lane writer")?;
+                // A SpellLanePermit forbids holder waits for its owning task.
+                // Contention is between independent owners.
+                let (locked, writer_entered) = tokio::sync::oneshot::channel();
+                let (release_writer, released) = tokio::sync::oneshot::channel();
+                let writer_lane = lane.clone();
+                let writer = tokio::spawn(async move {
+                    let _permit = writer_lane.acquire().await.map_err(|_| "lane writer")?;
+                    locked.send(()).map_err(|_| "inspection stopped")?;
+                    released.await.map_err(|_| "writer release dropped")
+                });
+                writer_entered.await?;
                 let budget = super::super::AdmissionRetryBudget::for_command(&root);
                 let inspection = retry_inspection(&budget, async |retry| {
                     InspectionRead::begin(&lane, retry)?;
@@ -1917,7 +1927,8 @@ mod item_lookup_tests {
                 tokio::pin!(inspection);
                 assert!(poll_fn(|cx| Poll::Ready(inspection.as_mut().poll(cx))).await.is_pending());
                 assert!(!root.has_holder_waiter());
-                drop(writer);
+                release_writer.send(()).map_err(|_| "lane writer stopped")?;
+                writer.await??;
                 assert_eq!(inspection.await, Some(()));
                 Ok(())
             })

@@ -51,6 +51,23 @@ where
     Box::pin(execute_inner(stream, authority, session, input)).await
 }
 
+// Construct the generated route off the command poll frame and pass only
+// its pointer through the task-local holder retry scope.
+#[inline(never)]
+fn start_route<'a, S, A>(
+    stream: &'a mut S,
+    authority: &'a A,
+    session: &'a mut ServeState,
+    command: oteryn_protocol_oteryn::ClientCommandView<'a>,
+    outcome: &'a mut CommandOutcome,
+) -> std::pin::Pin<Box<impl Future<Output = Result<Dispatch, ServeEnd>> + 'a>>
+where
+    S: AsyncRead + AsyncWrite + Unpin,
+    A: FreshAdmissionAuthority,
+{
+    Box::pin(route::execute(stream, authority, session, command, outcome))
+}
+
 async fn execute_inner<S, A>(
     stream: &mut S,
     authority: &A,
@@ -401,7 +418,7 @@ where
             route::StepAction::Dispatch(dispatch) => dispatch,
         }
     } else {
-        match crate::gameplay_transport::detect_parked_command(route::execute(
+        match crate::gameplay_transport::detect_parked_command(start_route(
             stream,
             authority,
             session,
@@ -451,8 +468,12 @@ where
                 }
                 // Exactly one retry of the original CommandId and bytes. Source identity,
                 // custody, reach, capacity and fences are read by the existing route.
-                dispatch = match Box::pin(crate::gameplay_transport::detect_parked_command(
-                    route::execute(stream, authority, session, command, &mut outcome),
+                dispatch = match crate::gameplay_transport::detect_parked_command(start_route(
+                    stream,
+                    authority,
+                    session,
+                    command,
+                    &mut outcome,
                 ))
                 .await
                 {
