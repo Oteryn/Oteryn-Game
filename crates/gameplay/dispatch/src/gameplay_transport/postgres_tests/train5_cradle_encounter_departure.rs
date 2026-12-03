@@ -1,6 +1,7 @@
 use super::fixture::{Harness, debug, id, run};
 use super::quest_world_callbacks_fixtures as world;
 use super::{Dependencies, TestResult};
+use crate::foundation::owner_timer::SemanticTimeMicros;
 use crate::foundation::{ChannelContentPin, ExactActorRef};
 use crate::gameplay_transport::connection::{
     AdmittedSession, ControllerBinding, FreshAdmissionAuthority, LogoutReply, UseCommand,
@@ -12,12 +13,19 @@ use oteryn_protocol_oteryn::logout::LogoutResult;
 use oteryn_protocol_oteryn::world_object::UseDisposition;
 use oteryn_protocol_oteryn::world_spatial::{StepDirection, StepDisposition};
 
+#[derive(Clone, Copy, Debug)]
+enum Departure {
+    Exit,
+    Logout,
+    Death,
+}
+
 #[test]
 fn train5_cradle_exit_releases_live_boss_for_next_player() -> TestResult {
     let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
         return Ok(());
     };
-    scenario(admin, false)
+    scenario(admin, Departure::Exit)
 }
 
 #[test]
@@ -25,14 +33,22 @@ fn train5_cradle_logout_releases_live_boss_for_next_player() -> TestResult {
     let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
         return Ok(());
     };
-    scenario(admin, true)
+    scenario(admin, Departure::Logout)
 }
 
-fn scenario(admin: String, logout: bool) -> TestResult {
+#[test]
+fn train5_cradle_death_releases_live_boss_for_next_player() -> TestResult {
+    let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+        return Ok(());
+    };
+    scenario(admin, Departure::Death)
+}
+
+fn scenario(admin: String, departure: Departure) -> TestResult {
     super::kill_reward_e2e_fixtures::scenario_thread::run("train5-cradle-departure", move || {
         run(async move |_| {
             let h = Harness::create_quest_reward(admin, "train5_cradle_departure", false).await?;
-            let result = Box::pin(exercise(&h, logout)).await;
+            let result = Box::pin(exercise(&h, departure)).await;
             let cleanup = h.cleanup().await;
             result?;
             cleanup
@@ -40,7 +56,7 @@ fn scenario(admin: String, logout: bool) -> TestResult {
     })
 }
 
-async fn exercise(h: &Harness, logout: bool) -> TestResult {
+async fn exercise(h: &Harness, departure: Departure) -> TestResult {
     super::reset();
     let source = super::house_transfer_fixtures::RecoverySource::start(h).await?;
     let request = super::house_transfer_fixtures::prepare_owned_session_request(h).await?;
@@ -139,7 +155,7 @@ async fn exercise(h: &Harness, logout: bool) -> TestResult {
         y: trigger.y,
         floor: trigger.floor,
     };
-    eprintln!("POSTGRES_DATABASE_READY train5_cradle_departure logout={logout}");
+    eprintln!("POSTGRES_DATABASE_READY train5_cradle_departure departure={departure:?}");
     assert_eq!(
         pull(&owner, first, lever, ordinal).await?,
         UseDisposition::Committed
@@ -159,29 +175,53 @@ async fn exercise(h: &Harness, logout: bool) -> TestResult {
         .map_err(debug)?
         .ok_or("live first boss")?;
 
-    let retired_on_tick = if logout {
-        owner.drain_quest_encounter_deadlines().await;
-        assert!(owner.runtime.lock().await.contains_live_creature(original));
-        assert_eq!(
-            owner.logout_session(first).await,
-            LogoutReply::Result(LogoutResult::Accepted)
-        );
-        owner.drain_quest_encounter_deadlines().await;
-        !owner.runtime.lock().await.contains_live_creature(original)
-    } else {
-        assert_eq!(portal.position.y, stage.to.y);
-        for _ in portal.position.x..stage.to.x {
-            owner.clock_origin = owner
-                .clock_origin
-                .checked_sub(std::time::Duration::from_secs(2))
-                .ok_or("clock")?;
-            let (step, _) = owner
-                .paced_step(deps.actor, first.game_session_id, StepDirection::West)
-                .await;
-            assert_eq!(step.disposition, StepDisposition::Moved);
+    let retired_on_tick = match departure {
+        Departure::Exit => {
+            assert_eq!(portal.position.y, stage.to.y);
+            for _ in portal.position.x..stage.to.x {
+                owner.clock_origin = owner
+                    .clock_origin
+                    .checked_sub(std::time::Duration::from_secs(2))
+                    .ok_or("clock")?;
+                let (step, _) = owner
+                    .paced_step(deps.actor, first.game_session_id, StepDirection::West)
+                    .await;
+                assert_eq!(step.disposition, StepDisposition::Moved);
+            }
+            assert_eq!(position(&owner, deps.actor).await?, world::local(landing));
+            None
         }
-        assert_eq!(position(&owner, deps.actor).await?, world::local(landing));
-        false
+        Departure::Logout => {
+            owner.drain_quest_encounter_deadlines().await;
+            assert!(owner.runtime.lock().await.contains_live_creature(original));
+            assert_eq!(
+                owner.logout_session(first).await,
+                LogoutReply::Result(LogoutResult::Accepted)
+            );
+            owner.drain_quest_encounter_deadlines().await;
+            Some(!owner.runtime.lock().await.contains_live_creature(original))
+        }
+        Departure::Death => {
+            {
+                let runtime = owner.runtime.lock().await;
+                let mut states = owner.states.spell_states.lock().await;
+                let hit = states
+                    .apply_creature_damage_native(
+                        &runtime,
+                        deps.actor,
+                        first.game_session_id,
+                        100_000,
+                        SemanticTimeMicros::from_micros(owner.owner_now().get()),
+                    )
+                    .ok_or("lethal hit inside Cradle")?;
+                assert_eq!(hit.damage.health_after, 0);
+                assert!(states.is_dead(deps.actor));
+                assert!(runtime.contains_live_creature(original));
+            }
+            owner.drain_quest_encounter_deadlines().await;
+            assert_eq!(position(&owner, deps.actor).await?, entry);
+            Some(!owner.runtime.lock().await.contains_live_creature(original))
+        }
     };
 
     let now = sqlx::query_scalar("SELECT floor(extract(epoch FROM clock_timestamp()))::bigint")
@@ -243,10 +283,10 @@ async fn exercise(h: &Harness, logout: bool) -> TestResult {
             .ok_or("live second boss")?,
         original
     );
-    if logout {
+    if let Some(retired_on_tick) = retired_on_tick {
         assert!(
             retired_on_tick,
-            "logout is also cleaned up by the encounter tick"
+            "{departure:?} is also cleaned up by the encounter tick"
         );
     }
     Ok(())
