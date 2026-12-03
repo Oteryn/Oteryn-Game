@@ -244,6 +244,8 @@ pub struct CreatureProfileRecord {
     pub profile: ProjectV2AuthoringProfile,
     pub presentation: ProjectV2DefinitionRef,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub registration_name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub behavior: Option<ProjectV2AuthoringProfile>,
     /// Explicit source-qualified approximation; absence disables wild melee.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -2182,6 +2184,7 @@ pub fn decode(bytes: &[u8]) -> Result<DecodedNativeGameplay<'_>, ContentError> {
     };
     let mut policies = CompiledCreaturePolicies::from_active_artifact(source_digest, records)
         .map_err(|_| invalid("native gameplay creature policy table"))?;
+    policies.bind_registration_names(&creatures);
     policies.bind_spawn_eligibility(&creatures);
     policies.bind_soul_war_health_callbacks(&creatures);
     Ok(DecodedNativeGameplay {
@@ -2338,6 +2341,13 @@ fn creature_policies(
     let mut seen = BTreeSet::new();
     let mut records = Vec::new();
     for record in &creatures.records {
+        if record
+            .registration_name
+            .as_ref()
+            .is_some_and(|name| name.trim().is_empty())
+        {
+            return Err(invalid("native gameplay empty creature registration name"));
+        }
         validate_source_item_abilities(record)?;
         validate_attack_definitions(record)?;
         super::project::validate_native_gameplay_profile(&record.profile)
@@ -2495,6 +2505,7 @@ fn creature_policies(
 pub mod test_support {
     #![allow(clippy::expect_used, clippy::unwrap_used, clippy::panic)]
     pub mod cosmetics_fixture;
+    pub mod drome_wave;
     use super::*;
     use crate::content::production::test_source;
     use crate::content::{
@@ -2619,6 +2630,64 @@ mod tests {
         qualify_native_entry_room_with_gameplay,
     };
     use serde_json::Value;
+
+    #[test]
+    fn spell_lookup_preserves_crystal_registration_names() -> Result<(), Box<dyn std::error::Error>>
+    {
+        let path =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../content/spells.manifest.json");
+        let fixture = callback_native_policy_fixture_at(&path)?;
+        let input = NativeGameplayInput::from_manifest(&path)?;
+        let appearances = super::super::native_spell_appearances::compile(
+            &input.spell_appearances.ok_or("spell appearances")?.bytes,
+            fixture.source_digest(),
+        )?;
+        let mut failures = Vec::new();
+        for (name, suffix, summonable, illusion_bound) in [
+            ("Bear", "bear", true, true),
+            ("Bug", "bug", true, true),
+            ("Nomad", "nomad", true, false),
+            ("Orc", "orc", true, true),
+            ("Pig", "pig", true, true),
+            ("Spider", "spider", true, true),
+            ("Wasp", "wasp", true, true),
+            ("Wolf", "wolf", true, true),
+            ("Purple Butterfly", "purple_butterfly", false, true),
+        ] {
+            let Some(policy) = fixture.policies().by_registration_name(name) else {
+                failures.push(format!("{name}: missing or ambiguous registration"));
+                continue;
+            };
+            assert_eq!(policy.definition_key, format!("oteryn:creature.{suffix}"));
+            assert_eq!(policy.summonable, summonable, "{name}");
+            assert_eq!(
+                appearances
+                    .for_creature(&policy.definition_key, &policy.definition_revision)
+                    .is_some(),
+                illusion_bound,
+                "{name}",
+            );
+            if name == "Purple Butterfly" {
+                assert_eq!(policy.display_name, "Butterfly");
+            }
+        }
+        assert!(failures.is_empty(), "{failures:?}");
+        for (name, key) in [
+            ("Rat", "canary:creature/rat"),
+            ("Skeleton", "canary:creature/skeleton"),
+        ] {
+            let mut matches = fixture.policies().matching_registration_name(name);
+            let first = matches.next().ok_or("canary registration")?;
+            assert_eq!(first.definition_key, key);
+            assert!(matches.next().is_some());
+            assert!(
+                appearances
+                    .for_creature(&first.definition_key, &first.definition_revision)
+                    .is_some()
+            );
+        }
+        Ok(())
+    }
 
     fn global_item_details(ids: &[u64]) -> Result<BTreeMap<u64, Value>, ContentError> {
         let path = Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -7669,11 +7738,13 @@ pub fn callback_source_native_test_policies(
         .map_err(|_| invalid("callback source Creature fixture"))?;
     let presentations: PresentationProfilesDocument = serde_json::from_slice(presentation_bytes)
         .map_err(|_| invalid("callback source Presentation fixture"))?;
-    CompiledCreaturePolicies::from_active_artifact(
+    let mut policies = CompiledCreaturePolicies::from_active_artifact(
         digest,
         creature_policies(&creatures, &presentations)?,
     )
-    .map_err(|_| invalid("callback native source fixture policy pin"))
+    .map_err(|_| invalid("callback native source fixture policy pin"))?;
+    policies.bind_registration_names(&creatures);
+    Ok(policies)
 }
 
 /// Actual manifest-pinned policy data for tests which do not exercise World,
@@ -7743,6 +7814,7 @@ pub fn callback_native_policy_fixture_at(
         creature_policies(&creatures, &presentations)?,
     )
     .map_err(|_| invalid("callback native source fixture policy pin"))?;
+    policies.bind_registration_names(&creatures);
     policies.bind_soul_war_health_callbacks(&creatures);
     Ok(CallbackNativePolicyFixture {
         policies,

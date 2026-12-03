@@ -1,0 +1,334 @@
+{
+  "status": "authored",
+  "monster": {
+    "creature": {
+      "identity": {
+        "key": "oteryn:creature.delany_creature",
+        "revision": "definition-r1"
+      },
+      "display_name": "Delany",
+      "name_forms": {
+        "plural": "Delany"
+      },
+      "stats": {
+        "max_health": 100000,
+        "experience": 0,
+        "speed": 110,
+        "armor": 0,
+        "defense": 0,
+        "critical_chance_percent": 0,
+        "initial_health": 100000
+      },
+      "presentation": {
+        "family": "Presentation",
+        "key": "oteryn:presentation.creature.delany_creature",
+        "revision": "definition-r1"
+      },
+      "behavior": {
+        "family": "Behavior",
+        "key": "oteryn:behavior.creature.delany_creature",
+        "revision": "definition-r1"
+      },
+      "flags": {
+        "illusionable": false,
+        "attackable": true,
+        "health_hidden": false
+      },
+      "summoning": {
+        "summonable": false,
+        "convinceable": false,
+        "is_familiar": false
+      },
+      "resistances": [
+        {"damage_type": "physical", "reduction_percent": {"numerator": 100, "denominator": 1}}
+      ],
+      "immunities": {
+        "damage_types": [
+          "physical"
+        ],
+        "conditions": []
+      },
+      "inspection": {
+        "description": "a Delany"
+      },
+      "damage_reflection": [],
+      "healing_from_damage": []
+    },
+    "behavior": {
+      "identity": {
+        "key": "oteryn:behavior.creature.delany_creature",
+        "revision": "definition-r1"
+      },
+      "movement": {
+        "pushable": false,
+        "push_items": true,
+        "field_permissions": {
+          "fire": true,
+          "energy": true,
+          "poison": true
+        },
+        "can_walk": true,
+        "pass_through": false,
+        "push_creatures": false
+      },
+      "targeting": {
+        "hostile": true,
+        "can_target": true,
+        "sense_invisible": false,
+        "target_distance_tiles": 1,
+        "static_attack_chance_percent": 95,
+        "flee_health": 0
+      },
+      "event_bindings": [],
+      "attacks": [],
+      "defenses": []
+    },
+    "presentation": {
+      "identity": {
+        "key": "oteryn:presentation.creature.delany_creature",
+        "revision": "definition-r1"
+      },
+      "appearance": {
+        "selection": "invisible",
+        "palette_bindings": [],
+        "attachment_bindings": [],
+        "visual_effect_bindings": []
+      },
+      "light": {
+        "level": 0
+      },
+      "audio": {
+        "event_bindings": []
+      }
+    }
+  },
+  "dependencies": {
+    "abilities": [],
+    "effects": [],
+    "formulas": [],
+    "documents": [],
+    "items": [],
+    "loot_tables": []
+  },
+  "catalog": {
+    "definitions": [],
+    "assets": []
+  },
+  "manifest": {
+    "sources": [
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Delany (Creature)", "page_id": 57878, "revision_id": 1181411, "content_sha256": "d8b56121b41106e414bb7f0299282a669feee950b2a5e6950e06fe04bb34caab"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Tibia's 15th Anniversary", "page_id": 57648, "revision_id": 995061, "content_sha256": "bebaed71c0b3e404002a49a63533e44bbac53e31d12fdf83b24c88e2249adf48"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Tibia's 20th Anniversary", "page_id": 80039, "revision_id": 1036339, "content_sha256": "4d89723086da417bdb70cd2128a58563b48ab88967e54f84e5819a7d39b695ca"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Template:Loot Table", "page_id": 71370, "revision_id": 1051498, "content_sha256": "16663b5e7aeb5ffb52dad1eb2fe3518b6478bc2cf147fe8caecf20d340f2b02e"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Surprise Bag (Red)", "page_id": 13241, "revision_id": 1114369, "content_sha256": "3232783ef77f5bcea94a19adfa6ce59258c64931c22afb5824ebac9112c9303a"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Cookie", "page_id": 2884, "revision_id": 1113907, "content_sha256": "2a08fa767696fa5a03decf555429207be5b1a9a8171c23678eb437ae80a3d059"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Bottle", "page_id": 2093, "revision_id": 1008583, "content_sha256": "7483206d4895ed47230667af8650a68de3d9d11098e37b5f7fc65fd4c66768eb"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Party Hat", "page_id": 13156, "revision_id": 1147447, "content_sha256": "48cd3c3afdba3643d5e2b3b401005dcc9459ca64302e09126fc357d74c1ffe01"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Delany's Golden Bug Trophy", "page_id": 57892, "revision_id": 1009988, "content_sha256": "e0e35244a2b100a8ef30a3db20cb76e004a5763f774967c1c94bb98d1cf668cd"},
+      {"repository": "https://github.com/Oteryn/Oteryn-Game", "revision": "2b59f53a31bf25a7de863a20ce16bcc29947fcc9"}
+    ],
+    "entries": [
+      {"source_index": 0, "source_file": "Delany (Creature)", "source_line": 3, "source_field": "actualname", "kind": "field", "status": "mapped", "destination": "/monster/creature/display_name", "resolution": "Source-backed authoring value."},
+      {"source_index": 0, "source_file": "Delany (Creature)", "source_line": 4, "source_field": "plural", "kind": "field", "status": "mapped", "destination": "/monster/creature/name_forms/plural", "resolution": "Source-backed authoring value."},
+      {"source_index": 0, "source_file": "Delany (Creature)", "source_line": 5, "source_field": "hp", "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/max_health", "resolution": "Source-backed authoring value."},
+      {"source_index": 0, "source_file": "Delany (Creature)", "source_line": 10, "source_field": "illusionable", "kind": "field", "status": "mapped", "destination": "/monster/creature/flags/illusionable", "resolution": "Source-backed authoring value."},
+      {"source_index": 0, "source_file": "Delany (Creature)", "source_line": 8, "source_field": "summon", "kind": "field", "status": "mapped", "destination": "/monster/creature/summoning/summonable", "resolution": "Source-backed authoring value."},
+      {"source_index": 0, "source_file": "Delany (Creature)", "source_line": 9, "source_field": "convince", "kind": "field", "status": "mapped", "destination": "/monster/creature/summoning/convinceable", "resolution": "Source-backed authoring value."},
+      {"source_index": 0, "source_file": "Delany (Creature)", "source_line": 48, "source_field": "history", "kind": "field", "status": "mapped", "destination": "/monster/creature/resistances/0/damage_type", "resolution": "Source-backed authoring value."},
+      {"source_index": 0, "source_file": "Delany (Creature)", "source_line": 48, "source_field": "history", "kind": "field", "status": "mapped", "destination": "/monster/creature/resistances/0/reduction_percent", "resolution": "Source-backed authoring value."},
+      {"source_index": 0, "source_file": "Delany (Creature)", "source_line": 48, "source_field": "history", "kind": "field", "status": "mapped", "destination": "/monster/creature/immunities/damage_types", "resolution": "Source-backed authoring value."},
+      {"source_index": 0, "source_file": "Delany (Creature)", "source_line": 18, "source_field": "pushable", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/pushable", "resolution": "Source-backed authoring value."},
+      {"source_index": 0, "source_file": "Delany (Creature)", "source_line": 19, "source_field": "pushobjects", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/push_items", "resolution": "Source-backed authoring value."},
+      {"source_index": 0, "source_file": "Delany (Creature)", "source_line": 21, "source_field": "walksthrough", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/field_permissions/fire", "resolution": "Source-backed authoring value."},
+      {"source_index": 0, "source_file": "Delany (Creature)", "source_line": 21, "source_field": "walksthrough", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/field_permissions/energy", "resolution": "Source-backed authoring value."},
+      {"source_index": 0, "source_file": "Delany (Creature)", "source_line": 21, "source_field": "walksthrough", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/field_permissions/poison", "resolution": "Source-backed authoring value."},
+      {"source_index": 0, "source_file": "Delany (Creature)", "source_line": 3, "source_field": "actualname", "kind": "field", "status": "mapped", "destination": "/monster/creature/inspection/description", "resolution": "Source-backed authoring value."},
+      {"source_index": 9, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · inspection name fallback", "source_line": 916, "kind": "field", "status": "mapped", "destination": "/monster/creature/inspection/description", "resolution": "Source-backed authoring value."},
+      {"source_index": 9, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · experience", "source_line": 921, "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/experience", "resolution": "Source-backed authoring value."},
+      {"source_index": 9, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · speed", "source_line": 921, "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/speed", "resolution": "Source-backed authoring value."},
+      {"source_index": 9, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · armor", "source_line": 922, "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/armor", "resolution": "Source-backed authoring value."},
+      {"source_index": 9, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · defense", "source_line": 922, "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/defense", "resolution": "Source-backed authoring value."},
+      {"source_index": 9, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · critical_chance_percent", "source_line": 923, "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/critical_chance_percent", "resolution": "Source-backed authoring value."},
+      {"source_index": 0, "source_file": "Delany (Creature)", "source_line": 5, "source_field": "hp", "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/initial_health", "resolution": "Source-backed authoring value."},
+      {"source_index": 9, "source_file": "crates/gameplay/content/src/content/project/v2.rs", "source_field": "spawn health defaults to max health", "source_line": 719, "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/initial_health", "resolution": "Source-backed authoring value."},
+      {"source_index": 9, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · conditions", "source_line": 924, "kind": "field", "status": "mapped", "destination": "/monster/creature/immunities/conditions", "resolution": "Source-backed authoring value."},
+      {"source_index": 9, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · damage_reflection", "source_line": 931, "kind": "field", "status": "mapped", "destination": "/monster/creature/damage_reflection", "resolution": "Source-backed authoring value."},
+      {"source_index": 9, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · healing_from_damage", "source_line": 931, "kind": "field", "status": "mapped", "destination": "/monster/creature/healing_from_damage", "resolution": "Source-backed authoring value."},
+      {"source_index": 9, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · attackable", "source_line": 925, "kind": "field", "status": "mapped", "destination": "/monster/creature/flags/attackable", "resolution": "Source-backed authoring value."},
+      {"source_index": 9, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · health_hidden", "source_line": 926, "kind": "field", "status": "mapped", "destination": "/monster/creature/flags/health_hidden", "resolution": "Source-backed authoring value."},
+      {"source_index": 9, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · is_familiar", "source_line": 928, "kind": "field", "status": "mapped", "destination": "/monster/creature/summoning/is_familiar", "resolution": "Source-backed authoring value."},
+      {"source_index": 9, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · can_walk", "source_line": 1048, "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/can_walk", "resolution": "Source-backed authoring value."},
+      {"source_index": 9, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · pass_through", "source_line": 1048, "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/pass_through", "resolution": "Source-backed authoring value."},
+      {"source_index": 9, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · push_creatures", "source_line": 1049, "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/push_creatures", "resolution": "Source-backed authoring value."},
+      {"source_index": 9, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · hostile", "source_line": 1052, "kind": "field", "status": "mapped", "destination": "/monster/behavior/targeting/hostile", "resolution": "Source-backed authoring value."},
+      {"source_index": 9, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · can_target", "source_line": 1052, "kind": "field", "status": "mapped", "destination": "/monster/behavior/targeting/can_target", "resolution": "Source-backed authoring value."},
+      {"source_index": 9, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · sense_invisible", "source_line": 1052, "kind": "field", "status": "mapped", "destination": "/monster/behavior/targeting/sense_invisible", "resolution": "Source-backed authoring value."},
+      {"source_index": 9, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · target_distance_tiles", "source_line": 1053, "kind": "field", "status": "mapped", "destination": "/monster/behavior/targeting/target_distance_tiles", "resolution": "Source-backed authoring value."},
+      {"source_index": 9, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · static_attack_chance_percent", "source_line": 1054, "kind": "field", "status": "mapped", "destination": "/monster/behavior/targeting/static_attack_chance_percent", "resolution": "Source-backed authoring value."},
+      {"source_index": 9, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · flee_health", "source_line": 1055, "kind": "field", "status": "mapped", "destination": "/monster/behavior/targeting/flee_health", "resolution": "Source-backed authoring value."},
+      {"source_index": 9, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · event_bindings", "source_line": 1056, "kind": "field", "status": "mapped", "destination": "/monster/behavior/event_bindings", "resolution": "Source-backed authoring value."},
+      {"source_index": 9, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · selection", "source_line": 1135, "kind": "field", "status": "mapped", "destination": "/monster/presentation/appearance/selection", "resolution": "Source-backed authoring value."},
+      {"source_index": 9, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · palette_bindings", "source_line": 1144, "kind": "field", "status": "mapped", "destination": "/monster/presentation/appearance/palette_bindings", "resolution": "Source-backed authoring value."},
+      {"source_index": 9, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · attachment_bindings", "source_line": 1145, "kind": "field", "status": "mapped", "destination": "/monster/presentation/appearance/attachment_bindings", "resolution": "Source-backed authoring value."},
+      {"source_index": 9, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · visual_effect_bindings", "source_line": 1145, "kind": "field", "status": "mapped", "destination": "/monster/presentation/appearance/visual_effect_bindings", "resolution": "Source-backed authoring value."},
+      {"source_index": 9, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · level", "source_line": 1146, "kind": "field", "status": "mapped", "destination": "/monster/presentation/light/level", "resolution": "Source-backed authoring value."},
+      {"source_index": 9, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · event_bindings", "source_line": 1146, "kind": "field", "status": "mapped", "destination": "/monster/presentation/audio/event_bindings", "resolution": "Source-backed authoring value."},
+      {"source_index": 9, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · attacks", "source_line": 1056, "kind": "field", "status": "mapped", "destination": "/monster/behavior/attacks", "resolution": "Source-backed authoring value."},
+      {"source_index": 9, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · defenses", "source_line": 1056, "kind": "field", "status": "mapped", "destination": "/monster/behavior/defenses", "resolution": "Source-backed authoring value."}
+    ]
+  },
+  "source_observations": {
+    "wiki_title": {
+      "value": "Delany (Creature)",
+      "sources": [
+        {"source_index": 0, "source_file": "Delany (Creature)", "source_line": 2, "source_field": "name"}
+      ]
+    },
+    "actualname": {
+      "value": "Delany",
+      "sources": [
+        {"source_index": 0, "source_file": "Delany (Creature)", "source_line": 3, "source_field": "actualname"}
+      ]
+    },
+    "implemented": {
+      "value": "9.44",
+      "sources": [
+        {"source_index": 0, "source_file": "Delany (Creature)", "source_line": 35, "source_field": "implemented"}
+      ]
+    },
+    "creatureclass": {
+      "value": "Special",
+      "sources": [
+        {"source_index": 0, "source_file": "Delany (Creature)", "source_line": 11, "source_field": "creatureclass"}
+      ]
+    },
+    "primarytype": {
+      "value": "Event Creatures",
+      "sources": [
+        {"source_index": 0, "source_file": "Delany (Creature)", "source_line": 12, "source_field": "primarytype"}
+      ]
+    },
+    "secondarytype": {
+      "value": "Outlaws",
+      "sources": [
+        {"source_index": 0, "source_file": "Delany (Creature)", "source_line": 13, "source_field": "secondarytype"}
+      ]
+    },
+    "status": {
+      "value": "unavailable",
+      "sources": [
+        {"source_index": 0, "source_file": "Delany (Creature)", "source_line": 55, "source_field": "status"}
+      ]
+    },
+    "isboss": {
+      "value": true,
+      "sources": [
+        {"source_index": 0, "source_file": "Delany (Creature)", "source_line": 14, "source_field": "isboss"}
+      ]
+    },
+    "isarenaboss": {
+      "value": false,
+      "sources": [
+        {"source_index": 0, "source_file": "Delany (Creature)", "source_line": 15, "source_field": "isarenaboss"}
+      ]
+    },
+    "exp_estimate": {
+      "value": "30000<!-- estimation -->",
+      "sources": [
+        {"source_index": 0, "source_file": "Delany (Creature)", "source_line": 6, "source_field": "exp"}
+      ]
+    },
+    "attacks_and_spells": {
+      "value": [
+        {"template": "Melee", "parameters": ["?"]},
+        {"template": "Ability", "parameters": ["confetti bomb", "summons [[Sandcrawler]]s", "element=summon"]},
+        {"template": "Ability", "parameters": ["causes severe [[drunkenness]]", "element=", "condition=drunk"]}
+      ],
+      "sources": [
+        {"source_index": 0, "source_file": "Delany (Creature)", "source_line": 16, "source_field": "abilities"}
+      ]
+    },
+    "encounter_observation_1": {
+      "value": "During the 15th Anniversary, only shovels damaged him (5,000 per hit, 20 seconds between hits). Corpse use rewards required contributing at least one hit.",
+      "sources": [
+        {"source_index": 0, "source_file": "Delany (Creature)", "source_line": 46, "source_field": "encounter mechanics", "additional_lines": [48]}
+      ]
+    },
+    "event": {
+      "value": "Tibia’s 15th Anniversary (Jan 15–Feb 15, 2012) and 20th Anniversary (Jan 5–31, 2017).",
+      "sources": [
+        {"source_index": 1, "source_file": "Tibia's 15th Anniversary", "source_line": 3, "source_field": "event name and timing"},
+        {"source_index": 2, "source_file": "Tibia's 20th Anniversary", "source_line": 1, "source_field": "event name and timing"}
+      ]
+    },
+    "loot_table": {
+      "value": {
+        "entries": []
+      },
+      "sources": [
+        {"source_index": 0, "source_file": "Delany (Creature)", "source_line": 45, "source_field": "loot"},
+        {"source_index": 3, "source_file": "Template:Loot Table", "source_line": 7, "source_field": "empty table meaning"}
+      ]
+    },
+    "corpse_use_2012": {
+      "value": [
+        {"name": "Surprise Bag (Red)", "sources": [{"source_index": 4, "source_file": "Surprise Bag (Red)", "source_line": 6, "source_field": "itemid"}], "item_id": 6571, "item": {"family": "Item", "key": "oteryn:item.tibia.i6571", "revision": "definition-r1"}, "catalog_file": "content/items/definitions/items-30000-30499.json"},
+        {"name": "Cookie", "sources": [{"source_index": 5, "source_file": "Cookie", "source_line": 6, "source_field": "itemid"}], "item_id": 3598, "item": {"family": "Item", "key": "oteryn:item.tibia.i3598", "revision": "definition-r1"}, "catalog_file": "content/items/definitions/items-21500-21999.json", "quantity": 10},
+        {"name": "Bottle", "sources": [{"source_index": 6, "source_file": "Bottle", "source_line": 6, "source_field": "itemid"}], "item_id": 2875, "item": {"family": "Item", "key": "oteryn:item.tibia.i2875", "revision": "definition-r1"}, "catalog_file": "content/items/definitions/items-16500-16999.json"},
+        {"name": "Party Hat", "sources": [{"source_index": 7, "source_file": "Party Hat", "source_line": 6, "source_field": "itemid"}], "item_id": 6578, "item": {"family": "Item", "key": "oteryn:item.tibia.i6578", "revision": "definition-r1"}, "catalog_file": "content/items/definitions/items-30000-30499.json"},
+        {"name": "Delany's Golden Bug Trophy", "sources": [{"source_index": 8, "source_file": "Delany's Golden Bug Trophy", "source_line": 5, "source_field": "itemid"}], "item_id": 14671, "item": {"family": "Item", "key": "oteryn:item.tibia.i14671", "revision": "definition-r1"}, "catalog_file": "content/items/definitions/items-04000-04499.json"}
+      ],
+      "sources": [
+        {"source_index": 0, "source_file": "Delany (Creature)", "source_line": 46, "source_field": "corpse_use_2012"}
+      ]
+    },
+    "wiki_voice_line_count": {
+      "value": 5,
+      "sources": [
+        {"source_index": 0, "source_file": "Delany (Creature)", "source_line": 34, "source_field": "sounds"}
+      ]
+    }
+  },
+  "client_lookup": {
+    "current": null,
+    "15.30": null
+  },
+  "crystal_lookup": {
+    "commit": "201189f871d23597b82caf88fd611454a2ddefb8",
+    "file": null
+  },
+  "tibiadata_lookup": {
+    "url": "https://api.tibiadata.com/v4/creatures",
+    "captured": "2026-12-02",
+    "sha256": "cb203836c0421f077100e9a977ec184e830239f901a22fd79b67040273aa3162",
+    "matching_races": []
+  },
+  "source_gaps": [
+    {"field": "race ID", "reason": "No variant-specific client ID and no ID stated in the infobox.", "sources": [{"source_index": 0, "source_file": "Delany (Creature)", "source_line": 1, "source_field": "Infobox Creature"}]},
+    {"field": "experience", "reason": "Wiki value is approximate or a bound.", "sources": [{"source_index": 0, "source_file": "Delany (Creature)", "source_line": 6, "source_field": "exp"}]},
+    {"field": "speed", "reason": "The wiki gives no exact value.", "sources": [{"source_index": 0, "source_file": "Delany (Creature)", "source_line": 42, "source_field": "speed"}]},
+    {"field": "armor", "reason": "The wiki gives no exact value.", "sources": [{"source_index": 0, "source_file": "Delany (Creature)", "source_line": 7, "source_field": "armor"}]},
+    {"field": "mitigation", "reason": "The wiki gives no exact value.", "sources": [{"source_index": 0, "source_file": "Delany (Creature)", "source_line": 1, "source_field": "Infobox Creature"}]},
+    {
+      "field": "element modifiers",
+      "reason": "Exact damage received is unknown for earth, fire, death, energy, holy, ice, life_drain, drowning, mana_drain.",
+      "sources": [
+        {"source_index": 0, "source_file": "Delany (Creature)", "source_line": 25, "source_field": "earthDmgMod"},
+        {"source_index": 0, "source_file": "Delany (Creature)", "source_line": 26, "source_field": "fireDmgMod"},
+        {"source_index": 0, "source_file": "Delany (Creature)", "source_line": 27, "source_field": "deathDmgMod"},
+        {"source_index": 0, "source_file": "Delany (Creature)", "source_line": 28, "source_field": "energyDmgMod"},
+        {"source_index": 0, "source_file": "Delany (Creature)", "source_line": 29, "source_field": "holyDmgMod"},
+        {"source_index": 0, "source_file": "Delany (Creature)", "source_line": 30, "source_field": "iceDmgMod"},
+        {"source_index": 0, "source_file": "Delany (Creature)", "source_line": 31, "source_field": "hpDrainDmgMod"},
+        {"source_index": 0, "source_file": "Delany (Creature)", "source_line": 32, "source_field": "drownDmgMod"}
+      ]
+    },
+    {"field": "healing received modifier", "reason": "The wiki gives no exact healing modifier.", "sources": [{"source_index": 0, "source_file": "Delany (Creature)", "source_line": 33, "source_field": "healMod"}]},
+    {"field": "paralysis immunity", "reason": "The wiki gives no definitive paralysis immunity.", "sources": [{"source_index": 0, "source_file": "Delany (Creature)", "source_line": 22, "source_field": "paraimmune"}]},
+    {"field": "sense invisible", "reason": "The sources give no definite behaviour value."},
+    {"field": "flee threshold", "reason": "The sources give no definite behaviour value."},
+    {"field": "look type/outfit", "reason": "The archives provide no verified numeric outfit for this creature."},
+    {"field": "attack and spell schedules", "reason": "Source abilities are retained. Timing, chance and complete targeting or effect bindings are unknown.", "sources": [{"source_index": 0, "source_file": "Delany (Creature)", "source_line": 16, "source_field": "abilities"}]},
+    {"field": "corpse use rewards", "reason": "The historical reward branch is recorded. Complete quantities, chances and interaction bindings remain unknown.", "sources": [{"source_index": 0, "source_file": "Delany (Creature)", "source_line": 46, "source_field": "history"}]}
+  ]
+}

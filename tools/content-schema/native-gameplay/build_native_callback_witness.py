@@ -59,7 +59,7 @@ RELATED_EVENT_BODIES = {'frenzy': 'a701ef1f486ed97ea3c852dc0a273a6fa90314bb435d5
  'eradicator': '3b4a23d253eeb6ccc09561a7ebcbb5724f94d74a70ede53fbdb1685c59a10eb6'}
 EVENT_CONTEXT_BODIES = {'baby_dragon': '0e33419ba5c639038d911caf0114b32020a44df1150920eab99a577b6b3d80df',
  'dragonking_zyrtarch': '70d497b880bb5f73dea771268c613fe7916b88388166f2b5a746be6c7b2ad23f',
- 'eradicator2': 'd000a0909f786b5f534fa87bf60575deaa99a4f621ef4b17d9ff42da817a016c',
+ 'eradicator2': 'f9ed567b5fe19693be70a474c53e63324ecd315250506e752d4c7bc2ec34e989',
  'possessed_tree': 'ebf709c51336e3e86a127314164e6bb796b8aa2a4228d7b83f42715ce602ebf9',
  'shadow_tentacle': '13af30920e799bfa0c1e8280c51b47d30155dab52241831d84284c44e2c17ee1',
  'soul_of_dragonking_zyrtarch': '32c9962c7700007b945b153d053901d669332d235a65290d418a6063dd94b00a',

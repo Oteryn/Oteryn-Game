@@ -907,6 +907,9 @@ def source_cohort_extent(world: Path) -> dict[str, int | str]:
         "sources": len(provenance["sources"]),
         "imports": len(imports["batches"]),
         "creatures": sum(row["kind"] == "Creature" for row in records),
+        "creature_bindings": sum(
+            row["target"]["family"] == "Creature" for row in provenance["source_identity_bindings"]
+        ),
         "creature_records": sum(
             row["kind"] != "Item" and reference_id(row) not in npc_profiles for row in records
         ),
@@ -967,6 +970,12 @@ def refresh_source_cohort_extent(world: Path = WORLD, root: Path = ROOT) -> None
     rewrite_source_cohort_field(
         pin_test, r"max_import_records: [^,\n]+,", f"max_import_records: {measured['sources']:_},"
     )
+    shared_bindings = measured["creature_bindings"] - measured["creatures"]
+    rewrite_source_cohort_field(
+        pin_test,
+        r"const CREATURE_SOURCE_BINDINGS: usize = CREATURES \+ [\d_]+;",
+        f"const CREATURE_SOURCE_BINDINGS: usize = CREATURES + {shared_bindings:_};",
+    )
     rewrite_source_cohort_field(
         pin_test,
         r"assert_eq!\(project\.imports\(\)\.len\(\), [\d_]+\);",
@@ -1013,13 +1022,20 @@ def refresh_quest_callback_proof() -> None:
     receipt = json.loads(receipt_path.read_bytes())
     if approval["compiler_inputs"] != receipt["compiler_inputs"]:
         raise ValueError("source approval/receipt compiler inventory differs")
+    sys.path.insert(0, str(directory.parents[1]))
+    from source_fix_guard import frozen_compiler_path
+
     for document in (approval, receipt):
         for descriptor in document["compiler_inputs"]:
             relative = Path(descriptor["path"])
-            source = (ROOT / relative).resolve()
+            compiler_path = Path(frozen_compiler_path(ROOT, relative.as_posix()))
+            source = (ROOT / compiler_path).resolve()
             if relative.is_absolute() or ".." in relative.parts or not source.is_relative_to(ROOT):
                 raise ValueError("source compiler input escapes repository")
-            descriptor["sha256"] = hashlib.sha256(source.read_bytes()).hexdigest()
+            digest = hashlib.sha256(source.read_bytes()).hexdigest()
+            if compiler_path != relative and digest != descriptor["sha256"]:
+                raise ValueError(f"frozen source compiler input drift: {compiler_path}")
+            descriptor["sha256"] = digest
     callback_path = "content/quests/world-callbacks.json"
     digest = hashlib.sha256((ROOT / callback_path).read_bytes()).hexdigest()
     for document in (approval, receipt):

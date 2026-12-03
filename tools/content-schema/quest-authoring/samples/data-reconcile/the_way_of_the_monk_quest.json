@@ -1,0 +1,17 @@
+{
+  "schema": "OTERYN_QUEST_DATA_RECONCILE/v1",
+  "quest_key": "oteryn:quest.the_way_of_the_monk_quest",
+  "resolutions": [],
+  "unresolved": [
+    {
+      "hold": "reported_source_gap",
+      "target": "interactions_with_gaps",
+      "reason": "Dawnport and mainland shrines have different scoped state keys, order guards, level gates and reward operands. The current source does not provide one verified mapping for every held shrine operation."
+    },
+    {
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
+      "reason": "Dawnport and mainland shrines have different scoped state keys, order guards, level gates and reward operands. The current source does not provide one verified mapping for every held shrine operation. The recorded level note describes later missions and explicitly distinguishes starting. It cannot fill this aggregate with one quest-wide threshold."
+    }
+  ]
+}

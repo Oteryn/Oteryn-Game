@@ -1,0 +1,175 @@
+{
+  "schema": "OTERYN_QUEST_DATA_RECONCILE/v1",
+  "quest_key": "oteryn:quest.newhaven_quest",
+  "resolutions": [
+    {
+      "hold": "reported_source_gap",
+      "target": "interactions_with_gaps",
+      "value": {
+        "interactions": [
+          {
+            "interaction_id": "crystalserver:interaction/newhaven/movement_select_vocation",
+            "semantics": {
+              "condition": "Current vocation is VOCATION_NONE",
+              "then": {
+                "tutorial": 2,
+                "starter_items": "Poll until vocation is selected. Start with 60 retries one second apart, stopping if the player disappears or starter-item storage is already positive."
+              },
+              "otherwise": {
+                "starter_items": "Call Newhaven.giveStarterItems immediately."
+              },
+              "starter_items_source": {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/lib/others/newhaven.lua",
+                "line": 97
+              }
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/newhaven/movement_select_vocation.lua",
+              "line": 29
+            }
+          },
+          {
+            "interaction_id": "crystalserver:interaction/newhaven/movement_update_tutorial_hunting",
+            "semantics": {
+              "operation": "send_tutorial",
+              "tutorial_id": 3,
+              "condition": "newhavenTutorialHunting > 0",
+              "then_storage_value": -1
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/newhaven/movement_update_tutorial_hunting.lua",
+              "line": 10
+            }
+          },
+          {
+            "interaction_id": "crystalserver:interaction/newhaven/on_death_newhaven",
+            "semantics": {
+              "player_only": true,
+              "unvocationed_without_group_access": {
+                "destination": [
+                  32534,
+                  32513,
+                  7
+                ],
+                "newhavenCitizen": 1,
+                "return_after": true
+              },
+              "otherwise_for_towns": [
+                "DAWNPORT",
+                "DAWNPORT_TUTORIAL"
+              ],
+              "otherwise_destination": [
+                32544,
+                32515,
+                7
+              ]
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/newhaven/on_death_newhaven.lua",
+              "line": 4
+            }
+          }
+        ]
+      },
+      "source": {
+        "repository": "zimbadev/crystalserver",
+        "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+        "path": "data-global/scripts/quests/newhaven/movement_select_vocation.lua",
+        "line": 29
+      }
+    },
+    {
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
+      "value": {
+        "interactions": [
+          {
+            "interaction_id": "crystalserver:interaction/newhaven/movement_select_vocation",
+            "semantics": {
+              "condition": "Current vocation is VOCATION_NONE",
+              "then": {
+                "tutorial": 2,
+                "starter_items": "Poll until vocation is selected. Start with 60 retries one second apart, stopping if the player disappears or starter-item storage is already positive."
+              },
+              "otherwise": {
+                "starter_items": "Call Newhaven.giveStarterItems immediately."
+              },
+              "starter_items_source": {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/lib/others/newhaven.lua",
+                "line": 97
+              }
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/newhaven/movement_select_vocation.lua",
+              "line": 29
+            }
+          },
+          {
+            "interaction_id": "crystalserver:interaction/newhaven/movement_update_tutorial_hunting",
+            "semantics": {
+              "operation": "send_tutorial",
+              "tutorial_id": 3,
+              "condition": "newhavenTutorialHunting > 0",
+              "then_storage_value": -1
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/newhaven/movement_update_tutorial_hunting.lua",
+              "line": 10
+            }
+          },
+          {
+            "interaction_id": "crystalserver:interaction/newhaven/on_death_newhaven",
+            "semantics": {
+              "player_only": true,
+              "unvocationed_without_group_access": {
+                "destination": [
+                  32534,
+                  32513,
+                  7
+                ],
+                "newhavenCitizen": 1,
+                "return_after": true
+              },
+              "otherwise_for_towns": [
+                "DAWNPORT",
+                "DAWNPORT_TUTORIAL"
+              ],
+              "otherwise_destination": [
+                32544,
+                32515,
+                7
+              ]
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/newhaven/on_death_newhaven.lua",
+              "line": 4
+            }
+          }
+        ]
+      },
+      "source": {
+        "repository": "zimbadev/crystalserver",
+        "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+        "path": "data-global/scripts/quests/newhaven/movement_select_vocation.lua",
+        "line": 29
+      }
+    }
+  ],
+  "unresolved": []
+}

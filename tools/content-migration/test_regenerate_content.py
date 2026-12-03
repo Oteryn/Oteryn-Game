@@ -386,6 +386,8 @@ def test_callback_proof_refresh_preserves_reviewed_snapshots() -> None:
             },
         }
         write(root, compiler, "# merged compiler\n")
+        guard = "tools/content-schema/quest-authoring/source_fix_guard.py"
+        write(root, guard, (rc.ROOT / guard).read_text(encoding="utf-8"))
         write(root, callback, {"schema": 1, "callbacks": []})
         write(root, directory + "source-fix-approval.json", approval)
         write(root, directory + "source-fix-receipt.json", receipt)
@@ -462,7 +464,8 @@ def test_source_cohort_extent_separates_npc_profiles_and_tracks_successors() -> 
         }
         write(root, "definitions/reference.json", {"records": records})
         write(root, "definitions/declarations.json", document)
-        write(root, "provenance/sources.json", {"sources": [{"key": "one"}]})
+        sources = {"sources": [{"key": "one"}], "source_identity_bindings": [{"target": creature}]}
+        write(root, "provenance/sources.json", sources)
         write(root, "provenance/imports.json", {"batches": [{"batch_id": "one"}]})
         write(root, "project.json", {"project_revision": "one"})
         assert rc.source_cohort_extent(root) == {
@@ -470,6 +473,7 @@ def test_source_cohort_extent_separates_npc_profiles_and_tracks_successors() -> 
             "sources": 1,
             "imports": 1,
             "creatures": 1,
+            "creature_bindings": 1,
             "creature_records": 1,
             "creature_profiles": 1,
             "npc_records": 2,
@@ -480,14 +484,17 @@ def test_source_cohort_extent_separates_npc_profiles_and_tracks_successors() -> 
         document["authoring_profiles"].append({"target": successor})
         write(root, "definitions/reference.json", {"records": records})
         write(root, "definitions/declarations.json", document)
+        sources["source_identity_bindings"].append({"target": successor})
+        write(root, "provenance/sources.json", sources)
         extent = rc.source_cohort_extent(root)
         assert (
             extent["references"],
             extent["creatures"],
+            extent["creature_bindings"],
             extent["creature_records"],
             extent["creature_profiles"],
             extent["npc_records"],
-        ) == (5, 2, 2, 2, 2)
+        ) == (5, 2, 2, 2, 2, 2)
         # Missing source profiles and duplicate identities cannot silently become
         # a larger accepted count merely because the file remains valid JSON.
         document["authoring_profiles"] = document["authoring_profiles"][1:]
@@ -614,7 +621,7 @@ def test_source_cohort_includes_installed_successors() -> None:
                 "definitions/declarations.json",
                 {"records": [], "authoring_profiles": []},
             )
-            write(world, "provenance/sources.json", {"sources": []})
+            write(world, "provenance/sources.json", {"sources": [], "source_identity_bindings": []})
             write(world, "provenance/imports.json", {"batches": batches})
             write(world, "project.json", {"project_revision": "fixture"})
 

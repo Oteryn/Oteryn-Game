@@ -1,0 +1,1086 @@
+{
+  "schema": "OTERYN_QUEST_DATA_RECONCILE/v1",
+  "quest_key": "oteryn:quest.dark_trails_quest",
+  "resolutions": [
+    {
+      "hold": "reported_source_gap",
+      "target": "interactions_with_gaps",
+      "value": {
+        "entries": [
+          {
+            "interaction_id": "canary:interaction/dark_trails/actions_lever_death_priest_shargon",
+            "operands": [
+              "/rules/0/branch/0/then/0/branch/0/when/unresolved",
+              "/rules/0/branch/0/then/0/otherwise/1/branch/0/when/unresolved",
+              "/rules/0/branch/0/then/0/otherwise/1/otherwise/3",
+              "/unresolved/0",
+              "/unresolved/1",
+              "/unresolved/2"
+            ],
+            "semantics": {
+              "room": {
+                "center": [
+                  33487,
+                  32111,
+                  9
+                ],
+                "range_x": 10,
+                "range_y": 10,
+                "multifloor": false,
+                "only_players": false
+              },
+              "slots": [
+                [
+                  33583,
+                  31844,
+                  10
+                ],
+                [
+                  33584,
+                  31844,
+                  10
+                ],
+                [
+                  33585,
+                  31844,
+                  10
+                ],
+                [
+                  33586,
+                  31844,
+                  10
+                ],
+                [
+                  33587,
+                  31844,
+                  10
+                ]
+              ],
+              "destination": [
+                33486,
+                32120,
+                9
+              ],
+              "operation": "An occupied room stops the lever. Otherwise read the top creature at each ordered staging tile and abort if any tile lacks a player. Append each passing creature and require at least five. After spawning the encounter, teleport the collected players in slot order to the corresponding destination and emit effects at the available positions."
+            },
+            "additional_sources": [
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dark_trails/actions_lever_death_priest_shargon.lua",
+                "line": 2
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dark_trails/actions_lever_death_priest_shargon.lua",
+                "line": 4
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dark_trails/actions_lever_death_priest_shargon.lua",
+                "line": 11
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dark_trails/actions_lever_death_priest_shargon.lua",
+                "line": 42
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dark_trails/actions_lever_death_priest_shargon.lua",
+                "line": 44
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dark_trails/actions_lever_death_priest_shargon.lua",
+                "line": 49
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dark_trails/actions_lever_death_priest_shargon.lua",
+                "line": 52
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dark_trails/actions_lever_death_priest_shargon.lua",
+                "line": 62
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dark_trails/actions_lever_death_priest_shargon.lua",
+                "line": 64
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dark_trails/actions_lever_death_priest_shargon.lua",
+                "line": 65
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dark_trails/actions_lever_death_priest_shargon.lua",
+                "line": 70
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data/libs/functions/functions.lua",
+                "line": 254
+              }
+            ]
+          },
+          {
+            "interaction_id": "canary:interaction/dark_trails/actions_lever_the_ravager",
+            "operands": [
+              "/rules/0/branch/0/then/0/branch/0/when/unresolved",
+              "/rules/0/branch/0/then/0/otherwise/4",
+              "/unresolved/0",
+              "/unresolved/1"
+            ],
+            "semantics": {
+              "room": {
+                "center": [
+                  33487,
+                  32079,
+                  8
+                ],
+                "range_x": 10,
+                "range_y": 10,
+                "multifloor": false,
+                "only_players": false
+              },
+              "slots": [
+                [
+                  33417,
+                  32102,
+                  10
+                ],
+                [
+                  33418,
+                  32102,
+                  10
+                ],
+                [
+                  33419,
+                  32102,
+                  10
+                ],
+                [
+                  33420,
+                  32102,
+                  10
+                ]
+              ],
+              "destination": [
+                33487,
+                32087,
+                8
+              ],
+              "operation": "An occupied room stops the lever. Otherwise require a player as the top creature at each ordered staging tile and append each valid player. After spawning the encounter, teleport the collected players in slot order to the corresponding destination."
+            },
+            "additional_sources": [
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dark_trails/actions_lever_the_ravager.lua",
+                "line": 2
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dark_trails/actions_lever_the_ravager.lua",
+                "line": 4
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dark_trails/actions_lever_the_ravager.lua",
+                "line": 10
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dark_trails/actions_lever_the_ravager.lua",
+                "line": 34
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dark_trails/actions_lever_the_ravager.lua",
+                "line": 35
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dark_trails/actions_lever_the_ravager.lua",
+                "line": 36
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dark_trails/actions_lever_the_ravager.lua",
+                "line": 40
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dark_trails/actions_lever_the_ravager.lua",
+                "line": 48
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dark_trails/actions_lever_the_ravager.lua",
+                "line": 51
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data/libs/functions/functions.lua",
+                "line": 254
+              }
+            ],
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/dark_trails/actions_lever_the_ravager.lua",
+              "line": 28
+            }
+          },
+          {
+            "interaction_id": "canary:interaction/dark_trails/creaturescripts_kill_death_priest_shargon",
+            "operands": [
+              "/rules/1",
+              "/rules/2/branch/0/when/unresolved",
+              "/unresolved/0",
+              "/unresolved/1"
+            ],
+            "semantics": {
+              "portal_item_id": 1949,
+              "portal_tile": [
+                33487,
+                32101,
+                9
+              ],
+              "destination": [
+                33489,
+                32088,
+                9
+              ],
+              "remove_after_ms": 300000,
+              "storage": "Storage.Quest.U10_50.DarkTrails.Mission18",
+              "recipient": "Most-damage player, or members and leader of their party when shared experience is active.",
+              "operation": "Create one portal item and set its destination when it is a teleport. Set recipient mission storage to 1 if below 1, then schedule portal removal."
+            },
+            "additional_sources": [
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dark_trails/creaturescripts_kill_death_priest_shargon.lua",
+                "line": 2
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dark_trails/creaturescripts_kill_death_priest_shargon.lua",
+                "line": 3
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dark_trails/creaturescripts_kill_death_priest_shargon.lua",
+                "line": 4
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dark_trails/creaturescripts_kill_death_priest_shargon.lua",
+                "line": 5
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dark_trails/creaturescripts_kill_death_priest_shargon.lua",
+                "line": 24
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dark_trails/creaturescripts_kill_death_priest_shargon.lua",
+                "line": 25
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dark_trails/creaturescripts_kill_death_priest_shargon.lua",
+                "line": 28
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dark_trails/creaturescripts_kill_death_priest_shargon.lua",
+                "line": 30
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dark_trails/creaturescripts_kill_death_priest_shargon.lua",
+                "line": 31
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dark_trails/creaturescripts_kill_death_priest_shargon.lua",
+                "line": 36
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data/libs/functions/functions.lua",
+                "line": 1064
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data/libs/functions/party.lua",
+                "line": 129
+              }
+            ],
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/dark_trails/creaturescripts_kill_death_priest_shargon.lua",
+              "line": 23
+            }
+          },
+          {
+            "interaction_id": "canary:interaction/dark_trails/creaturescripts_kill_the_ravager",
+            "operands": [
+              "/rules/2/branch/0/when/unresolved",
+              "/unresolved/0",
+              "/unresolved/1"
+            ],
+            "semantics": {
+              "portal_item_id": 1949,
+              "portal_tile": [
+                33496,
+                32070,
+                8
+              ],
+              "destination": [
+                33459,
+                32083,
+                8
+              ],
+              "remove_after_ms": 300000,
+              "storage": "Storage.Quest.U10_50.DarkTrails.Mission11",
+              "recipient": "Each damage-map entry that resolves to a player",
+              "operation": "Set the created portal destination only if the item is a teleport. Set mission storage to 1 on each eligible player if below 1, then schedule portal removal."
+            },
+            "additional_sources": [
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dark_trails/creaturescripts_kill_the_ravager.lua",
+                "line": 13
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dark_trails/creaturescripts_kill_the_ravager.lua",
+                "line": 15
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dark_trails/creaturescripts_kill_the_ravager.lua",
+                "line": 17
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dark_trails/creaturescripts_kill_the_ravager.lua",
+                "line": 18
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dark_trails/creaturescripts_kill_the_ravager.lua",
+                "line": 19
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dark_trails/creaturescripts_kill_the_ravager.lua",
+                "line": 22
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data/libs/functions/functions.lua",
+                "line": 1075
+              }
+            ],
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/dark_trails/creaturescripts_kill_the_ravager.lua",
+              "line": 14
+            }
+          },
+          {
+            "interaction_id": "canary:interaction/oramond/the_ancient_sewers/actions_the_ancient_sewers",
+            "operands": [
+              "/rules/0/branch/0/when/unresolved",
+              "/rules/0/otherwise/3/branch/1/when/unresolved"
+            ],
+            "semantics": {
+              "item_ids": [
+                21039,
+                21040
+              ],
+              "transformed_item_id": 21792,
+              "revert_ms": 120000,
+              "operation": "Return immediately if the item ID has no generator config. Use a configured item to transform it and schedule a revert. Read AncientSewers.Mission. Increment stages 1 through 19. At 20 set DarkTrails.Mission03 to 1 if below 1, then set AncientSewers.Mission to 21."
+            },
+            "additional_sources": [
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/oramond/the_ancient_sewers/actions_the_ancient_sewers.lua",
+                "line": 2
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/oramond/the_ancient_sewers/actions_the_ancient_sewers.lua",
+                "line": 3
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/oramond/the_ancient_sewers/actions_the_ancient_sewers.lua",
+                "line": 19
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/oramond/the_ancient_sewers/actions_the_ancient_sewers.lua",
+                "line": 25
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/oramond/the_ancient_sewers/actions_the_ancient_sewers.lua",
+                "line": 26
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/oramond/the_ancient_sewers/actions_the_ancient_sewers.lua",
+                "line": 29
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/oramond/the_ancient_sewers/actions_the_ancient_sewers.lua",
+                "line": 30
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/oramond/the_ancient_sewers/actions_the_ancient_sewers.lua",
+                "line": 32
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/oramond/the_ancient_sewers/actions_the_ancient_sewers.lua",
+                "line": 33
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/oramond/the_ancient_sewers/actions_the_ancient_sewers.lua",
+                "line": 34
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/oramond/the_ancient_sewers/actions_the_ancient_sewers.lua",
+                "line": 37
+              }
+            ],
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/oramond/the_ancient_sewers/actions_the_ancient_sewers.lua",
+              "line": 20
+            }
+          }
+        ]
+      },
+      "source": {
+        "repository": "zimbadev/crystalserver",
+        "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+        "path": "data-global/scripts/quests/dark_trails/actions_lever_death_priest_shargon.lua",
+        "line": 36
+      }
+    },
+    {
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
+      "value": {
+        "entries": [
+          {
+            "interaction_id": "canary:interaction/dark_trails/actions_lever_death_priest_shargon",
+            "operands": [
+              "/rules/0/branch/0/then/0/branch/0/when/unresolved",
+              "/rules/0/branch/0/then/0/otherwise/1/branch/0/when/unresolved",
+              "/rules/0/branch/0/then/0/otherwise/1/otherwise/3",
+              "/unresolved/0",
+              "/unresolved/1",
+              "/unresolved/2"
+            ],
+            "semantics": {
+              "room": {
+                "center": [
+                  33487,
+                  32111,
+                  9
+                ],
+                "range_x": 10,
+                "range_y": 10,
+                "multifloor": false,
+                "only_players": false
+              },
+              "slots": [
+                [
+                  33583,
+                  31844,
+                  10
+                ],
+                [
+                  33584,
+                  31844,
+                  10
+                ],
+                [
+                  33585,
+                  31844,
+                  10
+                ],
+                [
+                  33586,
+                  31844,
+                  10
+                ],
+                [
+                  33587,
+                  31844,
+                  10
+                ]
+              ],
+              "destination": [
+                33486,
+                32120,
+                9
+              ],
+              "operation": "An occupied room stops the lever. Otherwise read the top creature at each ordered staging tile and abort if any tile lacks a player. Append each passing creature and require at least five. After spawning the encounter, teleport the collected players in slot order to the corresponding destination and emit effects at the available positions."
+            },
+            "additional_sources": [
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dark_trails/actions_lever_death_priest_shargon.lua",
+                "line": 2
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dark_trails/actions_lever_death_priest_shargon.lua",
+                "line": 4
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dark_trails/actions_lever_death_priest_shargon.lua",
+                "line": 11
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dark_trails/actions_lever_death_priest_shargon.lua",
+                "line": 42
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dark_trails/actions_lever_death_priest_shargon.lua",
+                "line": 44
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dark_trails/actions_lever_death_priest_shargon.lua",
+                "line": 49
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dark_trails/actions_lever_death_priest_shargon.lua",
+                "line": 52
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dark_trails/actions_lever_death_priest_shargon.lua",
+                "line": 62
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dark_trails/actions_lever_death_priest_shargon.lua",
+                "line": 64
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dark_trails/actions_lever_death_priest_shargon.lua",
+                "line": 65
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dark_trails/actions_lever_death_priest_shargon.lua",
+                "line": 70
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data/libs/functions/functions.lua",
+                "line": 254
+              }
+            ]
+          },
+          {
+            "interaction_id": "canary:interaction/dark_trails/actions_lever_the_ravager",
+            "operands": [
+              "/rules/0/branch/0/then/0/branch/0/when/unresolved",
+              "/rules/0/branch/0/then/0/otherwise/4",
+              "/unresolved/0",
+              "/unresolved/1"
+            ],
+            "semantics": {
+              "room": {
+                "center": [
+                  33487,
+                  32079,
+                  8
+                ],
+                "range_x": 10,
+                "range_y": 10,
+                "multifloor": false,
+                "only_players": false
+              },
+              "slots": [
+                [
+                  33417,
+                  32102,
+                  10
+                ],
+                [
+                  33418,
+                  32102,
+                  10
+                ],
+                [
+                  33419,
+                  32102,
+                  10
+                ],
+                [
+                  33420,
+                  32102,
+                  10
+                ]
+              ],
+              "destination": [
+                33487,
+                32087,
+                8
+              ],
+              "operation": "An occupied room stops the lever. Otherwise require a player as the top creature at each ordered staging tile and append each valid player. After spawning the encounter, teleport the collected players in slot order to the corresponding destination."
+            },
+            "additional_sources": [
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dark_trails/actions_lever_the_ravager.lua",
+                "line": 2
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dark_trails/actions_lever_the_ravager.lua",
+                "line": 4
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dark_trails/actions_lever_the_ravager.lua",
+                "line": 10
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dark_trails/actions_lever_the_ravager.lua",
+                "line": 34
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dark_trails/actions_lever_the_ravager.lua",
+                "line": 35
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dark_trails/actions_lever_the_ravager.lua",
+                "line": 36
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dark_trails/actions_lever_the_ravager.lua",
+                "line": 40
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dark_trails/actions_lever_the_ravager.lua",
+                "line": 48
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dark_trails/actions_lever_the_ravager.lua",
+                "line": 51
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data/libs/functions/functions.lua",
+                "line": 254
+              }
+            ],
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/dark_trails/actions_lever_the_ravager.lua",
+              "line": 28
+            }
+          },
+          {
+            "interaction_id": "canary:interaction/dark_trails/creaturescripts_kill_death_priest_shargon",
+            "operands": [
+              "/rules/1",
+              "/rules/2/branch/0/when/unresolved",
+              "/unresolved/0",
+              "/unresolved/1"
+            ],
+            "semantics": {
+              "portal_item_id": 1949,
+              "portal_tile": [
+                33487,
+                32101,
+                9
+              ],
+              "destination": [
+                33489,
+                32088,
+                9
+              ],
+              "remove_after_ms": 300000,
+              "storage": "Storage.Quest.U10_50.DarkTrails.Mission18",
+              "recipient": "Most-damage player, or members and leader of their party when shared experience is active.",
+              "operation": "Create one portal item and set its destination when it is a teleport. Set recipient mission storage to 1 if below 1, then schedule portal removal."
+            },
+            "additional_sources": [
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dark_trails/creaturescripts_kill_death_priest_shargon.lua",
+                "line": 2
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dark_trails/creaturescripts_kill_death_priest_shargon.lua",
+                "line": 3
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dark_trails/creaturescripts_kill_death_priest_shargon.lua",
+                "line": 4
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dark_trails/creaturescripts_kill_death_priest_shargon.lua",
+                "line": 5
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dark_trails/creaturescripts_kill_death_priest_shargon.lua",
+                "line": 24
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dark_trails/creaturescripts_kill_death_priest_shargon.lua",
+                "line": 25
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dark_trails/creaturescripts_kill_death_priest_shargon.lua",
+                "line": 28
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dark_trails/creaturescripts_kill_death_priest_shargon.lua",
+                "line": 30
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dark_trails/creaturescripts_kill_death_priest_shargon.lua",
+                "line": 31
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dark_trails/creaturescripts_kill_death_priest_shargon.lua",
+                "line": 36
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data/libs/functions/functions.lua",
+                "line": 1064
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data/libs/functions/party.lua",
+                "line": 129
+              }
+            ],
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/dark_trails/creaturescripts_kill_death_priest_shargon.lua",
+              "line": 23
+            }
+          },
+          {
+            "interaction_id": "canary:interaction/dark_trails/creaturescripts_kill_the_ravager",
+            "operands": [
+              "/rules/2/branch/0/when/unresolved",
+              "/unresolved/0",
+              "/unresolved/1"
+            ],
+            "semantics": {
+              "portal_item_id": 1949,
+              "portal_tile": [
+                33496,
+                32070,
+                8
+              ],
+              "destination": [
+                33459,
+                32083,
+                8
+              ],
+              "remove_after_ms": 300000,
+              "storage": "Storage.Quest.U10_50.DarkTrails.Mission11",
+              "recipient": "Each damage-map entry that resolves to a player",
+              "operation": "Set the created portal destination only if the item is a teleport. Set mission storage to 1 on each eligible player if below 1, then schedule portal removal."
+            },
+            "additional_sources": [
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dark_trails/creaturescripts_kill_the_ravager.lua",
+                "line": 13
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dark_trails/creaturescripts_kill_the_ravager.lua",
+                "line": 15
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dark_trails/creaturescripts_kill_the_ravager.lua",
+                "line": 17
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dark_trails/creaturescripts_kill_the_ravager.lua",
+                "line": 18
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dark_trails/creaturescripts_kill_the_ravager.lua",
+                "line": 19
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dark_trails/creaturescripts_kill_the_ravager.lua",
+                "line": 22
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data/libs/functions/functions.lua",
+                "line": 1075
+              }
+            ],
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/dark_trails/creaturescripts_kill_the_ravager.lua",
+              "line": 14
+            }
+          },
+          {
+            "interaction_id": "canary:interaction/oramond/the_ancient_sewers/actions_the_ancient_sewers",
+            "operands": [
+              "/rules/0/branch/0/when/unresolved",
+              "/rules/0/otherwise/3/branch/1/when/unresolved"
+            ],
+            "semantics": {
+              "item_ids": [
+                21039,
+                21040
+              ],
+              "transformed_item_id": 21792,
+              "revert_ms": 120000,
+              "operation": "Return immediately if the item ID has no generator config. Use a configured item to transform it and schedule a revert. Read AncientSewers.Mission. Increment stages 1 through 19. At 20 set DarkTrails.Mission03 to 1 if below 1, then set AncientSewers.Mission to 21."
+            },
+            "additional_sources": [
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/oramond/the_ancient_sewers/actions_the_ancient_sewers.lua",
+                "line": 2
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/oramond/the_ancient_sewers/actions_the_ancient_sewers.lua",
+                "line": 3
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/oramond/the_ancient_sewers/actions_the_ancient_sewers.lua",
+                "line": 19
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/oramond/the_ancient_sewers/actions_the_ancient_sewers.lua",
+                "line": 25
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/oramond/the_ancient_sewers/actions_the_ancient_sewers.lua",
+                "line": 26
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/oramond/the_ancient_sewers/actions_the_ancient_sewers.lua",
+                "line": 29
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/oramond/the_ancient_sewers/actions_the_ancient_sewers.lua",
+                "line": 30
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/oramond/the_ancient_sewers/actions_the_ancient_sewers.lua",
+                "line": 32
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/oramond/the_ancient_sewers/actions_the_ancient_sewers.lua",
+                "line": 33
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/oramond/the_ancient_sewers/actions_the_ancient_sewers.lua",
+                "line": 34
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/oramond/the_ancient_sewers/actions_the_ancient_sewers.lua",
+                "line": 37
+              }
+            ],
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/oramond/the_ancient_sewers/actions_the_ancient_sewers.lua",
+              "line": 20
+            }
+          }
+        ]
+      },
+      "source": {
+        "repository": "zimbadev/crystalserver",
+        "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+        "path": "data-global/scripts/quests/dark_trails/actions_lever_death_priest_shargon.lua",
+        "line": 36
+      }
+    }
+  ],
+  "unresolved": [
+    {
+      "hold": "requirement_unknown",
+      "target": "min_level",
+      "reason": "Ezebeth begins the first mission with a dialogue topic and storage check. The donors provide no explicit quest-wide level floor, and the pinned wiki level field is ?."
+    },
+    {
+      "hold": "source_kind_log_flag_conflict",
+      "target": null,
+      "reason": "zimbadev/crystalserver at 201189f871d23597b82caf88fd611454a2ddefb8, data-global/npc/ezebeth.lua:77, starts Mission01 by writing quest storage. That line does not establish the quest classification or quest-log registration needed to resolve the conflict."
+    }
+  ]
+}
