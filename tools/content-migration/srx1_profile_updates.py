@@ -5,7 +5,7 @@ import hashlib
 import json
 
 PATH = "content/items/definitions/srx1-item-updates.json"
-MAX_ITEM_PROFILES = 20 * 1024 * 1024  # native_gameplay::MAX_ITEM_PROFILES
+MAX_ITEM_PROFILES = 24 * 1024 * 1024  # native_gameplay::MAX_ITEM_PROFILES
 # Keep the historical encoding choice for existing provider pins.
 LEGACY_ITEM_PROFILE_ENCODING_LIMIT = 16 * 1024 * 1024
 

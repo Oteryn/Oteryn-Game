@@ -90,17 +90,16 @@ const MAX_CATALOG: usize = 32 * 1024 * 1024;
 const MAX_SELECTION: usize = 256 * 1024;
 const MAX_PROFILES: usize = 8 * 1024 * 1024;
 /// The Item profile section and composed Item supplements share this byte bound.
-const MAX_ITEM_PROFILES: usize = 20 * 1024 * 1024;
+const MAX_ITEM_PROFILES: usize = 24 * 1024 * 1024;
 // Preserve the encoding choice of previously issued Item compositions.
 const LEGACY_ITEM_PROFILE_ENCODING_LIMIT: usize = 16 * 1024 * 1024;
 // W01c: the measured 1,863 canonical attack closures add ~19 MiB to the ~7 MiB
 // serving Creature provider. Keep this bound separate from all other profiles.
 const MAX_CREATURE_PROFILES: usize = 32 * 1024 * 1024;
 const MAX_RECORDS: usize = 4096;
-/// The base provider has 10,796 records, including Crystal's Unnatural Selection
-/// skull (10159) and 26 Item identities for W18 House rotation. SRX1 adds twelve
-/// identities and the starter loadout adds ten. The byte bound still applies.
-const MAX_ITEM_RECORDS: usize = 10_818;
+/// Native Item provider resource contract v2: 10,818 staging identities
+/// plus the full cohort of 1,821 portable Reference candidates.
+const MAX_ITEM_RECORDS: usize = 12_639;
 const LIMITS: [usize; 5] = [
     super::production::FIRST_PRODUCTION_MAX_SERVER_ARTIFACT_BYTES,
     MAX_CATALOG,
@@ -3708,6 +3707,141 @@ mod tests {
             ))
         ));
     }
+    #[test]
+    fn itemcap_loader_admits_every_qualified_portable_profile() -> Result<(), ContentError> {
+        use super::super::{ReferenceItemField as F, ReferenceItemType};
+        let manifest = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../../content/spells.manifest.json");
+        let mut supplied = input();
+        supplied.item_profiles = NativeGameplayInput::from_manifest(&manifest)?.item_profiles;
+        let baseline = qualify_native_entry_room(test_source(1).unwrap().world_id).unwrap();
+        let artifact = compile_native_gameplay(baseline.compiled(), &supplied)?;
+        let state = decode(&artifact.server_artifact)?.state;
+        let item_bytes = supplied.item_profiles.as_ref().unwrap().bytes.len();
+        eprintln!(
+            "ITEMCAP composed Item section: {item_bytes} bytes; test envelope: {} bytes",
+            artifact.server_artifact.len()
+        );
+        let report: Value = serde_json::from_slice(include_bytes!(
+            "../../../../../docs/agents/evidence/ITEMCAP-2026-12-03-outcomes.json"
+        ))
+        .unwrap();
+        let admitted: Vec<_> = report["outcomes"]
+            .as_object()
+            .unwrap()
+            .iter()
+            .filter_map(|(key, outcome)| (outcome == "admitted").then_some(key))
+            .collect();
+        assert_eq!(admitted.len(), 1_245);
+        assert_eq!(state.item_profiles().count(), 10_818 + admitted.len());
+        for key in admitted {
+            let policy = state.item_policy(key, "definition-r1").unwrap();
+            let record = policy.record();
+            assert!(record.admission.materializable, "{key}");
+            assert!(
+                record
+                    .admission
+                    .legal_destinations
+                    .contains(&NativeItemDestination::CharacterInventory),
+                "{key}"
+            );
+            assert!(
+                matches!(&record.semantics.classification, F::Known(value)
+                if matches!(value.item_type, F::NotApplicable | F::Known(ReferenceItemType::Container))),
+                "{key}"
+            );
+            assert!(
+                matches!(record.semantics.temporal, F::NotApplicable | F::Known(_)),
+                "{key}"
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn itemcap_loader_enforces_the_full_cohort_record_boundary() -> Result<(), ContentError> {
+        // Staging's 10,818 identities plus the 1,821 separately counted candidates.
+        const CONTRACT_RECORDS: usize = 12_639;
+        let manifest = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../../content/spells.manifest.json");
+        let baseline = qualify_native_entry_room(test_source(1).unwrap().world_id).unwrap();
+        let mut supplied = input();
+        let production = NativeGameplayInput::from_manifest(&manifest)?;
+        let mut bank: ItemProfilesDocument =
+            serde_json::from_slice(&production.item_profiles.unwrap().bytes).unwrap();
+        let existing: BTreeSet<_> = bank
+            .records
+            .iter()
+            .map(|record| record.production_binding.external_id.clone())
+            .collect();
+        let binding_table: Value = serde_json::from_slice(include_bytes!(
+            "../../../../../imports/crystalserver/bindings/items.json"
+        ))
+        .unwrap();
+        let additional = CONTRACT_RECORDS + 1 - bank.records.len();
+        assert!(additional > 1);
+        // Exercise the remaining budget with distinct, exactly bound Crystal
+        // identities. These fixtures supply no mechanics or materialization
+        // permission. Every published profile is present unchanged.
+        let held = NativeItemAdmission {
+            materializable: false,
+            stack_class: NativeItemStackClass::NonStackable,
+            legal_destinations: vec![NativeItemDestination::Ground],
+        };
+        let unknown_attributes: NativeItemAttributes = serde_json::from_value(serde_json::json!({
+            "speed_bonus": null,
+            "blocks_movement": null,
+            "blocks_projectile": null,
+            "immovable_block_solid": null,
+            "has_height": null,
+        }))
+        .unwrap();
+        let additional_records = binding_table["bindings"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|value| {
+                value["disposition"] == "EXACT"
+                    && !existing.contains(value["external_id"].as_str().unwrap())
+            })
+            .take(additional)
+            .map(|value| {
+                let binding: super::super::project::ProjectV2SourceIdentityBinding =
+                    serde_json::from_value(value.clone()).unwrap();
+                ItemProfileRecord {
+                    authoring: serde_json::from_value(
+                        serde_json::json!({ "item": binding.target }),
+                    )
+                    .unwrap(),
+                    semantics: super::super::ReferenceItemSemantics::default(),
+                    attributes: unknown_attributes.clone(),
+                    admission: held.clone(),
+                    production_definition: NativeProductionItemDefinition {
+                        family: "Item".to_owned(),
+                        production_key: binding.target.key.clone(),
+                        revision_ref: binding.target.revision.clone(),
+                    },
+                    production_binding: binding,
+                    production_binding_qualification: None,
+                }
+            });
+        bank.records.extend(additional_records);
+        assert_eq!(bank.records.len(), CONTRACT_RECORDS + 1);
+        let beyond_limit = bank.records.pop().unwrap();
+        supplied.item_profiles = Some(pin_composed_item_profiles(&bank)?);
+        let artifact = compile_native_gameplay(baseline.compiled(), &supplied)?;
+        let state = decode(&artifact.server_artifact)?.state;
+        assert_eq!(state.item_profiles().count(), CONTRACT_RECORDS);
+
+        bank.records.push(beyond_limit);
+        supplied.item_profiles = Some(pin_composed_item_profiles(&bank)?);
+        assert!(matches!(
+            compile_native_gameplay(baseline.compiled(), &supplied),
+            Err(ContentError::InvalidArtifact(reason)) if reason == "native gameplay item profile discriminator or bounds"
+        ));
+        Ok(())
+    }
+
     #[test]
     fn itemhold_q_resolved_catalogue_materializes_and_remaining_holds_reject() {
         use super::super::ReferenceItemField as F;

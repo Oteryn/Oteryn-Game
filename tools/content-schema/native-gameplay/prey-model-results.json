@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "input_sha256": "cd6d02874f4f3c4d1e485d6189165061fb535239a1ee5253aaba0e611a133158",
+  "input_sha256": "56bc485a99bd4c208d6560126bb0eae576bba7f38db59a7e1b36e42d375a1aa6",
   "seed": 20261101,
   "prey_seconds": 7200,
   "presets": [
