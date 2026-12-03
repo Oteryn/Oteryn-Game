@@ -19,6 +19,8 @@ pub(super) mod elemental_arrival;
 mod floor_assembly;
 mod ground_teleport;
 mod house_container;
+#[cfg(test)]
+pub(super) use house_container::{HOUSE_MOVE_COMMIT_FAULT, HouseMoveCommitFault};
 #[path = "loop_map_pickup.rs"]
 pub(super) mod map_pickup;
 mod map_sources;
@@ -1286,13 +1288,16 @@ pub(super) fn retryable_move_error(error: &crate::durability::DurabilityError) -
     )
 }
 
+#[cfg(test)]
 pub(super) async fn move_loop_item(
     admission: &ComposedFreshAdmission<'_, '_, '_>,
     actor: ExactActorRef,
     command: UseCommand,
     request: LoopMove,
 ) -> LoopMoveResult {
-    move_loop_item_with_house_capacity(admission, actor, command, request, false).await
+    move_loop_item_with_receipt_owner(admission, actor, command, request, false)
+        .await
+        .0
 }
 
 pub(super) async fn move_loop_item_with_house_capacity(
@@ -1302,8 +1307,36 @@ pub(super) async fn move_loop_item_with_house_capacity(
     request: LoopMove,
     house_capacity_v2: bool,
 ) -> LoopMoveResult {
+    let (result, receipt_owner) =
+        move_loop_item_with_receipt_owner(admission, actor, command, request, house_capacity_v2)
+            .await;
+    if result == LoopMoveResult::Committed
+        && receipt_owner == LoopMoveReceiptOwner::Inventory
+        && !super::quest_collections::after_move(admission, actor, command).await
+    {
+        // Keep Command 9 pending until recovery observes the committed move.
+        return LoopMoveResult::Unknown;
+    }
+    result
+}
+
+#[derive(PartialEq, Eq)]
+enum LoopMoveReceiptOwner {
+    Inventory,
+    House,
+    Mail,
+}
+
+async fn move_loop_item_with_receipt_owner(
+    admission: &ComposedFreshAdmission<'_, '_, '_>,
+    actor: ExactActorRef,
+    command: UseCommand,
+    request: LoopMove,
+    house_capacity_v2: bool,
+) -> (LoopMoveResult, LoopMoveReceiptOwner) {
     let budget = super::AdmissionRetryBudget::for_command(admission.root);
     loop {
+        let mut receipt_owner = LoopMoveReceiptOwner::Inventory;
         let result = Box::pin(move_loop_item_attempt(
             admission,
             actor,
@@ -1311,6 +1344,7 @@ pub(super) async fn move_loop_item_with_house_capacity(
             request,
             house_capacity_v2,
             &budget,
+            &mut receipt_owner,
         ))
         .await;
         let retry = match result {
@@ -1323,7 +1357,7 @@ pub(super) async fn move_loop_item_with_house_capacity(
             _ => false,
         };
         if !retry {
-            return result;
+            return (result, receipt_owner);
         }
     }
 }
@@ -1348,6 +1382,7 @@ async fn move_loop_item_attempt(
     request: LoopMove,
     house_capacity_v2: bool,
     budget: &super::AdmissionRetryBudget<'_>,
+    receipt_owner: &mut LoopMoveReceiptOwner,
 ) -> LoopMoveResult {
     let refused = LoopMoveResult::Refused;
     // Lock order (SPELL-LOCK-2 §1.2): the lane before any Channel guard; the move is a key-33
@@ -1386,6 +1421,7 @@ async fn move_loop_item_attempt(
         .house_actor_state(actor, command.game_session_id)
         .is_ok();
     if named_house {
+        *receipt_owner = LoopMoveReceiptOwner::House;
         return house_container::move_item(
             admission,
             actor,
@@ -1614,6 +1650,7 @@ async fn move_loop_item_attempt(
         } else {
             (None, None, None, None)
         };
+    let command_ref = CommandRef::new(command.game_session_id, command_id);
     let destination = match request.target {
         LoopTarget::MainBackpack => LoopDestination::MainBackpack,
         LoopTarget::Container(ItemKey::Instance(container)) => {
@@ -1655,9 +1692,9 @@ async fn move_loop_item_attempt(
                 && !floor_only_corpse
                 && let Some(mailbox) = mailbox
                 && let Some(posted) =
-                    super::mail::post_moved(admission, fence, command.command_id, item, mailbox)
-                        .await
+                    super::mail::post_moved(admission, fence, command_ref, item, mailbox).await
             {
+                *receipt_owner = LoopMoveReceiptOwner::Mail;
                 drop(permit);
                 return posted;
             }
@@ -1678,7 +1715,6 @@ async fn move_loop_item_attempt(
         pickup_cell,
         destination,
     };
-    let command_ref = CommandRef::new(command.game_session_id, command_id);
     // Native tile teleports take precedence over the entry tile's AddItem scripts.
     let (ring_target, seed_target, assembly_target) = if teleport_hops.is_some() {
         (None, None, None)

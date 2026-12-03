@@ -31,7 +31,7 @@ pub use ground::{GroundActionContext, GroundActionSource};
 mod house;
 pub(super) use house::house_action_current_in_transaction;
 pub(super) use house::native_rotation_key;
-pub use house::{HouseActionContext, HouseDecorationBaseItem};
+pub use house::{HouseActionContext, HouseDecorationBaseItem, HouseReceiptContext};
 
 pub const CRYSTAL_PACKAGE: &str = "oteryn:item.tibia.i15802";
 const UNPACK_CRYSTAL: &str = "oteryn:bigfoot.unpack-crystal";
@@ -618,8 +618,8 @@ async fn write<C: ItemLoopContent>(
     };
     let mut conversion = if matches!(ground, ActionContext::CrystalPackage) {
         let quantity: i64 = source.try_get("quantity")?;
-        let Some(plan) = crystal_plan(native, &definition)
-            .filter(|_| request.target.is_none() && quantity == 1)
+        let Some(plan) =
+            crystal_plan(native, &definition).filter(|_| request.target.is_none() && quantity == 1)
         else {
             return Ok(ConsumeTransformResult::refused(UseDisposition::StaleState));
         };

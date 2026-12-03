@@ -2,10 +2,14 @@
 use super::fixture::{Harness, debug, id, run};
 use super::{Dependencies, TestResult, prepare_current_session};
 use crate::content::native_gameplay::test_support::activated_with_loot_tables;
-use crate::foundation::{ChannelContentPin, MovementLocalPosition, WorldId};
-use crate::gameplay_transport::connection::{FirstEntryOutcome, UseCommand};
+use crate::foundation::{ChannelContentPin, WorldId};
+use crate::gameplay_transport::connection::{
+    FirstEntryOutcome, FreshAdmissionAuthority, UseCommand,
+};
 use oteryn_gameplay_quests::quest::{
-    authored_bindings::Trigger, loader::load_embedded_quest_state,
+    authored_bindings::Trigger,
+    loader::load_embedded_quest_state,
+    world_callbacks::{self, Offering, Position},
 };
 use std::sync::Arc;
 
@@ -28,24 +32,56 @@ fn r4_d07_swamp_fever_collection_is_scoped_to_ottokars_current_save() -> TestRes
                 .open_character_authority(&seal)
                 .await
                 .map_err(debug)?;
+            let placement =
+                super::npc_placement_fixtures::published(NPC)?.ok_or("Ottokar placement")?;
+            let cell = &placement["cell"];
+            let position = Position {
+                x: u16::try_from(cell["x"].as_u64().ok_or("placement x")?)?,
+                y: u16::try_from(cell["y"].as_u64().ok_or("placement y")?)?,
+                floor: -i8::try_from(cell["floor"].as_u64().ok_or("placement floor")?)?,
+            };
+            let start = Position {
+                x: position.x.checked_sub(1).ok_or("Ottokar approach x")?,
+                ..position
+            };
             let world = WorldId::decode(&id(42)).map_err(debug)?;
             let (controller, pin) = activated_with_loot_tables(world, None);
+            let room = crate::content::qualify_native_entry_room(world).map_err(debug)?;
+            let geometry = world_callbacks::load()?
+                .into_iter()
+                .find(|callback| callback.key.ends_with("behemoth"))
+                .ok_or("bundle geometry seed")?;
+            let bundle = super::quest_world_callbacks_fixtures::world(&geometry, start)?;
+            let cells = bundle
+                .movement_cells(room.movement_cells())
+                .map_err(debug)?;
             let channel_pin = ChannelContentPin::from_activation(
                 world,
                 pin.activation_sequence(),
                 pin.identity().server_artifact_digest(),
                 pin.identity().client_artifact_digest(),
                 pin.frame_binding().digest(),
-                pin.qualified_room().map_revision_digest(),
-                (2, 0, 7),
+                bundle.map_revision_digest(),
+                (
+                    i32::from(start.x),
+                    i32::from(start.y),
+                    -i16::from(start.floor),
+                ),
             );
             let deps = Dependencies::with_content(
                 channel_pin,
-                crate::content::qualify_native_entry_room(world).map_err(debug)?,
+                room,
                 crate::spell::cast::v1_spell_book().map_err(debug)?,
             )?;
             let mut owner = deps.owner(&h, &authority);
             owner.active_generation = controller.active();
+            owner.movement_cells = (&cells).into();
+            owner
+                .runtime
+                .lock()
+                .await
+                .initialize_first_entry_position(deps.actor)
+                .map_err(debug)?;
             let mut admitted = deps.admitted;
             admitted.first_entry = FirstEntryOutcome::Positioned;
             let loaded = load_embedded_quest_state("content-1").map_err(debug)?;
@@ -84,27 +120,6 @@ fn r4_d07_swamp_fever_collection_is_scoped_to_ottokars_current_save() -> TestRes
                 .execute(&h.pool)
                 .await?;
 
-            let placement =
-                super::npc_placement_fixtures::published(NPC)?.ok_or("Ottokar placement")?;
-            let cell = &placement["cell"];
-            let position = oteryn_gameplay_quests::quest::world_callbacks::Position {
-                x: u16::try_from(cell["x"].as_u64().ok_or("placement x")?)?,
-                y: u16::try_from(cell["y"].as_u64().ok_or("placement y")?)?,
-                floor: -i8::try_from(cell["floor"].as_u64().ok_or("placement floor")?)?,
-            };
-            owner
-                .runtime
-                .lock()
-                .await
-                .initialize_pinned_test_position(
-                    deps.actor,
-                    MovementLocalPosition {
-                        x: i32::from(position.x) - 1,
-                        y: i32::from(position.y),
-                        floor: i16::from(position.floor),
-                    },
-                )
-                .map_err(debug)?;
             owner.admit_quest_session(&admitted).await;
             let [ottokar] = super::classic_quests_fixtures::install_positions(
                 &owner,
@@ -124,8 +139,14 @@ fn r4_d07_swamp_fever_collection_is_scoped_to_ottokars_current_save() -> TestRes
                 .fetch_one(&h.pool)
                 .await
             };
-            add_pouches(&h, &pouches.item, 1, pouches.count - 1).await?;
-            observe_collection(&owner, &admitted, 8001).await?;
+            super::item_look_fixtures::seed_main_backpack(&h, &[]).await?;
+            let mut pickup = Offering {
+                position,
+                item: pouches.item.clone(),
+                count: pouches.count - 1,
+            };
+            let first = pickup_without_observer(&owner, &admitted, &pickup, 8001).await?;
+            replay_pickup(&owner, &admitted, first).await?;
             assert_eq!(
                 collection_receipts().await?,
                 0,
@@ -143,20 +164,103 @@ fn r4_d07_swamp_fever_collection_is_scoped_to_ottokars_current_save() -> TestRes
             )
             .await?;
             assert!(reply.iter().any(|line| line.contains("medicine pouches")));
-            observe_collection(&owner, &admitted, 8004).await?;
+            replay_pickup(&owner, &admitted, first).await?;
             assert_eq!(
                 collection_receipts().await?,
                 0,
                 "a short batch cannot advance"
             );
 
-            add_pouches(&h, &pouches.item, pouches.count, pouches.count).await?;
-            for ordinal in [8005, 8005, 8006] {
-                observe_collection(&owner, &admitted, ordinal).await?;
-            }
-            assert_eq!(collection_receipts().await?, 1);
+            pickup.count = 1;
+            let (pending_stream, reference) = {
+                use oteryn_protocol_oteryn::item_view as items;
+                let wire = items::encode_item_move_intent(&items::ItemMoveIntent {
+                    source: std::num::NonZeroU64::MIN,
+                    destination: items::ItemMoveDestination::MainBackpack,
+                })
+                .map_err(debug)?;
+                super::item_mutation_receipt::reserve(&owner, &admitted, &wire)?
+            };
+            owner.mark_item_mutation(
+                reference,
+                crate::gameplay_transport::session_ingress::ItemMutationReceipt::Move,
+            );
+            let fifth = {
+                let fence = owner
+                    .current_quest_fence(admitted.game_session_id)
+                    .await
+                    .map_err(debug)?
+                    .ok_or("quest fence")?
+                    .item_fence();
+                let ordinal = reference.command_id().get();
+                super::quest_world_callbacks_fixtures::input_item_with_transfer_ordinal(
+                    &owner, fence, &pickup, 8005, true, ordinal,
+                )
+                .await?;
+                UseCommand {
+                    game_session_id: admitted.game_session_id,
+                    command_id: ordinal,
+                    item_fence: Some(fence),
+                }
+            };
+            let copy = owner
+                .states
+                .quest_sessions
+                .lock()
+                .map_err(debug)?
+                .get_mut(&admitted.game_session_id)
+                .ok_or("quest session")?
+                .copy
+                .take();
+            assert!(
+                copy.is_some(),
+                "the fixture suspends an admitted quest copy"
+            );
+            let deferred = owner.committed_item_move(deps.actor, fifth).await;
+            owner
+                .states
+                .quest_sessions
+                .lock()
+                .map_err(debug)?
+                .get_mut(&admitted.game_session_id)
+                .ok_or("quest session")?
+                .copy = copy;
+            assert!(
+                matches!(
+                    deferred,
+                    Err(
+                        crate::durability::item_transfer::ItemTransferError::Unavailable(
+                            crate::durability::DurabilityError::CommitOutcomeUnknown
+                        )
+                    )
+                ),
+                "a committed pickup cannot be acknowledged until collection can observe it"
+            );
+            drop(pending_stream);
+            assert_eq!(
+                collection_receipts().await?,
+                0,
+                "pickup acknowledgement was lost"
+            );
+            let mut lost = admitted;
+            lost.item_fence = fifth.item_fence;
+            let (_, payload) =
+                super::item_mutation_receipt::recover(&owner, lost, reference).await?;
+            let result = oteryn_protocol_oteryn::item_view::decode_item_move_result(&payload)
+                .map_err(debug)?;
+            assert_eq!(
+                result,
+                oteryn_protocol_oteryn::item_view::ItemMoveOutcome::Moved
+            );
+            assert_eq!(
+                collection_receipts().await?,
+                1,
+                "receipt recovery observes the fifth pouch before restoring the stream"
+            );
+            replay_pickup(&owner, &admitted, fifth).await?;
+            assert_eq!(collection_receipts().await?, 1, "replay remains idempotent");
             let carried: i64 = sqlx::query_scalar(
-                "SELECT count(*) FROM game_item_container_entries e
+                "SELECT coalesce(sum(i.quantity), 0)::bigint FROM game_item_container_entries e
                  JOIN game_item_instances i USING(item_instance_id)
                  WHERE i.definition_production_key=$1 AND i.lifecycle=1",
             )
@@ -174,7 +278,9 @@ fn r4_d07_swamp_fever_collection_is_scoped_to_ottokars_current_save() -> TestRes
             owner
                 .refresh_quest_session(admitted.game_session_id, false)
                 .await;
-            observe_collection(&owner, &admitted, 8007).await?;
+            pickup.item = "oteryn:item.tibia.i3035".into();
+            let next_save = pickup_without_observer(&owner, &admitted, &pickup, 8007).await?;
+            replay_pickup(&owner, &admitted, next_save).await?;
             assert_eq!(
                 collection_receipts().await?,
                 1,
@@ -188,7 +294,8 @@ fn r4_d07_swamp_fever_collection_is_scoped_to_ottokars_current_save() -> TestRes
                 "swamp fever",
             )
             .await?;
-            observe_collection(&owner, &admitted, 8009).await?;
+            let next_open = pickup_without_observer(&owner, &admitted, &pickup, 8009).await?;
+            replay_pickup(&owner, &admitted, next_open).await?;
             assert_eq!(collection_receipts().await?, 2);
 
             drop(seal);
@@ -197,61 +304,42 @@ fn r4_d07_swamp_fever_collection_is_scoped_to_ottokars_current_save() -> TestRes
     })
 }
 
-async fn observe_collection(
+async fn pickup_without_observer(
     owner: &super::ComposedFreshAdmission<'_, '_, '_>,
     admitted: &super::AdmittedSession,
-    command_id: u64,
-) -> TestResult {
+    item: &Offering,
+    seed: u64,
+) -> TestResult<UseCommand> {
+    use super::quest_world_callbacks_fixtures::{input_item, input_item_transfer_ordinal};
+
     let session = admitted.game_session_id;
     let fence = owner
         .current_quest_fence(session)
         .await
         .map_err(debug)?
-        .ok_or("quest fence")?;
-    crate::gameplay_transport::quest_collections::after_move(
-        owner,
-        admitted.runtime_actor.ok_or("actor")?,
-        UseCommand {
-            game_session_id: session,
-            command_id,
-            item_fence: Some(fence.item_fence()),
-        },
-    )
-    .await;
-    Ok(())
+        .ok_or("quest fence")?
+        .item_fence();
+    // Commit at the durable owner without reaching the composed acknowledgement.
+    input_item(owner, fence, item, seed, true).await?;
+    Ok(UseCommand {
+        game_session_id: session,
+        command_id: input_item_transfer_ordinal(seed),
+        item_fence: Some(fence),
+    })
 }
 
-async fn add_pouches(h: &Harness, item: &str, start: u16, count: u16) -> TestResult {
-    let mut tx = h.pool.begin().await?;
-    sqlx::query("SET LOCAL session_replication_role=replica")
-        .execute(&mut *tx)
-        .await?;
-    if start == 1 {
-        sqlx::raw_sql(sqlx::AssertSqlSafe(
-            crate::durability::item_fee_burn::test_support::item(
-                200,
-                "oteryn:item.tibia.i2854",
-                "definition-r1",
-                1,
-            ),
-        ))
-        .execute(&mut *tx)
-        .await?;
-        sqlx::query("INSERT INTO game_item_container_slots(character_id,item_instance_id,world_id,placed_transaction_id) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,encode($3,'hex')::uuid,encode($4,'hex')::uuid)")
-            .bind(id(41).as_slice()).bind(id(200).as_slice()).bind(id(42).as_slice()).bind(id(245).as_slice())
-            .execute(&mut *tx).await?;
-    }
-    for ordinal in start..=count {
-        let seed = 200 + u8::try_from(ordinal)?;
-        sqlx::raw_sql(sqlx::AssertSqlSafe(
-            crate::durability::item_fee_burn::test_support::item(seed, item, "definition-r1", 1),
-        ))
-        .execute(&mut *tx)
-        .await?;
-        sqlx::query("INSERT INTO game_item_container_entries(character_id,parent_item_instance_id,item_instance_id,world_id,placement_ordinal,placed_transaction_id) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,encode($3,'hex')::uuid,encode($4,'hex')::uuid,$5::bigint,encode($6,'hex')::uuid)")
-            .bind(id(41).as_slice()).bind(id(200).as_slice()).bind(id(seed).as_slice()).bind(id(42).as_slice())
-            .bind(i64::from(ordinal)).bind(id(246).as_slice()).execute(&mut *tx).await?;
-    }
-    tx.commit().await?;
+async fn replay_pickup(
+    owner: &super::ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &super::AdmittedSession,
+    command: UseCommand,
+) -> TestResult {
+    let receipt = owner
+        .committed_item_move(admitted.runtime_actor.ok_or("actor")?, command)
+        .await
+        .map_err(debug)?;
+    assert!(
+        receipt.is_some(),
+        "replay must prove the original pickup committed"
+    );
     Ok(())
 }

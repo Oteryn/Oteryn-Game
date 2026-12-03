@@ -47,7 +47,7 @@ pub(super) async fn talk(
     Ok(result)
 }
 
-async fn dispatch_talk(
+pub(super) async fn dispatch_talk(
     owner: &super::ComposedFreshAdmission<'_, '_, '_>,
     dependencies: &Dependencies,
     npc: EntityRef,

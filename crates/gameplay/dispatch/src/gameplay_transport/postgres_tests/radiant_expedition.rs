@@ -1,6 +1,6 @@
 //! The original expedition uses canonical NPC services and existing paid-travel guards.
 use super::fixture::{Harness, debug, id, run};
-use super::npc_paid_travel_fixtures::{line, talk};
+use super::npc_paid_travel_fixtures::{dispatch_talk, line, talk};
 use super::{Dependencies, TestResult, prepare_current_session, reset};
 use crate::content::native_gameplay::test_support::activated_with_loot_tables;
 use crate::content::{NpcDataCatalogue, npc_catalogue_preproduction_limits};
@@ -9,7 +9,7 @@ use crate::foundation::{
 };
 use crate::gameplay_transport::npc_talk::NpcTalkBook;
 use crate::map::overlay::TilePos;
-use oteryn_protocol_oteryn::npc_service::NpcConversationState;
+use oteryn_protocol_oteryn::npc_service::{NpcConversationState, NpcIntentDisposition};
 use oteryn_protocol_oteryn::world_spatial_entities::EntityRef;
 use std::path::Path;
 use std::sync::Arc;
@@ -238,8 +238,20 @@ async fn journey(h: &Harness) -> TestResult {
     let mira = mira?;
     owner.admit_quest_session(&deps.admitted).await;
     talk(&owner, &deps, arden, 1, "hi").await?;
-    let brief = talk(&owner, &deps, arden, 2, "briefing").await?;
-    assert!(line(&brief).contains("level 300"));
+    let brief = dispatch_talk(&owner, &deps, arden, 2, "briefing").await?;
+    assert_eq!(brief.disposition, NpcIntentDisposition::Rejected);
+    assert_eq!(
+        line(&brief),
+        "I only register explorers of level 300 or above. If you have already signed in, ask for the {radiant expedition}."
+    );
+    let progress: Option<i64> = sqlx::query_scalar(
+        "SELECT value FROM game_character_quest_tracks WHERE character_id=encode($1,'hex')::uuid AND track_key=$2",
+    )
+    .bind(id(41).as_slice())
+    .bind(TRACK)
+    .fetch_optional(&h.pool)
+    .await?;
+    assert_eq!(progress.unwrap_or_default(), 0);
     set_level(h, 300).await?;
     owner.clock_origin = owner
         .clock_origin
@@ -270,6 +282,10 @@ async fn journey(h: &Harness) -> TestResult {
     let refused = talk(&owner, &deps, arden, 7, "yes").await?;
     assert!(line(&refused).contains("don't sail there"));
     assert_at(&deps, QUAY).await?;
+    let committed: i64 = sqlx::query_scalar("SELECT count(*) FROM game_newhaven_travel_receipts")
+        .fetch_one(&h.pool)
+        .await?;
+    assert_eq!(committed, 0, "denied departures create no travel receipts");
 
     set_level(h, 300).await?;
     let quote = talk(&owner, &deps, arden, 8, "radiant expedition").await?;
