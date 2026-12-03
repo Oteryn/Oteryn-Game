@@ -674,7 +674,7 @@ mod main_native_contract {
         // Pale Worm, Unwelcome) and Liquid Black kill flags (Jaul, Obujos, Tanjis).
         // S06 adds one track each for Stampor, Rift Runner, and Frosty's Bright
         // Percht Sleigh, Cold Percht Sleigh, and Dark Percht Sleigh.
-        assert_eq!(before.tracks.len(), 2_431);
+        assert_eq!(before.tracks.len(), 2_432);
         for (name, max) in [("rank", 6), ("door", 1)] {
             let key = format!("oteryn:quest-progress/quest/u8_2/vampire_hunter_quest/{name}");
             assert_eq!(

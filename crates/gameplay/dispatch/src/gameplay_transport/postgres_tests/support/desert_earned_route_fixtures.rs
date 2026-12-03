@@ -312,7 +312,7 @@ pub(super) async fn step(
     Ok(())
 }
 
-async fn use_id(
+pub(super) async fn use_id(
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
     admitted: &mut AdmittedSession,
     command: u64,
