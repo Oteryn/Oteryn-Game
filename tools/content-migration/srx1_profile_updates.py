@@ -14,22 +14,28 @@ LEGACY_ITEM_PROFILE_ENCODING_LIMIT = 16 * 1024 * 1024
 # definitions already carry the durations and equip/deequip targets.
 CONDITION_RINGS = {
     3086: (3049, [("INVISIBILITY", "BOOLEAN", True)]),
-    3089: (3052, [
-        ("HEALTH_GAIN", "SIGNED_POINTS", 2),
-        ("HEALTH_TICKS", "MILLISECONDS", 6000),
-        ("MANA_GAIN", "SIGNED_POINTS", 8),
-        ("MANA_TICKS", "MILLISECONDS", 6000),
-    ]),
-    3100: (3098, [
-        ("HEALTH_GAIN", "SIGNED_POINTS", 6),
-        ("HEALTH_TICKS", "MILLISECONDS", 6000),
-        ("MANA_GAIN", "SIGNED_POINTS", 24),
-        ("MANA_TICKS", "MILLISECONDS", 6000),
-    ]),
+    3089: (
+        3052,
+        [
+            ("HEALTH_GAIN", "SIGNED_POINTS", 2),
+            ("HEALTH_TICKS", "MILLISECONDS", 6000),
+            ("MANA_GAIN", "SIGNED_POINTS", 8),
+            ("MANA_TICKS", "MILLISECONDS", 6000),
+        ],
+    ),
+    3100: (
+        3098,
+        [
+            ("HEALTH_GAIN", "SIGNED_POINTS", 6),
+            ("HEALTH_TICKS", "MILLISECONDS", 6000),
+            ("MANA_GAIN", "SIGNED_POINTS", 24),
+            ("MANA_TICKS", "MILLISECONDS", 6000),
+        ],
+    ),
 }
 
 
-def condition_ring_updates(root, base):
+def condition_ring_updates(root, base, *, draft=False):
     def key(item):
         return f"oteryn:item.tibia.i{item}"
 
@@ -43,16 +49,23 @@ def condition_ring_updates(root, base):
             definition = row["definition"]
             if definition["identity"]["key"] in active_keys:
                 definitions[definition["identity"]["key"]] = definition
-    bindings = json.loads((root / "imports/crystalserver/bindings/items.json").read_bytes())
+    bindings = json.loads(
+        (root / "imports/crystalserver/bindings/items.json").read_bytes()
+    )
     exact = {
-        row["target"]["key"]: row for row in bindings["bindings"]
+        row["target"]["key"]: row
+        for row in bindings["bindings"]
         if row["disposition"] == "EXACT" and row["target"]["key"] in active_keys
     }
-    profiles = {row["production_definition"]["production_key"]: row for row in base["records"]}
+    profiles = {
+        row["production_definition"]["production_key"]: row for row in base["records"]
+    }
     updates = []
     for active, (inactive, modifiers) in CONDITION_RINGS.items():
         carried = profiles[key(inactive)]
         definition = definitions[key(active)]
+        if not draft and not definition["materializable"]:
+            raise ValueError(f"CONDITION_RING_ITEM_NOT_ADMITTED:{active}")
         identity = definition["identity"]
         if exact[key(active)]["target"] != identity:
             raise ValueError(f"CONDITION_RING_BINDING:{active}")
@@ -64,20 +77,27 @@ def condition_ring_updates(root, base):
         for field in ("equipment", "physical", "container", "stack", "charges"):
             semantics[field] = copy.deepcopy(carried["semantics"][field])
         semantics["temporal"]["value"]["decay_target"] = {"state": "NOT_APPLICABLE"}
-        semantics["skill_modifiers"] = known({"modifiers": known([
+        semantics["skill_modifiers"] = known(
             {
-                "kind": kind,
-                "parameter": known({"kind": parameter, "value": value}),
-                "evaluation_phase": {"state": "UNKNOWN"},
-                "priority": {"state": "UNKNOWN"},
-                "target_domain": {"state": "UNKNOWN"},
+                "modifiers": known(
+                    [
+                        {
+                            "kind": kind,
+                            "parameter": known({"kind": parameter, "value": value}),
+                            "evaluation_phase": {"state": "UNKNOWN"},
+                            "priority": {"state": "UNKNOWN"},
+                            "target_domain": {"state": "UNKNOWN"},
+                        }
+                        for kind, parameter, value in modifiers
+                    ]
+                )
             }
-            for kind, parameter, value in modifiers
-        ])})
+        )
         row["authoring"]["item"] = identity
         row["semantics"] = semantics
         row["production_definition"] = {
-            "family": identity["family"], "production_key": identity["key"],
+            "family": identity["family"],
+            "production_key": identity["key"],
             "revision_ref": identity["revision"],
         }
         row["production_binding"] = exact[key(active)]
@@ -85,12 +105,16 @@ def condition_ring_updates(root, base):
     return updates
 
 
-def with_condition_ring_updates(root, base, updates, order, house_overlay):
+def with_condition_ring_updates(root, base, updates, order, house_overlay, *, draft=False):
     from house_decoration_actions import apply_top_order
 
-    ring_updates = condition_ring_updates(root, base)
+    ring_updates = condition_ring_updates(root, base, draft=draft)
     keys = {row["production_definition"]["production_key"] for row in ring_updates}
-    combined = [row for row in updates if row["production_definition"]["production_key"] not in keys]
+    combined = [
+        row
+        for row in updates
+        if row["production_definition"]["production_key"] not in keys
+    ]
     combined.extend(ring_updates)
     # Timed items and worn rings can still add or replace rows after House admission.
     apply_top_order(combined, house_overlay)
@@ -129,7 +153,7 @@ def compact_item_provider(document, canonical, exact_keys):
     return canonical(document)
 
 
-OMIT_IF_UNKNOWN = ('field_condition', 'rune_consumption', 'field_replaceable')
+OMIT_IF_UNKNOWN = ("field_condition", "rune_consumption", "field_replaceable")
 
 
 def omit_unknown_attributes(row):
@@ -178,7 +202,9 @@ def coalesce_dispenser_top_order(document, source_records, house_overlay):
             document["records"][index] = copy.deepcopy(original[key])
 
 
-def generate(root, generated, profile_path, manifest_path, order, canonical):
+def generate(
+    root, generated, profile_path, manifest_path, order, canonical, *, draft=False
+):
     import dispenser_item_profiles
     import equipment_eligibility
     import house_decoration_actions
@@ -209,7 +235,9 @@ def generate(root, generated, profile_path, manifest_path, order, canonical):
     )
     original_document = json.loads(base)
     # The common source attributes belong in the base for late Item admissions too.
-    house_decoration_actions.apply_top_order(original_document["records"], house_overlay)
+    house_decoration_actions.apply_top_order(
+        original_document["records"], house_overlay
+    )
     # Qualify both provider versions after the source owners' exact comparisons
     # so updated records cannot restore unknown eligibility.
     eligibility = equipment_eligibility.load_facts(root)
@@ -231,7 +259,8 @@ def generate(root, generated, profile_path, manifest_path, order, canonical):
     }
     projected = timed_item_profiles.equip_expiry_updates(root, enriched["records"])
     enriched_by_key = {
-        row["production_definition"]["production_key"]: row for row in enriched["records"]
+        row["production_definition"]["production_key"]: row
+        for row in enriched["records"]
     }
     enriched_by_key.update(projected)
     updates = [row for key, row in enriched_by_key.items() if original.get(key) != row]
@@ -256,10 +285,11 @@ def generate(root, generated, profile_path, manifest_path, order, canonical):
         # Preserve the exact profiles while omitting absent optional fields on
         # the same Ground decoration cohort.
         for row in original_document["records"]:
-            if (
-                row["production_definition"]["production_key"] in decoration_keys
-                and row["admission"]["legal_destinations"] == ["Ground"]
-            ):
+            if row["production_definition"][
+                "production_key"
+            ] in decoration_keys and row["admission"]["legal_destinations"] == [
+                "Ground"
+            ]:
                 for field in ("field_replaceable", "rune_consumption"):
                     if row["attributes"].get(field) is None:
                         row["attributes"].pop(field, None)
@@ -271,7 +301,9 @@ def generate(root, generated, profile_path, manifest_path, order, canonical):
     if len(base) > MAX_ITEM_PROFILES:
         raise ValueError("SRX1_ITEM_PROVIDER_SIZE")
     generated[profile_path] = base
-    updates = with_condition_ring_updates(root, original_document, updates, order, house_overlay)
+    updates = with_condition_ring_updates(
+        root, original_document, updates, order, house_overlay, draft=draft
+    )
     if not updates or len(updates) > 128:
         raise ValueError("SRX1_ITEM_UPDATE_BOUNDS")
     document = {
@@ -320,7 +352,9 @@ def add_sacred_antler_profile(root, records, order, house_overlay):
     omit_unknown_attributes(profile)
     apply_top_order([profile], house_overlay)
     key = profile["production_definition"]["production_key"]
-    existing = [row for row in records if row["production_definition"]["production_key"] == key]
+    existing = [
+        row for row in records if row["production_definition"]["production_key"] == key
+    ]
     if existing:
         if existing != [profile]:
             raise ValueError("conflicting Sacred Antler Talisman update")
@@ -331,8 +365,9 @@ def add_sacred_antler_profile(root, records, order, house_overlay):
 
 if __name__ == "__main__":
     import argparse
-    from pathlib import Path
     import sys
+    from pathlib import Path
+
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     from house_decoration_actions import PROFILES as HOUSE_PROFILES
     from import_spell_families import canonical_bytes
@@ -357,7 +392,10 @@ if __name__ == "__main__":
         base_bytes = (root / "content" / manifest["item_profiles"]["path"]).read_bytes()
         if hashlib.sha256(base_bytes).hexdigest() != updates["base_sha256"]:
             raise ValueError("SRX1_ITEM_UPDATE_BASE")
-        if hashlib.sha256(current).hexdigest() != manifest["item_profile_updates"]["sha256"]:
+        if (
+            hashlib.sha256(current).hexdigest()
+            != manifest["item_profile_updates"]["sha256"]
+        ):
             raise ValueError("SRX1_ITEM_UPDATE_PIN")
         updates["records"] = with_condition_ring_updates(
             root, json.loads(base_bytes), updates["records"], provider_order, house_overlay
@@ -368,7 +406,10 @@ if __name__ == "__main__":
     if len(data) > 200_000 or len(updates["records"]) > 128:
         raise ValueError("SRX1_ITEM_UPDATE_BOUNDS")
     manifest["item_profile_updates"]["sha256"] = hashlib.sha256(data).hexdigest()
-    for path, expected in ((update_path, data), (manifest_path, canonical_bytes(manifest))):
+    for path, expected in (
+        (update_path, data),
+        (manifest_path, canonical_bytes(manifest)),
+    ):
         if args.check or args.check_rings:
             if path.read_bytes() != expected:
                 raise SystemExit(f"stale SRX1 Item updates: {path}")
