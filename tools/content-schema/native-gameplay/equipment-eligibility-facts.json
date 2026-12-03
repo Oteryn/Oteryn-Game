@@ -169,6 +169,7 @@
     {"key": "oteryn:item.tibia.i9015", "pattern_id": 1, "slot": "TORSO", "item_line": 24011, "level": 0, "vocations": []},
     {"key": "oteryn:item.tibia.i9017", "pattern_id": 1, "slot": "FEET", "item_line": 24022, "level": 0, "vocations": []},
     {"key": "oteryn:item.tibia.i9056", "pattern_id": 1, "slot": "EXTRA", "item_line": 24195, "level": 0, "vocations": []},
+    {"key": "oteryn:item.tibia.i9098", "pattern_id": 1, "slot": "EXTRA", "item_line": 24408, "level": 0, "vocations": []},
     {"key": "oteryn:item.tibia.i9215", "pattern_id": 1, "slot": "AMULET", "item_line": 24869, "level": 0, "vocations": []},
     {"key": "oteryn:item.tibia.i9216", "pattern_id": 1, "slot": "AMULET", "item_line": 24878, "level": 0, "vocations": []},
     {"key": "oteryn:item.tibia.i9217", "pattern_id": 1, "slot": "AMULET", "item_line": 24887, "level": 0, "vocations": []},

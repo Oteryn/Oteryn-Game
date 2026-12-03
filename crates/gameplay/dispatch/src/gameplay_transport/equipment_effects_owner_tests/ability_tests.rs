@@ -1249,6 +1249,21 @@ fn equipment_effects_owner_pinned_production_speed_matches_all_raw_attributes() 
     }
     let content = native(&input)?;
     let mut unknown_speed = std::collections::BTreeSet::new();
+    // ITEMCAP's retained equipment records qualify custody but carry no speed observation.
+    let itemcap_equipment_without_speed: std::collections::BTreeSet<_> = (23223..=23232)
+        .chain((23263..=23339).step_by(4))
+        .chain([9098])
+        .map(|id| format!("oteryn:item.tibia.i{id}"))
+        .collect();
+    let itemcap: serde_json::Value = serde_json::from_str(include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../../docs/agents/evidence/ITEMCAP-2026-12-03-outcomes.json"
+    )))?;
+    let itemcap_admitted = itemcap["outcomes"]
+        .as_object()
+        .ok_or("ITEMCAP outcomes")?
+        .iter()
+        .filter_map(|(key, outcome)| (outcome == "admitted").then_some(key.clone()));
     let diary = profiles
         .records
         .iter()
@@ -1278,15 +1293,17 @@ fn equipment_effects_owner_pinned_production_speed_matches_all_raw_attributes() 
                     ReferenceItemField::Known(_)
                 ));
                 assert!(record.admission.materializable);
-            } else if matches!(
-                record.production_definition.production_key.as_str(),
-                "oteryn:item.tibia.i9215"
-                    | "oteryn:item.tibia.i9216"
-                    | "oteryn:item.tibia.i9217"
-                    | "oteryn:item.tibia.i9221"
-            ) {
-                // The writing admission and Jorge's Jade Amulet retain their equipment
-                // facts and portable custody while speed remains unqualified.
+            } else if itemcap_equipment_without_speed
+                .contains(&record.production_definition.production_key)
+                || matches!(
+                    record.production_definition.production_key.as_str(),
+                    "oteryn:item.tibia.i9215"
+                        | "oteryn:item.tibia.i9216"
+                        | "oteryn:item.tibia.i9217"
+                        | "oteryn:item.tibia.i9221"
+                )
+            {
+                // These profiles retain their equipment facts and portable custody.
                 assert!(matches!(
                     record.semantics.equipment,
                     ReferenceItemField::Known(_)
@@ -1398,6 +1415,7 @@ fn equipment_effects_owner_pinned_production_speed_matches_all_raw_attributes() 
         )
         // The three jammed Secret Agent forms have a timer but no equipment speed.
         .chain([9595, 9597, 9599].map(|id| format!("oteryn:item.tibia.i{id}")))
+        .chain(itemcap_admitted)
         // BEGIN GENERATED KNOWN SPEED EXCLUSIONS
         .filter(|key| ![
             "oteryn:item.tibia.i173",

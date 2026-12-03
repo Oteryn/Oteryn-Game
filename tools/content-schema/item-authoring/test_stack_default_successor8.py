@@ -19,6 +19,11 @@ class Successor8SourceTests(unittest.TestCase):
         cls.frame = json.loads(
             target.base.checked(target.ROOT, target.RECEIPT, target.RECEIPT_SHA)
         )["own_id_source_frame"]
+        cls.portable_outcomes = json.loads(
+            target.base.checked(
+                target.ROOT, target.PORTABLE_ADMISSION, target.PORTABLE_ADMISSION_SHA
+            )
+        )["outcomes"]
         cls.inputs = target.context.current_inputs(target.ROOT)
 
     def qualify(self, row, **changes):
@@ -32,6 +37,7 @@ class Successor8SourceTests(unittest.TestCase):
             "observations": wiki.get(iid, []),
             "pages": pages,
             "cutoff": self.proof["qualification_cutoff"],
+            "portable_admitted": self.portable_outcomes.get(key) == "admitted",
         }
         values.update(changes)
         return target.qualify(row, **values)
@@ -164,7 +170,7 @@ class Successor8SourceTests(unittest.TestCase):
         for field, value in (
             ("kind", "Creature"),
             ("stack_class", "StackCapable"),
-            ("materializable", True),
+            ("materializable", False),
             ("materializable", 0),
             ("client_projection", "ServerOnly"),
         ):
@@ -180,6 +186,23 @@ class Successor8SourceTests(unittest.TestCase):
             changed["semantics"]["presentation"]["value"]["name"] = value
             with self.assertRaises(ValueError):
                 self.qualify(row, definition=changed)
+
+    def test_portable_header_requires_exact_admission_and_stack_facts(self):
+        row = self.proof["records"][0]
+        _, _, _, _, _, definitions, _ = self.inputs
+        definition = copy.deepcopy(definitions[row["source"]["item_key"]])
+        self.assertTrue(definition["materializable"])
+        self.assertEqual(definition["stack_class"], "NonStackable")
+        with self.assertRaisesRegex(ValueError, "header drift"):
+            self.qualify(row, definition=definition, portable_admitted=False)
+        current_stack = definition["semantics"]["stack"]["value"]
+        current_stack["stackable"]["value"] = 0
+        with self.assertRaisesRegex(ValueError, "header drift"):
+            self.qualify(row, definition=definition)
+        current_stack["stackable"]["value"] = False
+        current_stack["stack_max"] = {"state": "UNKNOWN"}
+        with self.assertRaisesRegex(ValueError, "header drift"):
+            self.qualify(row, definition=definition)
 
     def test_current_native_states_and_idempotence(self):
         row = self.proof["records"][0]

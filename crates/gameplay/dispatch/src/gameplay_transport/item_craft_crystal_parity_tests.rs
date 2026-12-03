@@ -162,9 +162,7 @@ fn i11_carried_ingredients_make_chocolate_garlic_trays_and_sugar_oat() {
     assert_eq!(carried_outputs(state, 6276, 6574), out(&[(8018, 1)]));
     assert_eq!(carried_outputs(state, 8195, 8197), out(&[(8196, 1)]));
     assert_eq!(carried_outputs(state, 8196, 3464), out(&[(8198, 1)]));
-    // The donor result exists, but the pinned Item definition marks sugar oat 12802
-    // non-materializable, so the server must not mint it through the fallback path.
-    assert_eq!(carried_outputs(state, 5466, 3605), None);
+    assert_eq!(carried_outputs(state, 5466, 3605), out(&[(12802, 1)]));
 }
 
 #[test]
@@ -226,11 +224,16 @@ fn i11_output_without_materializable_admission_is_not_minted() {
         .active()
         .and_then(|active| active.native_gameplay())
         .expect("native gameplay");
+    // This existing Ground-only profile has explicitly disabled materialization.
     let unadmitted = crate::content::ProjectV2DefinitionRef {
         family: crate::content::ProjectV2Family::Item,
-        key: "oteryn:item.tibia.i12802".into(),
+        key: "oteryn:item.tibia.i430".into(),
         revision: "definition-r1".into(),
     };
+    let policy = state
+        .item_policy_for_source_id(430)
+        .expect("Ground-only policy");
+    assert!(!policy.record().admission.materializable);
     assert!(oteryn_gameplay_items::item_craft::output_definition(state, &unadmitted).is_none());
 }
 

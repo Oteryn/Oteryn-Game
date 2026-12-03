@@ -15,6 +15,10 @@ PROOF = "docs/agents/evidence/OTV2-20261002-item-stack-default-successor8-source
 PROOF_SHA = "f9465526c2c133f436a414bd9702df23aeb3739b0d9023f718407108bec163b7"
 RECEIPT = "docs/agents/evidence/OTV2-20261003-item-stack-default-successor8-current-parent-receipt-v26.json"
 RECEIPT_SHA = "5db0ea6b4a0c086888527fa84e664ec3bd6512d91f4e88e114fd3af07cec3952"
+PORTABLE_ADMISSION = "docs/agents/evidence/ITEMCAP-2026-12-03-outcomes.json"
+PORTABLE_ADMISSION_SHA = (
+    "3d3d8a50a78e8407a88f5db38aa53f0ca6cf11fc5252d89c22bacc0c8bae9654"
+)
 OUTPUT = (
     "docs/agents/evidence/OTV2-20261002-item-stack-default-successor8-promotion-v1.json"
 )
@@ -131,7 +135,17 @@ def own_id_frame(root, proof, frame):
 
 
 def qualify(
-    row, definition, binding, obj, routed, observations, pages, cutoff, baseline=None
+    row,
+    definition,
+    binding,
+    obj,
+    routed,
+    observations,
+    pages,
+    cutoff,
+    baseline=None,
+    *,
+    portable_admitted=False,
 ):
     source = row["source"]
     iid = source["source_item_id"]
@@ -146,11 +160,31 @@ def qualify(
         raise ValueError("successor8 literal source/current identity drift")
     baseline = baseline if baseline is not None else row["current_native_definition"]
     header_keys = ("kind", "stack_class", "materializable", "client_projection")
+    header = {k: definition.get(k) for k in header_keys}
+    historical_header = {k: baseline.get(k) for k in header_keys}
+    header_matches = context.canonical(header) == context.canonical(historical_header)
+    if not header_matches and portable_admitted:
+        # ITEMCAP makes these exact already-proven non-stackable Items materializable.
+        promoted = {
+            **historical_header,
+            "stack_class": "NonStackable",
+            "materializable": True,
+        }
+        stack = definition.get("semantics", {}).get("stack")
+        proven_stack = {
+            "state": "KNOWN",
+            "value": {
+                "stackable": {"state": "KNOWN", "value": False},
+                "stack_max": {"state": "NOT_APPLICABLE"},
+            },
+        }
+        header_matches = context.canonical(header) == context.canonical(
+            promoted
+        ) and context.canonical(stack) == context.canonical(proven_stack)
     presentation = definition.get("semantics", {}).get("presentation", {})
     name = presentation.get("value", {}).get("name", {})
     if (
-        context.canonical({k: definition.get(k) for k in header_keys})
-        != context.canonical({k: baseline.get(k) for k in header_keys})
+        not header_matches
         or presentation.get("state") != "KNOWN"
         or name.get("state") != "KNOWN"
     ):
@@ -187,6 +221,9 @@ def qualify(
 def build(root=ROOT):
     proof = json.loads(base.checked(root, PROOF, PROOF_SHA))
     receipt = json.loads(base.checked(root, RECEIPT, RECEIPT_SHA))
+    portable_outcomes = json.loads(
+        base.checked(root, PORTABLE_ADMISSION, PORTABLE_ADMISSION_SHA)
+    )["outcomes"]
     own_id_frame(root, proof, receipt["own_id_source_frame"])
     rows = proof["records"]
     if (
@@ -286,6 +323,7 @@ def build(root=ROOT):
                 pages,
                 original["qualification_cutoff"],
                 baseline[key]["definition"],
+                portable_admitted=portable_outcomes.get(key) == "admitted",
             )
         )
     return {
@@ -294,6 +332,10 @@ def build(root=ROOT):
         "sources": {
             "source_proof": {"path": PROOF, "sha256": PROOF_SHA},
             "current_parent_receipt": {"path": RECEIPT, "sha256": RECEIPT_SHA},
+            "portable_admission_receipt": {
+                "path": PORTABLE_ADMISSION,
+                "sha256": PORTABLE_ADMISSION_SHA,
+            },
             "actual_published_parent": receipt["actual_published_parent"],
             "compiler_sha256": base.sha(Path(__file__).read_bytes()),
         },
