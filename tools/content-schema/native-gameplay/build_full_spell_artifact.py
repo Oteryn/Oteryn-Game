@@ -686,7 +686,8 @@ def loot_item_profiles(profile_raw: bytes, updates_raw: bytes | None = None) -> 
 def loot_tables(creatures: dict, creature_definitions: Path = CREATURE_DEFINITIONS,
                 loot_definitions: Path = LOOT_DEFINITIONS, item_definitions: Path = ITEM_DEFINITIONS,
                 native_item_profiles: dict | None = None, *,
-                qualify_carried_yields: bool | None = None) -> bytes:
+                qualify_carried_yields: bool | None = None,
+                canonical_root: Path | None = None) -> bytes:
     """The `loot_tables` section (OTERYN_NATIVE_LOOT_TABLES/v1, OTNGP08): one `creature_loot` row per
     pinned Creature profile with its definition's `loot` reference copied as is (`null` for a
     profile with no Creature definition), exactly the referenced loot tables, and the admission
@@ -712,15 +713,18 @@ def loot_tables(creatures: dict, creature_definitions: Path = CREATURE_DEFINITIO
     source_capacities = {}
     source_private_corpses = {}
     # Repository-authored Quest rules bind the complete canonical dataset.
-    canonical_inputs = (creature_definitions.resolve() == CREATURE_DEFINITIONS.resolve()
-            and loot_definitions.resolve() == LOOT_DEFINITIONS.resolve()
-            and item_definitions.resolve() == ITEM_DEFINITIONS.resolve())
+    canonical_inputs = canonical_root is not None or (
+        creature_definitions.resolve() == CREATURE_DEFINITIONS.resolve()
+        and loot_definitions.resolve() == LOOT_DEFINITIONS.resolve()
+        and item_definitions.resolve() == ITEM_DEFINITIONS.resolve()
+    )
+    source_root = canonical_root or ROOT
     if canonical_inputs:
-        migration_tools = str(ROOT / 'tools/content-migration')
+        migration_tools = str(source_root / 'tools/content-migration')
         if migration_tools not in sys.path:
             sys.path.insert(0, migration_tools)
         import ordinary_corpse_cohort
-        cohort = ordinary_corpse_cohort.packet(ROOT)
+        cohort = ordinary_corpse_cohort.packet(source_root)
         source_capacities = {ordinary_corpse_cohort.PREFIX + str(number):
                              cohort['items'][str(number)]['capacity']
                              for number in cohort['large'].values()}
@@ -730,13 +734,13 @@ def loot_tables(creatures: dict, creature_definitions: Path = CREATURE_DEFINITIO
             for creature, number in cohort['private_admissions'].items()
         }
         import quest_corpse_profiles
-        quest_corpse_profiles.apply_loot_facts(facts, ROOT, creatures)
+        quest_corpse_profiles.apply_loot_facts(facts, source_root, creatures)
         import protected_loot_yields
         quest_yields = protected_loot_yields.ITEMS
         import quest_loot_profiles
 
         import loot_slice_one
-        slice_creatures = loot_slice_one.creatures(ROOT)
+        slice_creatures = loot_slice_one.creatures(source_root)
         loot_slice_one.project_tables(definitions, tables, facts)
         # Crystal 201189f8 data-global/monster/humans/*_of_the_cult.lua
         # binds the four Hunter verses to the cultist ranks in order.
@@ -759,12 +763,12 @@ def loot_tables(creatures: dict, creature_definitions: Path = CREATURE_DEFINITIO
                 raise ValueError(f"Hunter music sheet source binding differs: {key}")
             entries[0]["probability_ppm"] = ppm
         quest_loot_profiles.apply_loot_facts(
-            facts, ROOT, creatures, tables, native_item_profiles
+            facts, source_root, creatures, tables, native_item_profiles
         )
         import nrwicked_profiles
-        nrwicked_profiles.bind_hard_loot(ROOT, creatures, definitions, tables)
+        nrwicked_profiles.bind_hard_loot(source_root, creatures, definitions, tables)
         import cloot3_item_profiles
-        cloot3_creatures = cloot3_item_profiles.creatures(ROOT)
+        cloot3_creatures = cloot3_item_profiles.creatures(source_root)
         # The retained WorldObject i51302 has no corresponding drop in these
         # exact Crystal Lua tables or their TibiaWiki loot lists.
         for creature in ('ratmiral_blackwhiskers', 'tentugly_s_head', 'the_dread_maiden'):
@@ -813,7 +817,7 @@ def loot_tables(creatures: dict, creature_definitions: Path = CREATURE_DEFINITIO
 
     if canonical_inputs and qualify_carried_yields:
         import cloot2_item_admissions
-        cloot2_item_admissions.apply_loot_facts(ROOT, tables, facts, native_by_key)
+        cloot2_item_admissions.apply_loot_facts(source_root, tables, facts, native_by_key)
 
     if any(record['profile']['target']['key'] == 'oteryn:creature.the_corruptor'
            for record in creatures['records']):
@@ -961,13 +965,13 @@ def loot_tables(creatures: dict, creature_definitions: Path = CREATURE_DEFINITIO
     if canonical_inputs and native_item_profiles is None and qualify_carried_yields:
         from register_spell_families import NATIVE_MANIFEST, refine_loot_inputs
 
-        loot_path = LOOT_TABLES.relative_to(ROOT).as_posix()
+        loot_path = LOOT_TABLES.relative_to(source_root).as_posix()
         generated = {
             loot_path: raw,
-            profile_path.resolve().relative_to(ROOT).as_posix(): profile_raw,
-            NATIVE_MANIFEST: (ROOT / NATIVE_MANIFEST).read_bytes(),
+            profile_path.resolve().relative_to(source_root).as_posix(): profile_raw,
+            NATIVE_MANIFEST: (source_root / NATIVE_MANIFEST).read_bytes(),
         }
-        refine_loot_inputs(ROOT, generated)
+        refine_loot_inputs(source_root, generated)
         return generated[loot_path]
     return raw
 

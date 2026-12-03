@@ -65,8 +65,21 @@ pub async fn initial_guild(
     leader: CharacterId,
     account: [u8; 16],
 ) -> TestResult {
+    let mut conn = pool.acquire().await?;
+    initial_guild_on_connection(&mut conn, guild, world, name, leader, account).await
+}
+
+/// Seed the same historical roster inside a caller-owned fixture transaction.
+pub async fn initial_guild_on_connection(
+    conn: &mut sqlx::PgConnection,
+    guild: GuildId,
+    world: [u8; 16],
+    name: &str,
+    leader: CharacterId,
+    account: [u8; 16],
+) -> TestResult {
     sqlx::query("INSERT INTO game_guilds(guild_id,world_id,name,state,formation_deadline,vice_deficit_since,revision,created_at) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,$3,2,9999999999999,1,1,1)")
-        .bind(guild.as_bytes().as_slice()).bind(world.as_slice()).bind(name).execute(pool).await?;
+        .bind(guild.as_bytes().as_slice()).bind(world.as_slice()).bind(name).execute(&mut *conn).await?;
     for (rank, name) in [
         (1_i16, "Leader"),
         (2, "Vice Leader"),
@@ -74,9 +87,9 @@ pub async fn initial_guild(
         (4, "Visitor"),
     ] {
         sqlx::query("INSERT INTO game_guild_ranks(guild_id,level,name) VALUES(encode($1,'hex')::uuid,$2,$3)")
-            .bind(guild.as_bytes().as_slice()).bind(rank).bind(name).execute(pool).await?;
+            .bind(guild.as_bytes().as_slice()).bind(rank).bind(name).execute(&mut *conn).await?;
     }
-    initial_member(pool, guild, leader, account, 1).await
+    initial_member_on_connection(conn, guild, leader, account, 1).await
 }
 pub async fn initial_member(
     pool: &sqlx::PgPool,
@@ -85,11 +98,22 @@ pub async fn initial_member(
     account: [u8; 16],
     rank: i16,
 ) -> TestResult {
+    let mut conn = pool.acquire().await?;
+    initial_member_on_connection(&mut conn, guild, character, account, rank).await
+}
+
+async fn initial_member_on_connection(
+    conn: &mut sqlx::PgConnection,
+    guild: GuildId,
+    character: CharacterId,
+    account: [u8; 16],
+    rank: i16,
+) -> TestResult {
     sqlx::query("INSERT INTO game_guild_members(character_id,guild_id,rank_level,title,joined_at) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,$3,'',1)")
-        .bind(character.as_bytes().as_slice()).bind(guild.as_bytes().as_slice()).bind(rank).execute(pool).await?;
+        .bind(character.as_bytes().as_slice()).bind(guild.as_bytes().as_slice()).bind(rank).execute(&mut *conn).await?;
     if rank <= 2 {
         sqlx::query("INSERT INTO game_account_guild_leadership VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,encode($3,'hex')::uuid)")
-        .bind(account.as_slice()).bind(guild.as_bytes().as_slice()).bind(character.as_bytes().as_slice()).execute(pool).await?;
+        .bind(account.as_slice()).bind(guild.as_bytes().as_slice()).bind(character.as_bytes().as_slice()).execute(&mut *conn).await?;
     }
     Ok(())
 }

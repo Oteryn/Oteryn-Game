@@ -281,7 +281,9 @@ pub(super) async fn exercise(
         owner,
         admitted,
         HYDRA,
-        if part == Part::HydraProgress {
+        if part == Part::Journey {
+            HYDRA_TOTAL
+        } else if part == Part::HydraProgress {
             HYDRA_CHECKPOINT
         } else {
             HYDRA_TOTAL - HYDRA_CHECKPOINT

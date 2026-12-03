@@ -545,8 +545,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             {
                 trained.push((entry.actor, entry.session));
             }
+            if !matches!(impact, ranged::ShotImpact::Refused) {
+                entry.record_offensive_action(selected.swing.at);
+            }
             let mut offence =
                 equipped_offence::attacker_offence(&states, &runtime, entry.actor, entry.session);
+            if let Some(state) = states.get(&runtime, entry.actor, entry.session) {
+                equipped_offence::apply_avatar_critical(&mut offence, state, now);
+            }
             // Conviction leech is part of the same primary-hit projection as equipment leech.
             // Recompute it for every due swing from the session's latest committed allocation;
             // the live spell-state Premium deadline prevents expired Premium from retaining it.
@@ -1888,6 +1894,27 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         ) else {
             return true;
         };
+        let Some(occurrence) =
+            swing_ability_occurrence(hit.actor, hit.lineage, hit.ordinal, digest, hit.revision)
+        else {
+            return true;
+        };
+        if (components.0 > 0 || components.1 > 0)
+            && states
+                .get(runtime, hit.target, target_session)
+                .is_some_and(|target| {
+                    crate::spell::actor_conditions::ruse_dodges(
+                        runtime,
+                        hit.target,
+                        target,
+                        occurrence.id().as_str().as_bytes(),
+                        0,
+                    )
+                })
+        {
+            finish_pvp_swing(states, runtime, content, hit, 0, now, trained);
+            return true;
+        }
         let ranged_damage = hit.weapon.ranged.as_ref().and_then(|ranged| {
             ranged_player_damage(
                 ranged,
@@ -1896,6 +1923,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 constants,
                 root,
                 states.target_armor(runtime, hit.target, target_session),
+                states.target_physical_protection(runtime, hit.target, target_session),
             )
         });
         let mut vitals = PlayerBiteVitals {
@@ -2031,8 +2059,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 PlayerHitKind::Holy => Kind::Holy,
                 _ => return None,
             };
-            // PvP qualification admits empty equipment or charge-only protection.
-            let sum = if hit.weapon.ranged.is_none() && kind != Kind::Physical {
+            let sum = if kind != Kind::Physical {
                 target.equipped_element_protection(kind)
             } else {
                 None
@@ -2078,11 +2105,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return true;
         }
         let atom = actor_atom(hit.target);
-        let Some(occurrence) =
-            swing_ability_occurrence(hit.actor, hit.lineage, hit.ordinal, digest, hit.revision)
-        else {
-            return true;
-        };
         let poison = hit
             .weapon
             .ranged
@@ -2355,6 +2377,9 @@ pub(super) fn select_swing(
         && facts.attackable_kind
         && facts.alive
     {
+        if character_facts.level < u32::from(ranged.projectile_min_level) {
+            return None;
+        }
         ranged
             .ready(
                 facts.distance,
@@ -2643,22 +2668,25 @@ fn ranged_player_damage(
     constants: &AttackConstants,
     root: &GameplayDecisionRoot,
     armor: u32,
+    protection: impl IntoIterator<Item = crate::content::ReferenceRationalPercent>,
 ) -> Option<crate::spell::cast::WheelAttackComponents> {
     use crate::content::ProjectV2RangedElement as Element;
     let physical = if physical > 0 {
-        oteryn_gameplay_combat_rules::resolution::swing_mitigated(
-            root,
-            constants,
-            hit.actor.placement_identity(),
-            (
-                *hit.lineage.game_session_id().as_bytes(),
-                hit.lineage.command_id().get(),
-            ),
-            hit.ordinal,
-            physical,
-            None,
-            armor,
-        )?
+        player_melee_after_defence(physical, protection, |protected| {
+            swing_mitigated(
+                root,
+                constants,
+                hit.actor.placement_identity(),
+                (
+                    *hit.lineage.game_session_id().as_bytes(),
+                    hit.lineage.command_id().get(),
+                ),
+                hit.ordinal,
+                protected,
+                None,
+                armor,
+            )
+        })?
     } else {
         0
     };

@@ -49,7 +49,7 @@
   "legacy_blobs": {
     "declarations": "a2f79f71918f2e3e7632e06eb5a32c1feb11a1b4",
     "editor": "ec0ee6cb9195cb6db3f12b1f226fbbf0cac536e7",
-    "imports": "e3275f007f79e4e4319b8e79dc6ec8828ab8ad28",
+    "imports": "f6bd90d2230241dce2e6467d2df4719659635861",
     "reference": "55eb6adcee1f13488cd7136ed384bd402e1dd6b7",
     "sources": "bc97030fa2dbd6ae43884dd419ab739241878572"
   },
@@ -71,15 +71,15 @@
       },
       {
         "path": "rulesets/items/imbuements/catalogue.json",
-        "sha256": "08b465f5ff3ed03d28fd081e2b7c9e43ca125a81f71df2c4a5076c27d3d85c01"
+        "sha256": "76a82fcf91cc14d0f1f014cd8eb72d3194ef6217c8d86d8adadc15a3a856c5c9"
       },
       {
         "path": "rulesets/items/imbuements/equipment.json",
-        "sha256": "33a83638fb1579be400cf5cca595d6fe22203dfa7c6ced2684544657b5707786"
+        "sha256": "c5d142c21093f3253bc72b82442764766ee25f1d05511419fad6f6f859dae202"
       },
       {
         "path": "rulesets/items/imbuements/index.json",
-        "sha256": "2dcaf87ec952250883b744c37b52171575caae071219de4d663badfdcf0396ac"
+        "sha256": "3ad551e4e43a9d580151dec4eaceb4978cd0ba4a31c7a747465d77e4212e7d49"
       },
       {
         "path": "rulesets/items/imbuements/owner-policy.json",
@@ -242,7 +242,7 @@
             "kind": "rust_serde",
             "path": "apps/game-server/src/content/native_gameplay.rs#ItemProfilesDocument"
           },
-          "sha256": "32af2922f7726d5205fdced87328618f2bf0896db766d9eccab568e91ac21392"
+          "sha256": "d0b54a03b90401a7267ae459b5fd17302de9f106a9fdf37e13da01c8508db561"
         },
         {
           "creates_canonical_identities": false,

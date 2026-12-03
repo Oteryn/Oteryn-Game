@@ -89,7 +89,7 @@ mod tests {
                             state_revision: 1,
                         }],
                     };
-                    let shot = ranged::loadout(&native, &equipment, &[])
+                    let shot = ranged::loadout(&native, &equipment, &[], 200)
                         .flatten()
                         .ok_or("eldritch loadout")?;
                     let offence =

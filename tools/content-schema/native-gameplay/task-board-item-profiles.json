@@ -1791,32 +1791,32 @@
     {
       "key": "oteryn:item.tibia.i811",
       "path": "content/items/definitions/items-32000-32499.json",
-      "definition_sha256": "670c9657b42b52d89b62c53fbbeb2d2fdd8cdac66e5bad56c2eb393800c73d0e"
+      "definition_sha256": "88199d3ac1736251a23c741c44bc82e8fa479b16610514558186324cb875e935"
     },
     {
       "key": "oteryn:item.tibia.i813",
       "path": "content/items/definitions/items-32000-32499.json",
-      "definition_sha256": "4e59b05d5aed2c34f41d16d0b557f84440b36f6ca5d71fbd2e9b7691a86b90e8"
+      "definition_sha256": "3eeeac1528146779cce8063f677dcdf7482989e0157a9c4612bbd5b85f95eab4"
     },
     {
       "key": "oteryn:item.tibia.i818",
       "path": "content/items/definitions/items-32000-32499.json",
-      "definition_sha256": "f7ac741992bd5dd0b2d9ddb6eb49f9ec01fd4526e7af1ed99e840291fa90c7f5"
+      "definition_sha256": "202524d7e0127c7a9fd33ed42111386fa7e8b6cb13ae6de25c7ef9255baddd89"
     },
     {
       "key": "oteryn:item.tibia.i819",
       "path": "content/items/definitions/items-32000-32499.json",
-      "definition_sha256": "a595d8b08f7c63f98999ed4b7f7f489e5bf05aad8456a57867bb916ed047bc17"
+      "definition_sha256": "510d6d12a03b70776d0c918cbd2c487cc900ac5ffac7869600d23f111abd314f"
     },
     {
       "key": "oteryn:item.tibia.i820",
       "path": "content/items/definitions/items-32000-32499.json",
-      "definition_sha256": "44fa5297835c47d4ec82ba64ed07828922492c580094c2f119d45d74fc3ca66f"
+      "definition_sha256": "b57eb69cff0b0cc91fec1a3be5d05e53a0c2685f1d2755e1f68d9155d0942b4d"
     },
     {
       "key": "oteryn:item.tibia.i821",
       "path": "content/items/definitions/items-32000-32499.json",
-      "definition_sha256": "5bacd5256ddc821649a42808d18b01f9cc80dd0ccabdb48cf72941afd6bb020d"
+      "definition_sha256": "864d64c6d3d085c8431381755d319a4adb05f0b0d472a1047424092bc50c7c87"
     },
     {
       "key": "oteryn:item.tibia.i824",
@@ -1826,12 +1826,12 @@
     {
       "key": "oteryn:item.tibia.i825",
       "path": "content/items/definitions/items-32000-32499.json",
-      "definition_sha256": "68f52e8725a277a4a46a05721c8676e0a94f3d3c9dbf684798c5cde782ccc5f8"
+      "definition_sha256": "44a42def039948d58e846c42518e2493d0119ab241e3ce0cca324d94f82826b7"
     },
     {
       "key": "oteryn:item.tibia.i826",
       "path": "content/items/definitions/items-32000-32499.json",
-      "definition_sha256": "55930a60c128fb8f337900e3699da24f7445bd71b965d814f7fbfcc2c30dbaef"
+      "definition_sha256": "a6b7607bb771d66b94ef93dfefb82b6aaeffeadfb1122590792943e0a6caa549"
     },
     {
       "key": "oteryn:item.tibia.i827",
@@ -1841,22 +1841,22 @@
     {
       "key": "oteryn:item.tibia.i828",
       "path": "content/items/definitions/items-32000-32499.json",
-      "definition_sha256": "8a06f478bc6988481be98a5d1e60a166f36dd90fc7d4d48be1959a286b4f94f1"
+      "definition_sha256": "09642d674da1e4f54783bf10c675757056c74878212ce8b1c178edf10bd9a019"
     },
     {
       "key": "oteryn:item.tibia.i829",
       "path": "content/items/definitions/items-32000-32499.json",
-      "definition_sha256": "d10de2feca34d6681c4b3b1db6e9b68bb2892338a0a6909c30f2b5c905849748"
+      "definition_sha256": "0534e74a6b7f4929459fc447696765ed624a8f3b952c35b9dd54d666e067fe28"
     },
     {
       "key": "oteryn:item.tibia.i830",
       "path": "content/items/definitions/items-32000-32499.json",
-      "definition_sha256": "0f2ad47dce2320c4db135061504d8d9e589312d0f3bfb38336375d080a8713de"
+      "definition_sha256": "18fe29bc2684637738f70a9c43d3c4cc7a78ce4fd9f6fe1ed5481128dd58344e"
     },
     {
       "key": "oteryn:item.tibia.i3234",
       "path": "content/items/definitions/items-19500-19999.json",
-      "definition_sha256": "d2a2544b476e9303686ae2a664448b911944cce11392155a2489ac8a766a6c1c"
+      "definition_sha256": "c9f7cc85e37dfe86115423a68cda3a328dc951e3273ba677aad52591d9ad288d"
     },
     {
       "key": "oteryn:item.tibia.i3269",
@@ -1871,7 +1871,7 @@
     {
       "key": "oteryn:item.tibia.i3291",
       "path": "content/items/definitions/items-20000-20499.json",
-      "definition_sha256": "30c9add100cebe5b6d3657f6403a05d62c8278c32456f9f2ee02036006efa94a"
+      "definition_sha256": "da134187e0dfa9147fe053eefe036afbba0b6e7766f44649d0f8123eb0168ccc"
     },
     {
       "key": "oteryn:item.tibia.i3292",
@@ -1896,7 +1896,7 @@
     {
       "key": "oteryn:item.tibia.i3316",
       "path": "content/items/definitions/items-20000-20499.json",
-      "definition_sha256": "d489def157f948cb7a0426e2c085b8b82809e4da30e80b80ab0c7ec3edc7cb28"
+      "definition_sha256": "f3f1fc857c2d991a0adf10247140eb082e08650b8416bb2591456a5eb7f7dabc"
     },
     {
       "key": "oteryn:item.tibia.i3318",
@@ -1916,27 +1916,27 @@
     {
       "key": "oteryn:item.tibia.i3330",
       "path": "content/items/definitions/items-20000-20499.json",
-      "definition_sha256": "e06613f430b9fdeffacdeda12dfde02d763d16f3e4099c52abf519c7a2b64137"
+      "definition_sha256": "7b11f688fe1f2be5b127261e0dffd0ac48b55d9b53c188112b914edd72943a20"
     },
     {
       "key": "oteryn:item.tibia.i3333",
       "path": "content/items/definitions/items-20000-20499.json",
-      "definition_sha256": "96dca7f637858e6911d311fdd60f3ef75c71705b440a8191f93a6e58925ff46f"
+      "definition_sha256": "84b2d1d100f9b38a76ecdeb89b427d3d2335dc01903e4141cacc5aa7cebbd7f4"
     },
     {
       "key": "oteryn:item.tibia.i3337",
       "path": "content/items/definitions/items-20000-20499.json",
-      "definition_sha256": "e0c169aec29597ba5d411cb6ee1f9255b426008511f14e7a10e6ebb792942f61"
+      "definition_sha256": "e314ec53f544c93b19e88affc08c5b423af91b5c7098b38c62e27dc979dccdc3"
     },
     {
       "key": "oteryn:item.tibia.i3342",
       "path": "content/items/definitions/items-20000-20499.json",
-      "definition_sha256": "8aaaf62866b5ed2e06c06d7b62abcf5a50114bd03e3e24b30216eaef3326048b"
+      "definition_sha256": "8928a229b5e756cb69442494167babfcfa2e2437e316fc72ae6a0d8af0a27a94"
     },
     {
       "key": "oteryn:item.tibia.i3346",
       "path": "content/items/definitions/items-20000-20499.json",
-      "definition_sha256": "baad65484e3eb95e16f8203535eb613ad92327156d5321486b102fbeb2fda611"
+      "definition_sha256": "0d0d08823f1ed0f45b5cbeeb923c9d3cfcdd46bcabe8749ff99894eee64cb51a"
     },
     {
       "key": "oteryn:item.tibia.i3364",
@@ -1946,7 +1946,7 @@
     {
       "key": "oteryn:item.tibia.i3371",
       "path": "content/items/definitions/items-20500-20999.json",
-      "definition_sha256": "ed4222fc8893d678b7e0692da4cee46c04e6ee9cde25ec155ac9852457b76474"
+      "definition_sha256": "085399e2f76685ad70559a8d4dbfc41cf13ac956e468fa2d845d505339587843"
     },
     {
       "key": "oteryn:item.tibia.i3373",
@@ -1971,7 +1971,7 @@
     {
       "key": "oteryn:item.tibia.i3429",
       "path": "content/items/definitions/items-21000-21499.json",
-      "definition_sha256": "11ebfa37650484ea508d3118e9b19373dc9e9de4fe5f824d2f488567336f009b"
+      "definition_sha256": "758b7df2f566d3309f4f46546f2fc2c405fdd151c2ad2c2d9229d626a37c99f6"
     },
     {
       "key": "oteryn:item.tibia.i3509",
@@ -1986,17 +1986,17 @@
     {
       "key": "oteryn:item.tibia.i3575",
       "path": "content/items/definitions/items-21000-21499.json",
-      "definition_sha256": "bb472b31bdb6ea628b4dbba85405577b86a021fe12ebbb6f951da79ce02c9431"
+      "definition_sha256": "5a59b39bd267cd0494ed55d09045b6bbc52bead2efd73568a1da8aba9c7eae7a"
     },
     {
       "key": "oteryn:item.tibia.i5479",
       "path": "content/items/definitions/items-29000-29499.json",
-      "definition_sha256": "f977611e3b3e3212ab9ee2cc590c373dc2621db902954cceb25da24994fa9b2c"
+      "definition_sha256": "8eb02728a787d2176942387c6ad7a4c2c74754a1b75e62b57bd352d838bfd8ae"
     },
     {
       "key": "oteryn:item.tibia.i5888",
       "path": "content/items/definitions/items-29500-29999.json",
-      "definition_sha256": "e9aec8c04eb28f33783792d09b5d798e197d2cf64dd4cdb9d1f36990d23ec4f2"
+      "definition_sha256": "274ca25097fbbe5b54884d4c0d2bca30b982fb01f2fdfcde966c551dac3a464a"
     },
     {
       "key": "oteryn:item.tibia.i5889",
@@ -2011,27 +2011,27 @@
     {
       "key": "oteryn:item.tibia.i7381",
       "path": "content/items/definitions/items-31000-31499.json",
-      "definition_sha256": "fef2e6613b11e88db68d9a4733570657d5cdc69c26951158e21f4efce7fc97bf"
+      "definition_sha256": "cbbf1de9effc85a99a5adfc7c176639f83a1c164f980e99444f309a47ad53f4b"
     },
     {
       "key": "oteryn:item.tibia.i7383",
       "path": "content/items/definitions/items-31000-31499.json",
-      "definition_sha256": "d93cd84c3a61a4d584024a95719599ef582a51a6be5f3f1677499560d2cabffd"
+      "definition_sha256": "f5496833e7d65e7a542a5214097ce83734dcbeaede113a7ab3e3f8145aff3d7e"
     },
     {
       "key": "oteryn:item.tibia.i7386",
       "path": "content/items/definitions/items-31000-31499.json",
-      "definition_sha256": "4cef08126c073db9d48b0b32fe64b5257eeaf596ece4d904151cd7a2b4a9bcc5"
+      "definition_sha256": "3d2d23b28cea16d8875f4a78ce004ee2cc2d6009f66e97aecd5ea5d7b0981512"
     },
     {
       "key": "oteryn:item.tibia.i7387",
       "path": "content/items/definitions/items-31000-31499.json",
-      "definition_sha256": "6daded2487f49d13184b4ebd4e8067070ee7d1ff46e42ecbdc963995e786ebaf"
+      "definition_sha256": "3e8d7d5fdede099dd1c73c5370a3c86adbf6973bd6bc301e531d8c021f182240"
     },
     {
       "key": "oteryn:item.tibia.i7388",
       "path": "content/items/definitions/items-31000-31499.json",
-      "definition_sha256": "d9208d6856d3f8b059dbfc2264ed43aaf3cb0f109b488f53e6d17f7978f728ef"
+      "definition_sha256": "c6e3f7aee8004974284063a871df07142e224e682c690e53c01e8bd99a333051"
     },
     {
       "key": "oteryn:item.tibia.i7402",
@@ -2041,7 +2041,7 @@
     {
       "key": "oteryn:item.tibia.i7413",
       "path": "content/items/definitions/items-31000-31499.json",
-      "definition_sha256": "2d38f1cda13db55e48fe640c76dd7e983fb6fc3fb39b7953302e86fba623e2a4"
+      "definition_sha256": "b00ad6cd0c1e2095de43c5d860bffbde4b2142aca3a7b98b3ecbd949147c1413"
     },
     {
       "key": "oteryn:item.tibia.i7425",
@@ -2051,312 +2051,312 @@
     {
       "key": "oteryn:item.tibia.i7427",
       "path": "content/items/definitions/items-31000-31499.json",
-      "definition_sha256": "321d5147fb7438e168004512c3ba3bf9dd616829123664355020e1b8963ca344"
+      "definition_sha256": "8b0f5b0955d0006d9018aed7d4a1af1c75a865e44d79caa91a2eba8bdbd2695e"
     },
     {
       "key": "oteryn:item.tibia.i7428",
       "path": "content/items/definitions/items-31000-31499.json",
-      "definition_sha256": "fc32f1115e6637374a2b50c293d3256a1973abbfbb4c76d8b6e9fd9f92791325"
+      "definition_sha256": "d03a4c37372500462521848ba3dc87af71b524238aebefd431ccc6cdbeb0879c"
     },
     {
       "key": "oteryn:item.tibia.i7436",
       "path": "content/items/definitions/items-31000-31499.json",
-      "definition_sha256": "34c6532ce276c7af6afb975ea5f6aecf7576d58c84682c768020735844ad1007"
+      "definition_sha256": "83551d6e1d5886c9539e4f8952346e4cb33c59c2b509210aa1cf1f2698920560"
     },
     {
       "key": "oteryn:item.tibia.i7449",
       "path": "content/items/definitions/items-31000-31499.json",
-      "definition_sha256": "48448d68f9812ff68a00aa021d4150000b052359b2564b1ea58bb12392a92ae8"
+      "definition_sha256": "ab82631b9d2c87fce1d7c78c08307903c5ceffe9a0e1fb4b7406a9c0c5b3d906"
     },
     {
       "key": "oteryn:item.tibia.i7454",
       "path": "content/items/definitions/items-31000-31499.json",
-      "definition_sha256": "a69f3980b365c7b9fda21b9bb451a3813a350a6eed5e47e7cc69d74c35a3c615"
+      "definition_sha256": "bde1f851508fb7d5ea08f863d9621d46f77b5f3e5755404f4ef952561c81a7d9"
     },
     {
       "key": "oteryn:item.tibia.i8043",
       "path": "content/items/definitions/items-31500-31999.json",
-      "definition_sha256": "864c8fcf620a2f81ef16749d84a3512caa04ea2bd7bf054c93d8c5a630e2653d"
+      "definition_sha256": "a9ec51a94bd5ec7d00066eeaeae0ff09177ea1fec0faf4b992267c70337077ac"
     },
     {
       "key": "oteryn:item.tibia.i8045",
       "path": "content/items/definitions/items-31500-31999.json",
-      "definition_sha256": "524c83689254e738ee97de84ab94ab4ccfb566240f092d638996fa58298afcc9"
+      "definition_sha256": "a2103d5929d44c5e7363322873534c7439d4202674eb048bf5c5c2efda2bc9e7"
     },
     {
       "key": "oteryn:item.tibia.i8050",
       "path": "content/items/definitions/items-32000-32499.json",
-      "definition_sha256": "74c5faf0292baed55752fcff12c889f010ba2b0aec01ae7b5680baf14f9fc5fb"
+      "definition_sha256": "cf3bffb99787efacba985c13626772acce3e7f7ec0436f01d66498270e293c07"
     },
     {
       "key": "oteryn:item.tibia.i8061",
       "path": "content/items/definitions/items-32000-32499.json",
-      "definition_sha256": "3aafb1179a3437483dc91badc786d6df642d369f1f2dbacec591b666b2690656"
+      "definition_sha256": "69ceec3125b34f223425274191b3f7b6162fbaf4c542513b664b315e4f7365e0"
     },
     {
       "key": "oteryn:item.tibia.i8074",
       "path": "content/items/definitions/items-32000-32499.json",
-      "definition_sha256": "9a23503bd4966bc087e45ea7309f25a6a8c1bb058eb91266b0ad57865fcd67bf"
+      "definition_sha256": "fdb0fd48aa9b2981fedde6d9eb39deb1a654f3a713460c5148ef2345e1de0a2a"
     },
     {
       "key": "oteryn:item.tibia.i9054",
       "path": "content/items/definitions/items-33000-33499.json",
-      "definition_sha256": "4294677f562758055fa4ef37cd156411e1d5ae5c72135dbc0007f94661698d9f"
+      "definition_sha256": "67cb7d25391c77a90325cfa9f4b6d36e7da11e6051d5ed9d4f55062d14290aed"
     },
     {
       "key": "oteryn:item.tibia.i9055",
       "path": "content/items/definitions/items-33000-33499.json",
-      "definition_sha256": "826fb69b064f09e635c23bcacc84c78e52052f32a5eff6a9854fae35084af484"
+      "definition_sha256": "9176e92f610c5cc76b79b005e0505b08df6afbdbe324c312e21047fa9ee0768a"
     },
     {
       "key": "oteryn:item.tibia.i9631",
       "path": "content/items/definitions/items-33500-33999.json",
-      "definition_sha256": "cc9bf120da3febceec479a25844f2f86f8288311beb8d00ee9cd6e2c90a98f0b"
+      "definition_sha256": "317297d2e40d854060c5e1e975269477ee08e30e48efec3da28eb903cdc9b069"
     },
     {
       "key": "oteryn:item.tibia.i9632",
       "path": "content/items/definitions/items-33500-33999.json",
-      "definition_sha256": "039ef11d8f9c42dc2702cde5f50bb3c5404f3a50c199e90f63b1b343dcac1f8a"
+      "definition_sha256": "3671f06a574c0cd8c8fe36ce75f02d43d7720029cb28eed4ee1e68fa394369d0"
     },
     {
       "key": "oteryn:item.tibia.i9637",
       "path": "content/items/definitions/items-33500-33999.json",
-      "definition_sha256": "123f67e3b13b653fe91c3175a663653364cfe3ee2bdc05e9c7d248df08e16f2e"
+      "definition_sha256": "baf4a631b07522dec1199416a69c8912cca53f869a105fe86a37d02806ea1325"
     },
     {
       "key": "oteryn:item.tibia.i9643",
       "path": "content/items/definitions/items-33500-33999.json",
-      "definition_sha256": "ae9f1f11b143afad985053abcb9ca72c6fc89c23142bd9ff1fe7203f9327e9cb"
+      "definition_sha256": "b5e222f7d44906e984d4e62d691df56773028bc0cf617d62ebc157ef9bdb411a"
     },
     {
       "key": "oteryn:item.tibia.i9649",
       "path": "content/items/definitions/items-33500-33999.json",
-      "definition_sha256": "eca054fa88c8903ad5c7f3665a270e4a9dd98725c92d41c1ffe916216f6a7be7"
+      "definition_sha256": "3f0e94bafe067a55ee89b1ac83c4f512ef3b8a79f53ebc24599cff4785982c5c"
     },
     {
       "key": "oteryn:item.tibia.i9652",
       "path": "content/items/definitions/items-33500-33999.json",
-      "definition_sha256": "5f9d53a40819b2e78e5bf8735a80e94ca5d92188f762992b5d4a62b3fce944a5"
+      "definition_sha256": "8465ae1d45625d0f56e04f20e7d7ace7850ee14070ccaa30f9ebae269d10f862"
     },
     {
       "key": "oteryn:item.tibia.i9656",
       "path": "content/items/definitions/items-33500-33999.json",
-      "definition_sha256": "9252be23925624ea4c6a06df517e7c68ec2351217f6426c18d7d8d3e8b52438f"
+      "definition_sha256": "eade06070b88e15c5e6f81b98a6022ddfc952e980ff7086329c1ba37e2ce09ac"
     },
     {
       "key": "oteryn:item.tibia.i9659",
       "path": "content/items/definitions/items-33500-33999.json",
-      "definition_sha256": "1071a2621a9ce9dec4bf94cec11a834d71355bb4f2bea533890e5dabfc83f32a"
+      "definition_sha256": "b3a6e9de591443645926b77a531561ef806e3d028b9a7bdf626cb63811f53904"
     },
     {
       "key": "oteryn:item.tibia.i9662",
       "path": "content/items/definitions/items-33500-33999.json",
-      "definition_sha256": "f9149359a6693b079efa5c16b38cd1f5b73b0425177093fd5b481ef2146981a0"
+      "definition_sha256": "0d64ea660234bfadf5df91ca15bcd2db096bc0a462b6d1ea58446280cc82874a"
     },
     {
       "key": "oteryn:item.tibia.i9667",
       "path": "content/items/definitions/items-33500-33999.json",
-      "definition_sha256": "8e133baf073c15a3b418a7a4f1ebca733334bbb0ec1152530a5ece4fb48700b0"
+      "definition_sha256": "022ecc1041be878a238db7ae957c8c011237d832f5ea871af3fef07dd697dec0"
     },
     {
       "key": "oteryn:item.tibia.i9668",
       "path": "content/items/definitions/items-33500-33999.json",
-      "definition_sha256": "f2a4f1d3e287508bdf5b1a81fcd99c36a6a3ff4646e66babab939a2c2995fc63"
+      "definition_sha256": "fe54d8229a6e7c18e182477ae75312ce028a65865616b035d4d0a0c0a6335c71"
     },
     {
       "key": "oteryn:item.tibia.i9688",
       "path": "content/items/definitions/items-33500-33999.json",
-      "definition_sha256": "56da60bcc549bb7871af73e097171960387aec8d0ea89a83e3f4fd2929b9f40a"
+      "definition_sha256": "7aa2faad089d1c194b039be228daab23ac80f58d09eca883a5e1175cf6d99431"
     },
     {
       "key": "oteryn:item.tibia.i10276",
       "path": "content/items/definitions/items-00000-00499.json",
-      "definition_sha256": "631b1dbdd0d96ba0dc3e83100d324060be477cd230a0fe3ba54a9e7fa9a512f9"
+      "definition_sha256": "57e2c9ba40d313307cf2f82527e5eb5ad4d246a347e6396b20b876e4838335ac"
     },
     {
       "key": "oteryn:item.tibia.i10277",
       "path": "content/items/definitions/items-00000-00499.json",
-      "definition_sha256": "b149c89f13b227d73df0cca1abd1097b64aeba9b401d86c916581dd634dae00f"
+      "definition_sha256": "32acfc433d37ed3b168c6eebae7c661bbed0ed25fabb006f635d53e8c3f6f481"
     },
     {
       "key": "oteryn:item.tibia.i10278",
       "path": "content/items/definitions/items-00000-00499.json",
-      "definition_sha256": "7b764ba4d5c6390f502c6111806a835515dddec77ca8cb56c6d30079622c9c83"
+      "definition_sha256": "75646b97d2c3c23a42907beeeebc31675aa967ddf8a30cc61aa0da344fbffeb8"
     },
     {
       "key": "oteryn:item.tibia.i10282",
       "path": "content/items/definitions/items-00000-00499.json",
-      "definition_sha256": "85f689b396a35570447338ad5a8955e961f870baa009325bdb5799de001ef36f"
+      "definition_sha256": "4364a525bd5dd1f9a96e211723d456070467efa5fff525f3555a60ecd905584e"
     },
     {
       "key": "oteryn:item.tibia.i10291",
       "path": "content/items/definitions/items-00000-00499.json",
-      "definition_sha256": "0f85e88cc8d4d9152213ac1d3657c265ec6704247a78b89f1b471fe390b8253d"
+      "definition_sha256": "313db9f843f12ae591fd0b4c3540a2a7362d3c7107943d9d0ae797942711e717"
     },
     {
       "key": "oteryn:item.tibia.i10293",
       "path": "content/items/definitions/items-00000-00499.json",
-      "definition_sha256": "23b8239b15510b9126978aa6e22ddad33550ffd6b7d4e4e9874beb02a8fb1dd3"
+      "definition_sha256": "0eea055059acac764543e6c958105b093c278e0d581fb2534f058a96ac42b09e"
     },
     {
       "key": "oteryn:item.tibia.i10301",
       "path": "content/items/definitions/items-00000-00499.json",
-      "definition_sha256": "b6c51106cdb9993333c0a154cba9135b60222cb4ba6a7fa17c596addcea81057"
+      "definition_sha256": "e945c00bc930540c3a3a9e361aeec4bbf9c69533114f0d6988b8813d87c717b7"
     },
     {
       "key": "oteryn:item.tibia.i10303",
       "path": "content/items/definitions/items-00000-00499.json",
-      "definition_sha256": "4bdd7b62dc35eb172f9ea6eb90b5abe33bf55e159411a62658b025e309d1e84b"
+      "definition_sha256": "e09a052866ede70404659c852ee966b9b9c7930dce890cee3d75bb32c95d4506"
     },
     {
       "key": "oteryn:item.tibia.i10305",
       "path": "content/items/definitions/items-00000-00499.json",
-      "definition_sha256": "23d137a84814f1fe4f0924b1bd3e3ce05c2db3b4e63cb19a0b5c669094c35934"
+      "definition_sha256": "798e250d250beb6ead044c5e6be3a0604aa2f9f31939b4a75289e38b5cf9cda5"
     },
     {
       "key": "oteryn:item.tibia.i10306",
       "path": "content/items/definitions/items-00000-00499.json",
-      "definition_sha256": "430e7134f54816fc9672d1f2d6b60178ede2bd6318331b79d87b89b5ccffcd91"
+      "definition_sha256": "552b75b34933c0d6a9006ea2ceca281281817c6a1f4b6d721f6352caf80d1ca1"
     },
     {
       "key": "oteryn:item.tibia.i10308",
       "path": "content/items/definitions/items-00000-00499.json",
-      "definition_sha256": "198688d1575e39376fcd70b671e798b25891a6c8325e834c8cd6162def5d508f"
+      "definition_sha256": "b785ec9fed79223d42eef9875f702e7e01f121e09b21c52a40848fccfc82d419"
     },
     {
       "key": "oteryn:item.tibia.i10310",
       "path": "content/items/definitions/items-00000-00499.json",
-      "definition_sha256": "24624ebeb1894047be31c280f2c2fb0f8e55c3c216a2864f4397dd8af33df422"
+      "definition_sha256": "798b1393b8d84cea9b6e2010921792ce9efe5e3320fcf3905ead6f6a94ed5a2d"
     },
     {
       "key": "oteryn:item.tibia.i10312",
       "path": "content/items/definitions/items-00000-00499.json",
-      "definition_sha256": "ddeda77371f18e15ad98273684d6f87cb49b22b142860e496a7e0a88fdba21a5"
+      "definition_sha256": "d015bccfb19ed42482e4bd5c8178a1a2439416143ee438ebbe79e178d3870dff"
     },
     {
       "key": "oteryn:item.tibia.i10313",
       "path": "content/items/definitions/items-00000-00499.json",
-      "definition_sha256": "9796443819a66ae51a87d8f2f309fea98a21e00856784ea99ad7438361eadabe"
+      "definition_sha256": "bd4803f8a6356116f4b326e4e0cd2b204248c666c6fce97f0c23310ceeffc415"
     },
     {
       "key": "oteryn:item.tibia.i10315",
       "path": "content/items/definitions/items-00000-00499.json",
-      "definition_sha256": "3d60cd1f7afdd6fd053a93abaf1cade5bbb76f79c1d7e74cda326ec5b5cdc31f"
+      "definition_sha256": "2445566c742d2323f6ddaa4c73c6781e3467fa02c8b40a949af5bff93196cf51"
     },
     {
       "key": "oteryn:item.tibia.i10316",
       "path": "content/items/definitions/items-00000-00499.json",
-      "definition_sha256": "c02d5e85b8464e7db5bacc5b6f3a391d00e7e301a7e17640d08fe8765358d7ff"
+      "definition_sha256": "32f7513b3bd80c532e17038462f0bd9cc25a0d82a66ad2590b2802e1cc5c091a"
     },
     {
       "key": "oteryn:item.tibia.i10317",
       "path": "content/items/definitions/items-00000-00499.json",
-      "definition_sha256": "f32c1ad6b7e64f4c08c538562cb500fd4ff0121acc7b441fa517a06501909c6c"
+      "definition_sha256": "a5f66ee242c0815dde70a9d3a1c1de56ca435639330736b85c67aa1a18448991"
     },
     {
       "key": "oteryn:item.tibia.i10320",
       "path": "content/items/definitions/items-00000-00499.json",
-      "definition_sha256": "612ae9a3dccb68c8cada3afc08601c8c0a769d19eb85e6e74a6891f31c35a96e"
+      "definition_sha256": "7f897bbfe6db3da17ed91b3e3ca76fc22c62ab7a21a016df75308679795c8acc"
     },
     {
       "key": "oteryn:item.tibia.i10321",
       "path": "content/items/definitions/items-00000-00499.json",
-      "definition_sha256": "0a4512b7e603174038f4cad4cd001f9b634a390c33cb5efc1e16f2d4410e37a1"
+      "definition_sha256": "1e9acf943dcfc301c488ab2f344f98b3ac3d0ee92e2cb83d6d1073abefa153a6"
     },
     {
       "key": "oteryn:item.tibia.i10384",
       "path": "content/items/definitions/items-00000-00499.json",
-      "definition_sha256": "d669c1ce88195d7ee4f09bffbaecacb74bb5aaaade259e9e086bd6edc466a396"
+      "definition_sha256": "d7aa56dc222a76037c4e11adeca31526cfa7c09127d1e434a8090af6d610738e"
     },
     {
       "key": "oteryn:item.tibia.i10386",
       "path": "content/items/definitions/items-00000-00499.json",
-      "definition_sha256": "845a33782aff441d4756067d5bd4601302c81a696fa64154ce85218407aa8bf5"
+      "definition_sha256": "c1c116ebf9d6a741968cb901e52ddb32eb6b8a55b006b0c1d314def7b7b3d2b2"
     },
     {
       "key": "oteryn:item.tibia.i10397",
       "path": "content/items/definitions/items-00000-00499.json",
-      "definition_sha256": "516b4164ae64eb5a2c5a60fe9ed54c168c45d9dbdb23ba3df344b0b5e0cfe1d3"
+      "definition_sha256": "5f98eb56991695d53e44d82a29b8c999daad4a0d58b62168eadba047e812b11f"
     },
     {
       "key": "oteryn:item.tibia.i10404",
       "path": "content/items/definitions/items-00000-00499.json",
-      "definition_sha256": "e1d9e63c9093491b54ede96ccfc8e220823ca8f51a4c779317167dc849cac3dc"
+      "definition_sha256": "839165c4b6f91d0cd11c05c8bf56d8064d175f565b67d970e5d33ab527f9d04b"
     },
     {
       "key": "oteryn:item.tibia.i10407",
       "path": "content/items/definitions/items-00000-00499.json",
-      "definition_sha256": "b16e0419f71aacdc2082c4ac318f16676a441d31de341c0972c0d23c284bd35b"
+      "definition_sha256": "7a6f25ec8d74218c9fe7b369b9632d5263a6060a3a05112c442702aa9977defe"
     },
     {
       "key": "oteryn:item.tibia.i10408",
       "path": "content/items/definitions/items-00000-00499.json",
-      "definition_sha256": "c7d1fe371e288b7c9b83a176d46a4fbd55abf1f79d42308683efe6b7289acba2"
+      "definition_sha256": "5f145526fe8fa14d3f3e43d6d67b625110c7057a55b37e70b1a32f2e68c53fef"
     },
     {
       "key": "oteryn:item.tibia.i10410",
       "path": "content/items/definitions/items-00000-00499.json",
-      "definition_sha256": "86b0783633f5da54630c4478e7a48c9bf4a923e3a75cc2c2f5d6b0f53ad673c4"
+      "definition_sha256": "ecf865a8ec07437ac3fb9d4eb667343953f4b806f5bef299f7fe90e0c0202e28"
     },
     {
       "key": "oteryn:item.tibia.i10411",
       "path": "content/items/definitions/items-00000-00499.json",
-      "definition_sha256": "cdba51f575008d44192a55ccc76005e268a7e2ec69f11edd8dea86341989fcd5"
+      "definition_sha256": "78a3badc11e9aa2de030a9aa2a305daefd528430e534996a8f642792e26c2d75"
     },
     {
       "key": "oteryn:item.tibia.i10413",
       "path": "content/items/definitions/items-00000-00499.json",
-      "definition_sha256": "dffd7f6675b67b8071735520fa61fff7dcc0ecb33811eac4b22396282126321b"
+      "definition_sha256": "ff6145733cde2fb4e6381aa1b38e1a76531264c49b51995fce1011e1bea58e1a"
     },
     {
       "key": "oteryn:item.tibia.i10414",
       "path": "content/items/definitions/items-00000-00499.json",
-      "definition_sha256": "bf5c6c06c7d523a5acff70a1fc637c536813ec1661360c8eb874d1d8c08ed198"
+      "definition_sha256": "ba811c79c9369484c21666c119dc818c0d052984e58f597034c048d8211488c9"
     },
     {
       "key": "oteryn:item.tibia.i10415",
       "path": "content/items/definitions/items-00000-00499.json",
-      "definition_sha256": "518232df663df1d5dcdff8f507bc4ede70f913c6258732655e9a0dcd49b85609"
+      "definition_sha256": "15dfff41d494c5f046263916de614310b5e9ef9652a6e06e932a13d1683fdc92"
     },
     {
       "key": "oteryn:item.tibia.i10416",
       "path": "content/items/definitions/items-00000-00499.json",
-      "definition_sha256": "ab71617a0aaccd945b78021d10982af18f5190659479a0d124a09b929bc3fc72"
+      "definition_sha256": "ca973a0decbfc7ecc44a59d8689998c4754dd1005e1b42cf750ec37d127e801a"
     },
     {
       "key": "oteryn:item.tibia.i10418",
       "path": "content/items/definitions/items-00000-00499.json",
-      "definition_sha256": "09f443e92b7b583384a5683c56160e39aab47488932f6934ca3c3ce4ce5a7d25"
+      "definition_sha256": "1a4ff0acb04531427abbaa3b793a42bbf35133ce76c93f607bde773e64fe8873"
     },
     {
       "key": "oteryn:item.tibia.i10438",
       "path": "content/items/definitions/items-00000-00499.json",
-      "definition_sha256": "72ef026cff28ba827775c1d367ef0518239602c6295a11b21197a3bd311f7bfe"
+      "definition_sha256": "f9e660fd583de09426591f050fb2661a2218eeff206536c600671a2dabe807d6"
     },
     {
       "key": "oteryn:item.tibia.i10439",
       "path": "content/items/definitions/items-00000-00499.json",
-      "definition_sha256": "4fa9164a8fd97f1b83683820b20939aad4552c3620e385408332080d6482a1ae"
+      "definition_sha256": "34c2377698d51786e300cdbb33eae3dd71e0effbc6ca33d1d2845d8479c5585b"
     },
     {
       "key": "oteryn:item.tibia.i10444",
       "path": "content/items/definitions/items-00000-00499.json",
-      "definition_sha256": "c71bec5717081f516de69fd63d682bea0f07cb40859d4c02de97fd45b6f0545a"
+      "definition_sha256": "fa9fc64f071ad24aace4c9cd600bafdbb1fc46b68d65a7387f504e0daf68a01a"
     },
     {
       "key": "oteryn:item.tibia.i10449",
       "path": "content/items/definitions/items-00000-00499.json",
-      "definition_sha256": "aee513870cb51fb8cd622ca22f78ea5740adb220b13080fe8690e1e965e03809"
+      "definition_sha256": "427639b46baec12a8704b1cd82418e39d3866616c8e04a7f5e98b8357acb87a7"
     },
     {
       "key": "oteryn:item.tibia.i10454",
       "path": "content/items/definitions/items-00000-00499.json",
-      "definition_sha256": "9de205a0a3dc7e4876534e58172bb48fa42e4e4d03407a5ca1199715b99486a4"
+      "definition_sha256": "1f4efa11abd58adbadfba22820d81aa8e3450b9151b53fa435f796f22ae11cbe"
     },
     {
       "key": "oteryn:item.tibia.i10455",
       "path": "content/items/definitions/items-00500-00999.json",
-      "definition_sha256": "518d400e3f43d9b776c637832f7bc866f7c0134be63316b481f7ad492e30a5ff"
+      "definition_sha256": "71473b98e69ccb3dfd11ea89845b46d79dbb1991922d1426d157486488effdc3"
     },
     {
       "key": "oteryn:item.tibia.i10456",
@@ -2366,12 +2366,12 @@
     {
       "key": "oteryn:item.tibia.i11443",
       "path": "content/items/definitions/items-01000-01499.json",
-      "definition_sha256": "3a62bbb14aeffeb65e2f55615446a953eb55b0d05ecdbaa24aa5e566c57e5d27"
+      "definition_sha256": "f294a9f1ed9cce6d94fe50c25bbcbbbb08b20dd782ec435280030991d481f0b6"
     },
     {
       "key": "oteryn:item.tibia.i11449",
       "path": "content/items/definitions/items-01000-01499.json",
-      "definition_sha256": "1137c74a39bd058e70762d591bad8ff255de16e79c9a109d88178c8f18ef4e66"
+      "definition_sha256": "8351ec2d9450854d327905699b71443af7dfba588f6606bcdeee6401aaa31842"
     },
     {
       "key": "oteryn:item.tibia.i11450",
@@ -2381,12 +2381,12 @@
     {
       "key": "oteryn:item.tibia.i11454",
       "path": "content/items/definitions/items-01000-01499.json",
-      "definition_sha256": "d58492464d474fbaa4e51eaf1d7e99840438ab2fdad2c7a623e369c30ab4864d"
+      "definition_sha256": "7150f76bcb7193085b6daaa9e79b4a2f0758f66de01e6a2f593b217b6bd42224"
     },
     {
       "key": "oteryn:item.tibia.i11456",
       "path": "content/items/definitions/items-01000-01499.json",
-      "definition_sha256": "8d7f86c665a41fa04a6594dcbdb1cd46a13195909566909bd3c3bb73c27dbd04"
+      "definition_sha256": "39c3fc0d48355e26fb5d1e1338d6b07553e2e8a5de206ee38aa6e537377ef3a3"
     },
     {
       "key": "oteryn:item.tibia.i11457",
@@ -2401,797 +2401,797 @@
     {
       "key": "oteryn:item.tibia.i11471",
       "path": "content/items/definitions/items-01000-01499.json",
-      "definition_sha256": "e9dacb71a529403502dad0cbb443fc512950adac61b2db294140b1b7ce71feec"
+      "definition_sha256": "f60c6fb80bfeccb60a73b7b7f2bf6c0433736ebb04d857aa5068548f1fbcf697"
     },
     {
       "key": "oteryn:item.tibia.i11477",
       "path": "content/items/definitions/items-01000-01499.json",
-      "definition_sha256": "f731fa8954dea46a078fe6b68046efebe4adf767a08e61f3666db1c85188b1f4"
+      "definition_sha256": "7cec635b6de89129df739768606878ff5e67a2e5b607bd55ea0782c990e8317c"
     },
     {
       "key": "oteryn:item.tibia.i11482",
       "path": "content/items/definitions/items-01000-01499.json",
-      "definition_sha256": "016e19e91705161b5b377b91f309937ee4619c46842e0c39b2f7f8637cc862b8"
+      "definition_sha256": "7fca7a29db47a9a8331eeee2ed0cea844fddcb24a6270a94103af587cb1b4a2f"
     },
     {
       "key": "oteryn:item.tibia.i11487",
       "path": "content/items/definitions/items-01000-01499.json",
-      "definition_sha256": "26948a6001044e9d6fc9fd603367c92ad5ba7f51892ec95154a4472e6e7bdee9"
+      "definition_sha256": "583419c178e4d5e5ae93bb73b025774704c3dee5ef46f81b0638fa8d0d07f143"
     },
     {
       "key": "oteryn:item.tibia.i11488",
       "path": "content/items/definitions/items-01000-01499.json",
-      "definition_sha256": "688e39dd9affa46859523303ba9a7078a3c36dbde4d6d4dc3f4cbafdec133037"
+      "definition_sha256": "75f994ab70d9923b9de3135364df919c4ca722279d27824ec47c11641c7940e2"
     },
     {
       "key": "oteryn:item.tibia.i11490",
       "path": "content/items/definitions/items-01000-01499.json",
-      "definition_sha256": "36432d6a76a5007b5b8a59be5dee9f6544aaf33b73ced958dbd285f79b1a3269"
+      "definition_sha256": "a61479466b5c07c333449c7f5c33970f2f8f37e3a9e47202cd0dcb1154c421a1"
     },
     {
       "key": "oteryn:item.tibia.i11491",
       "path": "content/items/definitions/items-01000-01499.json",
-      "definition_sha256": "7a5132db2379321969e0c8a2d62154d4bb94bb550783e21da9cd50bb0d05b8d5"
+      "definition_sha256": "efca6bc67c7eb498c434802bbf29cb6baa17fff02d54994b00026721abfe19e4"
     },
     {
       "key": "oteryn:item.tibia.i11510",
       "path": "content/items/definitions/items-01000-01499.json",
-      "definition_sha256": "5059ebb2c8b625058ce90f64718b33fd2d8bdc5ababb99a881d419d00c025a8f"
+      "definition_sha256": "1180960acf344f4a261ec9c433358dd1046cd704a001c9c91b7b1831171d8170"
     },
     {
       "key": "oteryn:item.tibia.i11511",
       "path": "content/items/definitions/items-01000-01499.json",
-      "definition_sha256": "22305f1178cd7c8dd15126f50da93ffe5d92e2dba1afcb3cd163c70b401b96f1"
+      "definition_sha256": "01e84f1d50fc3c0fda661395765f7b375095b9c7f32dc1a983dd5dc94beba588"
     },
     {
       "key": "oteryn:item.tibia.i11512",
       "path": "content/items/definitions/items-01000-01499.json",
-      "definition_sha256": "98d596418fecda836ec43772ebddb6d794004089ff9bde96eab2bae85156c70c"
+      "definition_sha256": "b620f5c00f127dd6decbbe74d752088b189399dfb87a7b00cc95e7c94453b6fd"
     },
     {
       "key": "oteryn:item.tibia.i11514",
       "path": "content/items/definitions/items-01000-01499.json",
-      "definition_sha256": "63e9493e5e3c2f0b8c8c4d2ea6f60a0dcb876cae50bbe33965b1f93f600e81da"
+      "definition_sha256": "53937fd906c7fcfb62aa5a189f5210d2f98ea3538d51fe312aa9d6a8af9667b2"
     },
     {
       "key": "oteryn:item.tibia.i11659",
       "path": "content/items/definitions/items-01500-01999.json",
-      "definition_sha256": "6d85e03963fd5eef0b24b00e1d03d67e5dccad91869b5b5feb3640d4e6ec6deb"
+      "definition_sha256": "11eea61c8ff94f83b29de18c3e03b528e9d0e9b56a6352020e7e845ff0688c49"
     },
     {
       "key": "oteryn:item.tibia.i11660",
       "path": "content/items/definitions/items-01500-01999.json",
-      "definition_sha256": "e33ce8c2e9f0d6a38f0cab28d8e698c9921d6caa3c2d96a55bd45444e971689e"
+      "definition_sha256": "64c622afcdf06ca672c297f4caee1bbddcfd1f0bcf7de4c0bfd71b5965e942e0"
     },
     {
       "key": "oteryn:item.tibia.i11661",
       "path": "content/items/definitions/items-01500-01999.json",
-      "definition_sha256": "846152d71ae31f1c65381279174202a372b3bff7954407a0ee3092f88ae278e0"
+      "definition_sha256": "342a8c1d7d04e0f790bab1150cac956c2a23b014a85a9f0bdc7f72fa280ad20b"
     },
     {
       "key": "oteryn:item.tibia.i11671",
       "path": "content/items/definitions/items-01500-01999.json",
-      "definition_sha256": "71461374ec0ad300d3402432671ba55707573f907a82ddeb06f983ec009575f2"
+      "definition_sha256": "2d8354f500077ced557f359eba38fe7db1eac964b29d3aa03e83a847e0b9d10b"
     },
     {
       "key": "oteryn:item.tibia.i11672",
       "path": "content/items/definitions/items-01500-01999.json",
-      "definition_sha256": "0f4bdc5f1bb95d8348d782a1240553472c391f575676d8409192b911dfc0018b"
+      "definition_sha256": "b8ef164ec38b7afab45ec90acb5672676e8b28cff7a11a8b2da0b6d73a915232"
     },
     {
       "key": "oteryn:item.tibia.i11673",
       "path": "content/items/definitions/items-01500-01999.json",
-      "definition_sha256": "77ad6cf8c4d037145b51899e73bf138cf2129b67d6952bfd565f29aec6764dea"
+      "definition_sha256": "bd1c3b9a92b610a508df0aed934331ad67d03b9346c72c33d517210f4f92970c"
     },
     {
       "key": "oteryn:item.tibia.i12313",
       "path": "content/items/definitions/items-02000-02499.json",
-      "definition_sha256": "8794ea24d7f74e9cc5f3bd9b828a0f5c8622dc9fc813db1dc7ca1b20151d6f5d"
+      "definition_sha256": "5038183721cd141859df01192fc753732b8b27dd7024f418e95d8a74c4dbda23"
     },
     {
       "key": "oteryn:item.tibia.i12683",
       "path": "content/items/definitions/items-02500-02999.json",
-      "definition_sha256": "2f105c8a70df179c96d5652a4710bd71e17b3d13bd268458b48a6ded2a2365f1"
+      "definition_sha256": "9c1a30b56dab8ad5eb1a063a18763e4ef41bd7c87f3a1fe882d52e1583e8c995"
     },
     {
       "key": "oteryn:item.tibia.i12730",
       "path": "content/items/definitions/items-02500-02999.json",
-      "definition_sha256": "e16fcc5fdda60105d493b3848031629faa702288d4bc39ab255ab7417cf68988"
+      "definition_sha256": "aea8a0decdb11c6a6ac126958eb88999fd4b7d37be24ef3689d21cf9694fb984"
     },
     {
       "key": "oteryn:item.tibia.i14008",
       "path": "content/items/definitions/items-03500-03999.json",
-      "definition_sha256": "3bd93db3de3cf3cbfc023a9b33d962735da6014b4a5b2c4637dda2e924e55e63"
+      "definition_sha256": "6ce687b3104d955e755881fb6d14e0400d0b5ccb154725106f66a7daa25cf104"
     },
     {
       "key": "oteryn:item.tibia.i14009",
       "path": "content/items/definitions/items-03500-03999.json",
-      "definition_sha256": "16ad4dd60fcc75fe9ed2e564e8fee74985b9589b2eb0547189e3be2e4830788a"
+      "definition_sha256": "8048138a102dd88413662d80d460a295c118955eda3e507bc4ce7ed9c042230f"
     },
     {
       "key": "oteryn:item.tibia.i14010",
       "path": "content/items/definitions/items-04000-04499.json",
-      "definition_sha256": "7403302517b1b1bc250da95afd960d2f212f9b6fc13666ab53b4bb854e262099"
+      "definition_sha256": "ff84ab62c064eef54bbf000e95f48d5eef30b617a5e26874fbf2fced1fe6438d"
     },
     {
       "key": "oteryn:item.tibia.i14011",
       "path": "content/items/definitions/items-04000-04499.json",
-      "definition_sha256": "14b08e328cd1d97cd92c00532f8dc4f16f6927bc0e061a6b039c118298cc4d68"
+      "definition_sha256": "f76795789e37fc405bd27fc5b420b755b559e6f5de7922100415a6d4c178107d"
     },
     {
       "key": "oteryn:item.tibia.i14013",
       "path": "content/items/definitions/items-04000-04499.json",
-      "definition_sha256": "dd0ccc5debe73426fc8fd0e013f5eaaec794bbffb0f0a41df64df0d292dfe843"
+      "definition_sha256": "200a43ec1cd70abb89b68b6b3e80d50e463e3e0679e2ac0b94bc3a1d3b7cf4d0"
     },
     {
       "key": "oteryn:item.tibia.i14017",
       "path": "content/items/definitions/items-04000-04499.json",
-      "definition_sha256": "3d82e9ebc459b9b5d5468c38d49e4da1036827b57ca30bd68fbb0adf0f16277a"
+      "definition_sha256": "1bf5fc4cee0687a98291d1e5c6168280899bd23d61466c57a3b646d25ad88bcd"
     },
     {
       "key": "oteryn:item.tibia.i14041",
       "path": "content/items/definitions/items-04000-04499.json",
-      "definition_sha256": "4945dfc564607e968f09067ecb4ed9c4a6a5767d9d1bf6db4e64345c721106d1"
+      "definition_sha256": "4d4ace1193406e1a94d362f00720907add9f8dfafa662d7a77b49e0926670717"
     },
     {
       "key": "oteryn:item.tibia.i14044",
       "path": "content/items/definitions/items-04000-04499.json",
-      "definition_sha256": "fcd92423b26844b57734a81f9ba052192a7157f67fb80e2049b942654eed5ec1"
+      "definition_sha256": "9fcb3fcd9648dbfdac2e899993a2e929e2054afec680e96b4dfca791ad2a2f17"
     },
     {
       "key": "oteryn:item.tibia.i14076",
       "path": "content/items/definitions/items-04000-04499.json",
-      "definition_sha256": "dc4a0c3d9f1aa3e9c65f00eefed988e71593d622b4d0b32543cda451fc3169a3"
+      "definition_sha256": "e40f4b1cc1264f66fa4b971d37f61c6d64e406dedfe18d03d3fcf33e88548380"
     },
     {
       "key": "oteryn:item.tibia.i14078",
       "path": "content/items/definitions/items-04000-04499.json",
-      "definition_sha256": "6d05ffed4c267f6b66def84560aa18d8e203ae6c5c2253a7a18e05e830461a9f"
+      "definition_sha256": "51c8d6cd1235cac1a71f24d4de517b92b1c1ee1030e6bcdfad6359929b424a62"
     },
     {
       "key": "oteryn:item.tibia.i14080",
       "path": "content/items/definitions/items-04000-04499.json",
-      "definition_sha256": "59b8490b9d88c19cfbbe7fd30b3033d70c95f8c9333f3de3296162d5542ad48b"
+      "definition_sha256": "2a1818c0b4a95b041beb6ef29bd6ec56a4e63e2988fa0eb8a42b65c6d88a4cb6"
     },
     {
       "key": "oteryn:item.tibia.i14083",
       "path": "content/items/definitions/items-04000-04499.json",
-      "definition_sha256": "3f50e8127816f97d67a07033da4c43834e9bdaee348403ba4991c98b62ebd738"
+      "definition_sha256": "2c0cbdf54bb1504441bea742d00218e72c360d30b22f2cfc18aefe94181306b3"
     },
     {
       "key": "oteryn:item.tibia.i14225",
       "path": "content/items/definitions/items-04000-04499.json",
-      "definition_sha256": "273e82d4552e4951de5fdbb951c04cbbbca2299362c004dc72ccff8485d58455"
+      "definition_sha256": "ca04e2b7cfdee9dc9932ef2c0ce2cd04ac7ed0f9c68c0fbad5baa99f8ea423c6"
     },
     {
       "key": "oteryn:item.tibia.i14247",
       "path": "content/items/definitions/items-04000-04499.json",
-      "definition_sha256": "96daba98f0b5a66cd35ef39944fa5e86a8e49d5e8f86172168f3bc84a04e667d"
+      "definition_sha256": "7a0541edcc3634dd4b2913aeea64e40e3b055eaaa42b3fe98df968eccc62297d"
     },
     {
       "key": "oteryn:item.tibia.i16130",
       "path": "content/items/definitions/items-05500-05999.json",
-      "definition_sha256": "c4dc9e404c99f8a761bdee76209a9360f0530a384234a526e19ec59a52daea92"
+      "definition_sha256": "2703c017335c4621b7a058b3fd649a2dfe8d8857769a6ac516ef329a8b5e48a4"
     },
     {
       "key": "oteryn:item.tibia.i16132",
       "path": "content/items/definitions/items-05500-05999.json",
-      "definition_sha256": "68041363cc0413986f180623c838ffa503fb997f4eeb05d53f5ccb4e1f16f1f5"
+      "definition_sha256": "c88b4c44e00142b5c1743496ba2109b42fab73e2b5709f036b119b91b5ab1ddb"
     },
     {
       "key": "oteryn:item.tibia.i16133",
       "path": "content/items/definitions/items-05500-05999.json",
-      "definition_sha256": "abdb174d4c9f1ef735b6d773fa3a49c06f0f2bb0f007687ca31b41a5904e6fd1"
+      "definition_sha256": "83d2fd8ad6eb089a0898b3e5a47e4d44130a3b02a2c560af5660291dc9f3e1fc"
     },
     {
       "key": "oteryn:item.tibia.i16135",
       "path": "content/items/definitions/items-05500-05999.json",
-      "definition_sha256": "6e30cb73f9e53b9b26c5e9bf17980b7e114845c9327de6a77dde39114118e120"
+      "definition_sha256": "21bc8276e4101f1b8c016df6365089ec23ce2d2e41e6a3d21c17eb9b901175cd"
     },
     {
       "key": "oteryn:item.tibia.i16138",
       "path": "content/items/definitions/items-05500-05999.json",
-      "definition_sha256": "c82a8d5ed4e321ec36292c1c5ebaaccd7fcf50232e3bf3ac1945d39b93dc604b"
+      "definition_sha256": "40fa0af92f85391535b66b30e2b0c2d4100b7afca113d2872d2733ac4bf6d028"
     },
     {
       "key": "oteryn:item.tibia.i16139",
       "path": "content/items/definitions/items-05500-05999.json",
-      "definition_sha256": "5441ba60a59fe6ae20a8eac74b6582dc9afb2561a63d0f978fa647a0d91eb090"
+      "definition_sha256": "09fef3701f418e13d2d887e04c6ffdc1f7249efa82796fbe7b2d106e39327e12"
     },
     {
       "key": "oteryn:item.tibia.i16140",
       "path": "content/items/definitions/items-05500-05999.json",
-      "definition_sha256": "17253fda38a2efc334dc2aa01a21b28fd762b627c376b2e2253d955e705ae84f"
+      "definition_sha256": "6507bc51e4badd1a7fb7a407af451ea88a6c4405ffa34341842afa2beb00bed6"
     },
     {
       "key": "oteryn:item.tibia.i16160",
       "path": "content/items/definitions/items-05500-05999.json",
-      "definition_sha256": "fc95d0f0d8aa214f01cd11a523d97ed5d82ece7f9e3325492e59e4523a36d403"
+      "definition_sha256": "cd103bc1b18781780de056bd199514bfc9357d117a26c712a660d4fe3eca7229"
     },
     {
       "key": "oteryn:item.tibia.i16163",
       "path": "content/items/definitions/items-05500-05999.json",
-      "definition_sha256": "8d468d872ff4566da3ba619f22ad851b924e4572e4bde03797499c87869e7525"
+      "definition_sha256": "766893917c5ac33f1635b6b277f9b6b45d576fa7107d4c619fa9e56a2b7ecc15"
     },
     {
       "key": "oteryn:item.tibia.i17463",
       "path": "content/items/definitions/items-06500-06999.json",
-      "definition_sha256": "645c2576ae3f492a58691388806fac71411f9b14786ac688a6793ffd49948342"
+      "definition_sha256": "423f6f928c507f24b7f6a9caf763991a3ebb7082bdf8005d52b2cf968cd888ff"
     },
     {
       "key": "oteryn:item.tibia.i17809",
       "path": "content/items/definitions/items-07000-07499.json",
-      "definition_sha256": "abcf3ee3241ebe496c23ba05b2ab1a41b125f61c1ee860f7dee9ba688d09a2e6"
+      "definition_sha256": "4027c2bed0335f4ae76e3395934ff5c0757e5d8d10e218663c764e4718e5710a"
     },
     {
       "key": "oteryn:item.tibia.i17812",
       "path": "content/items/definitions/items-07000-07499.json",
-      "definition_sha256": "c43b2595db13fff75a8930d1e05b458e1022b71fa962d0d8ebdd64d007e624da"
+      "definition_sha256": "73c9c762130972819e8ac52ecb1d6f348cf506fef17ff63a606a43b4f150a458"
     },
     {
       "key": "oteryn:item.tibia.i17817",
       "path": "content/items/definitions/items-07000-07499.json",
-      "definition_sha256": "ebbdab14c85b6e4527a3bc10189787934cf5b68bac1c5ec7841ce0eca5586c0f"
+      "definition_sha256": "8d138323235c7e9d4420e67036fda228291b457b1b35a2b6bb8cb36af180547d"
     },
     {
       "key": "oteryn:item.tibia.i17818",
       "path": "content/items/definitions/items-07000-07499.json",
-      "definition_sha256": "c00c2498df79efa1891b32208b56bec8188d2d7d47dbc886b2a9af80c34b6ede"
+      "definition_sha256": "d931a10573f46bfa62ec1d5781912707755cbcb1399656fcfcf0d6c8270b6d6a"
     },
     {
       "key": "oteryn:item.tibia.i17819",
       "path": "content/items/definitions/items-07000-07499.json",
-      "definition_sha256": "11890465297c88c5a91a4bb859ff6baef49de5f008bc42f9b14a546f56597c9b"
+      "definition_sha256": "a72b9867dac796617521a1ecd93dbcea19139b6759db3da1204011d0c50c896e"
     },
     {
       "key": "oteryn:item.tibia.i17824",
       "path": "content/items/definitions/items-07000-07499.json",
-      "definition_sha256": "3e770515722831a682afae115f4f9741397023a45f3f6859ccc7b2427037ba29"
+      "definition_sha256": "4c535eb116bfa575e1ee0327e0b7b2075826dd70c1acb13bc7ffff03bdae8f60"
     },
     {
       "key": "oteryn:item.tibia.i17826",
       "path": "content/items/definitions/items-07000-07499.json",
-      "definition_sha256": "36d5b22ebc5a2496bb353fd3f9e4f0b6d2edc7e3b1e547e8a6bd44ee2b8c20d5"
+      "definition_sha256": "f99a1851c0cf59eeb372c6e1017489bbb80523824a6478317adb7f4180533f86"
     },
     {
       "key": "oteryn:item.tibia.i17829",
       "path": "content/items/definitions/items-07000-07499.json",
-      "definition_sha256": "f68cbb2180b105c06b1e73ac57bb644f912cbfe1975192aefab103c2d34b1bdb"
+      "definition_sha256": "0bef0e925118f21d785ae81a890b5fbffdbdf33be71134623b803c29b56e3c2c"
     },
     {
       "key": "oteryn:item.tibia.i17830",
       "path": "content/items/definitions/items-07000-07499.json",
-      "definition_sha256": "f3df2be163b1f54f22bc28d85a0bc3f26f7653df4999825decb3dc214764b92e"
+      "definition_sha256": "671fde861e226c87600c41a281eb55529f67ea0fcdd32466f764a0b605659758"
     },
     {
       "key": "oteryn:item.tibia.i17831",
       "path": "content/items/definitions/items-07000-07499.json",
-      "definition_sha256": "e4fbcf81b3502eb54b77cd8f5dd749545e5d68fc59d416d6cae7e0c8f6fd8c10"
+      "definition_sha256": "9601554ca513b4387b34a7c30f75b8aee724fc7c83f9014326d2c949a0505ac0"
     },
     {
       "key": "oteryn:item.tibia.i17847",
       "path": "content/items/definitions/items-07000-07499.json",
-      "definition_sha256": "9c8fdab9a09379b5f9445b24202547ec2f9973f41dcb17d4ef86ee39f46d529d"
+      "definition_sha256": "e12f887c2339bb9d67fb8abd01dd7363ba4ca187a1ce1def57fe58cdb99a2299"
     },
     {
       "key": "oteryn:item.tibia.i17850",
       "path": "content/items/definitions/items-07000-07499.json",
-      "definition_sha256": "9d4869512c390cba8ea8cc5045c30cf221d9cf9c72988d52ce7edcf8ed72c6e3"
+      "definition_sha256": "dd7c1aafd7d66326e7c8f23c20545574f8e640abecff310ca00220d0ad50608e"
     },
     {
       "key": "oteryn:item.tibia.i17851",
       "path": "content/items/definitions/items-07000-07499.json",
-      "definition_sha256": "c88092e4bb51618a15903cdd352aa09ba1b1ec8b30482e1cb76d0a7c9d915698"
+      "definition_sha256": "20ccb3fdc5a2177a99e2422d28d2343c11196d54c07f70932b4b3e89385f5aa4"
     },
     {
       "key": "oteryn:item.tibia.i17853",
       "path": "content/items/definitions/items-07000-07499.json",
-      "definition_sha256": "10358f8c7bb9ef6f5606fdcb4b7d315e2693db12e2dc14a090bea9b2bd9399fc"
+      "definition_sha256": "39e00283e18d372c4b2c1cde9ed32754af97993cbcc81d6968204c3fafc306e4"
     },
     {
       "key": "oteryn:item.tibia.i17854",
       "path": "content/items/definitions/items-07000-07499.json",
-      "definition_sha256": "d7c5eca9c5b4c267fb2ef824a6ec3f60c7a00a1141092e5f42458b1ba29eb623"
+      "definition_sha256": "f97e37fcb28e29655870640e1fb045c40047e84a76509c53e1230325564009ee"
     },
     {
       "key": "oteryn:item.tibia.i17855",
       "path": "content/items/definitions/items-07000-07499.json",
-      "definition_sha256": "95ad065f1f7b59e27c524839d5bfbf2b1fa80d62f9162415b6c6cc8fbd38124d"
+      "definition_sha256": "4ede1121a44f3f95f74e884b299d93c7c52897ccdfa26bf0f329e11ecf874775"
     },
     {
       "key": "oteryn:item.tibia.i17856",
       "path": "content/items/definitions/items-07000-07499.json",
-      "definition_sha256": "6b9f4ec5898016247b3c0ade0d3cd300fe346b143408b006ae6562cf98a475ac"
+      "definition_sha256": "98f11a2c8c98817be1f71dbefe47c3ae0e3e5ce7eeb10d2767be28fa77ca45ec"
     },
     {
       "key": "oteryn:item.tibia.i17857",
       "path": "content/items/definitions/items-07000-07499.json",
-      "definition_sha256": "923a1ede73bb32f885295762d8c0f3479b530d0fcdfd811fc9b130eb25578def"
+      "definition_sha256": "09a814139a6e3a5ca09d255c4c3562cfd169336101a1f591eff510b4347208de"
     },
     {
       "key": "oteryn:item.tibia.i17859",
       "path": "content/items/definitions/items-07000-07499.json",
-      "definition_sha256": "316432bf63ab4907066b73c62c7032bac2b8087ecc069ffd1586f9f4e8e48717"
+      "definition_sha256": "0528479a0fb8f35e7ac210477c3a67fcbfefbfcaa753cdc7f38d399d3ea544b3"
     },
     {
       "key": "oteryn:item.tibia.i18924",
       "path": "content/items/definitions/items-08000-08499.json",
-      "definition_sha256": "0ce8266be426ad40817e64e99630b9d7e6422820a0e3988784d2aa0989e7aac4"
+      "definition_sha256": "278a923fbf3531e012c90bd72037b097442bb0a503839ae6198e7798439a4b00"
     },
     {
       "key": "oteryn:item.tibia.i18925",
       "path": "content/items/definitions/items-08000-08499.json",
-      "definition_sha256": "6f589a542123581d911147168b0cca56799ea496ff4b3f53e23b93aff5fd780f"
+      "definition_sha256": "a9432578d7a595d04eaa47acbc3e584f815e5301cbc66567a5f465cdf34d721f"
     },
     {
       "key": "oteryn:item.tibia.i18926",
       "path": "content/items/definitions/items-08000-08499.json",
-      "definition_sha256": "05040b0f09042c67a6f3f2515b98fa0b8d6515c0a008d6bef00ca31a25c2a3bf"
+      "definition_sha256": "11596b0d693ec2415ee42aae5b4e7f1e6713557a457d26423ba245d26c8f0dcb"
     },
     {
       "key": "oteryn:item.tibia.i18927",
       "path": "content/items/definitions/items-08000-08499.json",
-      "definition_sha256": "9b4582ec20150747bc2b76475e077ad2f7ad997d7de88f59d287756156cace5e"
+      "definition_sha256": "9f7ab1494515c18ab68a6b8da2663500e345e6d29b7af959f786b53bcf46c25b"
     },
     {
       "key": "oteryn:item.tibia.i18928",
       "path": "content/items/definitions/items-08000-08499.json",
-      "definition_sha256": "d2609ed13581b98d5045ddfa75167ff001ca80f321edb5f3878f17c4070b164c"
+      "definition_sha256": "e61d8849113f9e83dc89b73349a42f51bb8cdd9c72edf19bb7ae549436cdfe54"
     },
     {
       "key": "oteryn:item.tibia.i18995",
       "path": "content/items/definitions/items-08000-08499.json",
-      "definition_sha256": "b3c7a5706d82a4949e0c33ac2de7dca9f885727108bc643600e5aacbab599a8e"
+      "definition_sha256": "cd3978d15ba88acdf7f4c45340104e087a1a5b32712b5c157761aa88fb89d822"
     },
     {
       "key": "oteryn:item.tibia.i19110",
       "path": "content/items/definitions/items-08000-08499.json",
-      "definition_sha256": "6147531aa1c2fb4354f5e673a085158a114a316482313b71e25c171ba74196c2"
+      "definition_sha256": "6fc3160e1477ac7ca6624dd0ab499474c046bfcbbe854928a151b0c0b225e76e"
     },
     {
       "key": "oteryn:item.tibia.i19111",
       "path": "content/items/definitions/items-08000-08499.json",
-      "definition_sha256": "5206ca23bf857732c333b8fcf95df1f692a905f8d17c001522294625f2e47922"
+      "definition_sha256": "4a2d8246aee20ba450526fbf28196632c570a313d39c9533ae42efc069d87de6"
     },
     {
       "key": "oteryn:item.tibia.i20198",
       "path": "content/items/definitions/items-09000-09499.json",
-      "definition_sha256": "6647b42e70beb4f1cabd80215677a4b46a2808120ff18fd649e9c17edcf435f8"
+      "definition_sha256": "a5217b59a8e6d8b0baa8165c4bf4b9b2a4a758819588aa7511b96d20ce158f38"
     },
     {
       "key": "oteryn:item.tibia.i20201",
       "path": "content/items/definitions/items-09000-09499.json",
-      "definition_sha256": "10b5d7c3581c82c3a50f027a0cc9a97045e381c54ed673741492fe0bf0854bc8"
+      "definition_sha256": "ecc8ae765e1186d1a704bbb52a50ceb55bfbb2eec786a3e9031f5b76715f0e31"
     },
     {
       "key": "oteryn:item.tibia.i20202",
       "path": "content/items/definitions/items-09000-09499.json",
-      "definition_sha256": "b0087beb8e377588d7a30029310bbf6bbb1862441f076e5a47c73356df646da5"
+      "definition_sha256": "47104173b11ae5ada37eee3ca799f66dda2788c9da83f2d8c9a5b215d0d41dd2"
     },
     {
       "key": "oteryn:item.tibia.i20203",
       "path": "content/items/definitions/items-09000-09499.json",
-      "definition_sha256": "2da3155109d939a9dfd73f93afef82b10e336f35e788d8a78cae03b76e4ad8d3"
+      "definition_sha256": "731478c8383f0d6e2c4f1cbb47a9e9c97ceec740b567fa82970c8aa8a6360843"
     },
     {
       "key": "oteryn:item.tibia.i20204",
       "path": "content/items/definitions/items-09000-09499.json",
-      "definition_sha256": "bac43e7d81db382e0b933286ac2b6f778f347cc15ef2f2503898c8539d9e189f"
+      "definition_sha256": "d72194232a0c8b7c8bcb4808e87c3d83e72fcc6d3579ac9df99defbb5e9796c0"
     },
     {
       "key": "oteryn:item.tibia.i20206",
       "path": "content/items/definitions/items-09000-09499.json",
-      "definition_sha256": "3bc05a18c28595514ae0c5499db4023ef7243889a0d68cf3613b1a40ff3c2421"
+      "definition_sha256": "f099b3bfe51dab4e67c2c038d35bc9a423df23469f73f1070f1653440c6f7b0a"
     },
     {
       "key": "oteryn:item.tibia.i20207",
       "path": "content/items/definitions/items-09000-09499.json",
-      "definition_sha256": "40aae411111f9b85281159b47bf570cdbd6b6e10bd5d35e1130c1fabe7b80ccd"
+      "definition_sha256": "26d32ab5589283725f0f54ff96a1a32b4795b8eee74380ba8fbed835071fe086"
     },
     {
       "key": "oteryn:item.tibia.i21103",
       "path": "content/items/definitions/items-10000-10499.json",
-      "definition_sha256": "f948ab050b1ffde5f45d4d5535e0173c7c041504b96f69c463abf7c1859164c3"
+      "definition_sha256": "8066305499254210b91ed5d24231283f4f621ba1820a3a3b479c75d67528edf5"
     },
     {
       "key": "oteryn:item.tibia.i21164",
       "path": "content/items/definitions/items-10000-10499.json",
-      "definition_sha256": "77a230fc84f3cd3c8ac06e29ecebba8d587fdb45f23b246c3357624a8f834a50"
+      "definition_sha256": "e2bb32c5827305681b42ebf2605d2563e2b4917d07a69edb6f6fc56b4f2f779c"
     },
     {
       "key": "oteryn:item.tibia.i21165",
       "path": "content/items/definitions/items-10000-10499.json",
-      "definition_sha256": "1c7f7b4e2842694f8dc25cf45335e54522fbc6955a33869e4fbcb0e220cedf2e"
+      "definition_sha256": "76bea595c5129765901d2b28c585bc5c09051efa3b7a643149c4ff211d85da36"
     },
     {
       "key": "oteryn:item.tibia.i21168",
       "path": "content/items/definitions/items-10000-10499.json",
-      "definition_sha256": "b6ef42f2e6635671279aee5b64db033beef3df16a6798bd3d8527c823f753a0b"
+      "definition_sha256": "501747db8d5ccdde322d708fe68d4f75eddc11bced84d5d4659a0858430174dc"
     },
     {
       "key": "oteryn:item.tibia.i21169",
       "path": "content/items/definitions/items-10000-10499.json",
-      "definition_sha256": "c63312dd8dbd8a673bd17a3440a521cfc61045b2ad73989db88662b28ce2a64a"
+      "definition_sha256": "a7b6c7519d5ff5459b823d350ef8174b65ab38de7a6de6629d7be636d507ace6"
     },
     {
       "key": "oteryn:item.tibia.i21171",
       "path": "content/items/definitions/items-10000-10499.json",
-      "definition_sha256": "31ad0186a639dd054522296631ce100d9b4235e31c1d49d95f72bbb4c6412e86"
+      "definition_sha256": "a17d4e708c5f40fbb79e034475d7865c4af8929e095b8b1478940ef2aa206bed"
     },
     {
       "key": "oteryn:item.tibia.i21174",
       "path": "content/items/definitions/items-10000-10499.json",
-      "definition_sha256": "241e483829983dc298e22a4c1dc2084d903b28f7f262a88165c56200e36659dd"
+      "definition_sha256": "83669ee51db5649859763feef3fd6a12b0950cdf46222f02a6731b0e93f765de"
     },
     {
       "key": "oteryn:item.tibia.i21175",
       "path": "content/items/definitions/items-10000-10499.json",
-      "definition_sha256": "0c023aa20ba3a91ca582024004c326255c7d3a21a4877ccd79fa530a5fe642e0"
+      "definition_sha256": "6066a49171aa9311ae0fd3f39521a6b38b7bd48beb8d2cec5a460667a360dda6"
     },
     {
       "key": "oteryn:item.tibia.i21178",
       "path": "content/items/definitions/items-10000-10499.json",
-      "definition_sha256": "b81e47bef5b9b32e30eb9c610abecd8b968d8c188572399d99fc82192c866718"
+      "definition_sha256": "9c2c9371d035de43595b9269be13ef6ad2bf18a9f30201c882f0d4fb08a6c762"
     },
     {
       "key": "oteryn:item.tibia.i21179",
       "path": "content/items/definitions/items-10000-10499.json",
-      "definition_sha256": "21b95043e2bdf04e4052899cf7c1ea94b0ed9a38340caa0e99b9d218d8a1a723"
+      "definition_sha256": "abc99c4dd3f9879d4d35f31eecd82df931f0681e9515b63a2e915f3a5c165ae0"
     },
     {
       "key": "oteryn:item.tibia.i21180",
       "path": "content/items/definitions/items-10000-10499.json",
-      "definition_sha256": "3260e9c6ad7e7417fa89c89bd7ddae5f5aa8d1de74f8241e44cdf6f4c41e4803"
+      "definition_sha256": "e30f067ed3deeaa4f553e18a72ba7163c383216910cf0605aef9ef0b73b97eec"
     },
     {
       "key": "oteryn:item.tibia.i21182",
       "path": "content/items/definitions/items-10000-10499.json",
-      "definition_sha256": "43149c3c44c0fdce72b408ca5e0a73178ffae0efd67cdaed0e15f97ccbd795b5"
+      "definition_sha256": "48706bc762bfa70c3394b24f8c147419ccd80fcd0ca08df51f4baa0d4bdec092"
     },
     {
       "key": "oteryn:item.tibia.i21193",
       "path": "content/items/definitions/items-10000-10499.json",
-      "definition_sha256": "2227aa9a8dd2045d64b6e1e45f69c7c9fd438e9d0a6886b6bf734f3f53324713"
+      "definition_sha256": "55f1559e3aa8b472738cfe5951de74b87bdf6987c6c1c3a93a17ccdd41429249"
     },
     {
       "key": "oteryn:item.tibia.i21195",
       "path": "content/items/definitions/items-10000-10499.json",
-      "definition_sha256": "4e5b6e61525946159c41a2cc44392af91b00f09d67b5f5c9600bad9cbf808c57"
+      "definition_sha256": "fc1e313b54ab07045ecd976d5ec97213100814d23763f13a09a589366b78b566"
     },
     {
       "key": "oteryn:item.tibia.i21196",
       "path": "content/items/definitions/items-10000-10499.json",
-      "definition_sha256": "acb002e26a633929f60f72164a4ce0e638b8a226cbcce2f48edc31f9b3fd2e52"
+      "definition_sha256": "0ffa00d3f063e41385e47740923075e40cac9549b1df4cae9f70f3e5487165b5"
     },
     {
       "key": "oteryn:item.tibia.i21197",
       "path": "content/items/definitions/items-10000-10499.json",
-      "definition_sha256": "0b77cb7a69e4d382a3d069cf528b9432229164f42c46fca50a0fe7815a8d022f"
+      "definition_sha256": "922c21922a73b129588505e226cb882043540d575b5afe997dd5bf7aff364f0a"
     },
     {
       "key": "oteryn:item.tibia.i21199",
       "path": "content/items/definitions/items-10000-10499.json",
-      "definition_sha256": "80dd27e42a148e088cba5c2f0d8bdacd430d516012d4fb514e1bed9287c449f7"
+      "definition_sha256": "b87d0b5a81ff92815198d686a2193b794159c294f4eed50fd339cb8f1e3011a3"
     },
     {
       "key": "oteryn:item.tibia.i21201",
       "path": "content/items/definitions/items-10000-10499.json",
-      "definition_sha256": "3d37c6feff066f1261088687dcd5d80ab67615d4bc05c1616bd53230486911a9"
+      "definition_sha256": "47ea32abe4cea9387a3dfbb7150b57e1d6636eabec1c59e37ea5842cc48e6ca6"
     },
     {
       "key": "oteryn:item.tibia.i21204",
       "path": "content/items/definitions/items-10000-10499.json",
-      "definition_sha256": "a61e031e18425bb2b170f289c17257cf6174013474fd6fd9a873fdb36b708aa1"
+      "definition_sha256": "baf375191b94b7510dfdb8cb06c28b9dc27ba0009373b14bd8910e010589bd4b"
     },
     {
       "key": "oteryn:item.tibia.i21974",
       "path": "content/items/definitions/items-11000-11499.json",
-      "definition_sha256": "9b19e2d005c00cd51895b806f757661ebfd2c8adb1decc95beccafd634d93ed6"
+      "definition_sha256": "0fb30fc5e3144131844b3a35fe31242135ad98f6473b6dc078878d301d71e2ab"
     },
     {
       "key": "oteryn:item.tibia.i22051",
       "path": "content/items/definitions/items-11000-11499.json",
-      "definition_sha256": "53b793ac6ae094e9ec7cd0509e3e669711365e1954058c12dbf371654ea92bfb"
+      "definition_sha256": "1de2ff36647e4075e8a114db386baaec30d53c04e54753a603d060e39acaa890"
     },
     {
       "key": "oteryn:item.tibia.i22054",
       "path": "content/items/definitions/items-11000-11499.json",
-      "definition_sha256": "d9ba462b96324904002f55b4d6d1680553d5007aa762f481d5641fb0573d32b5"
+      "definition_sha256": "d0ce4ad3bdd75c14b46f1ed0476033adc4fac5b607c6dd4b307933986bbcda12"
     },
     {
       "key": "oteryn:item.tibia.i22055",
       "path": "content/items/definitions/items-11000-11499.json",
-      "definition_sha256": "6c10e3798d6835618601b24c859c951f55ba9098db215ffc36240452cd7cfb50"
+      "definition_sha256": "14e7b59adf0622c72d2fe1779c61f7959ad6119dc820786880614e1964932558"
     },
     {
       "key": "oteryn:item.tibia.i22056",
       "path": "content/items/definitions/items-11000-11499.json",
-      "definition_sha256": "13a9a3a41f64732b63c184ffc3763ba4f0f794185cf3878a815580ad54e0e11e"
+      "definition_sha256": "c20a73a88c0d0fc77e36527fe35cf835094d079f495373df17dfd22123a161d2"
     },
     {
       "key": "oteryn:item.tibia.i22057",
       "path": "content/items/definitions/items-11000-11499.json",
-      "definition_sha256": "a983e33bfffdb47ec669fd2aa7c84af8d4af8cbaeaac04e4f1085d1227d23b5f"
+      "definition_sha256": "986d4e2138122c297cc41ca8ccdb5c3e6a8a38450866bab47a236985349d5829"
     },
     {
       "key": "oteryn:item.tibia.i22085",
       "path": "content/items/definitions/items-11000-11499.json",
-      "definition_sha256": "68195c59096d4e0c027b4a0f6f311086c0bcaaed8882979d6c0787203d2ca8d2"
+      "definition_sha256": "32cdf3a568331c5e26ec35f3c866e75ffb93ae2c05141725c22b5eecabe70581"
     },
     {
       "key": "oteryn:item.tibia.i22086",
       "path": "content/items/definitions/items-11000-11499.json",
-      "definition_sha256": "0c92993d4b8a88256392e41978757adcd132de99fb032b861d1068e17698c1df"
+      "definition_sha256": "8ac21c96c35de636e73b30a45fdf9807570e38d8e5a5ea381d7e3704ca27a717"
     },
     {
       "key": "oteryn:item.tibia.i22087",
       "path": "content/items/definitions/items-11000-11499.json",
-      "definition_sha256": "fde95c00986717a1fbb50ae5ce252f3c37bcbc61aa5b84b8f6d6bed5fd3113ae"
+      "definition_sha256": "878d2ab74adc423d5f07bb99ebe9bfd4be0a6bdfeb30668036a3b361c4c77ac2"
     },
     {
       "key": "oteryn:item.tibia.i22184",
       "path": "content/items/definitions/items-11000-11499.json",
-      "definition_sha256": "46733eaf42985bcf9338263fce5662fd5f18c71ae8acc0cc0b135aab6d891852"
+      "definition_sha256": "02ff6d6a6c75a67ce65e3425c271ed87c4c70d37ead7bf387c9a08733aaebe01"
     },
     {
       "key": "oteryn:item.tibia.i22186",
       "path": "content/items/definitions/items-11000-11499.json",
-      "definition_sha256": "fd1fc2ee44eff39a2102fcdc3364cef7e28e505f4a827697308486a96c6c3a06"
+      "definition_sha256": "1ca134bb09399e0e7c724667fd3f3d0d84dc049754a936688b6af47ab38c3f67"
     },
     {
       "key": "oteryn:item.tibia.i22188",
       "path": "content/items/definitions/items-11000-11499.json",
-      "definition_sha256": "91673fce67fb6fc8b99038c27e85b7841f6b95eaa60412736607e80a1ce96147"
+      "definition_sha256": "092a7e432c20ec6dc5cbc8f4f16d5fc35b2df852a65bd76c995fc35a1a98ba2a"
     },
     {
       "key": "oteryn:item.tibia.i22191",
       "path": "content/items/definitions/items-11000-11499.json",
-      "definition_sha256": "25cc7446e1a2b936e76ab7bb47221dc959bdc862faebab30f7a8640bf09ed3c1"
+      "definition_sha256": "c3308a480bde7c10d64f3cde3a75f7730770bfac14d9a8ace8a2f3f5ea618af2"
     },
     {
       "key": "oteryn:item.tibia.i22729",
       "path": "content/items/definitions/items-11500-11999.json",
-      "definition_sha256": "08a35a929a3acc0b6c45f7917614019849882449120ac54a7f06f10a674b3db6"
+      "definition_sha256": "9b3b52aeae6c0cdbeb64244997658080882995caf8acbbc962906877627fa419"
     },
     {
       "key": "oteryn:item.tibia.i23502",
       "path": "content/items/definitions/items-12000-12499.json",
-      "definition_sha256": "ca8accf3e8a1fe51060bcb82b0f114004e44eb46617bb98782f1d768c67cc161"
+      "definition_sha256": "071601cae67d8fb2e44155c85207407d1b08d60c99f45242a15fc9e6019df688"
     },
     {
       "key": "oteryn:item.tibia.i23503",
       "path": "content/items/definitions/items-12000-12499.json",
-      "definition_sha256": "224fc56182885f554aa90f10572306f817673efc92778643eb3db5293a7e65d3"
+      "definition_sha256": "df7f6f29532ee46a7a56417045f363c3f485a48d59843a997b67503885fa2175"
     },
     {
       "key": "oteryn:item.tibia.i23504",
       "path": "content/items/definitions/items-12000-12499.json",
-      "definition_sha256": "e9f6afe0b298c461790507e2774951ae0345817b8a5e7514fc95d505777c3938"
+      "definition_sha256": "4d9fb9b679337cb557da0d0c5fd1182cd85a00a6f7ef4ddf7c3821451ceff61d"
     },
     {
       "key": "oteryn:item.tibia.i23505",
       "path": "content/items/definitions/items-12000-12499.json",
-      "definition_sha256": "7461f7c3a5e349eba053c85abf25a8489d515f039ea20cebde3959111d974b3f"
+      "definition_sha256": "28bfbee3e8831d7fd92b0a0d29a7382791b86c1112e5259dc0dbc31720505399"
     },
     {
       "key": "oteryn:item.tibia.i23506",
       "path": "content/items/definitions/items-12000-12499.json",
-      "definition_sha256": "c1811ff95db139ce602d76ffb9b6f455beefcd6ac437a0e59b8c9b0a457ddaa5"
+      "definition_sha256": "c59e816b4e3b84e78c83a46b070d3e7de7523b5f12a3253298b0e00f8f6b704b"
     },
     {
       "key": "oteryn:item.tibia.i23510",
       "path": "content/items/definitions/items-12000-12499.json",
-      "definition_sha256": "42e2946d942ccc24ed94f8a0493c6d3e8eb02bc6cf2ca1793ca1d6f6a9db65bb"
+      "definition_sha256": "f00527300dc533cae57e39644b692adcb0feeea87d9f3ad286f89f2e492a0c33"
     },
     {
       "key": "oteryn:item.tibia.i23511",
       "path": "content/items/definitions/items-12000-12499.json",
-      "definition_sha256": "95104606d35e333a232e825ce24dacec2e2639df3fb023cfd7b3f12ebd444bef"
+      "definition_sha256": "5aeb0f76d9dd98fdd0ab53f76cc54e65cbdb74fa68ca142d1bb255dffd9bb67c"
     },
     {
       "key": "oteryn:item.tibia.i23514",
       "path": "content/items/definitions/items-12000-12499.json",
-      "definition_sha256": "38ae4427fd4662fa556cb06b96d3014a808e9ca9b13162ce0b9bb646d53d62ba"
+      "definition_sha256": "a7ab67cae24d14bee6ebf76554ed3d687337c716c37eb3b8fe48c5092c74c96b"
     },
     {
       "key": "oteryn:item.tibia.i23515",
       "path": "content/items/definitions/items-12000-12499.json",
-      "definition_sha256": "a37a1e28274391d6ee4e391b91f643caf07db62df3a2bc15d78ea19985628959"
+      "definition_sha256": "3b028a10fdbd5a5593353c6ae87aa32b2af4cd819f6c261b0d257f6bbc2b1799"
     },
     {
       "key": "oteryn:item.tibia.i23516",
       "path": "content/items/definitions/items-12000-12499.json",
-      "definition_sha256": "769788abbd5ff5f4fd0c97d9fb320fc23bf824658a3c6945017388a63a690899"
+      "definition_sha256": "6fd044d0556f96a0a83c0086287254157f804b2690e0b29c860d21ffe996df6d"
     },
     {
       "key": "oteryn:item.tibia.i23518",
       "path": "content/items/definitions/items-12000-12499.json",
-      "definition_sha256": "3ac8408e5066504a3caeb92952a9ac1408747c9832defbc765e8438105bc00ed"
+      "definition_sha256": "3fbaea9033974c193373b370fc54e57a358c9947d6d0593a42669b9f550c4491"
     },
     {
       "key": "oteryn:item.tibia.i23519",
       "path": "content/items/definitions/items-12000-12499.json",
-      "definition_sha256": "a303e89c3ebe7029498b975a29273061fdec46ec2fd375a30291aacf06d53c4f"
+      "definition_sha256": "93df789867e2de2eff201ec2f937afbeef34b6105f8f922a613401be355d6de2"
     },
     {
       "key": "oteryn:item.tibia.i23520",
       "path": "content/items/definitions/items-12000-12499.json",
-      "definition_sha256": "253d8bd43a6380877a1568f715bb7baa57761612a00b2fe7fdde3b34953f3a8d"
+      "definition_sha256": "c6750975b2dc0e46e351b08d872440674d6f98d7cf5dfbbc4379333ff0a12fe8"
     },
     {
       "key": "oteryn:item.tibia.i23521",
       "path": "content/items/definitions/items-12000-12499.json",
-      "definition_sha256": "b023521cd6889287a15066083ddedcc3d1aa5ccc1c70384d2ef6bfbcefe7d225"
+      "definition_sha256": "dac6b1aaf60b5394ae4b1d1b9924da38e77cd8ecaea7792aacf6fc8f41750c54"
     },
     {
       "key": "oteryn:item.tibia.i23523",
       "path": "content/items/definitions/items-12000-12499.json",
-      "definition_sha256": "354440e8fb7ab2dfe1bac7a77ed9964b0c58d7edb21209b369a788eb2b946f1e"
+      "definition_sha256": "a55bc764da8729e4842df4e098c3a08c1966e2a31a956bf6ce802d94a5c750b2"
     },
     {
       "key": "oteryn:item.tibia.i24380",
       "path": "content/items/definitions/items-13000-13499.json",
-      "definition_sha256": "8c449e94764be774158a505a6c734fcafd589e6d1000551cc6a7fdfeffca4643"
+      "definition_sha256": "d384b3ece5e31616517416eafda2f0c4d1c010d1a009931141ed054b97e12962"
     },
     {
       "key": "oteryn:item.tibia.i24384",
       "path": "content/items/definitions/items-13000-13499.json",
-      "definition_sha256": "26c48cd44bd0941952cd939b3d31a11d8c6e88dc1e5844921121cb5f06d6b7f1"
+      "definition_sha256": "a1dc42adf6baeae5d9bd92ba31c97d316828e3a40d91c393388cda53e24efa24"
     },
     {
       "key": "oteryn:item.tibia.i24385",
       "path": "content/items/definitions/items-13000-13499.json",
-      "definition_sha256": "51548b54d940c9114bdef766b11305bb31b254c220c1f382459b2597f4e104e6"
+      "definition_sha256": "fe383bc39e46dffa748a43b274e4f59aa58761c554c54a984724f95ab225e347"
     },
     {
       "key": "oteryn:item.tibia.i24938",
       "path": "content/items/definitions/items-13500-13999.json",
-      "definition_sha256": "3c9634926c2448b76b7f555dec38fddd5b23931045eb774646793d00804f4b40"
+      "definition_sha256": "6ba5464111cb0c87f823e3c6f77961a189e14dd99b35acc48813fe8fe7a33607"
     },
     {
       "key": "oteryn:item.tibia.i25691",
       "path": "content/items/definitions/items-14000-14499.json",
-      "definition_sha256": "fe229ff3bb3cce50e5f5001481621e5bc7c103e00d25de186edfc79db6bd9482"
+      "definition_sha256": "12da90fe1d714dddf61bab949ec50fbc6f36e4424f4bfc130a667afe8135638b"
     },
     {
       "key": "oteryn:item.tibia.i25693",
       "path": "content/items/definitions/items-14000-14499.json",
-      "definition_sha256": "986ee30d101613c901a6efe71743ed90e37254abd5939be01c1b010317066d66"
+      "definition_sha256": "06befd5a5a147514db67a1d0f8a0dd654b18181d7aa6af799e53d92fdde5d275"
     },
     {
       "key": "oteryn:item.tibia.i25695",
       "path": "content/items/definitions/items-14000-14499.json",
-      "definition_sha256": "54dba232637155d52924963742097261905b520d5188f31d8d4b2ed829f1a70c"
+      "definition_sha256": "fb8229bda32e6b0ff05947ce463c5f6234417223635742bb0c49c0b18de50703"
     },
     {
       "key": "oteryn:item.tibia.i25696",
       "path": "content/items/definitions/items-14000-14499.json",
-      "definition_sha256": "e819ddb0ae30a6bf87ed7e281b2b5211a898ffacc60c2e19e854a4d79b4f51bd"
+      "definition_sha256": "841c732ce9060906bd5a3898bd9ef6d3e70917e861b291471a75d5aca96e95dc"
     },
     {
       "key": "oteryn:item.tibia.i25697",
       "path": "content/items/definitions/items-14000-14499.json",
-      "definition_sha256": "bdace4f63a37b681f3ab049c6151c7d779ba3a5d6eea44121d156fa39a2b0f1c"
+      "definition_sha256": "1749461adf819219112b4cf09fc7d8f19f51851472e09bd4ff6eda298c49eeec"
     },
     {
       "key": "oteryn:item.tibia.i25699",
       "path": "content/items/definitions/items-14000-14499.json",
-      "definition_sha256": "739d100a1e771fbddbfad007b404bc88e72b8d36b0b6d81f89ce2bc8c75c73cc"
+      "definition_sha256": "35245473db3db6977e5c88725b9db66dcf498be5791b8607a2ca3fd138074c84"
     },
     {
       "key": "oteryn:item.tibia.i25701",
       "path": "content/items/definitions/items-14000-14499.json",
-      "definition_sha256": "fa42336180e3182fe75d8766b9a0616b53eaad6b8503a060b6b5ed4852ff53c5"
+      "definition_sha256": "118df6098d1ca7954bd253af1df0a43a7f6936187ac774472a1ab218adde249a"
     },
     {
       "key": "oteryn:item.tibia.i25742",
       "path": "content/items/definitions/items-14500-14999.json",
-      "definition_sha256": "748753efe400b8e677a938e9cb7eb73e80aa5d2b4d15fa27b05e93db2e22d148"
+      "definition_sha256": "0235bbb559bf09fc53cf577bffb1798af534cabb2e4d271b02c767a1e457062e"
     },
     {
       "key": "oteryn:item.tibia.i27369",
       "path": "content/items/definitions/items-15000-15499.json",
-      "definition_sha256": "2c5906be2b5c8573745193bca2b34b305242f3151f6120e0a6515697a67be9e3"
+      "definition_sha256": "49ea037719cb9eb8f1412c15a1cc217c0785a8845a1f91bec1d2925e93fcac20"
     },
     {
       "key": "oteryn:item.tibia.i27462",
       "path": "content/items/definitions/items-15500-15999.json",
-      "definition_sha256": "d22c01011499deb38ea72c9e6452f522b403344b8990200f97644ae9c9a9538e"
+      "definition_sha256": "3845bf7ac095bd2189ee76c66cc945d5a79fc0c16a40774b73a71e2f3077b00f"
     },
     {
       "key": "oteryn:item.tibia.i27463",
       "path": "content/items/definitions/items-15500-15999.json",
-      "definition_sha256": "f1c41bba4d23aaa6718ed8c7d6d4507707e6e31ec2e2c724122b92060f0d9367"
+      "definition_sha256": "83de02a445b04896efbd0d7027bf06b6f4bc7cc057a1cb2d2727427c771a1cab"
     },
     {
       "key": "oteryn:item.tibia.i27592",
       "path": "content/items/definitions/items-15500-15999.json",
-      "definition_sha256": "301120d8b202e80b31e20a85056aa0d30fd2ebd9394ee5741f747dcc112fb78a"
+      "definition_sha256": "d16d4f5f74bbf7b4d160093a0b0ae746f53e0adf23b4f0c8789f46af36657319"
     },
     {
       "key": "oteryn:item.tibia.i27593",
       "path": "content/items/definitions/items-15500-15999.json",
-      "definition_sha256": "c0403fd62e60383826d800720f9f1461c408172969da425ce9bb8794d8f1960e"
+      "definition_sha256": "8f365be57779d45d8bdf778e3b19fd1b3fbcdcac78cc104be9338b549c34d63c"
     },
     {
       "key": "oteryn:item.tibia.i27594",
       "path": "content/items/definitions/items-15500-15999.json",
-      "definition_sha256": "7e21731aef5ebd4ed31340a14fc2aafa1ff1ba5c4e79bd5184c15dbe04080b44"
+      "definition_sha256": "bc0d4a465a32f8313df05e062128b79ee721ff0c5f3f1d36922663c352634995"
     },
     {
       "key": "oteryn:item.tibia.i27595",
       "path": "content/items/definitions/items-15500-15999.json",
-      "definition_sha256": "db8fd0958f10e16210db32c816b74c44f27b7228fb5c289835bcb24df2905f93"
+      "definition_sha256": "1f9f097038cc42d2786c139b2a6db596fee6ff13bff7a6e5c08c65582916b262"
     },
     {
       "key": "oteryn:item.tibia.i27596",
       "path": "content/items/definitions/items-15500-15999.json",
-      "definition_sha256": "a58593e44a33f572866a530bb0be9a27e611b4a3b610a08e14ad19aa3d0efac6"
+      "definition_sha256": "e12c184fb9b177f721d623d60a0de9107f0a6ae10ad36d9c0f3b46e90f462200"
     },
     {
       "key": "oteryn:item.tibia.i27597",
       "path": "content/items/definitions/items-15500-15999.json",
-      "definition_sha256": "c341c55917392fa567024edcc16e3b6249753219f71e7fe88aa5ec5e3b2c03c3"
+      "definition_sha256": "67381cc3e55456946234969eba6d567298bd98342ed1293ebd8e78d6d730f1f6"
     },
     {
       "key": "oteryn:item.tibia.i27598",
       "path": "content/items/definitions/items-15500-15999.json",
-      "definition_sha256": "b0e3bf49667d5ec556a2898383739942d226f31dc2e24f76fe081be69daaf6a3"
+      "definition_sha256": "3eb1ccec9258cef75d1706cee36a29aebc6badfa7a0ba42c515563c5143f1500"
     },
     {
       "key": "oteryn:item.tibia.i27599",
       "path": "content/items/definitions/items-15500-15999.json",
-      "definition_sha256": "1f1515dbb39dd04c4c40bb5a4690c5888c2b42f757e5200320197477558a449b"
+      "definition_sha256": "3cf5e5c642a03933c988601949d9e4f797f3f60e2ee7e6528d8af948b431fdbc"
     },
     {
       "key": "oteryn:item.tibia.i27600",
       "path": "content/items/definitions/items-15500-15999.json",
-      "definition_sha256": "122b1990d1d14698be45ab71baa4dd3d520a3177711005b2f3cbb74ee0be01b7"
+      "definition_sha256": "7e5b60ae436b9b5047f16370f6c4f6ad79c6874af1dce3e4ed2a9c3611f9f2aa"
     },
     {
       "key": "oteryn:item.tibia.i27601",
       "path": "content/items/definitions/items-15500-15999.json",
-      "definition_sha256": "25a421dec00d2314ac98a042addb59f2b5bf1400be9fdc584b994f4378e1126f"
+      "definition_sha256": "523110b6560852c90f8e223d50dcf363c2eb89abb9005ab464aa88112eb1e0af"
     },
     {
       "key": "oteryn:item.tibia.i27602",
       "path": "content/items/definitions/items-15500-15999.json",
-      "definition_sha256": "64666ac4f802e57ee0e94c8f80e3282e6bd73ac6bed576aa156c906944c1beaa"
+      "definition_sha256": "b131ade9766fb5f5bc6106b85f9c2ae5e443bdf5aaec784fc92d6b39d74dbb16"
     },
     {
       "key": "oteryn:item.tibia.i27603",
       "path": "content/items/definitions/items-15500-15999.json",
-      "definition_sha256": "ce8f09a8fe7140ca5b9af36b1eea6c54fba3c5d1492f42d91bfd7f4bec752c68"
+      "definition_sha256": "4fa7795d8fae8d60cc48d69e6a4c95bb47d8f2b470ece55a4edb5a3af32b245f"
     },
     {
       "key": "oteryn:item.tibia.i27604",
       "path": "content/items/definitions/items-15500-15999.json",
-      "definition_sha256": "c5eeca6a99f9393ec32d879e43576734c6c098d0ee3f338fe679e2507c93386d"
+      "definition_sha256": "3a882a7aae29f81c073c18aaa48092fd4a6e8244c955542f317ead4c726c8d97"
     },
     {
       "key": "oteryn:item.tibia.i27606",
       "path": "content/items/definitions/items-15500-15999.json",
-      "definition_sha256": "379af7556fc4ef94738c0d0aa814abfefd73d4a14a4953ff8feddeab1e8afba2"
+      "definition_sha256": "672d33a7b755cfa9b4d795ca4f64d05adc884ed5c83e9ebad4a6b7c4b69c6213"
     },
     {
       "key": "oteryn:item.tibia.i28566",
       "path": "content/items/definitions/items-16500-16999.json",
-      "definition_sha256": "d783b9bba9bbda950389bf50ed1a70fd05157612505e13d2e8558b743090a14a"
+      "definition_sha256": "545d649793e87f844857841c3a0084c00682214193ea8d76f4d768ea9ca8e46c"
     },
     {
       "key": "oteryn:item.tibia.i28569",
       "path": "content/items/definitions/items-16500-16999.json",
-      "definition_sha256": "9f008f718bf71a27ff375b71d564b000a86856eee152b9ba62f9ecb814030262"
+      "definition_sha256": "22eebcb0557b209fd5423b7a11779e2d02cee8cc953b37c6f44f1cc566806756"
     },
     {
       "key": "oteryn:item.tibia.i28570",
       "path": "content/items/definitions/items-16500-16999.json",
-      "definition_sha256": "d2c0a321e40eab8a4b60479c05f81afda8847267d51d4f3d74100116510b8c57"
+      "definition_sha256": "8664f99ce66c9dadc8fa2bc54adb44ce45bf4727866d5e9a0dbe81389b4f4a0f"
     },
     {
       "key": "oteryn:item.tibia.i28822",
       "path": "content/items/definitions/items-16500-16999.json",
-      "definition_sha256": "33fd86c8258ee61a4ae6ff38f4d4e4ba5d624ddec4e54a5ab0cc209f5cfb73c9"
+      "definition_sha256": "93112581dd083f73fd18435720a6f1c0718a5f54aa1e9ad2fbf555eec8cf297e"
     },
     {
       "key": "oteryn:item.tibia.i28823",
@@ -3201,12 +3201,12 @@
     {
       "key": "oteryn:item.tibia.i30005",
       "path": "content/items/definitions/items-17000-17499.json",
-      "definition_sha256": "93062a5d555370d845017f1d011e717ee588682a4e64df0bab1314eb65b4eeb7"
+      "definition_sha256": "2cffe8f3d93e4fbb36814a3f4fa4635579a4ad048e68a81042e31be481fa629a"
     },
     {
       "key": "oteryn:item.tibia.i30058",
       "path": "content/items/definitions/items-17500-17999.json",
-      "definition_sha256": "704922b3c916ef2c3edf9f35c898f07e9637aeea8784e3ccd70513b865b90b31"
+      "definition_sha256": "5b7d4b859179b91148d860ebbda0687c45f0c6ed96c3cae0db417581305fc2f8"
     },
     {
       "key": "oteryn:item.tibia.i31331",
@@ -3216,42 +3216,42 @@
     {
       "key": "oteryn:item.tibia.i31438",
       "path": "content/items/definitions/items-18500-18999.json",
-      "definition_sha256": "9031264adcbf94d1ebb6cc76fb0f6fba346ddff2cf356d52e8a343c69f9e77e7"
+      "definition_sha256": "3fa8f0dbd97e0502a4d527742c2e433d4473230cfd7ede34a73fbd1e0c8c8c45"
     },
     {
       "key": "oteryn:item.tibia.i31439",
       "path": "content/items/definitions/items-18500-18999.json",
-      "definition_sha256": "01c0a2d3d38d86794a38f7d45bc4c4a74a79fced04e89ef8c6768c363975382e"
+      "definition_sha256": "55f0313c728c9f61f8afefe25af59e804f29eb9ae5d8c6d0282eba5309f3965f"
     },
     {
       "key": "oteryn:item.tibia.i31440",
       "path": "content/items/definitions/items-18500-18999.json",
-      "definition_sha256": "c8f23a51959108be8b4aa057194f821b97b2c80a3863f61f85a107d94f69a287"
+      "definition_sha256": "42f66033e6eae4da6f1c6192686d2f40121c49ebb7ce1ce0214c6a9a03af9342"
     },
     {
       "key": "oteryn:item.tibia.i31441",
       "path": "content/items/definitions/items-18500-18999.json",
-      "definition_sha256": "4f3ed41b93ac73cb2de3327fcb8222d08e7784f3af71f094fa1c514e7caf1e57"
+      "definition_sha256": "62f70f11664d0dc99c466ab0bf413e07d5fc772a1dfe6f9c0ab123f8f58c8c74"
     },
     {
       "key": "oteryn:item.tibia.i31442",
       "path": "content/items/definitions/items-18500-18999.json",
-      "definition_sha256": "18f64d6a63dc8b753dae2041d0f8bd4636ba157af53340c95837c37afaa81e41"
+      "definition_sha256": "6d19ca36a2382f854f4e187bced6894d69fa800ac1bd5b472f8eaba99c3b43e0"
     },
     {
       "key": "oteryn:item.tibia.i31443",
       "path": "content/items/definitions/items-18500-18999.json",
-      "definition_sha256": "162df110d1e5f7ae0138fc36dab25635531751a83157fb13d4339c00533eb93c"
+      "definition_sha256": "d1e1eefe1c6dfa4b34d556e7282a3baaf3503e3c8982738783ca527a19ceeac5"
     },
     {
       "key": "oteryn:item.tibia.i31558",
       "path": "content/items/definitions/items-18500-18999.json",
-      "definition_sha256": "c4a6fb8dcd394ac940d7f0dee669a42422c50b7bb42b0c879ee35e7987754b8c"
+      "definition_sha256": "e9a1432eb0461b002b87b11cea00e38abe8ae7738b5e241ec09e586aab7a4002"
     },
     {
       "key": "oteryn:item.tibia.i31559",
       "path": "content/items/definitions/items-18500-18999.json",
-      "definition_sha256": "090f34aa432ce6794f00983486aabc733c76c196e28d31544f5bf34a19fc3d1e"
+      "definition_sha256": "c40edecacce88be9c57f992835d35209b4257acc25f0eedb3ed595681ab7535c"
     },
     {
       "key": "oteryn:item.tibia.i31560",
@@ -3261,502 +3261,502 @@
     {
       "key": "oteryn:item.tibia.i31561",
       "path": "content/items/definitions/items-18500-18999.json",
-      "definition_sha256": "9c475c14597889d5925780159fcc06804a90c14fadd73e1e0f2c493cb1d0dd66"
+      "definition_sha256": "dd080771efd2745c4581d8fc2a5d6469cf244f778c12d70b846c3c564ddc71a7"
     },
     {
       "key": "oteryn:item.tibia.i31678",
       "path": "content/items/definitions/items-19000-19499.json",
-      "definition_sha256": "b4eb11aaf5e4cfe66bb9226cc717c503c5d02f004d6b5b358cb1bbd0d888658a"
+      "definition_sha256": "0ba7b9d1986a3a4e9179d8f4fcf12086559b19b68fdebcbcd6663c868fbe51a5"
     },
     {
       "key": "oteryn:item.tibia.i32698",
       "path": "content/items/definitions/items-19500-19999.json",
-      "definition_sha256": "04276a0c902b34c976a8a7114563b8815ba5e68da422b2b128fa388265a9b609"
+      "definition_sha256": "d255a85261f1aee2f5e876ad1e0d93735f9999a84c60ed7782a623626a8093da"
     },
     {
       "key": "oteryn:item.tibia.i33934",
       "path": "content/items/definitions/items-20500-20999.json",
-      "definition_sha256": "81b7e0c8e37d7bed19b8378435cd7d28b4a57074f87fadb9a1d610206ef42e71"
+      "definition_sha256": "9bdbca9cf904e064f4c64e223220c556913dcbba8cbea6a27df263adaeb7f7d2"
     },
     {
       "key": "oteryn:item.tibia.i33938",
       "path": "content/items/definitions/items-20500-20999.json",
-      "definition_sha256": "4f9a19ee8b727e88ce330d3c7100d71282de875f9a4f63ff08bfb302d7d1564d"
+      "definition_sha256": "e4250d14db254734bd0e50da572152c5758b0f2e1a034a47d8f5bc146793ef51"
     },
     {
       "key": "oteryn:item.tibia.i33943",
       "path": "content/items/definitions/items-20500-20999.json",
-      "definition_sha256": "2931ef9e43f3648196eab5c9e24d6729054b2f51f2dc91850b306e4282437bc4"
+      "definition_sha256": "6eca2a7e41bd7fe47a07881cd46d7d368e838be260e57448b58ace4bed93dea1"
     },
     {
       "key": "oteryn:item.tibia.i33944",
       "path": "content/items/definitions/items-20500-20999.json",
-      "definition_sha256": "ac7aab120bfa72b0810a98f6fe54eb394eb76a5be279cdee47b6d6c2c8262d3f"
+      "definition_sha256": "97ed2a2ed456e7fdf4dc9044eedd749414e1b9026c1f10dc0a1e4e9cf521e4a0"
     },
     {
       "key": "oteryn:item.tibia.i33945",
       "path": "content/items/definitions/items-20500-20999.json",
-      "definition_sha256": "23f4be885405c2e4a86019db479566da5006e927775fbc3c2ac677f51ebfaff0"
+      "definition_sha256": "e84f7fc4389213d95d40f64a59047751d61c0e51730701722977314a5679cf20"
     },
     {
       "key": "oteryn:item.tibia.i33982",
       "path": "content/items/definitions/items-20500-20999.json",
-      "definition_sha256": "da2aa3091b83603cd784b6935b3fa482e3d09d81ec28fb78491c468f4fe7af2e"
+      "definition_sha256": "893b66770c59a407988f88d2079b97721bd27efa8c3aa7320b04cb5f943d14ad"
     },
     {
       "key": "oteryn:item.tibia.i34141",
       "path": "content/items/definitions/items-20500-20999.json",
-      "definition_sha256": "af1e303297a211d2e4bdbc2ea42802c0ad16f58febe7856331862a0544632587"
+      "definition_sha256": "0c44c52f2a51792f96a6a0a52a0bb92addd193912d7640722f5483d8e4f59a88"
     },
     {
       "key": "oteryn:item.tibia.i34160",
       "path": "content/items/definitions/items-20500-20999.json",
-      "definition_sha256": "27d4c41cef256cb9a3abfb5991a7de3bfaf19efb5f745910c4cd890f390be354"
+      "definition_sha256": "1fe539b03e5ddcac60d4b3544c120ecd4c77d40b9708b126e5c7c5ca5064d0ab"
     },
     {
       "key": "oteryn:item.tibia.i34162",
       "path": "content/items/definitions/items-20500-20999.json",
-      "definition_sha256": "554163fb50f49a4118ab700050c86e67ec50b02aeb3ff90b5e6373e119a0db78"
+      "definition_sha256": "b8fb390014c47a719c5f10035239ae5429a2e7b4862959cebe8be38294f03e7b"
     },
     {
       "key": "oteryn:item.tibia.i35571",
       "path": "content/items/definitions/items-21000-21499.json",
-      "definition_sha256": "549f8911a1006c72b81fe495f6d7a83727aa03f9403c3b40ec8cb032a56fc319"
+      "definition_sha256": "ab349bc0b932e23bc3d6625de6b8da3db81bb170261f0b096d0627e724fc4746"
     },
     {
       "key": "oteryn:item.tibia.i35572",
       "path": "content/items/definitions/items-21000-21499.json",
-      "definition_sha256": "649749916223da192da468ee14c33969ae1187076e8bd69a4db51e20feee86e0"
+      "definition_sha256": "194200c272af404b0695f2cec587b2fc3d2433a10c16a5b3467abf66871712c9"
     },
     {
       "key": "oteryn:item.tibia.i35573",
       "path": "content/items/definitions/items-21000-21499.json",
-      "definition_sha256": "0c5d5ef8294edc6e4b76fb7f808ae55ef7d8c9a9e51163f9ef894ffecf011a49"
+      "definition_sha256": "b5fbcce5fef31e0f55fb4c4a8d4ea3dc94b9766db46879befd4a227e7eddf80e"
     },
     {
       "key": "oteryn:item.tibia.i35574",
       "path": "content/items/definitions/items-21000-21499.json",
-      "definition_sha256": "3d98408bd716ded5d010cfa72ece96bbc9cbc05ce584f7efd7274341f0559edb"
+      "definition_sha256": "10ee1d1f387fe1194665abe1eca9d3d0702dbdcde2111012bcbf0ff1740f5cbc"
     },
     {
       "key": "oteryn:item.tibia.i35588",
       "path": "content/items/definitions/items-21000-21499.json",
-      "definition_sha256": "4d533c2aeaf82bc4ca4b4e52db4efb4d676bc5bc399c46d77a02e51e0f60e01e"
+      "definition_sha256": "25561b6a6c9d244a5a6d44c4749038225311b9b312f8c8adc8125eba899b647e"
     },
     {
       "key": "oteryn:item.tibia.i35596",
       "path": "content/items/definitions/items-21000-21499.json",
-      "definition_sha256": "dc00c5d6e2b04039c853026ce266742171785cea80786230abe558f627da6dd2"
+      "definition_sha256": "af3b83d2529f62d29ec78b85739b68e634873210eef4bbd0d7da32255b4ac826"
     },
     {
       "key": "oteryn:item.tibia.i36769",
       "path": "content/items/definitions/items-21500-21999.json",
-      "definition_sha256": "ba1e716278f8e1a06b783792727948f410ceef0f967add21f59a45a7b66f96f8"
+      "definition_sha256": "3b9c74d5c5f151dc1de0cbcddf7316179cf2312c33d07e2504914ee2fb78274c"
     },
     {
       "key": "oteryn:item.tibia.i36770",
       "path": "content/items/definitions/items-21500-21999.json",
-      "definition_sha256": "81fa6873a944435d18a044efede20b97f68e7f0871950471c33549fc737a25d9"
+      "definition_sha256": "70ffaf50def5f5cbc17cb4131f3a57ee333ef6a9c3a5c06ef8318a4a0c7babfa"
     },
     {
       "key": "oteryn:item.tibia.i36771",
       "path": "content/items/definitions/items-21500-21999.json",
-      "definition_sha256": "de61f72d44981d8ee9aa23dbf4c08294d94c69864e7f259eb615ce8a1c061046"
+      "definition_sha256": "156b56adaa354aec11489a7e815a58e0eec017a96c9c9a17de02ae9fe4ae50d2"
     },
     {
       "key": "oteryn:item.tibia.i36772",
       "path": "content/items/definitions/items-21500-21999.json",
-      "definition_sha256": "bdc0d6a2aba8c6634c9636822ebc3159891d5af9b2282d4d5fe1d510717243be"
+      "definition_sha256": "6ed0789f7f50a4948261fdf925080b4405a072ffb40a1ddb0f1aeb9acd3265fd"
     },
     {
       "key": "oteryn:item.tibia.i36773",
       "path": "content/items/definitions/items-21500-21999.json",
-      "definition_sha256": "983baff8606770fc5b2a5a466b6bb02ed391148809751035c0696ab40a17e841"
+      "definition_sha256": "16f86395cbb750531fb3db4c6a78a2601810e8d55cc4eeef7719bf95bcf68455"
     },
     {
       "key": "oteryn:item.tibia.i36774",
       "path": "content/items/definitions/items-21500-21999.json",
-      "definition_sha256": "a784645b9b06eccf24e841e08c0dc2f5014c5da3f4387f9606e5dea0e6bb47a5"
+      "definition_sha256": "ef46339b827964dedef161a29cd858105b7b677f794f0d130117d8c0b60d0c92"
     },
     {
       "key": "oteryn:item.tibia.i36775",
       "path": "content/items/definitions/items-21500-21999.json",
-      "definition_sha256": "75bda0ae4562f1cf99b94360032903da19d7b0c839e5a06dc5dbd7a572b72e47"
+      "definition_sha256": "24e63ea204f65efded1f0782ca74799d7cd350f342903271a15a3c855bd8b5c7"
     },
     {
       "key": "oteryn:item.tibia.i36776",
       "path": "content/items/definitions/items-21500-21999.json",
-      "definition_sha256": "b91e36cd0dce7dca81b51218409cf15e412c75116ebac2257352f564ef645517"
+      "definition_sha256": "cc484a980c0fa26f061168c83800e5897e8308b23bdc41abd4f1a02dd860f6ba"
     },
     {
       "key": "oteryn:item.tibia.i36777",
       "path": "content/items/definitions/items-21500-21999.json",
-      "definition_sha256": "994513735862e7a19b76cfff3e6dd558a06712d70ef056f30cf2164523bddc4d"
+      "definition_sha256": "cfc0a3566f03d568f0d45d5751881786dfb0627a5e8f0cef8bdbe8d852a7a9ea"
     },
     {
       "key": "oteryn:item.tibia.i36778",
       "path": "content/items/definitions/items-21500-21999.json",
-      "definition_sha256": "03919d220f3f9554c2c00a747aff9d7401ea7038284b63f3c57509eb54f1d404"
+      "definition_sha256": "aec32e158129084967aeae6570f116de263d3f1669de00a46ccfbded0ef0b15e"
     },
     {
       "key": "oteryn:item.tibia.i36779",
       "path": "content/items/definitions/items-21500-21999.json",
-      "definition_sha256": "fae146b7a935a3aade6ef71cab492bd151600535115fb8b4e98f471bdd59ced9"
+      "definition_sha256": "a1de5b14ed9a6c7eb08d8df5a08a415aac5475daafff420c5294dc91c392c538"
     },
     {
       "key": "oteryn:item.tibia.i36780",
       "path": "content/items/definitions/items-21500-21999.json",
-      "definition_sha256": "c95f8cd58f213140d326bf541e6ae107088fd369edb74ed4f57a80c942aa35db"
+      "definition_sha256": "04c46f265465230ec7bc12e308c660f70f4018c425aa100b012bda4ed0c2b555"
     },
     {
       "key": "oteryn:item.tibia.i36785",
       "path": "content/items/definitions/items-21500-21999.json",
-      "definition_sha256": "eb47fa6b5e4f64487ac2965e0a9f20d73c7aa1d7d460daf7503db5a03b80a4d7"
+      "definition_sha256": "d3e440ceeb73bdf7cb41da48b746141812240ff30fabc24a439fbc881d0da91b"
     },
     {
       "key": "oteryn:item.tibia.i36786",
       "path": "content/items/definitions/items-21500-21999.json",
-      "definition_sha256": "d9135a6192843a2722cab1311741133c56db1fde1c4181e167fa9e6e4db2258b"
+      "definition_sha256": "c41f9d8fb624da75fd0c7debb9068d1622c2a7b204e62fd3d9377caf003d4ec3"
     },
     {
       "key": "oteryn:item.tibia.i36789",
       "path": "content/items/definitions/items-22000-22499.json",
-      "definition_sha256": "c2830eda9414ff334f1a74ac6280d2a759c10a34aea6246d04ef27645aa24cd2"
+      "definition_sha256": "289f607cec7ced314e12095b03e7cbebf8518615734a8a9feda8ff305222c246"
     },
     {
       "key": "oteryn:item.tibia.i36790",
       "path": "content/items/definitions/items-22000-22499.json",
-      "definition_sha256": "9ac5c57b35df7a4103745a01cfd5790249e867ec8213267868a63bc4ea606ab7"
+      "definition_sha256": "448e4d81f11ef9916d7b686a7a860d655389f914f8b7b7a11ff047d63dd08968"
     },
     {
       "key": "oteryn:item.tibia.i36805",
       "path": "content/items/definitions/items-22000-22499.json",
-      "definition_sha256": "7210210672c11c4562358e075d99143e2f63f3a41acf0586a6a5acca62f4a08c"
+      "definition_sha256": "7d27c932097a4986e0df66a769d157a48daf3f2fdf18ba6e23ab4e206e506847"
     },
     {
       "key": "oteryn:item.tibia.i36806",
       "path": "content/items/definitions/items-22000-22499.json",
-      "definition_sha256": "806a16ed440bb41d535273f5a5e4e5df82710144e5c4978a570269e054818418"
+      "definition_sha256": "b36f32dbfaa84daeacf5d065db2fa1eabab88cb274c38e979af14e38c8cf14ad"
     },
     {
       "key": "oteryn:item.tibia.i36807",
       "path": "content/items/definitions/items-22000-22499.json",
-      "definition_sha256": "b85abe974cbc8d3a8249a7ae36391a0b7c43126e2596c1df53e84cc06ef3dc88"
+      "definition_sha256": "8b6ad8fb5554c16e9540d726a526740cd0ca88422149520462775954d3a05b6e"
     },
     {
       "key": "oteryn:item.tibia.i36820",
       "path": "content/items/definitions/items-22000-22499.json",
-      "definition_sha256": "e0826950e3da64dfaa5d4d5c0459bd2c12bc88a87a4a626ea3ca4519967380c2"
+      "definition_sha256": "addc61427d8630afddf05244d7fb90c6a82e5927c937076602aed0a435f5f35a"
     },
     {
       "key": "oteryn:item.tibia.i36821",
       "path": "content/items/definitions/items-22000-22499.json",
-      "definition_sha256": "1127f4e9fb1509a5b72ceedbda2a6132a7096c0031e93e399cdaf3cdc67bead5"
+      "definition_sha256": "f92de4bea616af17d3c3c310ead216f6ab3541faa061d9df983701bce296c7a9"
     },
     {
       "key": "oteryn:item.tibia.i36822",
       "path": "content/items/definitions/items-22000-22499.json",
-      "definition_sha256": "1534a0d8054f55b23b63cfbc9fbb635cf07e055d04e890ca8511cb5fd4bd47d5"
+      "definition_sha256": "39ae54009c9d396d60396a4f6adff348fcef373c715c0dc9c33c26888b246534"
     },
     {
       "key": "oteryn:item.tibia.i36823",
       "path": "content/items/definitions/items-22000-22499.json",
-      "definition_sha256": "1fc6ea79ee24cb06c0da5d5dadd9c0fdb019080be378a6674e058e6848a8c711"
+      "definition_sha256": "acec0071b8f48ec26c5e1043e4d430959002b829728553a659176c6ae098378b"
     },
     {
       "key": "oteryn:item.tibia.i36971",
       "path": "content/items/definitions/items-22000-22499.json",
-      "definition_sha256": "4e60aab8c0693a24d85ed6b45a0008d459c01f95f66cd940bf15fcce48ae4183"
+      "definition_sha256": "9729bdd81991209673cd91fd08de0662c81f98cfe81d6bbcde54ac559544c77e"
     },
     {
       "key": "oteryn:item.tibia.i36972",
       "path": "content/items/definitions/items-22000-22499.json",
-      "definition_sha256": "4918b61b1250653fdcfdc0770ce876f0ca3f5170e5dbbd72a90bd199e4a86414"
+      "definition_sha256": "6ed9ad4a60a522396ca45374f602c18feb20e362f124714c436fd06306b36fb3"
     },
     {
       "key": "oteryn:item.tibia.i37109",
       "path": "content/items/definitions/items-22000-22499.json",
-      "definition_sha256": "6ae08ebbff3d7bababccbed31a0ae623914d54629c401a7c46fc83f8d891c0c9"
+      "definition_sha256": "cbcdefbb8fa376b9f37be4d611772969eeb2a464d121c06a41fe2a429fb7c604"
     },
     {
       "key": "oteryn:item.tibia.i37110",
       "path": "content/items/definitions/items-22000-22499.json",
-      "definition_sha256": "9c671b77c263b3bcb2466e41c9268574f3cef3eb39b2015c7ec99e430f5c1656"
+      "definition_sha256": "fe9aec18a2ce2f382e1a17f3389a63135104d2ad9aa4809cca192d8d7e008626"
     },
     {
       "key": "oteryn:item.tibia.i39375",
       "path": "content/items/definitions/items-24000-24499.json",
-      "definition_sha256": "205939b3bbfbf9fb6a52c9ded93c16eed7ef7b0b8f82360e47179a09c6e5ec2d"
+      "definition_sha256": "b2d9744621175b34b9de340c9c211e4d880ef574f2f067d08df3dc0be093f570"
     },
     {
       "key": "oteryn:item.tibia.i39376",
       "path": "content/items/definitions/items-24000-24499.json",
-      "definition_sha256": "f59ed6cebab5f0618fa89ce60c02c37de3f4184a4458337c8dd4e171043e8839"
+      "definition_sha256": "5d03b626dfee7e85a870f5ce2eb5754509029f4ce72fe8f3db93c82a2753b04b"
     },
     {
       "key": "oteryn:item.tibia.i39377",
       "path": "content/items/definitions/items-24000-24499.json",
-      "definition_sha256": "746f4ed72a1c11c0d278a7ac6e5defc38262ea2d1718ccaa5f9cc37538e9fe40"
+      "definition_sha256": "29ce86ba2706fef16e340e5ae397fadbb97ac8c3c3dd4dd9f8331047e2018d39"
     },
     {
       "key": "oteryn:item.tibia.i39378",
       "path": "content/items/definitions/items-24000-24499.json",
-      "definition_sha256": "e847e1c75110cfd3b3ef3b8d25d6d92c1538a4d74155b9f00c35ad5ef8cca601"
+      "definition_sha256": "eb19046b6f8396b76e547a8acef2230a071e1a98e64d9213d21d5c8df3899f29"
     },
     {
       "key": "oteryn:item.tibia.i39379",
       "path": "content/items/definitions/items-24000-24499.json",
-      "definition_sha256": "228e663a31ddd241cc2f4d0c2cce4187b7296a8ffd1745308ccce84e1bd4a7a0"
+      "definition_sha256": "141f81e83457f17d44245590fc97dca53b79b938dd7e1fc5be886f484cbbc2dd"
     },
     {
       "key": "oteryn:item.tibia.i39380",
       "path": "content/items/definitions/items-24000-24499.json",
-      "definition_sha256": "86540cada26b2a54dd75dbd241760a90db1e7be2c16bdc32aa849733c2b6aec5"
+      "definition_sha256": "622f5d532f142fb3d9767ccc43183edcae9583a6e30fd65e41a63282d8ff1b29"
     },
     {
       "key": "oteryn:item.tibia.i39381",
       "path": "content/items/definitions/items-24000-24499.json",
-      "definition_sha256": "e0f408d92c4f0c8cfff6a88b7f39d2139a07c1d428d8064f7739b15f8dca43b7"
+      "definition_sha256": "2f9cecffcf45ec1b68d31a6e5b5cdf3814e27c52daa06476799dca6085386c1d"
     },
     {
       "key": "oteryn:item.tibia.i39382",
       "path": "content/items/definitions/items-24000-24499.json",
-      "definition_sha256": "4a4488b14c8d12fdcfb026f6d9eeda657c107db3f944d1dbdefd1a624200e8c6"
+      "definition_sha256": "c20d592d2c03445ba9189b24a746a0485186e44daaec4e38d7ab7a9c0c5a8271"
     },
     {
       "key": "oteryn:item.tibia.i39383",
       "path": "content/items/definitions/items-24000-24499.json",
-      "definition_sha256": "c689ed9b20bde730d06424d1907d9b910e762c0406f04001b95f74569b8dabb3"
+      "definition_sha256": "6afe75fb4ff24e432a43fdbdf6db279b5eba9f12ad82180c734d1078c3b8036b"
     },
     {
       "key": "oteryn:item.tibia.i39384",
       "path": "content/items/definitions/items-24000-24499.json",
-      "definition_sha256": "b657f3875bb009a64885df4e1fa3022e2cc4dd8c1885ee248b420b8ae85b3fe4"
+      "definition_sha256": "4966a99f6da1583de0b911b4d153be3c8268194c9e9434dc285406653d86f6b6"
     },
     {
       "key": "oteryn:item.tibia.i39386",
       "path": "content/items/definitions/items-24000-24499.json",
-      "definition_sha256": "8369c08867962a54d93f484ad1785db02d82d17f7504599e89973165860a8c58"
+      "definition_sha256": "8304443b28fb217bd0db612e3beafc44b25431a18571b36a990f8b5f78e08a36"
     },
     {
       "key": "oteryn:item.tibia.i39387",
       "path": "content/items/definitions/items-24000-24499.json",
-      "definition_sha256": "1a051afb309f0091382082a25ea69819cce0403c853574910495a6f8a3fe0334"
+      "definition_sha256": "7ef0ff36e54ca82ff47c095387b87868bf7fd79c43446940d69dd69a97a64a05"
     },
     {
       "key": "oteryn:item.tibia.i39388",
       "path": "content/items/definitions/items-24000-24499.json",
-      "definition_sha256": "6f0608e3b32a099df1496cb03e9f30a607ae0ba65ee752d659b8e7f585b9b074"
+      "definition_sha256": "543f2f923280df0038a3d0b984e4f0d1b80a8f5be0cba5ee84ac85a7dfe1072b"
     },
     {
       "key": "oteryn:item.tibia.i39389",
       "path": "content/items/definitions/items-24000-24499.json",
-      "definition_sha256": "6cba3ebec117046a5a3789140b1b70401bac53952dc2afe0acb136821f588b8f"
+      "definition_sha256": "afc95d97e94b448d9d244f583b6884f7a19a0bcbb4aaf6da47798878dac2c916"
     },
     {
       "key": "oteryn:item.tibia.i39391",
       "path": "content/items/definitions/items-24000-24499.json",
-      "definition_sha256": "996122906422f5e75cbc07e5b1a8e028433e96a14ed00c9a861c28cd4990e8aa"
+      "definition_sha256": "1ffe597612ea7493bf9babd852dd4ec1904fbb46f1da8279063e9471998a3e4a"
     },
     {
       "key": "oteryn:item.tibia.i39392",
       "path": "content/items/definitions/items-24000-24499.json",
-      "definition_sha256": "9b5d0522983f52978606a35bffaf7d8aa39a50e378a72f1dfee392007ace1852"
+      "definition_sha256": "720806e17d33e8e08b26303e6a4763afca13bd1df236f4953b926f5344349bfc"
     },
     {
       "key": "oteryn:item.tibia.i39393",
       "path": "content/items/definitions/items-24000-24499.json",
-      "definition_sha256": "b6815632ba44374dbe80c4df8bbcc155b412fdfbdac3deb9db5038e6c38b09b5"
+      "definition_sha256": "869cbfe43ef5bb1dceb5aa70de2d98a6960bf8f73c5620d0a67f179af16362c7"
     },
     {
       "key": "oteryn:item.tibia.i39394",
       "path": "content/items/definitions/items-24000-24499.json",
-      "definition_sha256": "809dc5830fa58a5b24559132d68ef20e9756e0cddaa71053187fbe0b9a9fb5f2"
+      "definition_sha256": "a2ca1c699991a9d6d206f52b4e89f91af14d925b3237adef62db6e4edd6af14f"
     },
     {
       "key": "oteryn:item.tibia.i39395",
       "path": "content/items/definitions/items-24000-24499.json",
-      "definition_sha256": "140bdb8feaabbe40b4f89445f857add234b5bab60b65fd16cbd80a23a675ff87"
+      "definition_sha256": "dad95963282e180c4a63b381d8efddbc75c445e275f337f6377c5d616e419599"
     },
     {
       "key": "oteryn:item.tibia.i39401",
       "path": "content/items/definitions/items-24000-24499.json",
-      "definition_sha256": "9a4ffffbefd0351226f1d9a726a730ab71440a713724cbde88919430f85198d7"
+      "definition_sha256": "a88eff79246d2c8085748d5ca314978739904ecdcbb5e7cbe3e3855119811b37"
     },
     {
       "key": "oteryn:item.tibia.i39402",
       "path": "content/items/definitions/items-24000-24499.json",
-      "definition_sha256": "752965de57aa52b0f08794bdbf6242fb425addc8b86058a18c026b46aea9a7d5"
+      "definition_sha256": "6eb2c40547d493046da24895d74e3285c3bfd30a66eaf8c71c1fc25048f1eec7"
     },
     {
       "key": "oteryn:item.tibia.i39406",
       "path": "content/items/definitions/items-24000-24499.json",
-      "definition_sha256": "434cee7a90d820c74077894c9a219b8288bed040f538e2048d6025dba81638ed"
+      "definition_sha256": "0092e393fdbad4f5f3a80e1f09a6a0517f6607d18314a3d8a6fd1c9116c7468b"
     },
     {
       "key": "oteryn:item.tibia.i39407",
       "path": "content/items/definitions/items-24000-24499.json",
-      "definition_sha256": "23337c4d527b8d263343bbcc92844389305567ed3ea910f79e71d374f28d29c5"
+      "definition_sha256": "d93a6fa4c80b476851877c8e56f7f6cb1ad0d66311950c989ecc8025e9029b8c"
     },
     {
       "key": "oteryn:item.tibia.i39408",
       "path": "content/items/definitions/items-24000-24499.json",
-      "definition_sha256": "3974a66b6e20786ceaa032ea63c07cfed01abdaef1e41ecdf67cd0ea9b0f3bb7"
+      "definition_sha256": "5b2b8952b04feb676fb126c78f0ce3dd0ce3131b5fa63f4a264e7f390d893af5"
     },
     {
       "key": "oteryn:item.tibia.i39409",
       "path": "content/items/definitions/items-24000-24499.json",
-      "definition_sha256": "26780351d14fa9157e4fa466d67d58797f345e27d06375828c0bb70df19174a6"
+      "definition_sha256": "ed195665bab58f50882e3afde7b381c91e8833adbc6c06252bcf902c874fdfeb"
     },
     {
       "key": "oteryn:item.tibia.i39410",
       "path": "content/items/definitions/items-24000-24499.json",
-      "definition_sha256": "c6af39dd58c7c76e1468a07281a7117902bec4e19f4c5b989459ccfbfbef6cfe"
+      "definition_sha256": "a06ecd3f195265f94f5aaa855e459433f4bdcde24d95cb547652ddc3cb73fcbb"
     },
     {
       "key": "oteryn:item.tibia.i39411",
       "path": "content/items/definitions/items-24000-24499.json",
-      "definition_sha256": "932ba5491ff5ac406e33b00ae8a181540c5f503f6da709195b9846595a966336"
+      "definition_sha256": "8df8cca14051ae10a3d51394e1e49dee3db231f6245536d9eae5497c82dfb8b3"
     },
     {
       "key": "oteryn:item.tibia.i39412",
       "path": "content/items/definitions/items-24000-24499.json",
-      "definition_sha256": "531a46984587c7c66cafb4832613fc059a8068eb963d68dd78dd8d654c3309d0"
+      "definition_sha256": "2ac74ec7ccf0ef56da4b71a08b67da7c89c2f8375fa9f3b838750f2fae7dffeb"
     },
     {
       "key": "oteryn:item.tibia.i39413",
       "path": "content/items/definitions/items-24000-24499.json",
-      "definition_sha256": "2dd2b6f13b3efedb8f7ce9f492e7f138dd1c3c7dbeacd165d302289c188180c9"
+      "definition_sha256": "a6befa26dfcbc2640c759e26bbf2abe58a6a2613e03b5d183b873e3b3509db9c"
     },
     {
       "key": "oteryn:item.tibia.i39414",
       "path": "content/items/definitions/items-24000-24499.json",
-      "definition_sha256": "c814f98e410e169b428fe6f5a21be60317695f32f353518e99417372f2744778"
+      "definition_sha256": "8307dc39026e117505f96307d589e0bf1ab9a04d77671bc0fc9254100501e79a"
     },
     {
       "key": "oteryn:item.tibia.i40582",
       "path": "content/items/definitions/items-24500-24999.json",
-      "definition_sha256": "08eff99aa7b2a0ce6fb7921d99cbc15f0ed0ff9a36dc97fbb0c6dae757bf116a"
+      "definition_sha256": "0198009fb549ac556f3f1e00fb3e996820bfd4c6e7580de86b04f71ecc3ff4e4"
     },
     {
       "key": "oteryn:item.tibia.i40583",
       "path": "content/items/definitions/items-24500-24999.json",
-      "definition_sha256": "61d69a4643044b2faeb65b4d5cdd8cc26b1307467c55f048d32d0c6320424b1e"
+      "definition_sha256": "96630afe52e09ab2c0af00dd75b6c23c9bce88fc0eb1ce3c2739b7297f5c7b1d"
     },
     {
       "key": "oteryn:item.tibia.i40584",
       "path": "content/items/definitions/items-24500-24999.json",
-      "definition_sha256": "e913d1814dd902b121bd3a652bb0d144401395c1825813746a6aa797ff6ec244"
+      "definition_sha256": "d0ae8cdc095295dc1b16d8442696eadd27674d3b46623599c412b437c5a3f284"
     },
     {
       "key": "oteryn:item.tibia.i40585",
       "path": "content/items/definitions/items-24500-24999.json",
-      "definition_sha256": "7eaa5ca28a45dce331b403d9910b2d0ea75d688b301e91d01e61ac7d46940dac"
+      "definition_sha256": "98939b56d3426041fbb5ee91723345e993bc630543e389d41cbdad8f8ea1fa17"
     },
     {
       "key": "oteryn:item.tibia.i40586",
       "path": "content/items/definitions/items-24500-24999.json",
-      "definition_sha256": "d06b72431c43ed5123c72ade0a87789724ede37ffd9bbb2712c3a41698de13a1"
+      "definition_sha256": "d82d5882996d06cd296ce81d3132a2f7e20b38583d113fff4f9c3d92c9a0ead0"
     },
     {
       "key": "oteryn:item.tibia.i40587",
       "path": "content/items/definitions/items-24500-24999.json",
-      "definition_sha256": "5f5f7c197e6ca7deedfdb8c8d37efadbd077b73e64f7ac7dc0182ab5b44eb376"
+      "definition_sha256": "c67a2cd423de2b65a4263db5aa29f82f82cd20afc9228f4d651c9925a8b58a6e"
     },
     {
       "key": "oteryn:item.tibia.i43729",
       "path": "content/items/definitions/items-25000-25499.json",
-      "definition_sha256": "a6d6e41ef0702fc309c248b232ded1893a67f3b88e64b369f32dc071b7e7d39b"
+      "definition_sha256": "075748fdc24e15fb29afad0f6ee23686552936bee1acd8736e4d92e92687cbd5"
     },
     {
       "key": "oteryn:item.tibia.i43730",
       "path": "content/items/definitions/items-25000-25499.json",
-      "definition_sha256": "d9e065a11135c364219d25e0e2a0387958520d826a54047bf7a7bcc23ae346be"
+      "definition_sha256": "1086ac7d0f1cadce1b9d9f34f822b417b16c5823387987cf3bdd87ed108efd3b"
     },
     {
       "key": "oteryn:item.tibia.i43731",
       "path": "content/items/definitions/items-25000-25499.json",
-      "definition_sha256": "9b221060bffba62bb959fcec5c7c6c41ec21e082efa85ae94e30c3397db73543"
+      "definition_sha256": "567d185b1c81718e168d1d1593adf8737f1961f1f61f4f15e4e949df1b48aaff"
     },
     {
       "key": "oteryn:item.tibia.i43732",
       "path": "content/items/definitions/items-25000-25499.json",
-      "definition_sha256": "20caad1baa5c1bfcdb8af3627497e7cb9f2f17c6745a17060d22fcb170c2766c"
+      "definition_sha256": "599db751ca43e2c9e8464291d24ae730a2819dfbec5d44c6d366a47823d08808"
     },
     {
       "key": "oteryn:item.tibia.i43734",
       "path": "content/items/definitions/items-25000-25499.json",
-      "definition_sha256": "a5667f5f9ba0b6899d7c73e8578b8f1cf3db78ba2844e261246c3dff956b05b0"
+      "definition_sha256": "b46830b2062207752923bae71c99e1355b48554a819ca952fc86ea1ab22360d1"
     },
     {
       "key": "oteryn:item.tibia.i43846",
       "path": "content/items/definitions/items-25000-25499.json",
-      "definition_sha256": "c4dc256787b54b648ba1e9e330aec581dce59811126a3640a0b3d556b9500d2c"
+      "definition_sha256": "fce4c1fcca171627f4fc0c15363b6c479d541144afe72bf302c0d17b3b7fd7cb"
     },
     {
       "key": "oteryn:item.tibia.i43848",
       "path": "content/items/definitions/items-25500-25999.json",
-      "definition_sha256": "c09c25720df3436a7d309d6e9ba4a770946e0a5765024bd70eee3e3733255e4f"
+      "definition_sha256": "046cbd6ae398b298c760284a90758a338b3c19ce80ca10fdd7a7986a97daea40"
     },
     {
       "key": "oteryn:item.tibia.i43849",
       "path": "content/items/definitions/items-25500-25999.json",
-      "definition_sha256": "d8d6b34007a70af51ddd0d91745a7bda48e206729f08b4c73a4fc4d0cc106147"
+      "definition_sha256": "4a4b29ff72a597ddb1c222e16f15da04d1424cb7c632a5df14e9280de2872acb"
     },
     {
       "key": "oteryn:item.tibia.i43850",
       "path": "content/items/definitions/items-25500-25999.json",
-      "definition_sha256": "2f3ed06bb17e2e6237a8c688535ab7a4b0effb52340b08d1e6050cdbe24563e6"
+      "definition_sha256": "9431ef3c10d41fe971521191c6e480dc2b87be776d3b819358b8a9ecbb6c8e9d"
     },
     {
       "key": "oteryn:item.tibia.i43851",
       "path": "content/items/definitions/items-25500-25999.json",
-      "definition_sha256": "9ee2aac2e8c155f299aaf02a97f385202e3012ec8f8f8ba142bfe70a615e27fe"
+      "definition_sha256": "a507be4d05713a43bad079c90c9b6a9baa143f9b051b77259e14a2a80653ae9a"
     },
     {
       "key": "oteryn:item.tibia.i43852",
       "path": "content/items/definitions/items-25500-25999.json",
-      "definition_sha256": "5335fcd10861e064091a389f590e248050399dc87393b2202f67bfd2964ba255"
+      "definition_sha256": "f27c77d6871b90176d83d021c4f7182f97c178920a4e0565dd4a48e7cdd178c9"
     },
     {
       "key": "oteryn:item.tibia.i43853",
       "path": "content/items/definitions/items-25500-25999.json",
-      "definition_sha256": "3c4d529aa4a5f600497cd0a72e43ec835ed4332e4aef73cb03683e4cea2dca4c"
+      "definition_sha256": "8e414d26e44e2892214cdd2d847cf732dc2597f0781423d79335f56c924b0168"
     },
     {
       "key": "oteryn:item.tibia.i44743",
       "path": "content/items/definitions/items-25500-25999.json",
-      "definition_sha256": "66777f40c5239a8427f422705e37732fd0784d41b1766628ce403e3a6ea874d8"
+      "definition_sha256": "0ada065faf6b9ceb1c9cc376245de713f73a7c72b486128cffeaf191be62229a"
     },
     {
       "key": "oteryn:item.tibia.i44744",
       "path": "content/items/definitions/items-25500-25999.json",
-      "definition_sha256": "926f217dcd600bf0e8afb049cc5cc7f29f9e80f81ed6cfe0e51bec863e9c7d0a"
+      "definition_sha256": "43b68e55fc4abffa57f1ca72cb099faced51ae3588ab31b6f7050e32652b7532"
     },
     {
       "key": "oteryn:item.tibia.i44745",
       "path": "content/items/definitions/items-25500-25999.json",
-      "definition_sha256": "981e3f44eaae9050c43efc92cfc1e800ac0589819faa570a46cdf767199e65c1"
+      "definition_sha256": "429d6a1c545e9576a36162c6154e297ede791de9242767e8b6bb4c62011bfc81"
     },
     {
       "key": "oteryn:item.tibia.i44746",
       "path": "content/items/definitions/items-25500-25999.json",
-      "definition_sha256": "6feea88be45d6fc7145605075a802866e09f8616d8cf33a325490fc435da66e3"
+      "definition_sha256": "bf4bc194fff40c29fff3478676a2b3c6c923eaa73d9164d6904da3980ddeff63"
     },
     {
       "key": "oteryn:item.tibia.i44747",
       "path": "content/items/definitions/items-25500-25999.json",
-      "definition_sha256": "006d7e9dab2039f7bcb72d756b69e0cf794d3af767e601d57e2c5676ebfdb4bf"
+      "definition_sha256": "287cce1744fdc9ce52cfb2b713cc3cffe030905954f37de93a3906d884ec5c23"
     },
     {
       "key": "oteryn:item.tibia.i44748",
       "path": "content/items/definitions/items-25500-25999.json",
-      "definition_sha256": "13cd24bda8818785447e170e1c063fe9792258908d17b9a8017b7c978a8f7637"
+      "definition_sha256": "6c2bbd855bf7015ba8968e37bdcffe894989e2cacf806a7b42b73cfc0863be92"
     },
     {
       "key": "oteryn:item.tibia.i44749",
       "path": "content/items/definitions/items-25500-25999.json",
-      "definition_sha256": "19d2ca2752f98fe081ec36781f0bab22e4faa2d09ba09a0a7437d070263cb739"
+      "definition_sha256": "ed0c37258aba5494813a98837c530b64d8b94846e30871e6b13fb1c8eb2b5d0c"
     },
     {
       "key": "oteryn:item.tibia.i48252",
@@ -3781,7 +3781,7 @@
     {
       "key": "oteryn:item.tibia.i48510",
       "path": "content/items/definitions/items-27000-27499.json",
-      "definition_sha256": "535c9a863ee2b7fd150164e0cbf82d5fafbcf11cf1dc8a1515f94ec5b062e943"
+      "definition_sha256": "707181b60e600bb9afcf39c4efd959cd1ba660aaa8b0ff30d416f5bd65123a18"
     },
     {
       "key": "oteryn:item.tibia.i48511",
@@ -3791,187 +3791,187 @@
     {
       "key": "oteryn:item.tibia.i49894",
       "path": "content/items/definitions/items-27500-27999.json",
-      "definition_sha256": "3148746d9d6e5b1c44be23f013b857f87e177f66909872951dcf8f5703f1c04b"
+      "definition_sha256": "6e47a92b10df231969e74c030ac4b6284f86f48224a4c4b66cd297356626c7ad"
     },
     {
       "key": "oteryn:item.tibia.i49908",
       "path": "content/items/definitions/items-27500-27999.json",
-      "definition_sha256": "86e2b362dd2e0b3e2460b64a51a3302b6cf912f2184e4b4359a0db0c8a088921"
+      "definition_sha256": "86fd7eea0e897efcd8aa5c37253f34b080640f6eee96e873317f7d800e6ec246"
     },
     {
       "key": "oteryn:item.tibia.i50056",
       "path": "content/items/definitions/items-27500-27999.json",
-      "definition_sha256": "ce500c742828b7986291eba5bdb280c69d3b6803518b2247fa825727bad3a14d"
+      "definition_sha256": "cc7acb969633b173724394a90c2cf25823cb91991609f5270725c85f4e86e213"
     },
     {
       "key": "oteryn:item.tibia.i50057",
       "path": "content/items/definitions/items-27500-27999.json",
-      "definition_sha256": "11934cc0b679c6b7a448e4ec96965ece1ba8f435074876ef9dd29b0a782e0505"
+      "definition_sha256": "eef550a9a0d12dfdec2fbcfa4b81aa80352e7c4422abc8ce15a4ad2ab0658c0c"
     },
     {
       "key": "oteryn:item.tibia.i50058",
       "path": "content/items/definitions/items-27500-27999.json",
-      "definition_sha256": "d53b4773ac6e5adde98c6a33a2e1f397500e1408fc8eea2331c7e05a75183107"
+      "definition_sha256": "7b48186e9f7a7a1a2b560d469ec5bd1011aaa50f4c7606058d7c87a232e40ddc"
     },
     {
       "key": "oteryn:item.tibia.i50059",
       "path": "content/items/definitions/items-27500-27999.json",
-      "definition_sha256": "d6c0d1905a9b6904facd56158e4d8de42e4add906d38cdc70f1c89e006743824"
+      "definition_sha256": "de65bd6e8c0c87e3efca341187cb7738f1039769d7e74c9ec0f8a49c0c833848"
     },
     {
       "key": "oteryn:item.tibia.i51419",
       "path": "content/items/definitions/items-28000-28499.json",
-      "definition_sha256": "8b98e2aed44e61194670d0c007426699def521081fc5357411f2a2fe0424e1b5"
+      "definition_sha256": "a2c8c4050c189b6983ae2263a13c1fbbdc1124fcddf8afc92e4b14b8eb548f68"
     },
     {
       "key": "oteryn:item.tibia.i51420",
       "path": "content/items/definitions/items-28000-28499.json",
-      "definition_sha256": "02c93556efcb4e4f13767af7eff877dc4bf68a6d3f23426dcf5751fb1d7518fc"
+      "definition_sha256": "6835011e957e377c464263448d994a94f5c3ad917de5fd5ae5e355649f766d75"
     },
     {
       "key": "oteryn:item.tibia.i51422",
       "path": "content/items/definitions/items-28000-28499.json",
-      "definition_sha256": "dbf3a9d327ff0588a9a80220ae3833fd61b85246e1439ee627aa6f48990e58d9"
+      "definition_sha256": "bf5e90fd8eb867e100141743f7da046fb1b35ab9d1269c034fecf6235a7095fc"
     },
     {
       "key": "oteryn:item.tibia.i51423",
       "path": "content/items/definitions/items-28000-28499.json",
-      "definition_sha256": "2804a9f4e678808d34205f6511ebb627186a6af0c8c891f1675dfbf3b9c1e861"
+      "definition_sha256": "de4231f7cee265a669f945b3690f9d4dca7b3bdbdc52a7127b1761866428b6f5"
     },
     {
       "key": "oteryn:item.tibia.i51425",
       "path": "content/items/definitions/items-28000-28499.json",
-      "definition_sha256": "40904d4be987a4c18aa341feffe55bb2e6f0f353a1970cfc881160055364b02f"
+      "definition_sha256": "824876e8bbb74763ab1b8c0e1a812be0826bec9fa5fb9256c5bfa23292eb6a42"
     },
     {
       "key": "oteryn:item.tibia.i51426",
       "path": "content/items/definitions/items-28000-28499.json",
-      "definition_sha256": "7981d3b496ca5482679ed9826b8592c958f97f47356535c7e68d010db71d74f4"
+      "definition_sha256": "1217a9e655bfcac9a84bda7f9f98c78a6e22c0f51c812ce269277373c102ba9f"
     },
     {
       "key": "oteryn:item.tibia.i51427",
       "path": "content/items/definitions/items-28000-28499.json",
-      "definition_sha256": "02b195e1766e353c24f691c576f162f709426c566a38d4141bb08453cd6e9635"
+      "definition_sha256": "dfb085cf7350ec63b36c485211c8b972febf0b7d2cfaa513e77e4dc98a52aec0"
     },
     {
       "key": "oteryn:item.tibia.i51472",
       "path": "content/items/definitions/items-28000-28499.json",
-      "definition_sha256": "398ed21e81edf78ba228bd1f75919e37c85c0673b51e4d404e73ff6235840fa0"
+      "definition_sha256": "6a313d27cc451c60d341e6b0ba3d26a6cf425cfc58c637e2f7f33ad9773de9c8"
     },
     {
       "key": "oteryn:item.tibia.i51473",
       "path": "content/items/definitions/items-28000-28499.json",
-      "definition_sha256": "be86a2307fcbcfdeef45559174fe29f545adfefd724c85a61810f7ccf2843671"
+      "definition_sha256": "b52ee56418f24994ecc70146ea78b9f6a0aa241b4769c79eef59470da85ce2d0"
     },
     {
       "key": "oteryn:item.tibia.i51474",
       "path": "content/items/definitions/items-28000-28499.json",
-      "definition_sha256": "2cfa0d8756d36795f11c5668a04adde84dee986195734502337e0678155dce6e"
+      "definition_sha256": "91afe3b6bead435c4571e465633e30f2656dd611aa0a0a842e44aeb53829bb89"
     },
     {
       "key": "oteryn:item.tibia.i51475",
       "path": "content/items/definitions/items-28000-28499.json",
-      "definition_sha256": "05d69abff6ef36ed6d206c0fc948871f30a167d29d99225ca6fd75125a29b1f7"
+      "definition_sha256": "69ca0b68021120677c231a82072fbd6b64ea2184806bc45339efb9e5f7617520"
     },
     {
       "key": "oteryn:item.tibia.i51476",
       "path": "content/items/definitions/items-28000-28499.json",
-      "definition_sha256": "f0bb6e1a63613f9e1460b84e00433e56623d4dc05122a9d0378a2026f541ff57"
+      "definition_sha256": "5ad8e490e335ca657a67257f390cfaa4bedfc0ec47d1f5445e7652c17a634f01"
     },
     {
       "key": "oteryn:item.tibia.i51477",
       "path": "content/items/definitions/items-28000-28499.json",
-      "definition_sha256": "bc9f0c6c52fdcf3ddf44c98a5a5779bad15706d7d086b588f47078f78fa83173"
+      "definition_sha256": "b79fd7e6e4105fc5a3dea38a190171cd89d4d1cf0af187aefb733c26e18b4e9a"
     },
     {
       "key": "oteryn:item.tibia.i51478",
       "path": "content/items/definitions/items-28000-28499.json",
-      "definition_sha256": "f4eb7ff7d15ae4c6f4c4b5fe158eddea19c6690c44d482c474d8a5b5861c9382"
+      "definition_sha256": "44a6b50464e07839d380c8021de5ecb95d7094779b67f68943559a6dc41d4c25"
     },
     {
       "key": "oteryn:item.tibia.i51479",
       "path": "content/items/definitions/items-28000-28499.json",
-      "definition_sha256": "ac4fd140807134ac8e256fc8ed8fa7a0e2d8143820b28a82f05729f03d96e6ea"
+      "definition_sha256": "7c6480b420cc0a17c6aa1f9deea19e9b1d3f03185f438cf2eeb8bd3935236d93"
     },
     {
       "key": "oteryn:item.tibia.i51480",
       "path": "content/items/definitions/items-28000-28499.json",
-      "definition_sha256": "ffcbc763ce7faa5fbcda340aee861b94142438a770e1efb124c31245b053f119"
+      "definition_sha256": "e22263ee5fa6e8c2aa53c6bd1b62fc7d3eaefa2f5d0d9eff355a0c6bd0c54e64"
     },
     {
       "key": "oteryn:item.tibia.i51482",
       "path": "content/items/definitions/items-28000-28499.json",
-      "definition_sha256": "60b9a442a876d84ad7794d9b4526136eb126774d18fa3f92709e8174cfb45363"
+      "definition_sha256": "f9f20a25763e93b9663ea544a1031329962960fde226f76a60413634a548a56c"
     },
     {
       "key": "oteryn:item.tibia.i51484",
       "path": "content/items/definitions/items-28000-28499.json",
-      "definition_sha256": "cb2e4fb2029db2b16114a92f5a0ca5bf17954b3924b779588f50328db8d0695d"
+      "definition_sha256": "a929de28c9ff3d2baab90290680775c41ab0389fe858ff192d158a142aaa7410"
     },
     {
       "key": "oteryn:item.tibia.i51485",
       "path": "content/items/definitions/items-28000-28499.json",
-      "definition_sha256": "b7b0250f2b0d7fd0bd21de2ac153890795735646c6e9c04184162110bfabca80"
+      "definition_sha256": "3086a2300bf586efe5182a72f990a8eb3395fb02a492564f73bdc1eb7ab66ad0"
     },
     {
       "key": "oteryn:item.tibia.i51486",
       "path": "content/items/definitions/items-28000-28499.json",
-      "definition_sha256": "6487e6559ec4f61b62cfbcf8411397b90428f5495ad1e6c8e2ee1f89e09dc870"
+      "definition_sha256": "5aec505535344e9f0f772140a892cf9d8e8c4b4cabcb2f915da98cd039a7b30c"
     },
     {
       "key": "oteryn:item.tibia.i51978",
       "path": "content/items/definitions/items-28000-28499.json",
-      "definition_sha256": "9b4660cfb5063dc2f678156d17626e040e7ac4d1da3ab6c2c6ba926e35a09d4e"
+      "definition_sha256": "48c931079739221770f3a5fa7285f8ca1b893ac904d52aa3c4c6eecafe6e3ee6"
     },
     {
       "key": "oteryn:item.tibia.i52633",
       "path": "content/items/definitions/items-28500-28999.json",
-      "definition_sha256": "d159ebda4b51ea4e54c917f292834b334e16e84d32da9f1e921cc56c722d52a6"
+      "definition_sha256": "8ff7aef7cb486c7aeea4470997f3173105080b71eac003855fc3a3d6227f0c3a"
     },
     {
       "key": "oteryn:item.tibia.i52662",
       "path": "content/items/definitions/items-28500-28999.json",
-      "definition_sha256": "b2d085bba9a4e96543a12aa375cefebaf55b355f0441b203ef86a4f383954b3b"
+      "definition_sha256": "b4091885fe68a71045935e614b5cccc1c93e965620bb57c62e582c5f4c1facb0"
     },
     {
       "key": "oteryn:item.tibia.i52663",
       "path": "content/items/definitions/items-28500-28999.json",
-      "definition_sha256": "1629c7d84ea42edade812bd7f14867625877f3b8d15e24b39a056d71cc20ada9"
+      "definition_sha256": "025b5292423d7a688fea3915e0d2b7bab5a01e60a1e4af6eec92d959fc467e43"
     },
     {
       "key": "oteryn:item.tibia.i52664",
       "path": "content/items/definitions/items-28500-28999.json",
-      "definition_sha256": "d29d07978246dd68f648922a521f98ddd3e0e6c679e6f58fdec210d736c8336d"
+      "definition_sha256": "f96b8b23d46080b94b9dfa161b570fd77805f4c3348242c2b40990bce038afb2"
     },
     {
       "key": "oteryn:item.tibia.i52705",
       "path": "content/items/definitions/items-28500-28999.json",
-      "definition_sha256": "52e4292e7b19077cbfe14794c7520e5532aeb271e634389beb6980899222bda9"
+      "definition_sha256": "af64bd77c31a777465163d16ec3b69a91d2c93b40547d668851e1bda0e6e428d"
     },
     {
       "key": "oteryn:item.tibia.i52706",
       "path": "content/items/definitions/items-28500-28999.json",
-      "definition_sha256": "2b0a8157924dab15366e56da22cf861c792b27a02c25f961746eeaec99d80b09"
+      "definition_sha256": "9708ac1926af2d8ce506d15ef16bd89d4b5d32d651cbce5134cf0ad31e166f42"
     },
     {
       "key": "oteryn:item.tibia.i52707",
       "path": "content/items/definitions/items-28500-28999.json",
-      "definition_sha256": "f448f13fb67d215de25a8418d474041e69e8412b96d76beaa34f12a98d8ce125"
+      "definition_sha256": "635993047b3442da7735ff7b37e6b0b2648c8db4c1b0053935b3ecb0fb60ae90"
     },
     {
       "key": "oteryn:item.tibia.i52718",
       "path": "content/items/definitions/items-28500-28999.json",
-      "definition_sha256": "a63727978f680e7461febb69901661ddcd36217f14c9a48ce56f2a0c03e0639c"
+      "definition_sha256": "1edbe96cccd9e1bd6027a0de831c73b1ee51dd91b019176a72f6c9d795e2aadf"
     },
     {
       "key": "oteryn:item.tibia.i52719",
       "path": "content/items/definitions/items-28500-28999.json",
-      "definition_sha256": "721429d3da8f12e9e4a306e33e34f1e6fb5fca777e62faabff62e8cc8cfe5744"
+      "definition_sha256": "6ce5066988b5d8dff115b201680c6b6ed085eff363a023882bb7930e36e54c8b"
     },
     {
       "key": "oteryn:item.tibia.i52720",
       "path": "content/items/definitions/items-28500-28999.json",
-      "definition_sha256": "2f0a8137cace9d324738f5c24c1c9b40308f808640bd2b3c5b49587400fab7f9"
+      "definition_sha256": "024c09fc0ad5957a03cfe34a62cde360df9c632cbbbb0783106e883b57b89810"
     }
   ],
   "records": [

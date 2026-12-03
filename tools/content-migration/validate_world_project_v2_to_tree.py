@@ -1750,6 +1750,9 @@ def _main() -> int:
     from crystal_equipment_profiles import apply_admissions as apply_crystal_equipment
 
     apply_crystal_equipment(effective_items, ROOT)
+    from lower_global_item_admissions import apply_admissions as apply_global_admissions
+
+    apply_global_admissions(effective_items, ROOT)
     require(
         migrated_items == effective_items and expected_start == expected_item_count,
         "ITEM_DEFINITION_ROUNDTRIP",

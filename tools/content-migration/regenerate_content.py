@@ -285,9 +285,12 @@ def run(command: list[str]) -> None:
     subprocess.run(command, cwd=ROOT, check=True)
 
 
-def refresh_starter_attack_profiles() -> None:
+def refresh_starter_attack_profiles(*, defer_item_tree=False) -> None:
     run(["python3", "tools/content-schema/native-gameplay/build_newhaven_starter_profiles.py"])
-    run(["python3", "tools/content-migration/ranged_item_profiles.py"])
+    command = ["python3", "tools/content-migration/ranged_item_profiles.py"]
+    if defer_item_tree:
+        command.append("--report-only")
+    run(command)
 
 
 def refresh_world_metadata() -> None:
@@ -730,7 +733,8 @@ def bootstrap_item_index() -> None:
 
 
 def materialize_world() -> None:
-    bootstrap_item_index()
+    if "OTERYN_STAGED_ITEM_ROOT" not in os.environ:
+        bootstrap_item_index()
     with tempfile.TemporaryDirectory() as temp:
         output = Path(temp) / "world"
         predecessor = Path(temp) / "predecessor"
@@ -1155,7 +1159,7 @@ def main() -> int:
         raise SystemExit("--no-stage requires a conflict-free worktree")
     conflicted = resolve_conflicts() if args.resolve and not args.no_stage else []
     bootstrap_item_index()
-    refresh_starter_attack_profiles()
+    refresh_starter_attack_profiles(defer_item_tree=True)
     run(["python3", "tools/content-schema/quest-authoring/arena_completion.py"])
     run(["python3", "tools/content-schema/quest-authoring/qengine_rewards.py"])
     run(["python3", "tools/content-schema/world-authoring/classic_quest_placements.py"])
@@ -1210,14 +1214,20 @@ def main() -> int:
     )
     # The materializer validates ranged facts against the complete Item tree.
     # Repair that derived prerequisite through its normal owner before reading it.
-    run(
-        [
-            "python3",
-            "tools/content-migration/world_project_v2_to_tree.py",
-            "--items-only",
-        ]
-    )
-    materialize_world()
+    with tempfile.TemporaryDirectory(prefix="oteryn-item-prerequisites-") as stage:
+        previous = os.environ.get("OTERYN_STAGED_ITEM_ROOT")
+        os.environ["OTERYN_STAGED_ITEM_ROOT"] = stage
+        try:
+            run([
+                "python3", "tools/content-migration/world_project_v2_to_tree.py",
+                "--items-only",
+            ])
+            materialize_world()
+        finally:
+            if previous is None:
+                del os.environ["OTERYN_STAGED_ITEM_ROOT"]
+            else:
+                os.environ["OTERYN_STAGED_ITEM_ROOT"] = previous
     run(["python3", "tools/content-schema/world-object-authoring/feroxa_static.py"])
     run(["python3", "tools/content-schema/world-object-authoring/spawn_ground.py"])
     run(["python3", "tools/content-schema/world-authoring/scoped_spawn_ground.py"])
@@ -1228,7 +1238,7 @@ def main() -> int:
     run(["python3", "tools/world-bundle-compiler/convert_spawns.py"])
     refresh_source_cohort_extent()
     repin_rust_inventory()
-    run(["python3", "tools/content-migration/import_cyclopedia_global.py"])
+    run(["python3", "tools/content-migration/import_cyclopedia_global.py", "--defer-item-tree"])
     run(["python3", "tools/content-migration/world_project_v2_to_tree.py"])
     run(["python3", "tools/content-schema/npc-authoring/convert_placements.py"])
     # Native policies seal the complete regenerated creature root. Keep their
@@ -1304,7 +1314,7 @@ def main() -> int:
     run(["python3", "tools/content-schema/quest-authoring/qmech_m24_kill_bindings.py"])
     # Claims above may add complete native container recipes. Rebuild their
     # Item closure only after those final claims exist, before census and pins.
-    run(["python3", "tools/content-migration/register_spell_families.py"])
+    run(["python3", "tools/content-migration/register_spell_families.py", "--finalise-items"])
     # Store admission checks the regenerated native Item profiles.
     run(
         [

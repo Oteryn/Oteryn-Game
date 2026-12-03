@@ -10,11 +10,12 @@ pub(in crate::play) fn form(_link: &PlayLink) -> crate::play::feature_0115_mail:
     Form {
         title: "Guild wars",
         labels: &[
-            "Opponent guild UUID (declare) or war UUID (accept)",
+            "Opponent guild UUID (declare) or war UUID",
             "Frag limit (declare)",
             "Duration in days (declare)",
+            "Stake per guild (gold, optional, plus a 1,000-gold fee)",
         ],
-        buttons: &["Declare", "Accept"],
+        buttons: &["Declare", "Accept", "Refuse", "Cancel"],
         snapshot: |mailbox| {
             let panel = &mailbox.properties.guild_war;
             (
@@ -36,6 +37,8 @@ pub(in crate::play) fn form(_link: &PlayLink) -> crate::play::feature_0115_mail:
             let intent = match action {
                 0 => oteryn_client_ui::guild_war::Intent::Declare,
                 1 => oteryn_client_ui::guild_war::Intent::Accept,
+                2 => oteryn_client_ui::guild_war::Intent::Refuse,
+                3 => oteryn_client_ui::guild_war::Intent::Cancel,
                 _ => return,
             };
             super::input::submit(mailbox, commands, intent);

@@ -240,6 +240,7 @@ pub const CLIENT_SUPPORTED_CAPABILITIES: &[u32] = &[
     property_services::timed_item::CAPABILITY_TIMED_ITEM_REFUSAL_REVISION_V1,
     oteryn_protocol_oteryn::forge_world_open::CAPABILITY_FORGE_WORLD_OPEN_V1,
     death_protection::CAPABILITY_DEATH_OUTCOME_V1,
+    property_services::guild_war::CAPABILITY_GUILD_WAR_ESCROW_V1,
 ];
 
 /// Capabilities supported by the raw command/snapshot/delta routes, including opt-in
@@ -516,11 +517,4 @@ fn battle_metadata_uses_existing_attack_capability() -> Result<(), &'static str>
 }
 
 #[cfg(test)]
-mod action_bar_cooldown_tests {
-    use super::*;
-    #[test]
-    fn action_bar_item_cooldown_query_is_supported_and_gated() {
-        assert!(CLIENT_SUPPORTED_CAPABILITIES.contains(&463));
-        assert!(gated_routes().any(|(id, commands, _)| id == 463 && commands.contains(&6147)));
-    }
-}
+mod action_bar_cooldown_tests;
