@@ -34,7 +34,19 @@ fn w18_house_container_opens_nested_moves_replay_and_fences_actual_owner() -> Te
 
 #[test]
 fn house_container_slotted_move_over_connection_postgres() -> TestResult {
-    run_case(Case::ContainerMove)
+    run_case(Case::ContainerMove(None))
+}
+
+#[test]
+fn house_container_committed_move_recovers_from_lost_response_postgres() -> TestResult {
+    use crate::gameplay_transport::loop_move::HouseMoveCommitFault;
+    run_case(Case::ContainerMove(Some(HouseMoveCommitFault::LostResponse)))
+}
+
+#[test]
+fn house_container_rolled_back_move_releases_original_reservation_postgres() -> TestResult {
+    use crate::gameplay_transport::loop_move::HouseMoveCommitFault;
+    run_case(Case::ContainerMove(Some(HouseMoveCommitFault::Rollback)))
 }
 
 #[test]

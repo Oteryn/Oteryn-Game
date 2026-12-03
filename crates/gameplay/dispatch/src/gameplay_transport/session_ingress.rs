@@ -359,7 +359,7 @@ impl SessionCommands {
         self.complete_reconciled(command, rejected, &payload)
     }
 
-    pub(super) fn complete_inbox_withdrawal(
+    pub(super) fn complete_item_move(
         &self,
         command: crate::foundation::CommandRef,
         outcome: oteryn_protocol_oteryn::item_view::ItemMoveOutcome,
