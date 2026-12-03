@@ -277,6 +277,29 @@ fn drift_watch_progress_and_reward_require_each_prior_stage_once() -> Result<(),
     );
     assert!(catalogue.definition_hash(QUEST).is_some());
 
+    let log = crate::quest::log::loader::load_embedded_quest_log(&loaded)?;
+    let journal = log
+        .content
+        .active()
+        .quests()
+        .iter()
+        .find(|quest| quest.key == QUEST)
+        .ok_or("Drift Watch journal")?;
+    assert_eq!(journal.title, "Drift Watch");
+    assert_eq!(
+        journal.start,
+        Some(("oteryn:quest-progress/drift-watch/phase".into(), 1))
+    );
+    assert!(!journal.hide_when_completed);
+    let [mission] = journal.missions.as_slice() else {
+        return Err("Drift Watch mission".into());
+    };
+    assert_eq!(mission.end_value, 3);
+    let crate::quest::log::QuestJournal::PerStage(lines) = &mission.journal else {
+        return Err("Drift Watch stage text".into());
+    };
+    assert_eq!(lines.keys().copied().collect::<Vec<_>>(), [1, 2, 3]);
+
     let transitions = [start, observe, report].map(|callback| catalogue.transition(&callback.key));
     let [Some(start), Some(observe), Some(report)] = transitions else {
         return Err("unregistered Drift Watch transition".into());
