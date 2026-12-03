@@ -700,12 +700,14 @@ pub(super) async fn wire_move(
         return Err(format!("House move connection ended with {end:?}").into());
     };
     let sent = move_sent.get().ok_or("move was sent")?;
-    assert!(
+    // A pending Move disconnects before its reply and gameplay idle stamp are committed.
+    assert_eq!(
         current
             .continuity
             .gameplay_idle
             .last_activity()
-            .is_some_and(|activity| activity >= sent)
+            .is_some_and(|activity| activity >= sent),
+        fault.is_none()
     );
     if let Some(fault) = fault {
         use super::super::item_mutation_receipt::resume_replay_move;
