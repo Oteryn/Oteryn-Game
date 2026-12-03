@@ -486,7 +486,7 @@ async fn start_city(
 }
 
 // A local Say selects its NPC by proximity.
-async fn framed_talk(
+pub(super) async fn framed_talk(
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
     admitted: &mut AdmittedSession,
     npc_actor: impl Into<Option<EntityRef>>,
@@ -528,7 +528,9 @@ async fn framed_talk(
             != MessageType::SnapshotCommit
         {}
         let first = before.continuity.next_command_id;
-        let greeting = (npc_actor.is_some() && matches!(text, "quest" | "iriana")).then_some("hi");
+        let greeting = (npc_actor.is_some()
+            && matches!(text, "quest" | "iriana" | "lantern" | "report"))
+        .then_some("hi");
         for (offset, words) in greeting.into_iter().chain([text]).enumerate() {
             let command_id = first + u64::try_from(offset)?;
             let (command_type, payload) = if let Some(npc_actor) = npc_actor {

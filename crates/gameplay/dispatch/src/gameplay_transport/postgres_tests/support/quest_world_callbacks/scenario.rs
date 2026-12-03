@@ -213,8 +213,11 @@ fn scenario_case(
     let hunter_hymn = name == "hunter-hymn-piano";
     use super::super::questpc7_eligibility_fixtures::{MAKE_BELIEVE_CASE, POCARO, WAYLAND};
     let make_believe = name == MAKE_BELIEVE_CASE;
+    use super::super::lantern_standard_fixtures as lantern;
+    let lantern_standard = name == lantern::NAME;
     let spike_pad = name.starts_with("spike/transform-");
-    let native_crop = make_believe
+    let native_crop = lantern_standard
+        || make_believe
         || spike_pad
         || classic_native.is_some()
         || hot_cuisine_books
@@ -337,6 +340,8 @@ fn scenario_case(
         }
     } else if super::super::qc_lizard_sanctuary_fixtures::matches_world(name) {
         super::super::qc_lizard_sanctuary_fixtures::START
+    } else if lantern_standard {
+        lantern::START
     } else if city_story {
         super::super::qh_authored_cases_fixtures::city_start()
     } else if super::super::qh_authored_cases_fixtures::is_dig(name) {
@@ -1328,6 +1333,14 @@ fn scenario_case(
                     .native_gameplay()
                     .ok_or("Bigfoot native content")?,
             )?
+        } else if lantern_standard {
+            super::super::qc_pinned_world::crop(
+                generation
+                    .native_gameplay()
+                    .ok_or("Lantern Standard native policies")?,
+                start,
+                &[trigger, lantern::CONTACT],
+            )?
         } else if make_believe {
             super::super::qc_pinned_world::world_near(
                 generation
@@ -2301,7 +2314,12 @@ fn scenario_case(
         }
         .map_err(debug)?;
         owner.quest_catalogue = Some(std::sync::Arc::new(lowered.catalogue().clone()));
-        if koshei || alawars_vault || (frontier && !recover_bait) || make_believe {
+        if koshei
+            || alawars_vault
+            || (frontier && !recover_bait)
+            || make_believe
+            || lantern_standard
+        {
             let journal =
                 oteryn_gameplay_quests::quest::log::loader::load_embedded_quest_log(&lowered)?;
             owner.quest_log_content = Some(
@@ -2540,7 +2558,9 @@ fn scenario_case(
             );
         }
         owner.admit_quest_session(&admitted).await;
-        if let Some(route) = classic_native {
+        if lantern_standard {
+            Box::pin(lantern::exercise(&mut owner, &mut admitted, &h)).await?;
+        } else if let Some(route) = classic_native {
             Box::pin(super::super::classic_quest_native_fixtures::exercise(
                 &mut owner,
                 &mut admitted,

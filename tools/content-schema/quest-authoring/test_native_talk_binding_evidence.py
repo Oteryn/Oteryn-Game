@@ -6,7 +6,7 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from native_talk_binding_evidence import verify_talk_binding
+from native_talk_binding_evidence import planned_talk_bindings, verify_talk_binding
 from quest_native_binding_preflight import verify_stage_runtime
 
 
@@ -43,6 +43,31 @@ class NativeTalkBindingEvidenceTest(unittest.TestCase):
         path = self.root / self.path
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps(self.document))
+
+    def test_original_journey_checks_its_separate_recipe_before_excluding_it(self):
+        original = self.root / "content/quests/original-definitions"
+        original.mkdir(parents=True)
+        (original / "index.json").write_text(json.dumps({
+            "schema": "OTERYN_FAMILY_INDEX/v1", "family": "Quest", "record_count": 1,
+            "shards": ["content/quests/original-definitions/example.json"],
+        }))
+        (original / "example.json").write_text(json.dumps({"family": "Quest", "records": [{
+            "definition": {
+                "identity": self.definition["identity"], "classification": "ORIGINAL_OTERYN",
+                "definition_profile": "oteryn_authored_v1", "data_complete": True,
+                "missing_data": [], "recipe": self.recipe,
+                "native_lowering": {
+                    "state": "READY", "canonical_interaction_refs": [self.reference["callback"]],
+                },
+            },
+        }]}))
+        self.assertEqual(planned_talk_bindings(self.root, {}, {}), {})
+        self.document["quests"][0]["recipe_sha256"] = "f" * 64
+        self.write()
+        with self.assertRaisesRegex(ValueError, "Original Quest registry owner or recipe digest"):
+            planned_talk_bindings(self.root, {}, {})
+        with self.assertRaisesRegex(ValueError, "Duplicate original Quest owner"):
+            planned_talk_bindings(self.root, {}, {"oteryn:quest.example": self.definition})
 
     def test_registered_exact_callback_is_accepted(self):
         verify_talk_binding(self.root, self.definition, "s1", self.reference)

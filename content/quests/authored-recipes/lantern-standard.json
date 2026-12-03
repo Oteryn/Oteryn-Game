@@ -1,0 +1,15 @@
+{
+  "recipes": [
+    {
+      "wiki_title": "The Lantern Standard",
+      "stages": [
+        {
+          "kind": "talk",
+          "targets": [
+            "Zella Fenwick"
+          ]
+        }
+      ]
+    }
+  ]
+}

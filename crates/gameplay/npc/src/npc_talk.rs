@@ -66,7 +66,9 @@ const REWARD_CALLBACKS: &[&str] = &[
     include_str!("../../../../content/quests/npc-callbacks/m13-goblin-capture.json"),
     include_str!("../../../../content/quests/npc-callbacks/m16-targuna-marker.json"),
     include_str!("../../../../content/quests/npc-callbacks/newhaven-gustavo.json"),
+    include_str!("../../../../content/quests/npc-callbacks/lantern-standard.json"),
     include_str!("../../../../content/quests/npc-callbacks/quest-contacts.json"),
+    include_str!("../../../../content/quests/npc-callbacks/radiant-expedition.json"),
     include_str!("../../../../content/quests/npc-callbacks/tibia-tales.json"),
     include_str!("../../../../content/quests/npc-callbacks/travora-tickets.json"),
 ];
