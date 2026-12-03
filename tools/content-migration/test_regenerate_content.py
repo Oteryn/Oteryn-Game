@@ -979,7 +979,7 @@ def test_reward_variant_packet_follows_final_claim_item_and_metadata_inputs() ->
             "tools/content-schema/reward-claim-authoring/reward_claim_authoring.py",
             "content",
         ),
-        ("python3", "tools/content-migration/register_spell_families.py"),
+        ("python3", "tools/content-migration/register_spell_families.py", "--finalise-items"),
         ("world-metadata",),
     )
 
@@ -1020,7 +1020,7 @@ def downstream_quest_commands():
 
 
 def test_callback_and_w01_witnesses_follow_final_provider_in_dependency_order() -> None:
-    native = ("python3", "tools/content-migration/register_spell_families.py")
+    native = ("python3", "tools/content-migration/register_spell_families.py", "--finalise-items")
     store = (
         "python3",
         "tools/content-schema/store-authoring/build_runtime_catalogue.py",
@@ -1115,7 +1115,7 @@ def test_callback_or_w01_witness_refusal_stops_later_generation() -> None:
 
 
 def test_rotten_death_witnesses_follow_final_native_provider_before_consumers() -> None:
-    native = ("python3", "tools/content-migration/register_spell_families.py")
+    native = ("python3", "tools/content-migration/register_spell_families.py", "--finalise-items")
     witness = (
         "python3",
         "tools/content-schema/native-gameplay/build_srx3_rotten_blood_witness.py",
@@ -1162,7 +1162,7 @@ def test_rotten_death_witnesses_follow_final_native_provider_before_consumers() 
 
 def test_rotten_death_witness_refusal_stops_every_later_consumer() -> None:
     chain = (
-        ("python3", "tools/content-migration/register_spell_families.py"),
+        ("python3", "tools/content-migration/register_spell_families.py", "--finalise-items"),
         (
             "python3",
             "tools/content-schema/native-gameplay/build_srx3_rotten_blood_witness.py",
@@ -1197,7 +1197,7 @@ def test_rotten_death_witness_refusal_stops_every_later_consumer() -> None:
 
 def test_downstream_quest_producers_follow_inputs_and_precede_consumers() -> None:
     commands = downstream_quest_commands()
-    native = ("python3", "tools/content-migration/register_spell_families.py")
+    native = ("python3", "tools/content-migration/register_spell_families.py", "--finalise-items")
     variant = (
         "python3",
         "tools/content-schema/reward-claim-authoring/reward_claim_variant_migration.py",
@@ -1394,7 +1394,7 @@ def test_item_bootstrap_precedes_materializer_and_refusal_stops_world_work() -> 
     )
     materializer = ("materialize-world",)
     tree = ("python3", "tools/content-migration/world_project_v2_to_tree.py")
-    native = ("python3", "tools/content-migration/register_spell_families.py")
+    native = ("python3", "tools/content-migration/register_spell_families.py", "--finalise-items")
     witness = (
         "python3",
         "tools/content-schema/native-gameplay/build_native_callback_witness.py",
@@ -1695,8 +1695,58 @@ def test_native_generation_refreshes_custody_census_before_first_pin() -> None:
                 assert bool(checked) == (not skip_checks)
 
 
+def test_full_regeneration_finalises_item_admissions_against_new_provider() -> None:
+    from copy import deepcopy
+
+    from world_project_v2_to_tree import finalise_item_admissions
+    from lower_global_item_admissions import NATIVE_PROVIDERS, apply_admissions
+
+    predecessor = "3823c8fa6b520a15f0f63ccbc8fc9e56746978f3"
+    manifest_path = "content/spells.manifest.json"
+
+    def predecessor_bytes(path):
+        return subprocess.check_output(["git", "show", f"{predecessor}:{path}"], cwd=rc.ROOT)
+
+    def providers(read):
+        manifest_raw = read(manifest_path)
+        manifest = json.loads(manifest_raw)
+        paths = [f"content/{manifest[field]['path']}" for field in NATIVE_PROVIDERS]
+        return {manifest_path: manifest_raw, **{path: read(path) for path in paths}}
+
+    keys = ("oteryn:item.tibia.i12519", "oteryn:item.tibia.i3086")
+    paths = (
+        "content/items/definitions/items-02500-02999.json",
+        "content/items/definitions/items-18000-18499.json",
+    )
+    authored = [
+        next(entry["definition"] for entry in json.loads(predecessor_bytes(path))["records"]
+             if entry["definition"]["identity"]["key"] == key)
+        for key, path in zip(keys, paths, strict=True)
+    ]
+    previous = providers(predecessor_bytes)
+    preliminary = deepcopy(authored)
+    assert apply_admissions(preliminary, rc.ROOT, native_outputs=previous)[0] == 0
+    assert all(not row["materializable"] for row in preliminary)
+    with unittest.TestCase().assertRaisesRegex(
+        ValueError, "CONDITION_RING_ITEM_NOT_ADMITTED:oteryn:item.tibia.i3086"
+    ):
+        finalise_item_admissions(rc.ROOT, previous, preliminary, deepcopy(authored))
+
+    fresh = providers(lambda locator: (rc.ROOT / locator).read_bytes())
+    assert finalise_item_admissions(rc.ROOT, fresh, preliminary, deepcopy(authored))
+    for row, key, path in zip(preliminary, keys, paths, strict=True):
+        expected = next(entry["definition"] for entry in
+                        json.loads((rc.ROOT / path).read_bytes())["records"]
+                        if entry["definition"]["identity"]["key"] == key)
+        assert row["identity"] == expected["identity"]
+        assert row["materializable"] and row["stack_class"] == "NonStackable"
+        for group in ("physical", "stack"):
+            assert row["semantics"][group] == expected["semantics"][group], (key, group)
+
+
 def main() -> None:
     tests = [
+        test_full_regeneration_finalises_item_admissions_against_new_provider,
         test_native_generation_refreshes_custody_census_before_first_pin,
         test_item_bootstrap_precedes_materializer_and_refusal_stops_world_work,
         test_normal_generation_orders_native_callback_producers,

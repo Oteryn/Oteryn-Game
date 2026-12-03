@@ -46,7 +46,31 @@ pub(super) fn merge(
 #[cfg(test)]
 mod reaudit_starting_progression {
     use super::*;
-    use crate::content::native_gameplay::{hex, sha256};
+    use crate::content::native_gameplay::{NativeGameplayInput, hex, sha256};
+    use std::path::Path;
+
+    #[test]
+    fn shipped_manifest_fits_the_composed_item_record_budget() -> Result<(), ContentError> {
+        let manifest =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../content/spells.manifest.json");
+        let input = NativeGameplayInput::from_manifest(&manifest)?;
+        let profiles = input
+            .item_profiles
+            .ok_or_else(|| invalid("shipped Item profiles"))?;
+        let items: ItemProfilesDocument = serde_json::from_slice(&profiles.bytes)
+            .map_err(|_| invalid("shipped composed Item profiles"))?;
+        for key in ["oteryn:item.tibia.i10159", "oteryn:item.tibia.i50166"] {
+            assert!(
+                items
+                    .records
+                    .iter()
+                    .any(|record| record.production_definition.production_key == key),
+                "missing shipped Item {key}"
+            );
+        }
+        Ok(())
+    }
+
     fn pin(bytes: &[u8]) -> PinnedGameplayBytes {
         PinnedGameplayBytes {
             bytes: bytes.to_vec(),

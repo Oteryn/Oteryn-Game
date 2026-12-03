@@ -305,13 +305,14 @@ pub fn encode_quick_loot_request(request: &QuickLootRequest) -> WireResult<Vec<u
     Ok(encode_request(request, None))
 }
 
-/// Encode a native item handle for an assignment or distribution. Leave the
+/// Encode a native item handle for an item click, assignment or distribution. Leave the
 /// corresponding UUID field absent. The server resolves the handle on entry.
 pub fn encode_quick_loot_view_request(
     request: &QuickLootRequest,
     handle: ItemHandle,
 ) -> WireResult<Vec<u8>> {
-    if request.action.command_type() == COMMAND_TYPE_QUICK_LOOT
+    if (request.action.command_type() == COMMAND_TYPE_QUICK_LOOT
+        && request.action != QuickLootAction::Click)
         || request.corpse.is_some()
         || request.recipient_id.is_some()
     {
@@ -325,7 +326,7 @@ fn encode_request(r: &QuickLootRequest, handle: Option<[u8; 8]>) -> Vec<u8> {
     let request = r;
     let mut out = Vec::new();
     push_varint_field(&mut out, 1, request.action as u64);
-    if let Some(value) = handle.filter(|_| request.action == QuickLootAction::Distribute) {
+    if let Some(value) = handle.filter(|_| uses_source_handle(request.action)) {
         push_message_field(&mut out, 2, &value);
     } else if let Some(value) = request.corpse {
         push_message_field(&mut out, 2, &value);
@@ -336,7 +337,7 @@ fn encode_request(r: &QuickLootRequest, handle: Option<[u8; 8]>) -> Vec<u8> {
     if let Some(value) = request.recipient {
         push_varint_field(&mut out, 4, value as u64);
     }
-    if let Some(value) = handle.filter(|_| request.action != QuickLootAction::Distribute) {
+    if let Some(value) = handle.filter(|_| !uses_source_handle(request.action)) {
         push_message_field(&mut out, 5, &value);
     } else if let Some(value) = request.recipient_id {
         push_message_field(&mut out, 5, &value);
@@ -351,10 +352,13 @@ fn encode_request(r: &QuickLootRequest, handle: Option<[u8; 8]>) -> Vec<u8> {
     out
 }
 
+fn uses_source_handle(action: QuickLootAction) -> bool {
+    matches!(action, QuickLootAction::Click | QuickLootAction::Distribute)
+}
+
 fn validate_request(r: &QuickLootRequest, has_handle: bool) -> WireResult<()> {
-    let has_source = r.corpse.is_some() || (has_handle && r.action == QuickLootAction::Distribute);
-    let has_recipient =
-        r.recipient_id.is_some() || (has_handle && r.action != QuickLootAction::Distribute);
+    let has_source = r.corpse.is_some() || (has_handle && uses_source_handle(r.action));
+    let has_recipient = r.recipient_id.is_some() || (has_handle && !uses_source_handle(r.action));
     let filter_action = matches!(
         r.action,
         QuickLootAction::FilterAdd
@@ -536,7 +540,10 @@ pub fn decode_quick_loot_view_request(
         filter_definition_ref,
     };
     validate_request(&result, false)?;
-    if raw_handle.is_some() && result.action.command_type() == COMMAND_TYPE_QUICK_LOOT {
+    if raw_handle.is_some()
+        && result.action.command_type() == COMMAND_TYPE_QUICK_LOOT
+        && result.action != QuickLootAction::Click
+    {
         return malformed();
     }
     if encode_request(&result, raw_handle) != payload {
@@ -621,6 +628,34 @@ mod tests {
         assert!(encode_quick_loot_request(&bad).is_err());
         Ok(())
     }
+    #[test]
+    fn item_click_round_trips_through_session_handle_resolution() -> WireResult<()> {
+        let handle = ItemHandle::new(42).ok_or(QuickLootWireError::Malformed)?;
+        let item = [7; 16];
+        let mut request = QuickLootRequest {
+            action: QuickLootAction::Click,
+            corpse: None,
+            category: None,
+            recipient: None,
+            recipient_id: None,
+            fallback_to_main: false,
+            filter_mode: None,
+            filter_definition_ref: None,
+        };
+        let bytes = encode_quick_loot_view_request(&request, handle)?;
+        assert!(decode_quick_loot_request(&bytes).is_err());
+        assert!(decode_quick_loot_view_request(&bytes, |_| None).is_err());
+        request.corpse = Some(item);
+        assert_eq!(
+            decode_quick_loot_view_request(&bytes, |reference| (reference == handle)
+                .then_some(item)),
+            Ok(request)
+        );
+        let legacy = encode_quick_loot_request(&request)?;
+        assert_eq!(decode_quick_loot_request(&legacy), Ok(request));
+        Ok(())
+    }
+
     #[test]
     fn accepted_and_skipped_round_trip() -> WireResult<()> {
         let r = QuickLootResult {

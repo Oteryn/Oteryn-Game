@@ -90,24 +90,24 @@ impl StoreTransport for FakePlatform {
                         else { Err(TransportFailure::Conflict) };
                     return Box::pin(async move { result });
                 }
-                let imported_kind = if ledger.enforce_active_import {
+                let imported_unit = if ledger.enforce_active_import {
                     let bytes = include_bytes!(
                         "../../../../../../../rulesets/economy/store/platform-catalogue.json"
                     );
                     let imported: serde_json::Value = serde_json::from_slice(bytes).expect("Platform import");
                     let row = imported["offers"].as_array().expect("imported offers").iter()
                         .find(|row| row["offer_key"] == request["offer_key"]);
-                    let kind = row.filter(|row| {
+                    let unit = row.filter(|row| {
                         request["catalog_revision"] == sha256(bytes)
                             && request["currency"] == row["currency"]
                             && request["unit_price"] == row["unit_price"]
-                    }).and_then(|row| row["units"][0]["unit_kind"].as_str());
-                    let Some(kind) = kind else {
+                    }).and_then(|row| row["units"].as_array()?.first());
+                    let Some(unit) = unit else {
                         let mut answer = platform_answer(&request, None, ledger.balance, body);
                         answer["result"] = "STALE_QUOTE".into();
                         return Box::pin(async move { Ok(platform_bytes(&answer)) });
                     };
-                    Some(kind.to_owned())
+                    Some(unit.clone())
                 } else {
                     None
                 };
@@ -122,7 +122,13 @@ impl StoreTransport for FakePlatform {
                     let order = uuid(&id(120 + n));
                     let mut intent = platform_intent(&request, &operation, &order);
                     let mut answer = platform_answer(&request, Some((&order, &operation)), ledger.balance, body);
-                    if let Some(kind) = imported_kind.as_deref().or(ledger.unit_kind_override) {
+                    if let Some(unit) = &imported_unit {
+                        for field in ["product_id", "product_version", "grant_key", "grant_revision"] {
+                            intent[field] = unit[field].clone();
+                        }
+                    }
+                    let imported_kind = imported_unit.as_ref().and_then(|unit| unit["unit_kind"].as_str());
+                    if let Some(kind) = imported_kind.or(ledger.unit_kind_override) {
                         intent["unit_kind"] = kind.into();
                         answer["units"][0]["unit_kind"] = kind.into();
                     }

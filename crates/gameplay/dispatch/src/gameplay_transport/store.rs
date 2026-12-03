@@ -11,6 +11,7 @@ pub(super) use character_services::recover_at_login;
 mod claim;
 #[path = "store/coin_history.rs"]
 mod coin_history;
+use crate::durability::store::PreyStoreProduct;
 use super::connection::AdmittedSession;
 use super::item_ref_admission::{generation_item_facts,generation_inbox_item_facts};
 use super::{ComposedFreshAdmission, FreshAdmissionStore};
@@ -304,6 +305,7 @@ pub(super) async fn execute(
                 return REJECTED;
             };
             if !recent && query.cursor.is_empty() && let Some(active) = CATALOGUE.as_ref() {
+                prey_retry::recover_on_open(owner, admitted).await;
                 let _ = resume_removed_item(owner, admitted, active, command_id).await;
             }
             page.encode()
@@ -370,6 +372,9 @@ pub(super) async fn execute(
             } else if wire::cosmetic_tokens::eligible(&request.category) {COSMETIC_CATALOGUE.as_ref()} else {CATALOGUE.as_ref()};
             let Some(catalogue)=catalogue else {return REJECTED};
             if let Some(active) = CATALOGUE.as_ref() {
+                if request.page_cursor.is_empty() {
+                    prey_retry::recover_on_open(owner, admitted).await;
+                }
                 let _ = resume_removed_item(owner, admitted, active, command_id).await;
             }
             let Some(page) = catalogue_page(owner, admitted, catalogue, &request).await else {
@@ -734,12 +739,19 @@ async fn purchase_retained_or_new(
         return Some(refusal(wire::StorePurchaseCode::PurchaseDisabled));
     };
     // A retained Prey purchase may already have debited Platform under an older quote.
-    // Resolve only that exact binding before applying today's catalogue to fresh requests.
-    if request.offer_key == prey_retry::OFFER_KEY
-        && let prey_retry::Resume::Completed(result) =
-            prey_retry::resume(owner, &platform, admitted, request).await?
-    {
-        return Some(result);
+    // Resolve its reserved binding before applying today's catalogue to fresh requests.
+    let prey_product = prey_retry::product(&request.offer_key);
+    if let Some(product) = prey_product {
+        if let prey_retry::Resume::Completed(result) =
+            prey_retry::resume(owner, &platform, admitted, request, product).await?
+        {
+            return Some(result);
+        }
+        if catalogue.rules.offer(&request.offer_key).is_none()
+            || (product == PreyStoreProduct::PermanentSlot && owner.prey_catalogue().is_none())
+        {
+            return Some(refusal(wire::StorePurchaseCode::OfferUnavailable));
+        }
     }
     let stale_quote = catalogue.rules.revision() != request.catalog_revision;
     let removed_offer = stale_quote && catalogue.rules.offer(&request.offer_key).is_none();
@@ -846,7 +858,10 @@ async fn purchase_retained_or_new(
             let Some((catalogue, binding)) = retained_binding(catalogue, &confirmed, &pending) else {
                 return Some(refusal(wire::StorePurchaseCode::OfferUnavailable));
             };
-            owner.root.record_store_purchase_retry(retry, pending.purchase_id, pending.world_id).await.ok()?;
+            let current = gameplay_fence(owner, admitted).await?;
+            owner.root.record_store_purchase_retry(
+                owner.character, owner.holder, current, retry, pending.purchase_id, pending.world_id,
+            ).await.ok()?;
             (catalogue, binding, Some(pending))
         } else {
             (catalogue, confirmed, None)
@@ -872,10 +887,11 @@ async fn purchase_retained_or_new(
     };
     let twist_of_fate = binding.offer_key == TWIST_OF_FATE_OFFER;
     let delivery = &catalogue.rules.offer(&binding.offer_key)?.delivery;
-    let prey_expansion = matches!(
-        &catalogue.rules.offer(&binding.offer_key)?.delivery,
-        rules::DeliveryKind::Unlock { unlock_key } if unlock_key == catalogue::PREY_EXPANSION_UNLOCK
-    );
+    if let Some(product) = prey_product
+        && !matches!(delivery, rules::DeliveryKind::Unlock { unlock_key } if unlock_key == product.entitlement())
+    {
+        return Some(refusal(wire::StorePurchaseCode::OfferUnavailable));
+    }
     let charm_expansion = matches!(
         &catalogue.rules.offer(&binding.offer_key)?.delivery,
         rules::DeliveryKind::Unlock { unlock_key } if unlock_key == catalogue::CHARM_EXPANSION_UNLOCK
@@ -883,7 +899,7 @@ async fn purchase_retained_or_new(
     let hireling_purchase=hireling_action.as_ref().map(|action|HirelingStorePurchase {purchase_request_id:request.purchase_request_id,origin_channel:*admitted.channel_id.as_bytes(),action:action.clone()});
     // Capture the controller before calling Platform. Its session fence is
     // checked again by the transaction that keeps the answer or releases a hold.
-    let service_fence = if character_service.is_some() || prey_expansion || charm_expansion
+    let service_fence = if character_service.is_some() || prey_product.is_some() || charm_expansion
         || twist_of_fate
     {
         Some(gameplay_fence(owner, admitted).await?)
@@ -962,10 +978,10 @@ async fn purchase_retained_or_new(
                 pending.is_some() || owner.root.reserve_store_cosmetic(
                     owner.character, owner.holder, fence, journal.clone(), request.offer_key.clone(), content,
                 ).await.ok()?
-            } else if prey_expansion {
+            } else if let Some(product) = prey_product {
                 let fence = service_fence?;
-                owner.root.reserve_prey_expansion_purchase(
-                    owner.character, owner.holder, fence, journal.clone()
+                owner.root.reserve_prey_store_purchase(
+                    owner.character, owner.holder, fence, journal.clone(), product,
                 ).await.ok()?
             } else if charm_expansion {
                 let fence = service_fence?;
@@ -988,14 +1004,14 @@ async fn purchase_retained_or_new(
     if code != wire::StorePurchaseCode::Accepted {
         if cosmetic.is_some() {
             owner.root.release_store_cosmetic(journal).await.ok()?;
-        } else if prey_expansion {
-            owner.root.release_refused_prey_expansion_purchase(owner.character, owner.holder, service_fence?, journal).await.ok()?;
+        } else if let Some(product) = prey_product {
+            owner.root.release_refused_prey_store_purchase(owner.character, owner.holder, service_fence?, journal, product).await.ok()?;
         } else if charm_expansion {
             owner.root.release_refused_charm_expansion_purchase(owner.character, owner.holder, service_fence?, journal).await.ok()?;
         }
         return Some(refusal(code));
     }
-    if prey_expansion || charm_expansion || binding.offer_key.starts_with(catalogue::BLESSING_OFFER_PREFIX) {
+    if prey_product.is_some() || charm_expansion || binding.offer_key.starts_with(catalogue::BLESSING_OFFER_PREFIX) {
         // Each of these offers has exactly one effect, so validate the retained order
         // before committing its entitlement.
         prey_retry::delivery_ids(&answer)?;
@@ -1010,7 +1026,11 @@ async fn purchase_retained_or_new(
         let command = CommandRef::new(admitted.game_session_id, CommandId::new(command_id).ok()?);
         if hireling_purchase.is_some() && answer.operation_ids.len()!=1 {return None}
         for operation in &answer.operation_ids {
-            deliver(owner, &platform, admitted, catalogue, &binding, command, operation, hireling_purchase.as_ref(), purchase_world).await?;
+            if let Some(product) = prey_product {
+                prey_retry::deliver(owner, &platform, admitted, &binding, operation, product).await?;
+            } else {
+                deliver(owner, &platform, admitted, catalogue, &binding, command, operation, hireling_purchase.as_ref(), purchase_world).await?;
+            }
         }
     }
     Some(wire::StorePurchaseResult {
@@ -1133,12 +1153,7 @@ async fn deliver(
     )
     .ok()?;
     if let [rules::DeliveryEffect::GrantUnlock { unlock_key }] = effects.as_slice() {
-        let receipt = if unlock_key == catalogue::PREY_EXPANSION_UNLOCK {
-            owner.deliver_prey_expansion(admitted, crate::durability::prey::PreyStoreDelivery {
-                operation_id, account_id: account, world_id,
-                fulfilment_unit_id: intent.entitlement_id.clone(),
-            }).await?
-        } else if unlock_key == catalogue::CHARM_EXPANSION_UNLOCK {
+        let receipt = if unlock_key == catalogue::CHARM_EXPANSION_UNLOCK {
             let fence = gameplay_fence(owner, admitted).await?;
             owner.root.grant_charm_expansion(owner.character, owner.holder, fence, operation_id,
                 DeliveryIdentity { account_id: account, character_id, world_id, fulfilment_unit_id: intent.entitlement_id.clone() }).await.ok()?

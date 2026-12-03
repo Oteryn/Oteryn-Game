@@ -1320,6 +1320,140 @@
               ]
             }
           }
+        },
+        {
+          "key": "lion-statue-33516",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/m03/25-years/lion-statue-33516",
+              "quest": "oteryn:quest.25_years_of_tibia_quest",
+              "trigger": "use",
+              "selector": {
+                "position": {
+                  "x": 33516,
+                  "y": 31043,
+                  "floor": -8
+                },
+                "unique": null,
+                "action": null,
+                "appearance": 34015,
+                "native": {
+                  "position": {
+                    "x": 33516,
+                    "y": 31043,
+                    "floor": -8
+                  },
+                  "ordinal": 2,
+                  "appearance": 34015
+                }
+              },
+              "lever": null,
+              "reversible": false,
+              "passages": [],
+              "teleport": {
+                "x": 33521,
+                "y": 31044,
+                "floor": -8
+              },
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/chosen-source/25_years_of_tibia_quest/s1",
+                  "minimum": 0,
+                  "maximum": 1,
+                  "set": 0,
+                  "preserve": true
+                }
+              ],
+              "offerings": [],
+              "present": [
+                {
+                  "item": "oteryn:item.tibia.i34008",
+                  "count": 1
+                }
+              ],
+              "return_on_failure": false,
+              "failure_message": "Carry a white silk flower to pass.",
+              "effects": {
+                "scripted_teleport": true,
+                "teleport_effect": 12
+              },
+              "sources": [
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/25_years_of _tibia_quest/actions_lion_statue.lua:1-42",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:67",
+                "https://www.tibiawiki.com.br/index.php?curid=53542&oldid=445621",
+                "content/world/placements/region-z08-x130-y121.b3:33516,31043,8/ordinal2"
+              ]
+            }
+          }
+        },
+        {
+          "key": "lion-statue-33521",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/m03/25-years/lion-statue-33521",
+              "quest": "oteryn:quest.25_years_of_tibia_quest",
+              "trigger": "use",
+              "selector": {
+                "position": {
+                  "x": 33521,
+                  "y": 31043,
+                  "floor": -8
+                },
+                "unique": null,
+                "action": null,
+                "appearance": 34015,
+                "native": {
+                  "position": {
+                    "x": 33521,
+                    "y": 31043,
+                    "floor": -8
+                  },
+                  "ordinal": 2,
+                  "appearance": 34015
+                }
+              },
+              "lever": null,
+              "reversible": false,
+              "passages": [],
+              "teleport": {
+                "x": 33516,
+                "y": 31044,
+                "floor": -8
+              },
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/chosen-source/25_years_of_tibia_quest/s1",
+                  "minimum": 0,
+                  "maximum": 1,
+                  "set": 0,
+                  "preserve": true
+                }
+              ],
+              "offerings": [],
+              "present": [
+                {
+                  "item": "oteryn:item.tibia.i34008",
+                  "count": 1
+                }
+              ],
+              "return_on_failure": false,
+              "failure_message": "Carry a white silk flower to pass.",
+              "effects": {
+                "scripted_teleport": true,
+                "teleport_effect": 12
+              },
+              "sources": [
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/25_years_of _tibia_quest/actions_lion_statue.lua:1-42",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:67",
+                "https://www.tibiawiki.com.br/index.php?curid=53542&oldid=445621",
+                "content/world/placements/region-z08-x130-y121.b3:33521,31043,8/ordinal2"
+              ]
+            }
+          }
         }
       ],
       "sources": [

@@ -1,5 +1,5 @@
 //! Check the reconciled Crystal anchors against the normal World source loader.
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use oteryn_world_bundle_compiler::bundle::{BuildClass, Identity};
@@ -70,11 +70,21 @@ fn slice_one_reconciled_points_realize_from_world_sources() -> Result<(), Box<dy
     // Includes Crystal 201189f8 Shard of Corruption from world-monster.xml:190614–190616.
     // Includes Crystal 201189f8 Koshei from world-monster.xml:155927–155929.
     // Includes the fixed Renegade Orc at (33059, 31299, 7).
-    assert_eq!((report.sources, report.points), (55_085, 88_487));
-    assert_eq!(report.realized_points, 86_412);
-    assert_eq!(report.dropped.len(), 2_075);
+    assert_eq!((report.sources, report.points), (55_130, 88_885));
+    assert_eq!(report.realized_points, 86_806);
+    assert_eq!(report.dropped.len(), 2_079);
+    let mut ungrounded_weighted_cells = BTreeMap::new();
+    for point in &report.dropped {
+        if point.reason == SpawnReason::NoGround && point.source.ends_with(".weighted") {
+            *ungrounded_weighted_cells.entry(point.cell).or_insert(0) += 1;
+        }
+    }
+    assert_eq!(
+        ungrounded_weighted_cells,
+        BTreeMap::from([((32_854, 31_712, 11), 2), ((32_906, 31_735, 11), 2)])
+    );
     for (reason, expected) in [
-        (SpawnReason::NoGround, 2),
+        (SpawnReason::NoGround, 4),
         (SpawnReason::NotWalkable, 0),
         (SpawnReason::ProtectionZone, 0),
     ] {

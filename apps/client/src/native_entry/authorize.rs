@@ -1,4 +1,5 @@
 use super::*;
+use crate::character_selection::CharacterRow;
 use oteryn_platform_client::native_login::DeviceRefusal;
 
 pub(super) async fn access_token(
@@ -80,7 +81,7 @@ pub(super) async fn authorize(
     }
     let mut quick = !config.require_character_picker;
     let directory_client = directory_client(config)?;
-    let (character_id, channel_id, mut character_name, training_requested, mut channels, _roster) = loop {
+    let (selected, channel_id, training_requested, _roster) = loop {
         let characters = if let Some(token) = &token {
             client
                 .owner_characters(token, cancellation.clone())
@@ -170,22 +171,14 @@ pub(super) async fn authorize(
                 character_id,
                 channel_id,
             } => {
-                let selected = rows.iter().find(|row| {
-                    row.available
-                        && row.character.character_id == character_id
-                        && channel_id
-                            .as_ref()
-                            .is_none_or(|id| row.channels.iter().any(|channel| &channel.id == id))
-                });
-                let selected = selected.ok_or_else(|| rejected(PublicClass::RetryLogin))?;
-                break (
-                    character_id,
-                    channel_id,
-                    selected.character.name.clone(),
-                    training_requested,
-                    selected.channels.clone(),
+                let roster = rows.clone();
+                let selected = selection_for_ticket(
                     rows,
-                );
+                    &config.character_id,
+                    &character_id,
+                    channel_id.as_deref(),
+                )?;
+                break (selected, channel_id, training_requested, roster);
             }
             SelectionAction::TrainMany { .. } => return Err(rejected(PublicClass::RetryLogin)),
             SelectionAction::Create => {
@@ -240,11 +233,17 @@ pub(super) async fn authorize(
                 token = Some(fresh);
             }
             SelectionAction::Refresh => {}
+            SelectionAction::PreselectedCharacterUnavailable => {
+                return Err(GameplayEntryError::PreselectedCharacterUnavailable);
+            }
             // The UI schedules revocation on explicit Cancel or Escape. The selector
             // also returns Cancel on timeout or shutdown, which only ends admission.
             SelectionAction::Cancel => return Err(rejected(PublicClass::RetryLogin)),
         }
     };
+    let character_id = selected.character.character_id;
+    let mut character_name = selected.character.name;
+    let mut channels = selected.channels;
     let mut from_device = false;
     let ticket = if let Some(token) = token {
         client
@@ -297,6 +296,33 @@ pub(super) async fn authorize(
     })
 }
 
+/// Validates every selection against the roster before either kind of ticket is requested.
+fn selection_for_ticket(
+    rows: Vec<CharacterRow>,
+    explicit_id: &str,
+    character_id: &str,
+    channel_id: Option<&str>,
+) -> Result<CharacterRow, GameplayEntryError> {
+    let explicit = !explicit_id.is_empty();
+    let required_id = if explicit { explicit_id } else { character_id };
+    let Some(selected) = rows
+        .into_iter()
+        .find(|row| row.available && row.character.character_id == required_id)
+    else {
+        return Err(if explicit {
+            GameplayEntryError::PreselectedCharacterUnavailable
+        } else {
+            rejected(PublicClass::RetryLogin)
+        });
+    };
+    if character_id != required_id
+        || channel_id.is_some_and(|id| !selected.channels.iter().any(|channel| channel.id == id))
+    {
+        return Err(rejected(PublicClass::RetryLogin));
+    }
+    Ok(selected)
+}
+
 /// The consuming ticket and the selection it was issued for.
 pub(super) struct Authorized {
     pub ticket: NativeTicket,
@@ -340,7 +366,7 @@ async fn fresh_ticket(
     character_id: &str,
     channel_id: Option<&str>,
     cancel: CancellationToken,
-) -> Result<(NativeTicket, crate::character_selection::CharacterRow), GameplayEntryError> {
+) -> Result<(NativeTicket, CharacterRow), GameplayEntryError> {
     let fresh = access_token(client, config, cancel.clone(), false).await?;
     let characters = client
         .owner_characters(&fresh, cancel.clone())
@@ -350,14 +376,8 @@ async fn fresh_ticket(
         .fetch_directory_as(Some(&fresh), cancel.clone())
         .await
         .map_err(retry_login)?;
-    let selected = crate::character_selection::join(characters, &directory)
-        .into_iter()
-        .find(|row| {
-            row.available
-                && row.character.character_id == character_id
-                && channel_id.is_none_or(|id| row.channels.iter().any(|channel| channel.id == id))
-        })
-        .ok_or_else(|| rejected(PublicClass::RetryLogin))?;
+    let rows = crate::character_selection::join(characters, &directory);
+    let selected = selection_for_ticket(rows, &config.character_id, character_id, channel_id)?;
     let ticket = client
         .issue_native_ticket(fresh, cancel)
         .await

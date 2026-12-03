@@ -430,6 +430,27 @@ impl DurabilityRoot {
                             .transpose()?.flatten().map(|epoch|epoch.parse::<u64>().map_err(|_|DurabilityError::InvalidStoredState)).transpose()?,
                         ..QuestStateCopy::default()
                     };
+                    if root.is_some() {
+                        // Both durable owners serialize under the same Character root.
+                        // Use a fresh statement snapshot after that lock is acquired.
+                        let (paid, completed): (i16, i16) = sqlx::query_as(
+                            "SELECT COALESCE((SELECT rank FROM game_arena_entry_receipts
+                                      WHERE character_id=encode($1,'hex')::uuid
+                                      ORDER BY committed_character_revision DESC LIMIT 1),0)::smallint,
+                                    COALESCE((SELECT (body->>'completed')::smallint FROM game_character_arena_matches
+                                      WHERE character_id=encode($1,'hex')::uuid),0)::smallint",
+                        )
+                        .bind(id)
+                        .fetch_one(&mut *tx)
+                        .await?;
+                        let rank = |value| {
+                            u8::try_from(value)
+                                .ok()
+                                .filter(|rank| *rank <= 3)
+                                .ok_or(DurabilityError::InvalidStoredState)
+                        };
+                        copy.observe_arena_journal(rank(paid)?, rank(completed)?);
+                    }
                     for row in &tracks {
                         copy.tracks
                             .insert(row.try_get("track_key")?, row.try_get("value")?);
@@ -759,6 +780,18 @@ impl oteryn_gameplay_quests::quest::log::QuestLogFacts for QuestStateCopy {
     }
 
     fn track_value(&self, track: &str) -> Option<i64> {
+        use oteryn_gameplay_quests::quest::arena_completion::JOURNAL_TRACKS;
+
+        if let Some(index) = JOURNAL_TRACKS.iter().position(|key| *key == track) {
+            // Crystal 201189f8 halvar.lua:100–107 and movements_arena_pit.lua:44–47.
+            let rank = index + 1;
+            let value = if rank <= usize::from(self.arena_completed_rank) {
+                2
+            } else {
+                i64::from(rank <= usize::from(self.arena_paid_rank))
+            };
+            return Some(value.max(self.tracks().get(track).copied().unwrap_or(0)));
+        }
         for (quest, defaults) in &self.save_restart_defaults {
             if let Some(initial) = defaults.get(track) {
                 return self.save_event_snapshot_valid.then(|| {

@@ -61,18 +61,8 @@ impl PlayView {
         ) {
             return false;
         }
-        if self.gameplay_input_blocked(link) || self.cursor_spell.is_some() {
+        if !self.quick_loot_available(link) {
             return false;
-        }
-        {
-            let mailbox = crate::play::mailbox::lock(&link.mailbox);
-            if mailbox.world_context.targeting_action().is_some()
-                || mailbox.use_with_pending
-                || mailbox.hireling_picking
-                || !mailbox.discovery.loot.selected
-            {
-                return false;
-            }
         }
         let Some(entity) = self.entities.iter().rev().find(|row| {
             row.position.x == tile.x && row.position.y == tile.y && row.position.floor == self.floor
@@ -87,6 +77,18 @@ impl PlayView {
         ));
         true
     }
+    #[cfg(any(test, bevy_shell))]
+    pub(crate) fn quick_loot_available(&self, link: &PlayLink) -> bool {
+        if self.gameplay_input_blocked(link) || self.cursor_spell.is_some() {
+            return false;
+        }
+        let mailbox = crate::play::mailbox::lock(&link.mailbox);
+        mailbox.discovery.loot.selected
+            && mailbox.world_context.targeting_action().is_none()
+            && !mailbox.use_with_pending
+            && !mailbox.hireling_picking
+    }
+
     /// A configured secondary click is consumed even when the server refuses looting.
     pub fn gameplay_secondary_click(&self, link: &PlayLink) -> bool {
         if !self.preferences().gameplay.secondary_click_loots_nearby {

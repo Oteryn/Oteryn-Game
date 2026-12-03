@@ -1356,6 +1356,13 @@ fn qualified_protection_zone_at(
 /// compare-committed vitals revision. DEATH-2 (§4.1, §4.2): a hit to 0 is lethal; the death
 /// occurrence is minted and the death recorded with the cell in the same write, and a dead
 /// player is no target. A failed mint or position read refuses the hit with nothing written.
+enum PlayerHitOrigin<'a> {
+    Combat,
+    Source(&'a str),
+    ResolvedBite,
+    DirectHealth,
+}
+
 impl ChannelSpellStates {
     pub(in crate::gameplay_transport) fn apply_creature_damage_native(
         &mut self,
@@ -1390,7 +1397,7 @@ impl ChannelSpellStates {
         now: crate::foundation::owner_timer::SemanticTimeMicros,
         analyser_source: impl Into<super::analyser::HitSource>,
     ) -> Option<CreatureHit> {
-        self.apply_creature_damage_kind_from(
+        self.apply_creature_damage_kind_inner(
             runtime,
             target,
             target_session,
@@ -1398,15 +1405,17 @@ impl ChannelSpellStates {
             kind,
             now,
             analyser_source,
+            PlayerHitOrigin::Combat,
             None,
         )
     }
 
+    /// Incoming bites reach HP after the occurrence-scoped dodge and equipment block.
     #[allow(
         clippy::too_many_arguments,
         reason = "existing lethal owner inputs plus native historical cause"
     )]
-    pub(in crate::gameplay_transport) fn apply_creature_damage_kind_from(
+    pub(in crate::gameplay_transport) fn apply_resolved_creature_bite(
         &mut self,
         runtime: &ChannelRuntimeV1,
         target: ExactActorRef,
@@ -1425,7 +1434,7 @@ impl ChannelSpellStates {
             kind,
             now,
             analyser_source,
-            false,
+            PlayerHitOrigin::ResolvedBite,
             public_cause,
         )
     }
@@ -1476,7 +1485,7 @@ impl ChannelSpellStates {
             crate::player_lethal::PlayerHitKind::Energy,
             now,
             oteryn_protocol_oteryn::analyser::AnalyserDamageSource::Creature(None),
-            true,
+            PlayerHitOrigin::DirectHealth,
             None,
         )
     }
@@ -1529,7 +1538,7 @@ impl ChannelSpellStates {
             },
             now,
             oteryn_protocol_oteryn::analyser::AnalyserDamageSource::Creature(None),
-            true,
+            PlayerHitOrigin::DirectHealth,
             None,
         )
     }
@@ -1558,7 +1567,7 @@ impl ChannelSpellStates {
             crate::player_lethal::PlayerHitKind::Death,
             now,
             oteryn_protocol_oteryn::analyser::AnalyserDamageSource::Creature(None),
-            true,
+            PlayerHitOrigin::DirectHealth,
             None,
         )
     }
@@ -1573,10 +1582,10 @@ impl ChannelSpellStates {
         kind: crate::player_lethal::PlayerHitKind,
         now: crate::foundation::owner_timer::SemanticTimeMicros,
         analyser_source: impl Into<super::analyser::HitSource>,
-        direct_lua_health: bool,
+        origin: PlayerHitOrigin<'_>,
         public_cause: Option<crate::durability::character_death::PublicDeathCause>,
     ) -> Option<CreatureHit> {
-        let magnitude = if direct_lua_health {
+        let magnitude = if matches!(origin, PlayerHitOrigin::DirectHealth) {
             magnitude
         } else {
             runtime
@@ -1591,21 +1600,39 @@ impl ChannelSpellStates {
             analyser_source,
             public_cause,
             |state| {
-                if direct_lua_health {
-                    crate::spell::actor_conditions::stage_soul_war_lua_health_loss(
-                        state,
-                        magnitude,
-                        now.get(),
-                    )
-                } else {
-                    crate::spell::actor_conditions::stage_typed_hit_in_world(
+                use crate::spell::actor_conditions;
+                match origin {
+                    PlayerHitOrigin::DirectHealth => {
+                        actor_conditions::stage_soul_war_lua_health_loss(
+                            state,
+                            magnitude,
+                            now.get(),
+                        )
+                    }
+                    PlayerHitOrigin::Combat => actor_conditions::stage_typed_hit_in_world(
                         runtime,
                         target,
                         state,
                         magnitude,
                         kind,
                         now.get(),
-                    )
+                    ),
+                    PlayerHitOrigin::Source(_) | PlayerHitOrigin::ResolvedBite => {
+                        let dodged = matches!(origin, PlayerHitOrigin::Source(occurrence)
+                        if magnitude > 0 && actor_conditions::ruse_dodges(
+                            runtime, target, state, occurrence.as_bytes(), 0,
+                        ));
+                        actor_conditions::stage_typed_hit_after_ruse(
+                            runtime,
+                            target,
+                            state,
+                            magnitude,
+                            kind,
+                            now.get(),
+                            dodged,
+                        )
+                        .map(|(next, damage, _)| (next, damage))
+                    }
                 }
                 .ok()
             },
@@ -3543,7 +3570,7 @@ impl ChannelSpellStates {
         if old.is_none() {
             self.source_damage.try_reserve(1).ok()?;
         }
-        let hit = self.apply_creature_damage_kind(
+        let hit = self.apply_creature_damage_kind_inner(
             runtime,
             target,
             session,
@@ -3551,6 +3578,8 @@ impl ChannelSpellStates {
             kind,
             now,
             analyser_source,
+            PlayerHitOrigin::Source(occurrence),
+            None,
         )?;
         // PREY-DIFF: the composite source boundary records the race-qualified activity;
         // this lower-level method also serves source-less condition damage.

@@ -336,8 +336,7 @@ pub(super) async fn scenario(h: &Harness, case: Case) -> TestResult {
     admitted.item_fence = crate::gameplay_transport::item_fence_of(current);
     let capabilities: &[u32] = match case {
         Case::NativeNoop(_)
-        | Case::Decoration(2358, _)
-        | Case::Decoration(34278, _)
+        | Case::Decoration(2358 | 2453 | 32473 | 34278, _)
         | Case::StaticAqueduct
         | Case::TimedRotation
         | Case::TimedNearExpiry
@@ -778,7 +777,7 @@ pub(super) async fn scenario(h: &Harness, case: Case) -> TestResult {
     }
     if matches!(
         case,
-        Case::NativeNoop(_) | Case::Decoration(2358, _) | Case::Decoration(34278, _)
+        Case::NativeNoop(_) | Case::Decoration(2358 | 2453 | 32473 | 34278, _)
     ) {
         return super::rotation::scenario(&owner, h, admitted, case, &before).await;
     }

@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any
 
 from item_taxonomy import legacy_profile
+from prepare_loot_completion import replay_world_loot
 from world_project_v2_to_tree import (
     apply_encounter_corpse_admissions,
     apply_primal_item_admissions,
@@ -1626,6 +1627,11 @@ def _main() -> int:
         )
     expected_items = source_qualified_item_references(reference, ROOT)
     expected_item_count = len(expected_items)
+    replay_world_loot(
+        reference["records"],
+        expected_items,
+        load(ROOT / "imports/crystalserver/t2-loot/loot-completion.json"),
+    )
     # E06 (owner decision 2026-10-31) minted the 68 client-only Crystal market Items: 34043 + 68.
     require(
         lock["family_counts"]
@@ -1743,6 +1749,9 @@ def _main() -> int:
     from crystal_equipment_profiles import apply_admissions as apply_crystal_equipment
 
     apply_crystal_equipment(effective_items, ROOT)
+    from lower_global_item_admissions import apply_admissions as apply_global_admissions
+
+    apply_global_admissions(effective_items, ROOT)
     require(
         migrated_items == effective_items and expected_start == expected_item_count,
         "ITEM_DEFINITION_ROUNDTRIP",

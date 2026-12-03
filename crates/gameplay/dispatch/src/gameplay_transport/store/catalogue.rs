@@ -51,6 +51,7 @@ struct Item {
     _charges: u32,
 }
 
+pub(super) const PERMANENT_PREY_SLOT_UNLOCK: &str = "permanent-prey-slot";
 pub(super) const PREY_EXPANSION_UNLOCK: &str = "prey-list-expansion";
 pub(super) const CHARM_EXPANSION_UNLOCK: &str = "charm-expansion";
 pub(super) const BLESSING_CATEGORY: &str = "consumables.blessings";
@@ -177,7 +178,7 @@ impl RuntimeCatalogue {
                 return None;
             }
             let unlock_key = if !is_item && hireling.is_none() && offer_order.is_none() {
-                if !matches!(grant, PREY_EXPANSION_UNLOCK | CHARM_EXPANSION_UNLOCK)
+                if !matches!(grant, CHARM_EXPANSION_UNLOCK | PERMANENT_PREY_SLOT_UNLOCK | PREY_EXPANSION_UNLOCK)
                     && !crate::content::store_cosmetics::offer(key)
                         .is_some_and(|offer| offer.unlock_key == grant)
                 {
@@ -303,7 +304,7 @@ impl RuntimeCatalogue {
                     (None, Some(unlock_key))
                         if matches!(
                             unlock_key.as_str(),
-                            PREY_EXPANSION_UNLOCK | CHARM_EXPANSION_UNLOCK
+                            CHARM_EXPANSION_UNLOCK | PERMANENT_PREY_SLOT_UNLOCK | PREY_EXPANSION_UNLOCK
                         ) || crate::content::store_cosmetics::offers().is_some_and(
                             |offers| offers.iter().any(|o| o.unlock_key == *unlock_key),
                         ) =>

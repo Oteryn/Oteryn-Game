@@ -27,36 +27,36 @@ PROFILES = ROOT / "content/items/definitions/spell-native-profiles.json"
 CANARY_COMMIT = "52550d5e"
 SOURCE = "data/modules/scripts/gamestore/catalog/consumables_exercise_weapons.lua"
 CATEGORY = "consumables.exercise-weapons"
-PREY_EXPANSION = ROOT / "rulesets/economy/store/prey-list-expansion.json"
+PREY_PRODUCTS = {
+    "permanent-prey-slot": "OTERYN_PERMANENT_PREY_SLOT_OFFER/v1",
+    "prey-list-expansion": "OTERYN_PREY_LIST_EXPANSION_OFFER/v1",
+}
 BLESSINGS = ROOT / "rulesets/character/blessings/catalogue.json"
 CRYSTAL_CHARGED = Path(__file__).with_name("crystal-charged-offers.json")
 CONVERTER_VARIANTS = {"25719", "28526"}
 
 
-def expansion_offer(config: dict) -> dict:
-    """Owner-priced permanent Character entitlement; null is a disabled placeholder."""
-    if config.get("schema") != "OTERYN_PREY_LIST_EXPANSION_OFFER/v1":
-        raise ValueError("invalid Prey expansion offer schema")
-    if (
-        config.get("key") != "store:prey-list-expansion"
-        or config.get("unlock_key") != "prey-list-expansion"
-    ):
-        raise ValueError("invalid Prey expansion identity")
+def prey_offer(config: dict, product: str, schema: str) -> dict:
+    """Use a sourced positive price for enabled Prey entitlements."""
+    if config.get("schema") != schema:
+        raise ValueError("invalid Prey offer schema")
+    if config.get("key") != f"store:{product}" or config.get("unlock_key") != product:
+        raise ValueError("invalid Prey offer identity")
     if config.get("currency") != "TIBIA_COIN" or not isinstance(
         config.get("enabled"), bool
     ):
-        raise ValueError("invalid Prey expansion currency or enabled flag")
+        raise ValueError("invalid Prey offer currency or enabled flag")
     price = config.get("price")
     if price is not None and (
         isinstance(price, bool)
         or not isinstance(price, int)
         or not 0 < price <= 100_000
     ):
-        raise ValueError("invalid Prey expansion price")
+        raise ValueError("invalid Prey offer price")
     if config["enabled"] and (
         price is None or config.get("price_status") != "OWNER_APPROVED"
     ):
-        raise ValueError("enabled Prey expansion needs an approved positive price")
+        raise ValueError("enabled Prey offer needs an approved positive price")
     return {
         key: config[key]
         for key in (
@@ -71,11 +71,14 @@ def expansion_offer(config: dict) -> dict:
     } | {"source_line": 0}
 
 
-def with_expansion(catalogue: dict) -> dict:
-    config = json.loads(PREY_EXPANSION.read_text(encoding="utf-8"))
-    offer = expansion_offer(config)
-    offers = [row for row in catalogue["offers"] if row["key"] != offer["key"]]
-    offers.append(offer)
+def with_prey_offers(catalogue: dict) -> dict:
+    authored = {}
+    for product, schema in PREY_PRODUCTS.items():
+        config = json.loads((STORE / f"{product}.json").read_text(encoding="utf-8"))
+        offer = prey_offer(config, product, schema)
+        authored[offer["key"]] = offer
+    offers = [row for row in catalogue["offers"] if row["key"] not in authored]
+    offers.extend(authored.values())
     offers.sort(key=lambda row: row["key"])
     return catalogue | {"offers": offers}
 
@@ -282,7 +285,7 @@ def build(lua: str) -> dict:
                 "source_line": offer["line"],
             }
         )
-    return with_character_services(with_expansion(catalogue))
+    return with_character_services(with_prey_offers(catalogue))
 
 
 def platform_catalogue(catalogue: dict, platform_base: dict | None = None) -> bytes:
@@ -389,9 +392,9 @@ def check(platform_base: dict | None = None) -> list[str]:
     keys = [offer["key"] for offer in catalogue["offers"]]
     if keys != sorted(set(keys)) or not keys:
         errors.append("offer keys are not unique and sorted")
-    expected = with_expansion(catalogue)
+    expected = with_prey_offers(catalogue)
     if catalogue != expected:
-        errors.append("Prey expansion offer needs regeneration")
+        errors.append("Prey offer needs regeneration")
     if catalogue != with_character_services(catalogue):
         errors.append("Character service offers need regeneration")
     if catalogue != with_crystal_charged(catalogue, items):
@@ -414,7 +417,7 @@ def check(platform_base: dict | None = None) -> list[str]:
     for offer in catalogue["offers"]:
         if offer["key"] in service_keys:
             continue  # Exact positive prices and coin class were checked against source above.
-        if offer.get("unlock_key") == "prey-list-expansion":
+        if offer.get("unlock_key") in PREY_PRODUCTS:
             continue
         if offer.get("unlock_key") == "charm-expansion":
             if offer.get("item") is not None:
@@ -455,7 +458,7 @@ def main() -> int:
     if args.refresh_owner_offers:
         catalogue = json.loads(OUT.read_text(encoding="utf-8"))
         catalogue = with_crystal_charged(
-            with_character_services(with_expansion(catalogue)), admitted_items()
+            with_character_services(with_prey_offers(catalogue)), admitted_items()
         )
         OUT.write_text(json.dumps(catalogue, indent=2) + "\n", encoding="utf-8")
     platform_base = (
