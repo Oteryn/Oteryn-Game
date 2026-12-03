@@ -3702,6 +3702,15 @@ fn scenario_case(
                 ),
             )
             .await?;
+        } else if name == super::super::ordinary_corpse_decay_fixtures::DRAG_SCENARIO {
+            // Keep this nested native settlement out of the general reward
+            // dispatcher's active poll frame.
+            pin_scenario_future!(super::super::ordinary_corpse_decay_fixtures::exercise_drag(
+                &owner,
+                &admitted,
+                &h,
+            ))
+            .await?;
         } else if qengine_reward || shared_rewards {
             pin_scenario_future!(super::super::qengine_rewards_fixtures::exercise(
                 &mut owner,

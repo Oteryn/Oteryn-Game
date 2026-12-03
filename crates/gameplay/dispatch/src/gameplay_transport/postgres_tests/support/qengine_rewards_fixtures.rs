@@ -1187,12 +1187,6 @@ pub(super) async fn exercise(
         ))
         .await;
     }
-    if name == super::ordinary_corpse_decay_fixtures::DRAG_SCENARIO {
-        return pin_reward_fixture!(super::ordinary_corpse_decay_fixtures::exercise_drag(
-            owner, admitted, h
-        ))
-        .await;
-    }
     if name == super::ordinary_corpse_decay_fixtures::MINT_SCENARIO {
         return pin_reward_fixture!(super::ordinary_corpse_decay_fixtures::exercise_mint(
             owner, admitted, h
