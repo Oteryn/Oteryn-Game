@@ -1,0 +1,17 @@
+{
+  "schema": "OTERYN_QUEST_DATA_RECONCILE/v1",
+  "quest_key": "oteryn:quest.blood_brothers_quest",
+  "resolutions": [],
+  "unresolved": [
+    {
+      "hold": "reported_source_gap",
+      "target": "interactions_with_gaps",
+      "reason": "Shared fire-bug and Blood Brothers callbacks have different graph coverage across the pinned sources. The complete mapping for their target-dependent effects and repeat loops remains unverified. The wiki does not identify the donor callback operands."
+    },
+    {
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
+      "reason": "Shared fire-bug and Blood Brothers callbacks have different graph coverage across the pinned sources. The complete mapping for their target-dependent effects and repeat loops remains unverified. The wiki does not identify the donor callback operands."
+    }
+  ]
+}

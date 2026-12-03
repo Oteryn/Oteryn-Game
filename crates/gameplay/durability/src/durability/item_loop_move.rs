@@ -35,6 +35,7 @@ pub use elemental_summons::{
     ElementalSummonClaim, ElementalSummonClock, ElementalSummonIntent, ElementalSummonScope,
 };
 
+pub(super) mod first_move_decay;
 mod floor_assembly;
 pub(in crate::durability) mod floor_transform;
 pub use floor_assembly::FloorAssemblyTarget;
@@ -2052,6 +2053,26 @@ async fn apply_loop_move_with_source_policy<C: ItemLoopContent>(
                 .await?;
             }
         }
+    }
+    if matches!(scope, RuntimeScopeRefV1::Channel { .. })
+        && definition.production_key == first_move_decay::MIMAR_CRYSTAL_KEY
+        && matches!(source, SourceKind::Ground | SourceKind::Corpse)
+        && quantity == 1
+        && !partial
+        && topup == 0
+        && placed
+        && let Target::Container { parent, .. } = &target
+        && (house.is_none()
+            || matches!(loop_owner(tx, *parent).await?,
+                Some((owner, depth)) if owner == *character.as_bytes() && depth >= 0))
+    {
+        first_move_decay::arm_pickup(
+            tx,
+            transaction_id,
+            request.item,
+            first_move_decay::PickupReceipt::Loop,
+        )
+        .await?;
     }
     // Run the deferred proofs inside the attempt, so a violation is a refusal, not a commit error.
     // A quick-loot or depot-search batch proves each exact line before the next child may top

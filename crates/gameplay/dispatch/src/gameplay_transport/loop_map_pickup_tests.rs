@@ -402,6 +402,14 @@ fn scenario(crash: bool, full: bool, epoch: u64, teleport: Option<Teleport>) -> 
         .current_session_at(session)
         .await?
         .0;
+        // Production first entry binds the admitted lease to the player slot
+        // (composed_admission/first_entry.rs); the item-move recheck requires it.
+        owner
+            .runtime
+            .lock()
+            .await
+            .bind_attacker_lease(deps.actor, session, current.current_character_lease())
+            .map_err(debug)?;
         let fence = crate::gameplay_transport::item_fence_of(current).ok_or("item fence")?;
         let command_ref = |n| -> TestResult<CommandRef> {
             Ok(CommandRef::new(session, CommandId::new(n).map_err(debug)?))

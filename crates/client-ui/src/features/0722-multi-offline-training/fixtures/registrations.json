@@ -1,0 +1,24 @@
+[
+  {
+    "mechanic": "0722-multi-offline-training",
+    "kind": "handlers",
+    "id": "0722-multi-offline-training-use-result",
+    "status": "supported",
+    "commands": [],
+    "direction": "client_to_server",
+    "capability": 722,
+    "entry_owner": "native",
+    "entry": "features/0011-world-interaction/protocol.rs::Outbox::world_context_run",
+    "test": "features/0011-world-interaction/tests/shrine_handoff_tests.rs::multi_training_statue_use_delivers_one_picker_offer",
+    "shared_commands": [
+      2
+    ],
+    "not_applicable": {
+      "state": "The picker uses the account roster from native entry.",
+      "protocol": "The world USE result carries a negotiated picker offer.",
+      "view": "The existing native picker shows the batch selection actions.",
+      "input": "Use the statue through the ordinary world context menu.",
+      "settings": "The feature has no client setting."
+    }
+  }
+]

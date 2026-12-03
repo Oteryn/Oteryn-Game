@@ -1,10 +1,9 @@
-# CipSoft client staticdata: Houses (15.30)
+# CipSoft client staticdata: Houses (Global client 2026-12-01)
 
-Source observations of the 995 houses in the owner-provided 15.30 client files
-`staticdata-62d3f5f7...dat` (house table) and `staticmapdata-0967af2e...dat`
-(per-house layout), both under `content/assets/files/` and pinned by SHA-256 in
-`manifest.json`. `content/houses/` stays unpopulated: no canonical authoring
-schema exists yet, and nothing here is an Oteryn identity or gameplay definition.
+The 995 house records come from the owner-provided December Global client file
+`staticdata-174bb6cf...dat`. The per-house layouts come from the 15.30 file
+`staticmapdata-0967af2e...dat`. Both files are under `content/assets/files/`
+and pinned by SHA-256 in `manifest.json`.
 
 Each record keeps `source_id` (the client house id, joined 1:1 between the two
 files), `source_index` (order in the file) and the SHA-256 of its raw protobuf
@@ -46,4 +45,4 @@ python tools/content-census/stage_staticdata_houses_achievements.py --check
 
 The script rejects an input digest mismatch, unknown or missing fields, wrong
 wire types, non-boolean flags, non-UTF-8 text, duplicate ids, house id sets that
-differ between the two files, and any count other than 995.
+differ between the two files, and deviations from the pinned record counts.

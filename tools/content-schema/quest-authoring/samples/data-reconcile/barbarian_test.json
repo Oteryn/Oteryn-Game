@@ -1,0 +1,407 @@
+{
+  "schema": "OTERYN_QUEST_DATA_RECONCILE/v1",
+  "quest_key": "oteryn:quest.barbarian_test",
+  "resolutions": [
+    {
+      "hold": "reported_source_gap",
+      "target": "interactions_with_gaps",
+      "value": {
+        "entries": [
+          {
+            "interaction_id": "canary:interaction/barbarian_test/action_horn",
+            "operands": [
+              "/rules/0/branch/0/when/unresolved",
+              "/rules/0/branch/1/when/unresolved",
+              "/rules/0/branch/1/then/0/branch/0/when/unresolved",
+              "/rules/0/branch/4/then/0/branch/0/then/0/branch/0/when/unresolved",
+              "/unresolved/0"
+            ],
+            "semantics": {
+              "ale": {
+                "used_item_id": 7140,
+                "required_tile_item_id": 7142,
+                "tile": [
+                  32201,
+                  31154,
+                  7
+                ],
+                "new_item_id": 7141
+              },
+              "bear": {
+                "used_item_id": 7141,
+                "required_tile_item_id": 7174,
+                "tile": [
+                  32253,
+                  31049,
+                  5
+                ],
+                "new_target_item_id": 7175
+              },
+              "bear_disturbance": {
+                "used_item_id": 7174,
+                "combat_type": "COMBAT_PHYSICALDAMAGE",
+                "target": "player_position",
+                "area": 0,
+                "damage_arguments": [
+                  -10,
+                  -30
+                ],
+                "effect": "CONST_ME_POFF"
+              },
+              "operation": "Test the specific tile item for each horn branch. For the full horn case, recheck the fetched bear item before transformation. Touching item 7174 directly applies the physical combat call. The mammoth branch requires a drunk condition in addition to Questline == 6."
+            },
+            "additional_sources": [
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/barbarian_test/action_horn.lua",
+                "line": 12
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/barbarian_test/action_horn.lua",
+                "line": 13
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/barbarian_test/action_horn.lua",
+                "line": 14
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/barbarian_test/action_horn.lua",
+                "line": 16
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/barbarian_test/action_horn.lua",
+                "line": 30
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/barbarian_test/action_horn.lua",
+                "line": 33
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/barbarian_test/action_horn.lua",
+                "line": 35
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/barbarian_test/action_horn.lua",
+                "line": 36
+              }
+            ]
+          },
+          {
+            "interaction_id": "canary:interaction/barbarian_test/action_mead",
+            "operands": [
+              "/rules/0/branch/1/then/0/branch/0/when/unresolved",
+              "/rules/0/branch/1/then/0/branch/0/then/2/branch/0/when/unresolved",
+              "/rules/0/branch/2/when/unresolved"
+            ],
+            "semantics": {
+              "operation": "With Questline == 2 and total sips below 20, only random rolls 2 through 5 succeed. Clamp the prior streak to zero, increment and persist it. A streak of at least 10 writes Questline and Mission01 to 3 and returns before the total increment. A failed sip resets the streak. After a nonterminal sip increment the total. The exhausted branch requires Questline 1 or 2 and total sips at least 20, then resets both quest values to 1.",
+              "crystal_difference": "Crystal compares the raw storage to 9 with different surrounding branches. Canary carries the exact local successSips operand and exhausted branch present in the imported graph."
+            },
+            "additional_sources": [
+              {
+                "repository": "opentibiabr/canary",
+                "revision": "666a60f6fef803b043cbaf1c7b5fab219da9bfa9",
+                "path": "data-otservbr-global/scripts/quests/barbarian_test/action_mead.lua",
+                "line": 6
+              },
+              {
+                "repository": "opentibiabr/canary",
+                "revision": "666a60f6fef803b043cbaf1c7b5fab219da9bfa9",
+                "path": "data-otservbr-global/scripts/quests/barbarian_test/action_mead.lua",
+                "line": 8
+              },
+              {
+                "repository": "opentibiabr/canary",
+                "revision": "666a60f6fef803b043cbaf1c7b5fab219da9bfa9",
+                "path": "data-otservbr-global/scripts/quests/barbarian_test/action_mead.lua",
+                "line": 10
+              },
+              {
+                "repository": "opentibiabr/canary",
+                "revision": "666a60f6fef803b043cbaf1c7b5fab219da9bfa9",
+                "path": "data-otservbr-global/scripts/quests/barbarian_test/action_mead.lua",
+                "line": 13
+              },
+              {
+                "repository": "opentibiabr/canary",
+                "revision": "666a60f6fef803b043cbaf1c7b5fab219da9bfa9",
+                "path": "data-otservbr-global/scripts/quests/barbarian_test/action_mead.lua",
+                "line": 15
+              },
+              {
+                "repository": "opentibiabr/canary",
+                "revision": "666a60f6fef803b043cbaf1c7b5fab219da9bfa9",
+                "path": "data-otservbr-global/scripts/quests/barbarian_test/action_mead.lua",
+                "line": 17
+              },
+              {
+                "repository": "opentibiabr/canary",
+                "revision": "666a60f6fef803b043cbaf1c7b5fab219da9bfa9",
+                "path": "data-otservbr-global/scripts/quests/barbarian_test/action_mead.lua",
+                "line": 23
+              },
+              {
+                "repository": "opentibiabr/canary",
+                "revision": "666a60f6fef803b043cbaf1c7b5fab219da9bfa9",
+                "path": "data-otservbr-global/scripts/quests/barbarian_test/action_mead.lua",
+                "line": 25
+              },
+              {
+                "repository": "opentibiabr/canary",
+                "revision": "666a60f6fef803b043cbaf1c7b5fab219da9bfa9",
+                "path": "data-otservbr-global/scripts/quests/barbarian_test/action_mead.lua",
+                "line": 27
+              },
+              {
+                "repository": "opentibiabr/canary",
+                "revision": "666a60f6fef803b043cbaf1c7b5fab219da9bfa9",
+                "path": "data-otservbr-global/scripts/quests/barbarian_test/action_mead.lua",
+                "line": 28
+              },
+              {
+                "repository": "opentibiabr/canary",
+                "revision": "666a60f6fef803b043cbaf1c7b5fab219da9bfa9",
+                "path": "data-otservbr-global/scripts/quests/barbarian_test/action_mead.lua",
+                "line": 30
+              },
+              {
+                "repository": "opentibiabr/canary",
+                "revision": "666a60f6fef803b043cbaf1c7b5fab219da9bfa9",
+                "path": "data-otservbr-global/scripts/quests/barbarian_test/action_mead.lua",
+                "line": 31
+              }
+            ],
+            "source": {
+              "repository": "opentibiabr/canary",
+              "revision": "666a60f6fef803b043cbaf1c7b5fab219da9bfa9",
+              "path": "data-otservbr-global/scripts/quests/barbarian_test/action_mead.lua",
+              "line": 11
+            }
+          }
+        ]
+      },
+      "source": {
+        "repository": "zimbadev/crystalserver",
+        "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+        "path": "data-global/scripts/quests/barbarian_test/action_horn.lua",
+        "line": 8
+      }
+    },
+    {
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
+      "value": {
+        "entries": [
+          {
+            "interaction_id": "canary:interaction/barbarian_test/action_horn",
+            "operands": [
+              "/rules/0/branch/0/when/unresolved",
+              "/rules/0/branch/1/when/unresolved",
+              "/rules/0/branch/1/then/0/branch/0/when/unresolved",
+              "/rules/0/branch/4/then/0/branch/0/then/0/branch/0/when/unresolved",
+              "/unresolved/0"
+            ],
+            "semantics": {
+              "ale": {
+                "used_item_id": 7140,
+                "required_tile_item_id": 7142,
+                "tile": [
+                  32201,
+                  31154,
+                  7
+                ],
+                "new_item_id": 7141
+              },
+              "bear": {
+                "used_item_id": 7141,
+                "required_tile_item_id": 7174,
+                "tile": [
+                  32253,
+                  31049,
+                  5
+                ],
+                "new_target_item_id": 7175
+              },
+              "bear_disturbance": {
+                "used_item_id": 7174,
+                "combat_type": "COMBAT_PHYSICALDAMAGE",
+                "target": "player_position",
+                "area": 0,
+                "damage_arguments": [
+                  -10,
+                  -30
+                ],
+                "effect": "CONST_ME_POFF"
+              },
+              "operation": "Test the specific tile item for each horn branch. For the full horn case, recheck the fetched bear item before transformation. Touching item 7174 directly applies the physical combat call. The mammoth branch requires a drunk condition in addition to Questline == 6."
+            },
+            "additional_sources": [
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/barbarian_test/action_horn.lua",
+                "line": 12
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/barbarian_test/action_horn.lua",
+                "line": 13
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/barbarian_test/action_horn.lua",
+                "line": 14
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/barbarian_test/action_horn.lua",
+                "line": 16
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/barbarian_test/action_horn.lua",
+                "line": 30
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/barbarian_test/action_horn.lua",
+                "line": 33
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/barbarian_test/action_horn.lua",
+                "line": 35
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/barbarian_test/action_horn.lua",
+                "line": 36
+              }
+            ]
+          },
+          {
+            "interaction_id": "canary:interaction/barbarian_test/action_mead",
+            "operands": [
+              "/rules/0/branch/1/then/0/branch/0/when/unresolved",
+              "/rules/0/branch/1/then/0/branch/0/then/2/branch/0/when/unresolved",
+              "/rules/0/branch/2/when/unresolved"
+            ],
+            "semantics": {
+              "operation": "With Questline == 2 and total sips below 20, only random rolls 2 through 5 succeed. Clamp the prior streak to zero, increment and persist it. A streak of at least 10 writes Questline and Mission01 to 3 and returns before the total increment. A failed sip resets the streak. After a nonterminal sip increment the total. The exhausted branch requires Questline 1 or 2 and total sips at least 20, then resets both quest values to 1.",
+              "crystal_difference": "Crystal compares the raw storage to 9 with different surrounding branches. Canary carries the exact local successSips operand and exhausted branch present in the imported graph."
+            },
+            "additional_sources": [
+              {
+                "repository": "opentibiabr/canary",
+                "revision": "666a60f6fef803b043cbaf1c7b5fab219da9bfa9",
+                "path": "data-otservbr-global/scripts/quests/barbarian_test/action_mead.lua",
+                "line": 6
+              },
+              {
+                "repository": "opentibiabr/canary",
+                "revision": "666a60f6fef803b043cbaf1c7b5fab219da9bfa9",
+                "path": "data-otservbr-global/scripts/quests/barbarian_test/action_mead.lua",
+                "line": 8
+              },
+              {
+                "repository": "opentibiabr/canary",
+                "revision": "666a60f6fef803b043cbaf1c7b5fab219da9bfa9",
+                "path": "data-otservbr-global/scripts/quests/barbarian_test/action_mead.lua",
+                "line": 10
+              },
+              {
+                "repository": "opentibiabr/canary",
+                "revision": "666a60f6fef803b043cbaf1c7b5fab219da9bfa9",
+                "path": "data-otservbr-global/scripts/quests/barbarian_test/action_mead.lua",
+                "line": 13
+              },
+              {
+                "repository": "opentibiabr/canary",
+                "revision": "666a60f6fef803b043cbaf1c7b5fab219da9bfa9",
+                "path": "data-otservbr-global/scripts/quests/barbarian_test/action_mead.lua",
+                "line": 15
+              },
+              {
+                "repository": "opentibiabr/canary",
+                "revision": "666a60f6fef803b043cbaf1c7b5fab219da9bfa9",
+                "path": "data-otservbr-global/scripts/quests/barbarian_test/action_mead.lua",
+                "line": 17
+              },
+              {
+                "repository": "opentibiabr/canary",
+                "revision": "666a60f6fef803b043cbaf1c7b5fab219da9bfa9",
+                "path": "data-otservbr-global/scripts/quests/barbarian_test/action_mead.lua",
+                "line": 23
+              },
+              {
+                "repository": "opentibiabr/canary",
+                "revision": "666a60f6fef803b043cbaf1c7b5fab219da9bfa9",
+                "path": "data-otservbr-global/scripts/quests/barbarian_test/action_mead.lua",
+                "line": 25
+              },
+              {
+                "repository": "opentibiabr/canary",
+                "revision": "666a60f6fef803b043cbaf1c7b5fab219da9bfa9",
+                "path": "data-otservbr-global/scripts/quests/barbarian_test/action_mead.lua",
+                "line": 27
+              },
+              {
+                "repository": "opentibiabr/canary",
+                "revision": "666a60f6fef803b043cbaf1c7b5fab219da9bfa9",
+                "path": "data-otservbr-global/scripts/quests/barbarian_test/action_mead.lua",
+                "line": 28
+              },
+              {
+                "repository": "opentibiabr/canary",
+                "revision": "666a60f6fef803b043cbaf1c7b5fab219da9bfa9",
+                "path": "data-otservbr-global/scripts/quests/barbarian_test/action_mead.lua",
+                "line": 30
+              },
+              {
+                "repository": "opentibiabr/canary",
+                "revision": "666a60f6fef803b043cbaf1c7b5fab219da9bfa9",
+                "path": "data-otservbr-global/scripts/quests/barbarian_test/action_mead.lua",
+                "line": 31
+              }
+            ],
+            "source": {
+              "repository": "opentibiabr/canary",
+              "revision": "666a60f6fef803b043cbaf1c7b5fab219da9bfa9",
+              "path": "data-otservbr-global/scripts/quests/barbarian_test/action_mead.lua",
+              "line": 11
+            }
+          }
+        ]
+      },
+      "source": {
+        "repository": "zimbadev/crystalserver",
+        "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+        "path": "data-global/scripts/quests/barbarian_test/action_horn.lua",
+        "line": 8
+      }
+    }
+  ],
+  "unresolved": []
+}

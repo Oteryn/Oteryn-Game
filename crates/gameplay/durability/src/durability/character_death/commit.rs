@@ -1,5 +1,8 @@
 //! Fenced death commit, including promotion and held-blessing settlement.
+use super::super::pvp_death_consequences::{RetroDeath, apply_pvp_death_in_transaction};
 use super::*;
+use crate::domain::death::DeathExperienceRule;
+use super::super::spell_field_policy::{FieldWorldType, read_world_field_policy_in_transaction};
 
 impl DurabilityRoot {
     #[allow(
@@ -165,7 +168,22 @@ impl DurabilityRoot {
                     // Freeze all historical killer names before any public
                     // revision/head lock is acquired by progression/root triggers.
                     let public_players=public_cause::prepare_names(&mut tx,fence.character_id,contributors,request.public_cause).await?;
-                    let adventurer_applied = adventurer::applies(
+                    let world = if !contributors.is_empty()
+                        && matches!(fence.runtime_scope, RuntimeScopeRefV1::Channel { .. })
+                    {
+                        match read_world_field_policy_in_transaction(
+                            &mut tx, &durability, fence.runtime_scope,
+                            fence.scope_ownership_generation.get(),
+                        ).await {
+                            Ok(policy) => policy.map(|policy| policy.bind(&tx).mode()),
+                            Err(DurabilityError::Unavailable) if !request.pvp_contributors.is_empty() => None,
+                            Err(error) => return Err(error),
+                        }
+                    } else {
+                        None
+                    };
+                    let retro_world = world.map(FieldWorldType::combat_type).filter(|world| world.is_retro());
+                    let adventurer_applied = retro_world.is_none() && adventurer::applies(
                         &mut tx, &durability, fence, level, !contributors.is_empty(),
                     ).await?;
                     let snapshot = CurrentProgressionSnapshot {
@@ -190,13 +208,14 @@ impl DurabilityRoot {
                         regular_blessings,
                         promoted_with_current_premium: promotion::benefit(&mut tx, fence.character_id, premium).await?,
                     };
-                    let mut staged = match crate::domain::progression::calculate_progression_with_bless(
+                    let mut staged = match crate::domain::progression::calculate_progression_with_death_rule(
                         &snapshot,
                         &request.context,
                         &request.policy_revision,
                         &operation,
                         &request.policy,
                         charm_loss.as_ref().map_or(0, |loss| loss.percent),
+                        world.map_or(DeathExperienceRule::Standard, FieldWorldType::death_experience_rule),
                     ) {
                         Ok(staged) => staged,
                         Err(error) => {
@@ -285,12 +304,14 @@ impl DurabilityRoot {
                     .bind(fence.character_id.as_bytes().as_slice())
                     .fetch_one(&mut *tx)
                     .await?;
+                    let effective_red_or_black = effective_red_or_black
+                        && !retro_world.is_some_and(|world| world.is_hardcore());
                     let disposition = oteryn_gameplay_combat_rules::pvp::death::blessing_disposition(
                         !contributors.is_empty(),
                         effective_red_or_black,
                         adventurer_applied,
                         usize::from(regular_blessings),
-                        has_twist,
+                        has_twist && retro_world.is_none(),
                     );
                     let blessings_after = match disposition {
                         oteryn_gameplay_combat_rules::pvp::death::BlessingDisposition::KeepAll => held.clone(),
@@ -383,12 +404,16 @@ impl DurabilityRoot {
                             .execute(&mut *tx).await?;
                     }
                     if let Err(error) =
-                        super::super::pvp_death_consequences::apply_pvp_death_in_transaction(
+                        apply_pvp_death_in_transaction(
                             &mut tx,
                             fence.character_id,
                             request.death_cell.runtime_scope.world_id(),
                             request.occurrence.as_bytes(),
                             contributors,
+                            retro_world.map(|world| RetroDeath {
+                                world,
+                                frag_owners: public_players.frag_owners(),
+                            }),
                         )
                         .await
                     {

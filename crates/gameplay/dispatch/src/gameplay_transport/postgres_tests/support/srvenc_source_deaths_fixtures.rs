@@ -570,14 +570,20 @@ async fn exercise(h: &Harness, rule: &source_deaths::Rule, mode: &str) -> TestRe
     } else {
         1
     };
-    let actual_kills = if kills == 20 { 21 } else { 1 };
+    let repeat_jaul = mode == "srvenc_m24_postgres_jaul_repeat_kill_settles";
+    let (actual_kills, batch_size) = if repeat_jaul {
+        // The repeat death must capture the already-updated quest snapshot.
+        (2, 1)
+    } else {
+        (if kills == 20 { 21 } else { 1 }, 2)
+    };
     // Two deaths share each frozen quest snapshot. A preceding counter increment
     // must not invalidate the next queued death from the same admitted mission run.
-    for batch in (0..actual_kills).step_by(2) {
+    for batch in (0..actual_kills).step_by(batch_size) {
         owner.refresh_quest_session(session, false).await;
         assert!(owner.refresh_source_party_presence(actor, session).await);
         let mut crash_replay = None;
-        for ordinal in batch..(batch + 2).min(actual_kills) {
+        for ordinal in batch..(batch + batch_size).min(actual_kills) {
             let observed = owner.owner_now();
             let now = observed.get() / 1000;
             let mut runtime = owner.runtime.lock().await;
@@ -782,6 +788,16 @@ async fn exercise(h: &Harness, rule: &source_deaths::Rule, mode: &str) -> TestRe
                     now,
                     Some(observed),
                 );
+            }
+            if repeat_jaul {
+                use crate::gameplay_transport::kill_reward::TakeOutcome;
+                let TakeOutcome::Taken(taken) = queue.take(session, lease.generation()) else {
+                    return Err("captured Jaul queue entry".into());
+                };
+                let entry = taken.entry().ok_or("captured Jaul death")?;
+                assert!(entry.grizzly.as_ref().is_some_and(|frozen| {
+                    frozen.native.iter().any(|recipient| recipient.death.transition == rule.transition)
+                }), "each Jaul death must reach native quest settlement");
             }
             if matches!(mode, "overlordcr_crash_replay" | "overlordcr_rowless") {
                 crash_replay = Some((target, observed));
@@ -1051,9 +1067,10 @@ async fn exercise(h: &Harness, rule: &source_deaths::Rule, mode: &str) -> TestRe
             .iter()
             .find(|(track, _)| track == &effect.track)
             .map_or(effect.default, |(_, value)| *value);
-        let expected = effect
-            .set
-            .unwrap_or(before + effect.add.unwrap_or(0) * i64::try_from(kills)?);
+        let expected = effect.set.unwrap_or(
+            before.max(effect.raise_to.unwrap_or(before))
+                + effect.add.unwrap_or(0) * i64::try_from(kills)?,
+        );
         assert_eq!(
             value,
             if mode == "overlordcr_fallback" {

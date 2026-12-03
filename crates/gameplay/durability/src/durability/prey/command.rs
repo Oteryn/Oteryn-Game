@@ -26,6 +26,7 @@ use oteryn_protocol_oteryn::prey::{self as wire, Reply, Request, Slot};
 use sha2::{Digest, Sha256};
 use sqlx::Row;
 
+type StoreGrant = (PreyStoreDelivery, Option<[u8; 16]>);
 type CommitResult = (Reply, [bool; 3], Option<DeliveryReceipt>);
 
 impl DurabilityRoot {
@@ -61,16 +62,11 @@ impl DurabilityRoot {
         catalogue: &PreyCatalogue,
         coins: Option<FeeChangeFacts>,
         gate: &G,
-        delivery: Option<PreyStoreDelivery>,
+        delivery: Option<StoreGrant>,
     ) -> Result<CommitResult, Error> {
         let mut binding = mutation.binding()?;
-        if let Some(d) = &delivery {
-            binding.extend_from_slice(b"prey-list-expansion:v1");
-            binding.extend_from_slice(&d.account_id);
-            binding.extend_from_slice(&d.world_id);
-            binding.extend_from_slice(d.fulfilment_unit_id.as_bytes());
-        }
-        let binding = Sha256::digest(binding).to_vec();
+        let slot_purchase = delivery.as_ref().and_then(|(_, purchase)| *purchase);
+        let mut delivery = delivery.map(|(delivery, _)| delivery);
         let recovery = authority
             .record_for(self)
             .map_err(|_| Error::AuthorityRejected)?;
@@ -96,17 +92,50 @@ impl DurabilityRoot {
                     .bind(d.operation_id.as_slice()).execute(&mut **tx).await?;
             }
             let mut permanent = [false; 3];
-            for target in sqlx::query_scalar::<_, i16>("SELECT u.target FROM game_account_prey_unlocks u JOIN game_character_roots r ON r.character_id=u.claiming_character_id WHERE u.account_id=$1::text::uuid AND u.world_id=encode($2,'hex')::uuid AND u.account_id=r.account_id AND u.world_id=r.world_id AND u.unlock_kind='PREY_SLOT_PERMANENT' ORDER BY u.target LIMIT 2")
+            for target in sqlx::query_scalar::<_, i16>("SELECT u.target FROM game_account_prey_unlocks u WHERE u.account_id=$1::text::uuid AND u.world_id=encode($2,'hex')::uuid AND u.unlock_kind='PREY_SLOT_PERMANENT' ORDER BY u.target LIMIT 2")
                 .bind(&account).bind(world.as_bytes().as_slice()).fetch_all(&mut **tx).await? { permanent[target as usize - 1] = true; }
             let readonly = matches!(&mutation, PreyMutation::Command(Request::Query | Request::OfferedToday { .. }));
-            if !readonly && let Some(row) = sqlx::query("SELECT request_sha256,result FROM game_character_prey_receipts WHERE character_id=encode($1,'hex')::uuid AND occurrence=encode($2,'hex')::uuid")
-                .bind(character.as_slice()).bind(occurrence.as_slice()).fetch_optional(&mut **tx).await? {
+            let prior = if readonly { None } else {
+                sqlx::query("SELECT r.request_sha256,r.result,s.world_id AS store_world
+                    FROM game_character_prey_receipts r
+                    LEFT JOIN store_delivery_receipts s ON $3 AND s.operation_id=r.occurrence
+                        AND s.character_id=r.character_id AND s.entitlement_key=$4
+                    WHERE r.character_id=encode($1,'hex')::uuid AND r.occurrence=encode($2,'hex')::uuid")
+                    .bind(character.as_slice()).bind(occurrence.as_slice()).bind(delivery.is_some())
+                    .bind(if slot_purchase.is_some() { "permanent-prey-slot" } else { "prey-list-expansion" })
+                    .fetch_optional(&mut **tx).await?
+            };
+            if let Some(d) = &mut delivery {
+                // Transfers move the entitlement and session fence. The immutable receipt
+                // keeps the World that was hashed into the original delivery.
+                if let Some(row) = &prior {
+                    let Some(original_world) = row.try_get::<Option<sqlx::types::Uuid>, _>("store_world")? else {
+                        return Ok(Err(Error::ConflictingOccurrence));
+                    };
+                    d.world_id = *original_world.as_bytes();
+                }
+                if let Some(purchase) = slot_purchase {
+                    binding.extend_from_slice(b"permanent-prey-slot:v1");
+                    binding.extend_from_slice(&purchase);
+                } else {
+                    binding.extend_from_slice(b"prey-list-expansion:v1");
+                }
+                binding.extend_from_slice(&d.account_id);
+                binding.extend_from_slice(&d.world_id);
+                binding.extend_from_slice(d.fulfilment_unit_id.as_bytes());
+            }
+            let binding = Sha256::digest(binding).to_vec();
+            if let Some(row) = prior {
                 if row.try_get::<Vec<u8>, _>("request_sha256")? != binding { return Ok(Err(Error::ConflictingOccurrence)); }
                 let stored: Vec<u8> = row.try_get("result")?;
                 let reply = wire::decode_reply(&stored).or_else(|_| wire::decode_legacy_reply(&stored)).map_err(|_| DurabilityError::InvalidStoredState)?;
-                let receipt = if let Some(d) = &delivery { Some(super::super::store::write_prey_expansion_receipt(&mut tx, d.operation_id, d.account_id, *character, d.world_id, &d.fulfilment_unit_id, recovery.recovery_generation).await?) } else { None };
+                let receipt = if let Some(d) = &delivery { Some(super::super::store::write_prey_store_receipt(&mut tx, d.operation_id, d.account_id, *character, d.world_id, &d.fulfilment_unit_id, recovery.recovery_generation, slot_purchase).await?) } else { None };
                 tx.commit(deadline).await?;
                 return Ok(Ok((reply, permanent, receipt)));
+            }
+            if slot_purchase.is_some() {
+                if permanent[2] { return Ok(Err(Error::ConflictingOccurrence)); }
+                permanent[2] = true;
             }
             let vocation: Option<String> = sqlx::query_scalar("SELECT vocation FROM game_character_build_state WHERE character_id=encode($1,'hex')::uuid").bind(character.as_slice()).fetch_optional(&mut **tx).await?;
             let eligible = vocation.as_deref().is_some_and(|v| !v.is_empty() && v != "none");
@@ -136,7 +165,7 @@ impl DurabilityRoot {
             if matches!(&mutation, PreyMutation::Command(Request::Query)) {
                 mask_locked(&mut reply, &access); tx.commit(deadline).await?; return Ok(Ok((reply, permanent, None)));
             }
-            if delivery.is_some() && expansion {
+            if delivery.is_some() && slot_purchase.is_none() && expansion {
                 reply.status = wire::STATUS_ALREADY_OWNED;
                 mask_locked(&mut reply, &access); tx.commit(deadline).await?; return Ok(Ok((reply, permanent, None)));
             }
@@ -144,13 +173,15 @@ impl DurabilityRoot {
             let secret: Vec<u8> = sqlx::query_scalar("SELECT secret FROM game_prey_decision_root WHERE singleton").fetch_one(&mut **tx).await?;
             let mut draw = Draw::new(&secret, &occurrence, b"oteryn.prey.list.v1");
             let mut bonus_draw = Draw::new(&secret, &occurrence, b"oteryn.prey.bonus.v1");
-            let needs_epoch = delivery.is_none() && match &mutation {
+            let needs_epoch = if slot_purchase.is_some() {
+                access[2] && reply.slots[2].state == 0
+            } else { delivery.is_none() && match &mutation {
                 PreyMutation::Initialize => access.iter().enumerate().any(|(i, open)| *open && reply.slots[i].state == 0),
                 PreyMutation::Checkpoint(deltas) => deltas.iter().any(|d| (1..=3).contains(&d.slot)
                     && d.seconds > 0 && d.seconds >= reply.slots[usize::from(d.slot - 1)].hunting_seconds),
                 PreyMutation::Command(Request::ListReroll {..} | Request::PickAgain {..} | Request::OfferedToday {..}) => true,
                 PreyMutation::Command(_) => false,
-            };
+            }};
             let epoch = if needs_epoch { Some(storage::reset_epoch(&mut tx, world.as_bytes()).await?) } else { None };
             let mut offered = if let Some(epoch) = &epoch {
                 let keys: Vec<_> = catalogue.creatures.iter().map(|c| c.0.clone()).collect();
@@ -176,10 +207,10 @@ impl DurabilityRoot {
             let mut fee_slot = None;
             let mut dirty = Vec::new();
             let mut new_offers = Vec::new();
-            if delivery.is_none() { match &mutation {
+            if delivery.is_none() || slot_purchase.is_some() { match &mutation {
                 PreyMutation::Initialize => {
                     for (i, unlocked) in access.iter().enumerate() {
-                        if *unlocked && reply.slots[i].state == 0 {
+                        if *unlocked && reply.slots[i].state == 0 && (slot_purchase.is_none() || i == 2) {
                             let exists: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM game_character_prey_slots WHERE character_id=encode($1,'hex')::uuid AND slot=$2)").bind(character.as_slice()).bind((i + 1) as i16).fetch_one(&mut **tx).await?;
                             if exists { continue; }
                             let mut black = blacklist(&reply, i); black.extend(offered.iter().cloned());
@@ -326,18 +357,20 @@ impl DurabilityRoot {
             }
             if let Some(epoch) = &epoch { storage::record_offers(&mut tx, character, &occurrence, epoch, &new_offers).await?; }
             let delivery_receipt = if let Some(d) = &delivery {
-                sqlx::query("INSERT INTO game_prey_expansion_deliveries(operation_id,character_id,world_id,occurrence,fulfilment_unit_id) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,encode($3,'hex')::uuid,encode($1,'hex')::uuid,$4)")
-                    .bind(d.operation_id.as_slice()).bind(character.as_slice()).bind(d.world_id.as_slice()).bind(&d.fulfilment_unit_id).execute(&mut **tx).await?;
-                sqlx::query("INSERT INTO game_character_prey_expansions(character_id,world_id,delivery_operation_id) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,encode($3,'hex')::uuid)")
-                    .bind(character.as_slice()).bind(d.world_id.as_slice()).bind(d.operation_id.as_slice()).execute(&mut **tx).await?;
-                reply.expansion_owned = true; reply.list_size = catalogue.rules.expanded_list_size;
-                Some(super::super::store::write_prey_expansion_receipt(&mut tx, d.operation_id, d.account_id, *character, d.world_id, &d.fulfilment_unit_id, recovery.recovery_generation).await?)
+                if slot_purchase.is_none() {
+                    sqlx::query("INSERT INTO game_prey_expansion_deliveries(operation_id,character_id,world_id,occurrence,fulfilment_unit_id) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,encode($3,'hex')::uuid,encode($1,'hex')::uuid,$4)")
+                        .bind(d.operation_id.as_slice()).bind(character.as_slice()).bind(d.world_id.as_slice()).bind(&d.fulfilment_unit_id).execute(&mut **tx).await?;
+                    sqlx::query("INSERT INTO game_character_prey_expansions(character_id,world_id,delivery_operation_id) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,encode($3,'hex')::uuid)")
+                        .bind(character.as_slice()).bind(d.world_id.as_slice()).bind(d.operation_id.as_slice()).execute(&mut **tx).await?;
+                    reply.expansion_owned = true; reply.list_size = catalogue.rules.expanded_list_size;
+                }
+                Some(super::super::store::write_prey_store_receipt(&mut tx, d.operation_id, d.account_id, *character, d.world_id, &d.fulfilment_unit_id, recovery.recovery_generation, slot_purchase).await?)
             } else { None };
             reply.wildcard_balance = (balance - spend) as u8;
             for i in dirty { storage::save(&mut tx, character, &reply.slots[i], &metrics[i]).await?; }
             mask_locked(&mut reply, &access);
             write_receipt(&mut tx, character, &occurrence, &binding, &reply, root.revision,
-                ReceiptChange { wildcards: spend, fee, fee_kind, fee_slot, expansion: delivery.is_some() }).await?;
+                ReceiptChange { wildcards: spend, fee, fee_kind, fee_slot, expansion: delivery.is_some() && slot_purchase.is_none() }).await?;
             if spend > 0 {
                 sqlx::query("INSERT INTO game_account_prey_wildcard_entries(claim_id,account_id,world_id,previous_claim_id,kind,requested,credited,balance_before,balance_after) SELECT encode($3,'hex')::uuid,account_id,world_id,last_claim_id,'SPEND',$4,0,balance,balance-$4 FROM game_account_prey_wildcards WHERE account_id=$1::text::uuid AND world_id=encode($2,'hex')::uuid")
                     .bind(&account).bind(world.as_bytes().as_slice()).bind(occurrence.as_slice()).bind(spend).execute(&mut **tx).await?;

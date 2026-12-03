@@ -9,6 +9,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::OnceLock;
 
 #[cfg(test)]
+mod gnomebase_portal_tests;
+#[cfg(test)]
 mod m39_sample_tests;
 mod published_markers;
 mod selector_partitions;
@@ -52,12 +54,16 @@ mod clear_area;
 pub use clear_area::ClearArea;
 mod clock;
 mod completed_quests;
+mod condition;
+pub use condition::{ConditionEffect, QuestCondition, QuestConditionKind, SpeedFormula};
 mod counter_initials;
 #[cfg(test)]
 mod counter_initials_tests;
 mod counterparts;
 pub mod court_warlock;
 mod craft_epoch;
+mod creature_removal;
+pub use creature_removal::CreatureRemoval;
 mod dense_ground;
 mod dense_step_teleport;
 mod effects;
@@ -74,6 +80,8 @@ pub use legacy_world_claims::{
 };
 mod live_admission;
 mod native_trials;
+#[cfg(test)]
+mod owner_tests;
 #[cfg(test)]
 mod paid_step_tests;
 mod per_use_reward;
@@ -95,7 +103,7 @@ pub use effects::{
     CallbackEffectSet, CallbackEffects, Encounter, EncounterMonster, EncounterPhase,
     EncounterPlayer, EncounterTiming, Facing, ItemCycle, ItemDisguiseRequirement, ItemPresence,
     MagicEffect, MountReward, PartyStation, PartyTransfer, Portal, PortalPair, QuestCompletion,
-    RewardDoor, TargetTransform,
+    RewardDoor, StepInTransition, TargetTransform,
 };
 pub use ground_stack::{
     GroundStackEntry, GroundStackFact, ground_stack_matches, ground_stack_matches_at,
@@ -836,6 +844,9 @@ fn load_callback_documents(
         "../../../../../content/quests/world-callbacks/beginning.json"
     ))?);
     callbacks.extend(parse(include_str!(
+        "../../../../../content/quests/world-callbacks/bigfoot-gnomebase.json"
+    ))?);
+    callbacks.extend(parse(include_str!(
         "../../../../../content/quests/world-callbacks/children-grease.json"
     ))?);
     callbacks.extend(parse(include_str!(
@@ -968,6 +979,9 @@ fn load_callback_documents(
         "../../../../../content/quests/world-callbacks/source-outfits.json"
     ))?);
     callbacks.extend(parse(include_str!(
+        "../../../../../content/quests/world-callbacks/step-in-transitions.json"
+    ))?);
+    callbacks.extend(parse(include_str!(
         "../../../../../content/quests/world-callbacks/threatened-dreams-mosaic-treasure.json"
     ))?);
     callbacks.extend(parse_with_provenance(
@@ -982,6 +996,9 @@ fn load_callback_documents(
     ))?);
     callbacks.extend(parse(include_str!(
         "../../../../../content/quests/world-callbacks/too-hot-repairs.json"
+    ))?);
+    callbacks.extend(parse(include_str!(
+        "../../../../../content/quests/world-callbacks/unnatural-selection-journey.json"
     ))?);
     callbacks.extend(super::carried_step::callbacks());
     callbacks.extend(super::children_puzzle::callbacks());
@@ -1425,6 +1442,8 @@ fn parse_with_provenance(text: &str, authored: bool) -> Result<Vec<Callback>, St
                 .any(|r| r.ground.is_some())
                 && !callback.has_personal_state())
             || !effects::valid(callback)
+            || !condition::valid(callback)
+            || !creature_removal::valid(callback)
             || !state_operations::valid(callback)
             || !solid_repairs::valid(callback)
             || callback
@@ -1508,6 +1527,8 @@ fn parse_with_provenance(text: &str, authored: bool) -> Result<Vec<Callback>, St
                     || callback.effects.outfit_reward.is_some()
                     || callback.effects.mount_reward.is_some()))
             || !effects::valid(callback)
+            || !condition::valid(callback)
+            || !creature_removal::valid(callback)
             || callback
                 .facing
                 .is_some_and(|facing| facing > 3 || callback.teleport.is_none())
@@ -1558,6 +1579,7 @@ fn parse_with_provenance(text: &str, authored: bool) -> Result<Vec<Callback>, St
                 || callback.storage.iter().any(|storage| storage.read_only))
                 && (!callback.is_read_only()
                     || (callback.teleport.is_none()
+                        && !callback.effects.force_failure_teleport
                         && !(callback.trigger == Trigger::Use
                             && callback.effects.is_empty()
                             && callback.success_message.is_some()

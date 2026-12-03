@@ -408,10 +408,10 @@ async fn choose_monk(
 }
 async fn logout(client: &mut DevClientSession, world: &BundleWorld) -> TestResult {
     use oteryn_protocol_oteryn::logout::LogoutResult;
-    let safe = route(world, tile(client.world_spatial().actor_position)?, |at| {
+    let safe = rat_followup_route(world, tile(client.world_spatial().actor_position)?, |at| {
         world.base().tile(at.x, at.y, at.floor).is_some_and(|tile| tile.protection_zone())
     }).ok_or("step=fresh-admission-monk observed=no-reachable-protection-zone need=safe-combat-logout")?;
-    walk(client, world, &safe).await?;
+    walk_town_actions(client, world, &safe).await?;
     let deadline = tokio::time::Instant::now() + Duration::from_secs(70);
     loop {
         let reply = logout_retrying_busy(client).await?.0;

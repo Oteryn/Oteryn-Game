@@ -40,7 +40,7 @@ use sqlx::Row;
 use sqlx::postgres::PgConnection;
 use std::collections::BTreeMap;
 use std::future::Future;
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 
 pub mod echo_warden;
 
@@ -135,6 +135,37 @@ pub struct BestiaryCharmFacts {
 }
 
 impl BestiaryCharmFacts {
+    /// The same embedded Bestiary race thresholds and rewards the live Charm command reads.
+    pub(super) fn canonical() -> Option<&'static Self> {
+        static FACTS: LazyLock<Option<BestiaryCharmFacts>> = LazyLock::new(|| {
+            let entries = crate::content::canonical_bestiary_rows(crate::content::ProjectEvidenceLimits {
+                max_documents: 6,
+                max_document_bytes: 2_500_000,
+                max_total_bytes: 8_000_000,
+                max_json_depth: 10,
+                max_decoded_fields: 65_000,
+                max_string_bytes: 1_000_000,
+                max_locator_bytes: 128,
+                max_locator_segments: 5,
+                max_reference_records: 4096,
+                max_import_records: 1,
+                max_reimport_states: 1,
+            })
+            .ok()?;
+            BestiaryCharmFacts::new(
+                entries
+                    .into_iter()
+                    .map(|(race, charm_points)| BestiaryCharmEntry { race, charm_points }),
+            )
+            .ok()
+        });
+        FACTS.as_ref()
+    }
+
+    pub(super) fn entries(&self) -> &BTreeMap<String, BestiaryCharmEntry> {
+        &self.entries
+    }
+
     /// The admitted session's current-only Premium gate. Expansion remains character-owned.
     pub fn with_premium_gate(mut self, premium: crate::domain::premium::PremiumGate) -> Self {
         self.premium = premium;

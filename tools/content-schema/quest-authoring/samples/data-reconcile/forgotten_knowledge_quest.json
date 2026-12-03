@@ -1,0 +1,17 @@
+{
+  "schema": "OTERYN_QUEST_DATA_RECONCILE/v1",
+  "quest_key": "oteryn:quest.forgotten_knowledge_quest",
+  "resolutions": [],
+  "unresolved": [
+    {
+      "hold": "reported_source_gap",
+      "target": "interactions_with_gaps",
+      "reason": "The joined boss and encounter callbacks use distinct spectator selection, scheduled cleanup and temporary map operations. A complete mapping across those operands remains unverified. Wiki walkthroughs omit the donor callback values."
+    },
+    {
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
+      "reason": "The joined boss and encounter callbacks use distinct spectator selection, scheduled cleanup and temporary map operations. A complete mapping across those operands remains unverified. Wiki walkthroughs omit the donor callback values."
+    }
+  ]
+}

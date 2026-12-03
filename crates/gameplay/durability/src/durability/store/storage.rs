@@ -22,6 +22,7 @@ pub enum StoreDurabilityError {
     Invalid(StoreValidationError),
     ConflictingBinding,
     ConflictingOperation,
+    CharacterServiceRefused(&'static str),
     AuthorityRejected,
     Unavailable(DurabilityError),
     Inbox(crate::durability::character_inbox::RewardClaimInboxError),

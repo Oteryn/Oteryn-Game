@@ -212,7 +212,7 @@ async fn walk_during_fresh_protection(
     admitted_at: tokio::time::Instant,
 ) -> TestResult {
     let here = tile(client.world_spatial().actor_position)?;
-    let path = route(world, here, |at| {
+    let path = hunt_approach_route(world, here, "oteryn:creature.rat", |at| {
         world
             .base()
             .tile(at.x, at.y, at.floor)
@@ -224,7 +224,7 @@ async fn walk_during_fresh_protection(
                             .creatures
                             .get(point.creature as usize)
                             .is_some_and(|creature| creature.key == "oteryn:creature.rat")
-                            && at.x.abs_diff(point.x).max(at.y.abs_diff(point.y)) <= 1
+                            && at.x.abs_diff(point.x).max(at.y.abs_diff(point.y)) == 1
                     })
             })
     })
@@ -238,23 +238,29 @@ async fn walk_during_fresh_protection(
         .map(|entry| entry.entity)
         .ok_or("step=5 fresh-login need=own-actor")?;
     let before = health(client, own)?;
-    for direction in path {
-        if fresh_quiet_budget(admitted_at.elapsed()).is_zero() {
+    for action in path {
+        let budget = fresh_quiet_budget(admitted_at.elapsed());
+        if budget.is_zero() {
             return Err("step=5 fresh-login route exceeded the protection window".into());
         }
-        let expected = destination(
-            world,
-            tile(client.world_spatial().actor_position)?,
-            direction,
-        );
-        let outcome = client.step_retrying(direction).await?;
-        if outcome.disposition != StepDisposition::Moved
-            || Some(tile(client.world_spatial().actor_position)?) != expected
-        {
-            return Err(format!(
-                "step=5 fresh-login STEP did not reach the rat route: {outcome:?}"
-            )
-            .into());
+        let next = match action {
+            TownAction::Step(direction) => {
+                let landing = destination(world, tile(client.world_spatial().actor_position)?, direction)
+                    .ok_or("step=5 route no longer has a STEP landing")?;
+                Some((direction, landing))
+            }
+            _ => tokio::time::timeout(budget, use_town_action(client, world, action)).await
+                .map_err(|_| "step=5 fresh-login route exceeded the protection window")??,
+        };
+        if let Some((direction, expected)) = next {
+            let outcome = tokio::time::timeout(fresh_quiet_budget(admitted_at.elapsed()), client.step_retrying(direction)).await
+                .map_err(|_| "step=5 fresh-login route exceeded the protection window")??;
+            if outcome.disposition != StepDisposition::Moved
+                || tile(client.world_spatial().actor_position)? != expected
+            {
+                return Err(format!("step=5 fresh-login STEP did not reach the rat route: {outcome:?}").into());
+            }
+            verdict::Harness::global().progress("walk");
         }
         let lost_health = health(client, own)? < before;
         let saw_damage = client
@@ -270,14 +276,14 @@ async fn walk_during_fresh_protection(
 
 async fn retreat_and_logout(client: &mut DevClientSession, world: &BundleWorld) -> TestResult {
     let from = tile(client.world_spatial().actor_position)?;
-    let refuge = route(world, from, |at| {
+    let refuge = town_action_route(world, from, |at| {
         world
             .base()
             .tile(at.x, at.y, at.floor)
             .is_some_and(|tile| tile.protection_zone())
-    })
+    }, true)
     .ok_or("step=logout-lock need=walkable-protection-zone-to-break-rat-aggro")?;
-    walk(client, world, &refuge).await?;
+    walk_town_actions(client, world, &refuge).await?;
     logout_after_combat(client).await
 }
 

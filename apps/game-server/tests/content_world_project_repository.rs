@@ -18,17 +18,17 @@ const DOCUMENTS: [(&str, usize, &str); 11] = [
     (
         "content.lock.json",
         433,
-        "42aebf889255d75c870c0299eeca37858d12b6d9c0d33f8514bd6c69999c3f0f",
+        "83a4af625ad8fb40158b2deb2f1ab2d7abe0478d0ee5bf80a05515eb9c77c740",
     ),
     (
         "definitions/declarations.json",
-        28_224_461,
-        "81c451b82521c90c4cfb8ec1b4c964602302275b20db81eb3ef2d69be354ec07",
+        28_847_473,
+        "e86136f26ac77640f4d2cd72f45a385da66548d6c885459f0a219218d0f5f592",
     ),
     (
         "definitions/reference.json",
-        27_557_927,
-        "c2987b5134c6cf78108ddcaaee75bc8885cd35898060ec8e898c3135f44437e3",
+        27_954_213,
+        "b45cdebbb020f294c1841dc268a50279bd92f8784bc92b7c78d5beca7175e46c",
     ),
     (
         "editor/author.json",
@@ -38,7 +38,7 @@ const DOCUMENTS: [(&str, usize, &str); 11] = [
     (
         "manifest.json",
         1962,
-        "d6e9e6e00e1b4a9f0fc84876562a1fa244b5b8da0ab8e5118b37d9309b057c49",
+        "d9bfa5fcd0b7af80f27c76818a67407445a113e902c32e9118dd2f355462b419",
     ),
     (
         "presentations/bindings.json",
@@ -48,17 +48,17 @@ const DOCUMENTS: [(&str, usize, &str); 11] = [
     (
         "project.json",
         413,
-        "80ed45ee8bea5f376413af0577ac8a96983a98e64ddb6b8a793f2d1a675a159c",
+        "9605a0b630430b7eeed2c2f41b806806ae29660201685b28f64083c380593e6d",
     ),
     (
         "provenance/imports.json",
-        6_777_146,
-        "f586dac1552fe9e027dd69a869b9fd2e3f33955f92df04b6efbc006a7bb9cfe7",
+        6_777_747,
+        "7ee856e43f741c8d7b002b645bd51caeba67f56d38563f1f8853109c85c1f78e",
     ),
     (
         "provenance/sources.json",
-        1_685_650,
-        "b58230e5e3a52a3714a1c46a1627f7827628f307302c29ddc613dcff7e76313d",
+        1_759_115,
+        "132e469b840ffa5b6e8d0189d3872185af575cd26094ec6a40a89d3e918e5dbf",
     ),
     (
         "worlds/world.json",
@@ -110,14 +110,15 @@ fn is_npc_placement_family_file(locator: &str) -> bool {
             || (name.starts_with("placements-") && name.ends_with(".json"))
     })
 }
-/// The `Spawn.Source` family (SPAWN-CONTENT-1; CREATURE-AI-0 section 6.1): its index, held boss
-/// points (BOSS-SPAWN-1) and shards sit in `spawns/`, a successor directory that is not a contract
+/// The `Spawn.Source` family (SPAWN-CONTENT-1; CREATURE-AI-0 section 6.1): its index, held
+/// point and group reports and shards sit in `spawns/`, a successor directory that is not a contract
 /// tree node and holds no legacy locator. `convert_spawns.py --check` pins their bytes and
 /// `validate_materialized_game_tree.py` pins the index against the files on disk.
 fn is_spawn_family_file(locator: &str) -> bool {
     locator.strip_prefix("spawns/").is_some_and(|name| {
         name == "index.json"
             || name == "held-bosses.json"
+            || name == "held-groups.json"
             || name == "unsupported-crystal-201189f8.json"
             || (name.starts_with("spawns-") && name.ends_with(".json"))
     })
@@ -144,7 +145,7 @@ const WORLD_CATALOGUE_SHARDS: [(&str, &str); 4] = [
 const TREE_CONTRACT: &str =
     "docs/agents/evidence/OTV2-20260925-full-game-content-ruleset-tree-v1.json";
 const TREE_DIRECTORY_NODES: usize = 97;
-const TREE_SHA256: &str = "5ad0ec43c28a662b0549ce143c552a20a6b89692e98bba56f81a1ece571dab71";
+const TREE_SHA256: &str = "16bac800561a0741272b6d68c0ab8fe458e4ccd7f7228c91ca7c6ea3d3ca698b";
 /// A12 (ITEM-ID-1b): the protected Item family less the 4,590 D149 records, on Tibia keys,
 /// plus the 404 donor epoch-2 records and the 62 appearance-only records (ITEM-ADD-1, Snowball 53855, r25 40450),
 /// plus the 68 client-only Crystal market Items minted by E06.
@@ -154,11 +155,12 @@ const FULL_FAMILY_MAX_DECODED_FIELDS: usize = 2_400_000;
 const FULL_FAMILY_MAX_STRING_BYTES: usize = 43_000_000;
 /// Canary creature admission pilot (OTERYN_WORLD_PROJECT_V2_CREATURE_ADMISSION_V1 §7 slice 3).
 /// Full generated population, including qualified source proxies and Wiki metadata.
-const CREATURES: usize = 1_893;
+const CREATURES: usize = 2_136;
 // Shared Creature definitions retain every distinct source receipt.
-const CREATURE_SOURCE_BINDINGS: usize = CREATURES + 16;
-const CREATURE_RECORDS: usize = 26_810;
-const CREATURE_PROFILES: usize = 25_657;
+const CREATURE_SOURCE_BINDINGS: usize = CREATURES + 17;
+const CTGAP_CREATURE_BATCH: &str = "ctgap-wiki-creatures-2026-12-02";
+const CREATURE_RECORDS: usize = 28_206;
+const CREATURE_PROFILES: usize = 26_996;
 /// NPC admission wave A (OTERYN_WORLD_PROJECT_V2_NPC_ADMISSION_V1 §7 slice 4).
 const NPCS: usize = 1292;
 const NPC_RECORDS: usize = 2_584;
@@ -192,7 +194,7 @@ fn limits() -> ProjectEvidenceLimits {
         max_locator_bytes: 160,
         max_locator_segments: 8,
         max_reference_records: CW2_B1_FULL_ITEM_FAMILY_COUNT + CREATURE_RECORDS + NPC_RECORDS,
-        max_import_records: 35,
+        max_import_records: 36,
         max_reimport_states: 404,
     }
 }
@@ -410,7 +412,7 @@ fn repository_package_recaptures_and_rewrites_without_identity_or_layer_drift() 
         "cyclopedia-creatures-crystal-201189f-r1"
     );
     // Both Crystal admissions preserve the historical cohort.
-    assert_eq!(project.imports().len(), 41);
+    assert_eq!(project.imports().len(), 42);
     let legacy_imports: Vec<_> = project
         .imports()
         .iter()
@@ -418,6 +420,7 @@ fn repository_package_recaptures_and_rewrites_without_identity_or_layer_drift() 
             !b.batch_id.starts_with("monster-full-mechanics-")
                 && b.batch_id != "cyclopedia-creatures-crystal-201189f-r1"
                 && b.batch_id != "g4-item-forge289-br-r1"
+                && b.batch_id != CTGAP_CREATURE_BATCH
                 && b.batch_id != "g4-item-fx-audio295-raw-evidence-r1"
                 && b.batch_id != "official-creature-balance-8918-8935-9024-9039"
                 && b.batch_id != "item-drown-protection-5460-13995"
@@ -1323,7 +1326,7 @@ fn repository_package_recaptures_and_rewrites_without_identity_or_layer_drift() 
     assert!(v2.placements.is_empty());
     assert!(v2.appearance_bindings.is_empty());
     assert!(v2.assets.is_empty());
-    assert_eq!(v2.sources.len(), 35);
+    assert_eq!(v2.sources.len(), 36);
     let source_for = |batch: &str| {
         v2.sources
             .iter()
@@ -1591,6 +1594,13 @@ fn repository_package_recaptures_and_rewrites_without_identity_or_layer_drift() 
         wiki_creature_source.evidence,
         ProjectV2EvidenceClass::Derived
     );
+    let ctgap_import = import_for(CTGAP_CREATURE_BATCH);
+    let ctgap_source = source_for(CTGAP_CREATURE_BATCH);
+    assert_eq!(ctgap_import.source_repository, "tibia.fandom.com");
+    assert_eq!(ctgap_source.key, "oteryn:source.tibiawiki");
+    assert_eq!(ctgap_source.revision, ctgap_import.source_revision);
+    assert_eq!(ctgap_source.sha256, ctgap_import.source_artifact_sha256);
+    assert_eq!(ctgap_source.evidence, ProjectV2EvidenceClass::Derived);
     let thaian_source = source_for(&thaian.batch_id);
     assert_eq!(thaian_source.key, "oteryn:source.tibiawiki");
     assert_eq!(thaian_source.import_batch_id, thaian.batch_id);
@@ -1820,6 +1830,8 @@ fn repository_package_recaptures_and_rewrites_without_identity_or_layer_drift() 
     let mut creature_files = BTreeSet::new();
     let mut d44_wiki_bindings = 0;
     let mut thaian_wiki_bindings = 0;
+    let mut ctgap_wiki_pages = BTreeSet::new();
+    let mut ctgap_wiki_creatures = BTreeSet::new();
     let mut npc_bindings = 0;
     let mut crystal_creatures = 0;
     let mut encounter_bindings = 0;
@@ -1915,6 +1927,16 @@ fn repository_package_recaptures_and_rewrites_without_identity_or_layer_drift() 
         }
         if cyclopedia_bindings.contains(binding) {
             assert!(creature_files.insert((&binding.source_revision, &binding.external_id)));
+            continue;
+        }
+        if binding.source_revision == ctgap_source.revision {
+            assert_eq!(binding.source_key, ctgap_source.key);
+            assert_eq!(binding.identity_namespace, "mediawiki/page_id");
+            assert!(binding.external_id.parse::<u32>().is_ok());
+            assert_eq!(binding.target.family, ProjectV2Family::Creature);
+            assert_eq!(binding.target.revision, "definition-r1");
+            assert!(ctgap_wiki_pages.insert(&binding.external_id));
+            assert!(ctgap_wiki_creatures.insert(binding.target.key.as_str()));
             continue;
         }
         if binding.target.family == ProjectV2Family::Creature {
@@ -2059,11 +2081,17 @@ fn repository_package_recaptures_and_rewrites_without_identity_or_layer_drift() 
     }
     assert_eq!(d44_wiki_bindings, 1);
     assert_eq!(thaian_wiki_bindings, 1);
+    assert_eq!(ctgap_wiki_pages.len(), 244);
+    assert_eq!(ctgap_wiki_creatures.len(), 244);
+    assert!(ctgap_wiki_creatures.contains("oteryn:creature.chayenne"));
     assert!(spawn_monsters.is_empty());
     assert!(crystal_spawn_bindings.is_empty());
     assert_eq!(
         creature_files.len(),
-        CREATURE_SOURCE_BINDINGS - d44_wiki_bindings - thaian_wiki_bindings
+        CREATURE_SOURCE_BINDINGS
+            - d44_wiki_bindings
+            - thaian_wiki_bindings
+            - ctgap_wiki_pages.len()
     );
     assert_eq!(npc_bindings, NPC_BINDINGS);
     assert_eq!(encounter_bindings, ENCOUNTERS);

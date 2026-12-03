@@ -10,7 +10,7 @@
         "revision": "reward-claim-r1"
       },
       "hold": {
-        "code": "claim_item_semantics_missing",
+        "code": "claim_native_lowering_missing",
         "source_key": "canary:reward-claim/quest/u7_2/the_queen_of_the_banshees/reward/stone_skin_amulet"
       },
       "recipe_digest": "sha256:01736efe93d9997ee26de4f3f2cfff344336b15822ee923de8ba2d4ba8813315",

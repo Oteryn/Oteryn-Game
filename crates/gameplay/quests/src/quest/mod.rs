@@ -692,6 +692,32 @@ impl QuestStateCatalogue {
         Ok(extended)
     }
 
+    /// Admit a fixture-only NPC reward to both the dialogue planner and the locked writer.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn with_fixture_reward_callback(
+        &self,
+        track: QuestTrack,
+        callback: reward_callbacks::RewardCallback,
+    ) -> Result<Self, String> {
+        reward_callbacks::validate_callbacks(std::slice::from_ref(&callback))?;
+        let transition = reward_callbacks::primary_transition(&callback)?;
+        let mut catalogue = self
+            .with_quest(vec![track], vec![transition])
+            .map_err(|error| format!("{error:?}"))?;
+        let bindings = catalogue
+            .authored_bindings
+            .as_mut()
+            .ok_or("admitted runtime bindings required for a reward fixture")?;
+        let rewards = &mut std::sync::Arc::make_mut(bindings).rewards;
+        if rewards.len() >= authored_bindings::MAX_BOUND_STAGES
+            || rewards.iter().any(|existing| existing.key == callback.key)
+        {
+            return Err("reward fixture collision or bound".into());
+        }
+        rewards.push(callback);
+        Ok(catalogue)
+    }
+
     /// Test-support fixtures may author an extra transition through the same full
     /// catalogue validation and definition hashing as production content. As with
     /// entities/test-support, this adds no production mutation or fence bypass.
@@ -720,6 +746,26 @@ impl QuestStateCatalogue {
         updated.authored_bindings = self.authored_bindings.clone();
         updated.native_recipe_evidence = self.native_recipe_evidence.clone();
         Ok(updated)
+    }
+
+    /// Add a held read-only callback to this composed test catalogue.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn add_fixture_read_only_world_callback(
+        &mut self,
+        callback: world_callbacks::Callback,
+    ) -> Result<(), String> {
+        let bindings = self
+            .authored_bindings
+            .as_mut()
+            .ok_or("fixture requires a composed quest catalogue")?;
+        if !callback.is_read_only() || bindings.world.iter().any(|row| row.key == callback.key) {
+            return Err(format!(
+                "invalid read-only fixture callback {}",
+                callback.key
+            ));
+        }
+        std::sync::Arc::make_mut(bindings).world.push(callback);
+        Ok(())
     }
 
     /// Model a later content activation that declares an exact previous definition compatible.
@@ -1539,6 +1585,32 @@ mod tests {
             base.with_fixture_transition(foreign),
             Err(QuestCatalogueError::ForeignTrack(_))
         ));
+        Ok(())
+    }
+
+    #[test]
+    fn held_counterspell_callback_resolves_only_in_fixture_catalogue() -> Result<(), String> {
+        let loaded =
+            loader::load_embedded_quest_state("content-1").map_err(|error| format!("{error:?}"))?;
+        let base = loaded.catalogue();
+        let callback = world_callbacks::parse(include_str!(
+            "../../../../../content/quests/world-callbacks-held/counterspell-step-ins.json"
+        ))?
+        .into_iter()
+        .find(|callback| {
+            callback
+                .key
+                .ends_with("shattered-isles-energy-barrier-32576")
+        })
+        .ok_or("held Counterspell barrier")?;
+        let mut fixture = base.clone();
+        fixture.add_fixture_read_only_world_callback(callback.clone())?;
+        assert!(world_callbacks::load_for(&fixture)?.contains(&callback));
+        assert!(
+            world_callbacks::load_for(base)?
+                .iter()
+                .all(|row| row.key != callback.key)
+        );
         Ok(())
     }
 }

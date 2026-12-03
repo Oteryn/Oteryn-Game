@@ -62,6 +62,13 @@ impl Outbox {
                 publish_use_feedback(&mut mailbox);
                 Ok(())
             }
+            Ok(Response::MultiOfflineTraining) => {
+                #[cfg(any(bevy_shell, test))]
+                if !mailbox.world_input_blocked() {
+                    mailbox.multi_training_offered = true;
+                }
+                Ok(())
+            }
             Ok(Response::RewardGranted(_)) => {
                 mailbox
                     .world_context

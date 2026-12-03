@@ -23,6 +23,27 @@ impl TrainingQueue {
         rows: &[CharacterRow],
         selections: Vec<TrainingSelection>,
     ) -> Option<TrainingSelection> {
+        let mut state = self.replace(rows, selections)?;
+        state.remaining.pop_front()
+    }
+
+    #[cfg(bevy_shell)]
+    pub(crate) fn enqueue(
+        &self,
+        rows: &[CharacterRow],
+        selections: Vec<TrainingSelection>,
+    ) -> bool {
+        self.replace(rows, selections).is_some_and(|mut state| {
+            state.ready = true;
+            true
+        })
+    }
+
+    fn replace(
+        &self,
+        rows: &[CharacterRow],
+        selections: Vec<TrainingSelection>,
+    ) -> Option<std::sync::MutexGuard<'_, State>> {
         let mut seen = HashSet::new();
         if selections.is_empty()
             || selections.len() > rows.len()
@@ -42,7 +63,7 @@ impl TrainingQueue {
         let mut state = self.0.lock().unwrap_or_else(PoisonError::into_inner);
         state.remaining = selections.into();
         state.ready = false;
-        state.remaining.pop_front()
+        Some(state)
     }
     pub(crate) fn next(&self) -> Option<TrainingSelection> {
         let mut state = self.0.lock().unwrap_or_else(PoisonError::into_inner);

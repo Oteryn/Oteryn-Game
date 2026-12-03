@@ -88,6 +88,31 @@ impl DurabilityRoot {
                 .bind(identity.character_id.as_slice()).bind(identity.world_id.as_slice()).bind(identity.account_id.as_slice()).fetch_one(&mut *tx).await?;
             let Some(purchase_id) = reserved else { return Ok(Err(StoreDurabilityError::ConflictingOperation)); };
             let Ok(purchase_uuid): Result<&[u8; 16], _> = purchase_id.as_slice().try_into() else { return Ok(Err(StoreDurabilityError::ConflictingOperation)); };
+            // A fulfilled reservation travels with the Character; its receipt keeps
+            // the original delivery binding and decision time.
+            let replay: Option<(bool, Vec<u8>)> = sqlx::query_as(
+                "SELECT ROW(account_id,character_id,purchase_request_id,entitlement_key,fulfilment_unit_id)
+                        IS NOT DISTINCT FROM ROW(encode($2,'hex')::uuid,encode($3,'hex')::uuid,
+                                                 $4::uuid,'charm-expansion'::text,$5::text),
+                        receipt
+                 FROM store_delivery_receipts WHERE operation_id=encode($1,'hex')::uuid",
+            )
+            .bind(operation_id.as_slice())
+            .bind(identity.account_id.as_slice())
+            .bind(identity.character_id.as_slice())
+            .bind(uuid_string(purchase_uuid))
+            .bind(&identity.fulfilment_unit_id)
+            .fetch_optional(&mut *tx)
+            .await?;
+            if let Some((matches, bytes)) = replay {
+                if !matches {
+                    return Ok(Err(StoreDurabilityError::ConflictingOperation));
+                }
+                let receipt = serde_json::from_slice(&bytes)
+                    .map_err(|_| super::super::DurabilityError::InvalidStoredState)?;
+                commit_semantic_transaction(tx, deadline).await?;
+                return Ok(Ok(receipt));
+            }
             sqlx::query("INSERT INTO game_character_charm_expansions(character_id) VALUES(encode($1,'hex')::uuid) ON CONFLICT DO NOTHING")
                 .bind(identity.character_id.as_slice()).execute(&mut *tx).await?;
             let now: i64 = sqlx::query_scalar("SELECT floor(extract(epoch FROM statement_timestamp()))::bigint").fetch_one(&mut *tx).await?;
@@ -107,15 +132,22 @@ impl DurabilityRoot {
     pub async fn release_refused_charm_expansion_purchase(
         &self,
         authority: &ReconciledCharacterAuthority<'_, '_>,
+        node: &NodeIncarnationProof,
+        fence: CurrentCharacterGameplayFence,
         request: PurchaseRequest,
     ) -> Result<(), StoreDurabilityError> {
         request.validate()?;
         let recovery = authority
             .record_for(self)
             .map_err(|_| StoreDurabilityError::AuthorityRejected)?;
+        let node = node.clone();
         self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
             let mut tx = begin_semantic_transaction(holder, deadline).await?;
             assert_recovery_fence(&mut tx, &recovery).await?;
+            lock_admission_relations(&mut tx).await?;
+            if !super::purchase::assert_character_purchase_fence(&mut tx, &node, &fence, &request).await? {
+                return Ok(Err(StoreDurabilityError::AuthorityRejected));
+            }
             let answer: Option<Vec<u8>> = sqlx::query_scalar("SELECT answer FROM store_purchase_requests WHERE purchase_request_id=encode($1,'hex')::uuid AND character_id=encode($2,'hex')::uuid AND account_id=encode($3,'hex')::uuid AND binding_digest=$4 AND state=2")
                 .bind(request.purchase_request_id.as_slice()).bind(request.character_id.as_slice())
                 .bind(request.account_id.as_slice()).bind(request.binding_digest().as_slice()).fetch_optional(&mut *tx).await?;

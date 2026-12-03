@@ -35,15 +35,9 @@ fn blocked_expiry(cancel_during_revoke: bool) -> TestResult {
             let ticket = attempt.ticket(&server.client, cancel.clone());
             tokio::pin!(ticket);
             tokio::time::timeout(Duration::from_secs(3), async {
-                loop {
-                    tokio::select! {
-                        _ = &mut ticket => return Err("ticket returned before revocation"),
-                        _ = tokio::task::yield_now() => {
-                            if !server.requests.lock().map_err(|_| "requests")?.is_empty() {
-                                return Ok(());
-                            }
-                        }
-                    }
+                tokio::select! {
+                    _ = &mut ticket => Err("ticket returned before revocation"),
+                    () = server.request_received.notified() => Ok(()),
                 }
             })
             .await??;

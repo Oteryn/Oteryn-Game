@@ -81,8 +81,8 @@ the node log. The rest are still to be checked against the code.
     e2e_c19a:96, e2e_i11:63 and e2e_w15b:206): a failed admission after
     `pending()` leaves the peer await hanging forever.
 
-A second review is allowed only after a substantial logic change, and covers
-only the new diff.
+Each P0/P1 repair gets a delta review of only the new diff, repeated until a
+review finds no P0/P1 (owner 2026-12-02).
 
 ## Owner decisions (2026-11-09)
 

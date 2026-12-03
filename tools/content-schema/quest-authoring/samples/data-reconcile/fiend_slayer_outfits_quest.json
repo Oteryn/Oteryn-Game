@@ -1,0 +1,224 @@
+{
+  "schema": "OTERYN_QUEST_DATA_RECONCILE/v1",
+  "quest_key": "oteryn:quest.fiend_slayer_outfits_quest",
+  "resolutions": [
+    {
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
+      "value": {
+        "entries": [
+          {
+            "coverage_check": "questlog/manifest.json#/source_checks/script_coverage_holds/13",
+            "semantics": {
+              "outfit_ids": [
+                1808,
+                1809
+              ],
+              "item_use_requires_premium": true,
+              "outfit_use_map": [
+                {
+                  "item_id": 50067,
+                  "addon": 0
+                },
+                {
+                  "item_id": 50060,
+                  "addon": 1
+                },
+                {
+                  "item_id": 50061,
+                  "addon": 2
+                }
+              ],
+              "loot": [
+                {
+                  "monster_definition": "arbaziloth.lua",
+                  "item_id": 50067,
+                  "chance": 10000,
+                  "max_count": 1
+                },
+                {
+                  "monster_definition": "arbaziloth.lua",
+                  "item_id": 50060,
+                  "chance": 700,
+                  "max_count": 1
+                },
+                {
+                  "monster_definition": "enraged_arbaziloth.lua",
+                  "item_id": 50067,
+                  "chance": 10000,
+                  "max_count": 1
+                },
+                {
+                  "monster_definition": "enraged_arbaziloth.lua",
+                  "item_id": 50061,
+                  "chance": 700,
+                  "max_count": 1
+                }
+              ],
+              "operation": "The death callback first checks the creature name after lowercasing. For each damage-map player with KillArbaziloth.Questline below 2, advance that value and grant both base looks if either is missing. The separate use action selects the piece by ID, checks premium and existing look entitlement, requires the base for addons, grants both looks and consumes the item. Complete the Fiend Slayer achievement when both addons are owned."
+            },
+            "additional_sources": [
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data/scripts/actions/items/usable_outfit_items.lua",
+                "line": 43
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data/scripts/actions/items/usable_outfit_items.lua",
+                "line": 44
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data/scripts/actions/items/usable_outfit_items.lua",
+                "line": 58
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data/scripts/actions/items/usable_outfit_items.lua",
+                "line": 64
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data/scripts/actions/items/usable_outfit_items.lua",
+                "line": 65
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data/scripts/actions/items/usable_outfit_items.lua",
+                "line": 71
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data/scripts/actions/items/usable_outfit_items.lua",
+                "line": 79
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data/scripts/actions/items/usable_outfit_items.lua",
+                "line": 83
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data/scripts/actions/items/usable_outfit_items.lua",
+                "line": 88
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data/scripts/actions/items/usable_outfit_items.lua",
+                "line": 97
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data/scripts/actions/items/usable_outfit_items.lua",
+                "line": 101
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/no_rest_for_the_wicked/arbaziloth_death.lua",
+                "line": 18
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/no_rest_for_the_wicked/arbaziloth_death.lua",
+                "line": 19
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/no_rest_for_the_wicked/arbaziloth_death.lua",
+                "line": 29
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/no_rest_for_the_wicked/arbaziloth_death.lua",
+                "line": 33
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/no_rest_for_the_wicked/arbaziloth_death.lua",
+                "line": 38
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/no_rest_for_the_wicked/arbaziloth_death.lua",
+                "line": 39
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/no_rest_for_the_wicked/arbaziloth_death.lua",
+                "line": 40
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/monster/quests/no_rest_for_the_wicked/arbaziloth.lua",
+                "line": 42
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/monster/quests/no_rest_for_the_wicked/arbaziloth.lua",
+                "line": 122
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/monster/quests/no_rest_for_the_wicked/arbaziloth.lua",
+                "line": 131
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/monster/quests/no_rest_for_the_wicked/enraged_arbaziloth.lua",
+                "line": 44
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/monster/quests/no_rest_for_the_wicked/enraged_arbaziloth.lua",
+                "line": 124
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/monster/quests/no_rest_for_the_wicked/enraged_arbaziloth.lua",
+                "line": 133
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data/libs/functions/functions.lua",
+                "line": 1075
+              }
+            ]
+          }
+        ]
+      },
+      "source": {
+        "repository": "zimbadev/crystalserver",
+        "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+        "path": "data/scripts/actions/items/usable_outfit_items.lua",
+        "line": 42
+      }
+    }
+  ],
+  "unresolved": []
+}

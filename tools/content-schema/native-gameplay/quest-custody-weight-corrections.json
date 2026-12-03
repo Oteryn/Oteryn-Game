@@ -13,7 +13,7 @@
     },
     {
       "item": "oteryn:item.tibia.i30192",
-      "canonical_sha256": "18ab7e8c8f83f852bad35a6ce7d17375e94220712a43f8511ab99ad7696a3253",
+      "canonical_sha256": "8eb510c0036abdadde63decb92b0fd7a61387129cae3eecf038554dc5b0201b1",
       "source_xml_weight": 869,
       "weight": 870,
       "sources": [
@@ -24,7 +24,7 @@
     },
     {
       "item": "oteryn:item.tibia.i3023",
-      "canonical_sha256": "65827773e074ae07450757dcb11817cd4dcbb9f580005c3dbf468aa7c19f49f0",
+      "canonical_sha256": "bcf0b07eebbc03d6c2d0d3fbab2c2bf54a729750bd3b5c676a9c2f4713a38b84",
       "source_xml_weight": 869,
       "weight": 870,
       "sources": [

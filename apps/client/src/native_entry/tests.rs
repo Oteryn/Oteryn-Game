@@ -7,6 +7,87 @@ use std::sync::atomic::Ordering;
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
+#[cfg(not(windows))]
+#[test]
+fn env_preselected_character_controls_reentry() -> TestResult {
+    use std::time::{Duration, Instant};
+
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| -> Result<(), String> {
+            let run = || -> TestResult {
+                let stack = Stack::start_training()?;
+                let fixture = stack.config();
+                let root = fixture.dev_root.to_str().ok_or("non-Unicode test path")?;
+                let roster: serde_json::Value =
+                    serde_json::from_str(&super::training_batch_tests::roster())?;
+                let second = roster["characters"][1]["character_id"]
+                    .as_str()
+                    .ok_or("second character")?;
+                let unknown = "01890a5d-ac96-774b-bcce-b302099a8000";
+
+                for preselect in [second, unknown] {
+                    let mut config = NativeLoginConfig::from_env(|name| {
+                        Some(
+                            match name {
+                                "OTERYN_PLATFORM_URL" => &fixture.platform_url,
+                                "OTERYN_GATEWAY_URL" => &fixture.gateway_url,
+                                "OTERYN_OAUTH_CLIENT_ID" => &fixture.oauth_client_id,
+                                "OTERYN_CHARACTER_ID" => preselect,
+                                "OTERYN_DEV_ROOT" => root,
+                                _ => return None,
+                            }
+                            .to_owned(),
+                        )
+                    })?
+                    .ok_or("missing native login config")?;
+                    config.open_browser = fixture.open_browser.clone();
+                    config.callback_timeout = fixture.callback_timeout;
+                    config.preference_path = None;
+
+                    let client = crate::ClientBootstrap::new()?.with_native_login(config);
+                    let mut entry = crate::reentry::Reentry::new(client);
+                    assert!(entry.request());
+                    let deadline = Instant::now() + Duration::from_secs(10);
+                    let result = loop {
+                        if let Some(result) =
+                            entry.poll_with_admission(|admitted| admitted.character_id().to_owned())
+                        {
+                            break result;
+                        }
+                        if Instant::now() >= deadline {
+                            return Err("entry timed out".into());
+                        }
+                        std::thread::yield_now();
+                    };
+                    if preselect == second {
+                        let (_, link, admitted_character) = result?;
+                        assert_eq!(admitted_character, second);
+                        assert_eq!(link.party_panel().own_character_name, "Bo");
+                    } else {
+                        let error = result.err().ok_or("unowned preselection admitted")?;
+                        assert_eq!(
+                            crate::native_login::error_text(error),
+                            "Set OTERYN_CHARACTER_ID to an available character on this account."
+                        );
+                    }
+                    entry.shutdown();
+                    assert_eq!(
+                        test_support::count(&stack.requests(), "POST /api/v1/game-auth/tickets"),
+                        1
+                    );
+                    assert_eq!(stack.admissions.load(Ordering::SeqCst), 1);
+                }
+                stack.finish();
+                Ok(())
+            };
+            run().map_err(|error| format!("{error:?}"))
+        })?
+        .join()
+        .map_err(|_| "preselected re-entry test thread failed")?
+        .map_err(Into::into)
+}
+
 #[test]
 fn temporarily_unavailable_entry_can_be_repeated_on_the_same_runtime() -> TestResult {
     std::thread::Builder::new()
@@ -253,7 +334,7 @@ fn configuration_is_read_only_when_the_platform_is_set() -> TestResult {
     });
     assert_eq!(
         partial.err(),
-        Some(NativeLoginSettingError("OTERYN_GATEWAY_URL"))
+        Some(NativeLoginSettingError::Missing("OTERYN_GATEWAY_URL"))
     );
     let config =
         NativeLoginConfig::from_env(|name| Some(format!("{name}-value")))?.ok_or("configured")?;

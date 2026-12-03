@@ -133,7 +133,22 @@ IDS |= {24966}
 IDS |= {27654}
 # Crystal 201189f Spike, Bigfoot and Dangerous Depths daily tools and packages.
 # The retained client/Canary physical rows agree with the donor item weights.
-IDS |= {15703, 15801, 15802, 19203, 19204, 19205, 19206, 19207, 19214, 19216, 19218, 19219, 27307, 27308}
+IDS |= {
+    15703,
+    15801,
+    15802,
+    19203,
+    19204,
+    19205,
+    19206,
+    19207,
+    19214,
+    19216,
+    19218,
+    19219,
+    27307,
+    27308,
+}
 IDS |= qmech_m39.ITEMS
 # Rotem Valos hands out the carried Adventurer's Map for Cartography 101.
 IDS |= {22107}
@@ -501,6 +516,20 @@ XML_SHA = "1cf2992cdd7cc5b97bcf930b8c89676ec1627170008e995fd2576110e26022f2"
 CLIENT_SHA = "2dfa943b548472a1ddc7bc5afe97945bc75e14f1f41d74f728f8e622f5dae7e2"
 CLIENT = f"content/assets/files/appearances-{CLIENT_SHA}.dat"
 
+# Reviewed Wiki weights in hundredths of an oz and client stack classes.
+# See t3-taming-item-evidence.md for the two wiki and donor citations.
+TAMING_CUSTODY = {
+    12519: (200, "NonStackable"),
+    12547: (200, "NonStackable"),
+    12550: (200, "NonStackable"),
+    14143: (200, "StackCapable"),
+    17858: (200, "NonStackable"),
+    19136: (200, "NonStackable"),
+    21439: (200, "NonStackable"),
+    31576: (3400, "NonStackable"),
+    39548: (100, "NonStackable"),
+}
+
 
 # (Accepted canonical weight, retained source weight).
 CANONICAL_WEIGHTS = {
@@ -517,6 +546,8 @@ CANONICAL_WEIGHTS = {
     23677: (2700, 200),
     # Crystal ordinary loot uses this same physical-profile admission path.
     23729: (10, 0),
+    # Both TibiaWiki observations and the canonical Regalia row give 34.00 oz.
+    31576: (3400, 850),
     36706: (100, 30),
     32228: (20, 250),
     34210: (6660, 6659),
@@ -622,7 +653,7 @@ def _admitted_known_speed(record, prior):
     )
 
 
-def capture(root=ROOT, ids=None, *, item_ids=None):
+def capture(root=ROOT, ids=None, *, item_ids=None, profile_bytes=None):
     if item_ids is not None:
         if ids is not None:
             raise ValueError("choose ids or item_ids")
@@ -653,9 +684,11 @@ def capture(root=ROOT, ids=None, *, item_ids=None):
     }
     if definitions.keys() != keys:
         raise ValueError("QENGINE_REWARD_ITEM_CANONICAL_SET")
+    if profile_bytes is None:
+        profile_bytes = (root / PROFILE).read_bytes()
     admitted = {
         r["production_definition"]["production_key"]: r
-        for r in json.loads((root / PROFILE).read_bytes())["records"]
+        for r in json.loads(profile_bytes)["records"]
     }
     records = []
     ground_only_ids = STATIC_IDS | CORPSE_IDS | RAID_CORPSE_IDS | EXPLORER_PROPS
@@ -802,6 +835,14 @@ def capture(root=ROOT, ids=None, *, item_ids=None):
             record = questpc7_physical_custody_join.observation(
                 prior, record, accepted.accepted_first
             )
+            if item_id == 3456:
+                # The mining owner already has the pick's attributes. Preserve
+                # its omitted defaults without discarding observed physical facts.
+                record["attributes"] = {
+                    key: value
+                    for key, value in record["attributes"].items()
+                    if key in prior["attributes"] or value is not None
+                }
         # Older native profiles inferred a combat kind from the replica's equip slot.
         # Replay the canonical field so recapture cannot feed that inference back in.
         if item_id == 25982:
@@ -922,6 +963,44 @@ def reconcile(existing, observed):
     return merged
 
 
+def capture_taming_custody(root):
+    """Qualify the carried items for already authored single-item creature rules."""
+    rules = json.loads((root / "content/cosmetics/taming-native.json").read_bytes())
+    regalia = next(
+        rule for rule in rules if rule["item_key"] == "oteryn:item.tibia.i31576"
+    )
+    if regalia.get("required_equipment") != "oteryn:item.tibia.i31369":
+        raise ValueError("TAMING_REGALIA_MASK_REQUIREMENT_DRIFT")
+    creature_items = {
+        rule["item_key"]
+        for rule in rules
+        if rule["creature_key"] and len(rule.get("required_items", [])) <= 1
+    }
+    records = capture(root, ids=TAMING_CUSTODY)["records"]
+    for record in records:
+        item_id = int(record["production_binding"]["external_id"])
+        weight, stack_class = TAMING_CUSTODY[item_id]
+        if (
+            record["production_definition"]["production_key"] not in creature_items
+            or record["semantics"]["physical"]
+            != source.K(
+                {
+                    "weight": source.K(weight),
+                    "movable": source.K(True),
+                    "pickupable": source.K(True),
+                }
+            )
+            or record["admission"]
+            != {
+                "materializable": True,
+                "stack_class": stack_class,
+                "legal_destinations": ["CharacterInventory", "Ground"],
+            }
+        ):
+            raise ValueError(f"TAMING_CUSTODY_SOURCE_DRIFT:{item_id}")
+    return records
+
+
 def admit(root, generated, profile_path, manifest_path, order, canonical):
     packet = capture(root)
     generated[PROOF] = (
@@ -1023,14 +1102,18 @@ def admit_records(
 def taming_custody(root):
     from taming_cosmetics import native_taming
 
-    actions = root / "tools/content-schema/native-gameplay/item-cosmetic-actions-native.json"
+    actions = (
+        root / "tools/content-schema/native-gameplay/item-cosmetic-actions-native.json"
+    )
     rules = native_taming(root, json.loads(actions.read_bytes()))
     profiles = {
         row["production_definition"]["production_key"]: row["admission"]
         for row in json.loads((root / PROFILE).read_bytes())["records"]
     }
     objects = {
-        row["identity"]["key"]: row["client_projection"].get("value", {}).get("appearance_id")
+        row["identity"]["key"]: row["client_projection"]
+        .get("value", {})
+        .get("appearance_id")
         for path in (root / "content/world/objects").glob("objects-*.json")
         for row in json.loads(path.read_bytes())["records"]
     }
@@ -1079,6 +1162,35 @@ if __name__ == "__main__":
         elif path.read_text() != expected:
             raise SystemExit("QENGINE native taming rules are stale")
         print("Verified 2 world-machine taming custody pairs")
+        if args.write_taming_custody:
+            raise SystemExit(0)
+    if args.check_taming_custody:
+        records = capture_taming_custody(ROOT)
+        profile_path, manifest_path = PROFILE, "content/spells.manifest.json"
+        generated = {
+            path: (ROOT / path).read_bytes() for path in (profile_path, manifest_path)
+        }
+        from import_spell_families import canonical_bytes
+        from register_spell_families import provider_order
+
+        admit_records(
+            ROOT,
+            generated,
+            profile_path,
+            manifest_path,
+            provider_order,
+            canonical_bytes,
+            records,
+        )
+        emitted = {
+            row["production_definition"]["production_key"]: row
+            for row in json.loads(generated[profile_path])["records"]
+        }
+        for expected in records:
+            key = expected["production_definition"]["production_key"]
+            if emitted[key]["admission"] != expected["admission"]:
+                raise SystemExit(f"Taming Item has no carried admission: {key}")
+        print(f"Taming custody: verified {len(records)} native Item profiles")
         raise SystemExit(0)
     expected = json.dumps(capture(), ensure_ascii=False, indent=2) + "\n"
     path = ROOT / PROOF

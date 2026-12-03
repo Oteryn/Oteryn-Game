@@ -437,6 +437,7 @@ fn scenario_with_creature_observed(
                     x: 1,
                     y: 11,
                     points: vec![Point {
+                        weight: None,
                         creature: 0,
                         x: 1,
                         y: 11,

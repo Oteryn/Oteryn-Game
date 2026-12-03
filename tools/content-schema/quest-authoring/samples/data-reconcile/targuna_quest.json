@@ -1,0 +1,2202 @@
+{
+  "schema": "OTERYN_QUEST_DATA_RECONCILE/v1",
+  "quest_key": "oteryn:quest.targuna_quest",
+  "resolutions": [
+    {
+      "hold": "reported_source_gap",
+      "target": "interactions_with_gaps",
+      "value": {
+        "interactions": [
+          {
+            "interaction": "crystalserver:interaction/targuna/actions_reliable_ram",
+            "operands": [
+              {
+                "target": "crystalserver:interaction/targuna/actions_reliable_ram#rule:0:condition",
+                "value": {
+                  "kind": "condition",
+                  "predicate": "target_missing_non_item_or_wrong_id",
+                  "expected_item_id": 53439
+                },
+                "source": {
+                  "repository": "zimbadev/crystalserver",
+                  "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                  "path": "data-global/scripts/quests/targuna/actions_reliable_ram.lua",
+                  "line": 22
+                }
+              },
+              {
+                "target": "crystalserver:interaction/targuna/actions_reliable_ram#rule:1:condition",
+                "value": {
+                  "kind": "condition",
+                  "predicate": "target_distance_gt",
+                  "position": [
+                    31926,
+                    31896,
+                    7
+                  ],
+                  "value": 1
+                },
+                "source": {
+                  "repository": "zimbadev/crystalserver",
+                  "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                  "path": "data-global/scripts/quests/targuna/actions_reliable_ram.lua",
+                  "line": 26
+                }
+              },
+              {
+                "target": "crystalserver:interaction/targuna/actions_reliable_ram#rule:3:condition",
+                "value": {
+                  "kind": "condition",
+                  "predicate": "player_has_mount",
+                  "mount_id": 250
+                },
+                "source": {
+                  "repository": "zimbadev/crystalserver",
+                  "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                  "path": "data-global/scripts/quests/targuna/actions_reliable_ram.lua",
+                  "line": 31
+                }
+              },
+              {
+                "target": "crystalserver:interaction/targuna/actions_reliable_ram#unresolved:0",
+                "value": {
+                  "kind": "effect",
+                  "operation": "grant_mount",
+                  "mount_id": 250
+                },
+                "source": {
+                  "repository": "zimbadev/crystalserver",
+                  "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                  "path": "data-global/scripts/quests/targuna/actions_reliable_ram.lua",
+                  "line": 44
+                }
+              }
+            ]
+          },
+          {
+            "interaction": "crystalserver:interaction/targuna/actions_three_fold_path_shrine_targuna",
+            "operands": [
+              {
+                "target": "crystalserver:interaction/targuna/actions_three_fold_path_shrine_targuna#rule:0:condition",
+                "value": {
+                  "kind": "condition",
+                  "predicate": "trigger_item_id_or_position_differs",
+                  "expected_item_id": 50242,
+                  "expected_position": [
+                    31931,
+                    31866,
+                    7
+                  ]
+                },
+                "source": {
+                  "repository": "zimbadev/crystalserver",
+                  "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                  "path": "data-global/scripts/quests/targuna/actions_three_fold_path_shrine_targuna.lua",
+                  "line": 7
+                }
+              }
+            ]
+          },
+          {
+            "interaction": "crystalserver:interaction/targuna/actions_tortoise_eggs",
+            "operands": [
+              {
+                "target": "crystalserver:interaction/targuna/actions_tortoise_eggs#rule:3:condition",
+                "value": {
+                  "kind": "condition",
+                  "predicate": "normalized_storage_gte",
+                  "progress": "Storage.Quest.U15_24.Targuna.LongLostTreasure.TortoiseEggCount",
+                  "floor": 0,
+                  "value": 10
+                },
+                "source": {
+                  "repository": "zimbadev/crystalserver",
+                  "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                  "path": "data-global/scripts/quests/targuna/actions_tortoise_eggs.lua",
+                  "line": 69
+                }
+              }
+            ]
+          },
+          {
+            "interaction": "crystalserver:interaction/targuna/actions_treasure_chest",
+            "operands": [
+              {
+                "target": "crystalserver:interaction/targuna/actions_treasure_chest#rule:5:condition",
+                "value": {
+                  "kind": "condition",
+                  "predicate": "reward_container_creation_failed",
+                  "container_item_id": 53074
+                },
+                "source": {
+                  "repository": "zimbadev/crystalserver",
+                  "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                  "path": "data-global/scripts/quests/targuna/actions_treasure_chest.lua",
+                  "line": 24
+                }
+              },
+              {
+                "target": "crystalserver:interaction/targuna/actions_treasure_chest#unresolved:0",
+                "value": {
+                  "kind": "effect",
+                  "operation": "add_container_items",
+                  "container_item_id": 53074,
+                  "items": [
+                    {
+                      "item_id": 3003,
+                      "count": 1
+                    }
+                  ]
+                },
+                "source": {
+                  "repository": "zimbadev/crystalserver",
+                  "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                  "path": "data-global/scripts/quests/targuna/actions_treasure_chest.lua",
+                  "line": 28
+                }
+              }
+            ]
+          },
+          {
+            "interaction": "crystalserver:interaction/targuna/creaturescripts_herald_of_fire",
+            "operands": [
+              {
+                "target": "crystalserver:interaction/targuna/creaturescripts_herald_of_fire#rule:0:condition",
+                "value": {
+                  "kind": "condition",
+                  "predicate": "tile_missing_or_lacks_item",
+                  "position": [
+                    32496,
+                    32661,
+                    15
+                  ],
+                  "item_id": 25051
+                },
+                "source": {
+                  "repository": "zimbadev/crystalserver",
+                  "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                  "path": "data-global/scripts/quests/targuna/creaturescripts_herald_of_fire.lua",
+                  "line": 53
+                }
+              },
+              {
+                "target": "crystalserver:interaction/targuna/creaturescripts_herald_of_fire#rule:2:condition",
+                "value": {
+                  "kind": "condition",
+                  "predicate": "created_item_is_teleport",
+                  "item_id": 25051
+                },
+                "source": {
+                  "repository": "zimbadev/crystalserver",
+                  "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                  "path": "data-global/scripts/quests/targuna/creaturescripts_herald_of_fire.lua",
+                  "line": 55
+                }
+              },
+              {
+                "target": "crystalserver:interaction/targuna/creaturescripts_herald_of_fire#unresolved:0",
+                "value": {
+                  "kind": "effect",
+                  "operation": "party_kill_progress",
+                  "argument": "mostDamageKiller",
+                  "eligibility": "Require Player. Credit that player when solo or shared experience is inactive. Otherwise credit party members and leader.",
+                  "helper_source": {
+                    "repository": "zimbadev/crystalserver",
+                    "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                    "path": "data/libs/functions/functions.lua",
+                    "line": 1064
+                  },
+                  "party_source": {
+                    "repository": "zimbadev/crystalserver",
+                    "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                    "path": "data/libs/functions/party.lua",
+                    "line": 129
+                  },
+                  "guards": [
+                    {
+                      "progress": "Storage.Quest.U15_24.Targuna.BurningHeart.Mission",
+                      "operator": ">=",
+                      "value": 1
+                    },
+                    {
+                      "progress": "Storage.Quest.U15_24.Targuna.BurningHeart.HeraldKilled",
+                      "operator": "!=",
+                      "value": 1
+                    }
+                  ],
+                  "writes": [
+                    {
+                      "progress": "Storage.Quest.U15_24.Targuna.BurningHeart.HeraldKilled",
+                      "value": 1
+                    },
+                    {
+                      "progress": "Storage.Quest.U15_24.Targuna.BurningHeart.Mission",
+                      "value": 3,
+                      "only_if_previous_lt": 3
+                    }
+                  ]
+                },
+                "source": {
+                  "repository": "zimbadev/crystalserver",
+                  "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                  "path": "data-global/scripts/quests/targuna/creaturescripts_herald_of_fire.lua",
+                  "line": 41
+                }
+              },
+              {
+                "target": "crystalserver:interaction/targuna/creaturescripts_herald_of_fire#unresolved:1",
+                "value": {
+                  "kind": "effect",
+                  "operation": "set_teleport_destination",
+                  "position": [
+                    32496,
+                    32661,
+                    15
+                  ],
+                  "item_id": 25051,
+                  "destination": [
+                    32418,
+                    32686,
+                    13
+                  ]
+                },
+                "source": {
+                  "repository": "zimbadev/crystalserver",
+                  "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                  "path": "data-global/scripts/quests/targuna/creaturescripts_herald_of_fire.lua",
+                  "line": 56
+                }
+              }
+            ]
+          },
+          {
+            "interaction": "crystalserver:interaction/targuna/creaturescripts_lizard_commander",
+            "operands": [
+              {
+                "target": "crystalserver:interaction/targuna/creaturescripts_lizard_commander#unresolved:0",
+                "value": {
+                  "kind": "effect",
+                  "operation": "party_kill_progress",
+                  "argument": "mostDamageKiller",
+                  "eligibility": "Require Player. Credit that player when solo or shared experience is inactive. Otherwise credit party members and leader.",
+                  "helper_source": {
+                    "repository": "zimbadev/crystalserver",
+                    "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                    "path": "data/libs/functions/functions.lua",
+                    "line": 1064
+                  },
+                  "party_source": {
+                    "repository": "zimbadev/crystalserver",
+                    "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                    "path": "data/libs/functions/party.lua",
+                    "line": 129
+                  },
+                  "guards": [
+                    {
+                      "progress": "Storage.Quest.U15_24.Targuna.AncientEnemy.Mission",
+                      "operator": "==",
+                      "value": 2
+                    },
+                    {
+                      "progress": "Storage.Quest.U15_24.Targuna.AncientEnemy.LizardCommanderKilled",
+                      "operator": "!=",
+                      "value": 1
+                    }
+                  ],
+                  "writes": [
+                    {
+                      "progress": "Storage.Quest.U15_24.Targuna.AncientEnemy.LizardCommanderKilled",
+                      "value": 1
+                    }
+                  ]
+                },
+                "source": {
+                  "repository": "zimbadev/crystalserver",
+                  "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                  "path": "data-global/scripts/quests/targuna/creaturescripts_lizard_commander.lua",
+                  "line": 7
+                }
+              }
+            ]
+          },
+          {
+            "interaction": "crystalserver:interaction/targuna/creaturescripts_pirates",
+            "operands": [
+              {
+                "target": "crystalserver:interaction/targuna/creaturescripts_pirates#unresolved:0",
+                "value": {
+                  "kind": "effect",
+                  "operation": "party_kill_progress",
+                  "argument": "mostDamageKiller",
+                  "eligibility": "Require Player. Credit that player when solo or shared experience is inactive. Otherwise credit party members and leader.",
+                  "helper_source": {
+                    "repository": "zimbadev/crystalserver",
+                    "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                    "path": "data/libs/functions/functions.lua",
+                    "line": 1064
+                  },
+                  "party_source": {
+                    "repository": "zimbadev/crystalserver",
+                    "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                    "path": "data/libs/functions/party.lua",
+                    "line": 129
+                  },
+                  "guards": [
+                    {
+                      "progress": "Storage.Quest.U15_24.Targuna.LongLostTreasure.Mission",
+                      "operator": "==",
+                      "value": 2
+                    }
+                  ],
+                  "increment": {
+                    "progress": "Storage.Quest.U15_24.Targuna.LongLostTreasure.PirateKillCount",
+                    "floor": 0,
+                    "increment": 1,
+                    "limit": 20
+                  }
+                },
+                "source": {
+                  "repository": "zimbadev/crystalserver",
+                  "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                  "path": "data-global/scripts/quests/targuna/creaturescripts_pirates.lua",
+                  "line": 10
+                }
+              }
+            ]
+          },
+          {
+            "interaction": "crystalserver:interaction/targuna/movements_aragonia_matilda_return",
+            "operands": [
+              {
+                "target": "crystalserver:interaction/targuna/movements_aragonia_matilda_return#rule:1:effect",
+                "value": {
+                  "kind": "effect",
+                  "operation": "teleport",
+                  "actor": "player",
+                  "position": [
+                    31925,
+                    31907,
+                    7
+                  ]
+                },
+                "source": {
+                  "repository": "zimbadev/crystalserver",
+                  "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                  "path": "data-global/scripts/quests/targuna/movements_aragonia.lua",
+                  "line": 48
+                }
+              }
+            ]
+          },
+          {
+            "interaction": "crystalserver:interaction/targuna/movements_crimson_court_mv",
+            "operands": [
+              {
+                "target": "crystalserver:interaction/targuna/movements_crimson_court_mv#rule:1:effect",
+                "value": {
+                  "kind": "effect",
+                  "operation": "teleport_by_event_registration",
+                  "actor": "player",
+                  "routes": [
+                    {
+                      "from": [
+                        32432,
+                        32652,
+                        15
+                      ],
+                      "to": [
+                        32426,
+                        32652,
+                        14
+                      ]
+                    },
+                    {
+                      "from": [
+                        32414,
+                        32691,
+                        12
+                      ],
+                      "to": [
+                        31962,
+                        31898,
+                        5
+                      ]
+                    }
+                  ]
+                },
+                "source": {
+                  "repository": "zimbadev/crystalserver",
+                  "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                  "path": "data-global/scripts/quests/targuna/movements_crimson_court.lua",
+                  "line": 34
+                }
+              }
+            ]
+          },
+          {
+            "interaction": "crystalserver:interaction/targuna/movements_herald_red_floors",
+            "operands": [
+              {
+                "target": "crystalserver:interaction/targuna/movements_herald_red_floors#rule:1:condition",
+                "value": {
+                  "kind": "condition",
+                  "predicate": "tile_missing_or_lacks_item",
+                  "position": "callback.position",
+                  "item_id": 53096
+                },
+                "source": {
+                  "repository": "zimbadev/crystalserver",
+                  "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                  "path": "data-global/scripts/quests/targuna/movements_herald_red_floors.lua",
+                  "line": 77
+                }
+              },
+              {
+                "target": "crystalserver:interaction/targuna/movements_herald_red_floors#rule:4:condition",
+                "value": {
+                  "kind": "condition",
+                  "predicate": "all_tiles_have_items",
+                  "items": [
+                    {
+                      "position": [
+                        32496,
+                        32649,
+                        15
+                      ],
+                      "item_id": 53095
+                    },
+                    {
+                      "position": [
+                        32503,
+                        32656,
+                        15
+                      ],
+                      "item_id": 53095
+                    },
+                    {
+                      "position": [
+                        32496,
+                        32663,
+                        15
+                      ],
+                      "item_id": 53095
+                    }
+                  ]
+                },
+                "source": {
+                  "repository": "zimbadev/crystalserver",
+                  "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                  "path": "data-global/scripts/quests/targuna/movements_herald_red_floors.lua",
+                  "line": 84
+                }
+              },
+              {
+                "target": "crystalserver:interaction/targuna/movements_herald_red_floors#unresolved:0",
+                "value": {
+                  "kind": "effect",
+                  "operation": "transform_existing_items_on_tiles",
+                  "items": [
+                    {
+                      "position": [
+                        32496,
+                        32649,
+                        15
+                      ],
+                      "item_id": 53095
+                    },
+                    {
+                      "position": [
+                        32503,
+                        32656,
+                        15
+                      ],
+                      "item_id": 53095
+                    },
+                    {
+                      "position": [
+                        32496,
+                        32663,
+                        15
+                      ],
+                      "item_id": 53095
+                    }
+                  ],
+                  "new_item_id": 53096
+                },
+                "source": {
+                  "repository": "zimbadev/crystalserver",
+                  "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                  "path": "data-global/scripts/quests/targuna/movements_herald_red_floors.lua",
+                  "line": 85
+                }
+              },
+              {
+                "target": "crystalserver:interaction/targuna/movements_herald_red_floors#unresolved:1",
+                "value": {
+                  "kind": "effect",
+                  "operation": "clear_room",
+                  "fire_field_ids": [
+                    2118,
+                    2119,
+                    2120
+                  ],
+                  "fire_field_area": {
+                    "minimum": [
+                      32487,
+                      32649,
+                      15
+                    ],
+                    "maximum": [
+                      32504,
+                      32664,
+                      15
+                    ],
+                    "max_removals_per_item_id_per_tile": 1
+                  },
+                  "remove_monsters": {
+                    "center": [
+                      32496,
+                      32656,
+                      15
+                    ],
+                    "x_radius": 12,
+                    "y_radius": 12,
+                    "same_floor": true,
+                    "except_lowercase_name": "herald of fire"
+                  }
+                },
+                "source": {
+                  "repository": "zimbadev/crystalserver",
+                  "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                  "path": "data-global/scripts/quests/targuna/movements_herald_red_floors.lua",
+                  "line": 86
+                }
+              }
+            ]
+          },
+          {
+            "interaction": "crystalserver:interaction/targuna/movements_main_continent_hint",
+            "operands": [
+              {
+                "target": "crystalserver:interaction/targuna/movements_main_continent_hint#rule:1:condition",
+                "value": {
+                  "kind": "condition",
+                  "predicate": "storage_equals",
+                  "progress": "Storage.Quest.U15_24.Targuna.MainContinentHint",
+                  "value": 1
+                },
+                "source": {
+                  "repository": "zimbadev/crystalserver",
+                  "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                  "path": "data-global/scripts/quests/targuna/movements_main_continent_hint.lua",
+                  "line": 26
+                }
+              },
+              {
+                "target": "crystalserver:interaction/targuna/movements_main_continent_hint#rule:2:condition",
+                "value": {
+                  "kind": "condition",
+                  "predicate": "storage_lt",
+                  "progress": "Storage.Quest.U15_24.Targuna.Questline",
+                  "value": 1
+                },
+                "source": {
+                  "repository": "zimbadev/crystalserver",
+                  "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                  "path": "data-global/scripts/quests/targuna/movements_main_continent_hint.lua",
+                  "line": 34
+                }
+              },
+              {
+                "target": "crystalserver:interaction/targuna/movements_main_continent_hint#rule:3:condition",
+                "value": {
+                  "kind": "condition",
+                  "predicate": "storage_lt",
+                  "progress": "Storage.Quest.U15_24.Targuna.AncientEnemy.Mission",
+                  "value": 1
+                },
+                "source": {
+                  "repository": "zimbadev/crystalserver",
+                  "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                  "path": "data-global/scripts/quests/targuna/movements_main_continent_hint.lua",
+                  "line": 45
+                }
+              },
+              {
+                "target": "crystalserver:interaction/targuna/movements_main_continent_hint#unresolved:0",
+                "value": {
+                  "kind": "effect",
+                  "operation": "send_tutorial",
+                  "tutorial_id": 13
+                },
+                "source": {
+                  "repository": "zimbadev/crystalserver",
+                  "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                  "path": "data-global/scripts/quests/targuna/movements_main_continent_hint.lua",
+                  "line": 30
+                }
+              },
+              {
+                "target": "crystalserver:interaction/targuna/movements_main_continent_hint#unresolved:1",
+                "value": {
+                  "kind": "effect",
+                  "operation": "set_storage",
+                  "progress": "Storage.Quest.U15_24.Targuna.MainContinentHint",
+                  "value": 1
+                },
+                "source": {
+                  "repository": "zimbadev/crystalserver",
+                  "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                  "path": "data-global/scripts/quests/targuna/movements_main_continent_hint.lua",
+                  "line": 31
+                }
+              },
+              {
+                "target": "crystalserver:interaction/targuna/movements_main_continent_hint#unresolved:2",
+                "value": {
+                  "kind": "effect",
+                  "operation": "set_storage",
+                  "progress": "Storage.Quest.U15_24.Targuna.Questline",
+                  "value": 1
+                },
+                "source": {
+                  "repository": "zimbadev/crystalserver",
+                  "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                  "path": "data-global/scripts/quests/targuna/movements_main_continent_hint.lua",
+                  "line": 35
+                }
+              },
+              {
+                "target": "crystalserver:interaction/targuna/movements_main_continent_hint#unresolved:3",
+                "value": {
+                  "kind": "effect",
+                  "operation": "set_selected_storage",
+                  "progress": [
+                    "Storage.Quest.U15_24.Targuna.SecondaryTasks.DailyReward",
+                    "Storage.Quest.U15_24.Targuna.SecondaryTasks.DepositGold",
+                    "Storage.Quest.U15_24.Targuna.SecondaryTasks.StashItem",
+                    "Storage.Quest.U15_24.Targuna.SecondaryTasks.TakeFromStash",
+                    "Storage.Quest.U15_24.Targuna.SecondaryTasks.WithdrawGold"
+                  ],
+                  "value": 1,
+                  "only_if_previous_lt": 1
+                },
+                "source": {
+                  "repository": "zimbadev/crystalserver",
+                  "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                  "path": "data-global/scripts/quests/targuna/movements_main_continent_hint.lua",
+                  "line": 40
+                }
+              },
+              {
+                "target": "crystalserver:interaction/targuna/movements_main_continent_hint#unresolved:4",
+                "value": {
+                  "kind": "effect",
+                  "operation": "initialize_each_storage",
+                  "progress": [
+                    "Storage.Quest.U15_24.Targuna.SecondaryTasks.DailyReward",
+                    "Storage.Quest.U15_24.Targuna.SecondaryTasks.DepositGold",
+                    "Storage.Quest.U15_24.Targuna.SecondaryTasks.StashItem",
+                    "Storage.Quest.U15_24.Targuna.SecondaryTasks.TakeFromStash",
+                    "Storage.Quest.U15_24.Targuna.SecondaryTasks.WithdrawGold"
+                  ],
+                  "value": 1,
+                  "only_if_previous_lt": 1
+                },
+                "source": {
+                  "repository": "zimbadev/crystalserver",
+                  "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                  "path": "data-global/scripts/quests/targuna/movements_main_continent_hint.lua",
+                  "line": 38
+                }
+              },
+              {
+                "target": "crystalserver:interaction/targuna/movements_main_continent_hint#unresolved:5",
+                "value": {
+                  "kind": "effect",
+                  "operation": "set_storage",
+                  "progress": "Storage.Quest.U15_24.Targuna.AncientEnemy.Mission",
+                  "value": 1
+                },
+                "source": {
+                  "repository": "zimbadev/crystalserver",
+                  "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                  "path": "data-global/scripts/quests/targuna/movements_main_continent_hint.lua",
+                  "line": 46
+                }
+              }
+            ]
+          },
+          {
+            "interaction": "crystalserver:interaction/targuna/movements_sandcastles",
+            "operands": [
+              {
+                "target": "crystalserver:interaction/targuna/movements_sandcastles#rule:1:condition",
+                "value": {
+                  "kind": "condition",
+                  "predicate": "position_missing_from_index",
+                  "positions": [
+                    [
+                      33533,
+                      32705,
+                      7
+                    ],
+                    [
+                      33534,
+                      32714,
+                      7
+                    ],
+                    [
+                      33497,
+                      32735,
+                      7
+                    ],
+                    [
+                      33527,
+                      32725,
+                      7
+                    ],
+                    [
+                      33486,
+                      32739,
+                      7
+                    ],
+                    [
+                      33514,
+                      32736,
+                      7
+                    ],
+                    [
+                      33507,
+                      32740,
+                      7
+                    ],
+                    [
+                      33517,
+                      32748,
+                      7
+                    ],
+                    [
+                      33525,
+                      32736,
+                      7
+                    ],
+                    [
+                      33539,
+                      32701,
+                      7
+                    ],
+                    [
+                      33549,
+                      32703,
+                      7
+                    ],
+                    [
+                      33536,
+                      32721,
+                      7
+                    ],
+                    [
+                      33536,
+                      32731,
+                      7
+                    ]
+                  ],
+                  "operand": "callback.position"
+                },
+                "source": {
+                  "repository": "zimbadev/crystalserver",
+                  "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                  "path": "data-global/scripts/quests/targuna/movements_sandcastles.lua",
+                  "line": 49
+                }
+              },
+              {
+                "target": "crystalserver:interaction/targuna/movements_sandcastles#rule:2:condition",
+                "value": {
+                  "kind": "condition",
+                  "predicate": "player_has_achievement",
+                  "achievement": "Castle Crasher"
+                },
+                "source": {
+                  "repository": "zimbadev/crystalserver",
+                  "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                  "path": "data-global/scripts/quests/targuna/movements_sandcastles.lua",
+                  "line": 53
+                }
+              },
+              {
+                "target": "crystalserver:interaction/targuna/movements_sandcastles#rule:3:condition",
+                "value": {
+                  "kind": "condition",
+                  "predicate": "position_bit_set",
+                  "progress": "Storage.Quest.U15_24.Targuna.LongLostTreasure.SandcastleCount",
+                  "positions_in_bit_order": [
+                    [
+                      33533,
+                      32705,
+                      7
+                    ],
+                    [
+                      33534,
+                      32714,
+                      7
+                    ],
+                    [
+                      33497,
+                      32735,
+                      7
+                    ],
+                    [
+                      33527,
+                      32725,
+                      7
+                    ],
+                    [
+                      33486,
+                      32739,
+                      7
+                    ],
+                    [
+                      33514,
+                      32736,
+                      7
+                    ],
+                    [
+                      33507,
+                      32740,
+                      7
+                    ],
+                    [
+                      33517,
+                      32748,
+                      7
+                    ],
+                    [
+                      33525,
+                      32736,
+                      7
+                    ],
+                    [
+                      33539,
+                      32701,
+                      7
+                    ],
+                    [
+                      33549,
+                      32703,
+                      7
+                    ],
+                    [
+                      33536,
+                      32721,
+                      7
+                    ],
+                    [
+                      33536,
+                      32731,
+                      7
+                    ]
+                  ],
+                  "floor": 0
+                },
+                "source": {
+                  "repository": "zimbadev/crystalserver",
+                  "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                  "path": "data-global/scripts/quests/targuna/movements_sandcastles.lua",
+                  "line": 59
+                }
+              },
+              {
+                "target": "crystalserver:interaction/targuna/movements_sandcastles#rule:5:condition",
+                "value": {
+                  "kind": "condition",
+                  "predicate": "mask_population_gte",
+                  "progress": "Storage.Quest.U15_24.Targuna.LongLostTreasure.SandcastleCount",
+                  "threshold": 10,
+                  "after_current_position_bit_set": true
+                },
+                "source": {
+                  "repository": "zimbadev/crystalserver",
+                  "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                  "path": "data-global/scripts/quests/targuna/movements_sandcastles.lua",
+                  "line": 67
+                }
+              },
+              {
+                "target": "crystalserver:interaction/targuna/movements_sandcastles#unresolved:0",
+                "value": {
+                  "kind": "effect",
+                  "operation": "declare_locals",
+                  "names": [
+                    "index"
+                  ]
+                },
+                "source": {
+                  "repository": "zimbadev/crystalserver",
+                  "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                  "path": "data-global/scripts/quests/targuna/movements_sandcastles.lua",
+                  "line": 42
+                }
+              },
+              {
+                "target": "crystalserver:interaction/targuna/movements_sandcastles#unresolved:1",
+                "value": {
+                  "kind": "effect",
+                  "operation": "find_first_matching_position_index",
+                  "positions": [
+                    [
+                      33533,
+                      32705,
+                      7
+                    ],
+                    [
+                      33534,
+                      32714,
+                      7
+                    ],
+                    [
+                      33497,
+                      32735,
+                      7
+                    ],
+                    [
+                      33527,
+                      32725,
+                      7
+                    ],
+                    [
+                      33486,
+                      32739,
+                      7
+                    ],
+                    [
+                      33514,
+                      32736,
+                      7
+                    ],
+                    [
+                      33507,
+                      32740,
+                      7
+                    ],
+                    [
+                      33517,
+                      32748,
+                      7
+                    ],
+                    [
+                      33525,
+                      32736,
+                      7
+                    ],
+                    [
+                      33539,
+                      32701,
+                      7
+                    ],
+                    [
+                      33549,
+                      32703,
+                      7
+                    ],
+                    [
+                      33536,
+                      32721,
+                      7
+                    ],
+                    [
+                      33536,
+                      32731,
+                      7
+                    ]
+                  ],
+                  "index_base": 1
+                },
+                "source": {
+                  "repository": "zimbadev/crystalserver",
+                  "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                  "path": "data-global/scripts/quests/targuna/movements_sandcastles.lua",
+                  "line": 43
+                }
+              },
+              {
+                "target": "crystalserver:interaction/targuna/movements_sandcastles#unresolved:2",
+                "value": {
+                  "kind": "effect",
+                  "operation": "set_position_bit",
+                  "progress": "Storage.Quest.U15_24.Targuna.LongLostTreasure.SandcastleCount",
+                  "positions_in_bit_order": [
+                    [
+                      33533,
+                      32705,
+                      7
+                    ],
+                    [
+                      33534,
+                      32714,
+                      7
+                    ],
+                    [
+                      33497,
+                      32735,
+                      7
+                    ],
+                    [
+                      33527,
+                      32725,
+                      7
+                    ],
+                    [
+                      33486,
+                      32739,
+                      7
+                    ],
+                    [
+                      33514,
+                      32736,
+                      7
+                    ],
+                    [
+                      33507,
+                      32740,
+                      7
+                    ],
+                    [
+                      33517,
+                      32748,
+                      7
+                    ],
+                    [
+                      33525,
+                      32736,
+                      7
+                    ],
+                    [
+                      33539,
+                      32701,
+                      7
+                    ],
+                    [
+                      33549,
+                      32703,
+                      7
+                    ],
+                    [
+                      33536,
+                      32721,
+                      7
+                    ],
+                    [
+                      33536,
+                      32731,
+                      7
+                    ]
+                  ],
+                  "floor": 0
+                },
+                "source": {
+                  "repository": "zimbadev/crystalserver",
+                  "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                  "path": "data-global/scripts/quests/targuna/movements_sandcastles.lua",
+                  "line": 64
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "source": {
+        "repository": "zimbadev/crystalserver",
+        "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+        "path": "data-global/scripts/quests/targuna/actions_reliable_ram.lua",
+        "line": 22
+      }
+    },
+    {
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
+      "value": {
+        "operands": [
+          {
+            "target": "crystalserver:interaction/targuna/actions_reliable_ram#rule:0:condition",
+            "value": {
+              "kind": "condition",
+              "predicate": "target_missing_non_item_or_wrong_id",
+              "expected_item_id": 53439
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/targuna/actions_reliable_ram.lua",
+              "line": 22
+            }
+          },
+          {
+            "target": "crystalserver:interaction/targuna/actions_reliable_ram#rule:1:condition",
+            "value": {
+              "kind": "condition",
+              "predicate": "target_distance_gt",
+              "position": [
+                31926,
+                31896,
+                7
+              ],
+              "value": 1
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/targuna/actions_reliable_ram.lua",
+              "line": 26
+            }
+          },
+          {
+            "target": "crystalserver:interaction/targuna/actions_reliable_ram#rule:3:condition",
+            "value": {
+              "kind": "condition",
+              "predicate": "player_has_mount",
+              "mount_id": 250
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/targuna/actions_reliable_ram.lua",
+              "line": 31
+            }
+          },
+          {
+            "target": "crystalserver:interaction/targuna/actions_reliable_ram#unresolved:0",
+            "value": {
+              "kind": "effect",
+              "operation": "grant_mount",
+              "mount_id": 250
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/targuna/actions_reliable_ram.lua",
+              "line": 44
+            }
+          },
+          {
+            "target": "crystalserver:interaction/targuna/actions_three_fold_path_shrine_targuna#rule:0:condition",
+            "value": {
+              "kind": "condition",
+              "predicate": "trigger_item_id_or_position_differs",
+              "expected_item_id": 50242,
+              "expected_position": [
+                31931,
+                31866,
+                7
+              ]
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/targuna/actions_three_fold_path_shrine_targuna.lua",
+              "line": 7
+            }
+          },
+          {
+            "target": "crystalserver:interaction/targuna/actions_tortoise_eggs#rule:3:condition",
+            "value": {
+              "kind": "condition",
+              "predicate": "normalized_storage_gte",
+              "progress": "Storage.Quest.U15_24.Targuna.LongLostTreasure.TortoiseEggCount",
+              "floor": 0,
+              "value": 10
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/targuna/actions_tortoise_eggs.lua",
+              "line": 69
+            }
+          },
+          {
+            "target": "crystalserver:interaction/targuna/actions_treasure_chest#rule:5:condition",
+            "value": {
+              "kind": "condition",
+              "predicate": "reward_container_creation_failed",
+              "container_item_id": 53074
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/targuna/actions_treasure_chest.lua",
+              "line": 24
+            }
+          },
+          {
+            "target": "crystalserver:interaction/targuna/actions_treasure_chest#unresolved:0",
+            "value": {
+              "kind": "effect",
+              "operation": "add_container_items",
+              "container_item_id": 53074,
+              "items": [
+                {
+                  "item_id": 3003,
+                  "count": 1
+                }
+              ]
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/targuna/actions_treasure_chest.lua",
+              "line": 28
+            }
+          },
+          {
+            "target": "crystalserver:interaction/targuna/creaturescripts_herald_of_fire#rule:0:condition",
+            "value": {
+              "kind": "condition",
+              "predicate": "tile_missing_or_lacks_item",
+              "position": [
+                32496,
+                32661,
+                15
+              ],
+              "item_id": 25051
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/targuna/creaturescripts_herald_of_fire.lua",
+              "line": 53
+            }
+          },
+          {
+            "target": "crystalserver:interaction/targuna/creaturescripts_herald_of_fire#rule:2:condition",
+            "value": {
+              "kind": "condition",
+              "predicate": "created_item_is_teleport",
+              "item_id": 25051
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/targuna/creaturescripts_herald_of_fire.lua",
+              "line": 55
+            }
+          },
+          {
+            "target": "crystalserver:interaction/targuna/creaturescripts_herald_of_fire#unresolved:0",
+            "value": {
+              "kind": "effect",
+              "operation": "party_kill_progress",
+              "argument": "mostDamageKiller",
+              "eligibility": "Require Player. Credit that player when solo or shared experience is inactive. Otherwise credit party members and leader.",
+              "helper_source": {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data/libs/functions/functions.lua",
+                "line": 1064
+              },
+              "party_source": {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data/libs/functions/party.lua",
+                "line": 129
+              },
+              "guards": [
+                {
+                  "progress": "Storage.Quest.U15_24.Targuna.BurningHeart.Mission",
+                  "operator": ">=",
+                  "value": 1
+                },
+                {
+                  "progress": "Storage.Quest.U15_24.Targuna.BurningHeart.HeraldKilled",
+                  "operator": "!=",
+                  "value": 1
+                }
+              ],
+              "writes": [
+                {
+                  "progress": "Storage.Quest.U15_24.Targuna.BurningHeart.HeraldKilled",
+                  "value": 1
+                },
+                {
+                  "progress": "Storage.Quest.U15_24.Targuna.BurningHeart.Mission",
+                  "value": 3,
+                  "only_if_previous_lt": 3
+                }
+              ]
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/targuna/creaturescripts_herald_of_fire.lua",
+              "line": 41
+            }
+          },
+          {
+            "target": "crystalserver:interaction/targuna/creaturescripts_herald_of_fire#unresolved:1",
+            "value": {
+              "kind": "effect",
+              "operation": "set_teleport_destination",
+              "position": [
+                32496,
+                32661,
+                15
+              ],
+              "item_id": 25051,
+              "destination": [
+                32418,
+                32686,
+                13
+              ]
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/targuna/creaturescripts_herald_of_fire.lua",
+              "line": 56
+            }
+          },
+          {
+            "target": "crystalserver:interaction/targuna/creaturescripts_lizard_commander#unresolved:0",
+            "value": {
+              "kind": "effect",
+              "operation": "party_kill_progress",
+              "argument": "mostDamageKiller",
+              "eligibility": "Require Player. Credit that player when solo or shared experience is inactive. Otherwise credit party members and leader.",
+              "helper_source": {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data/libs/functions/functions.lua",
+                "line": 1064
+              },
+              "party_source": {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data/libs/functions/party.lua",
+                "line": 129
+              },
+              "guards": [
+                {
+                  "progress": "Storage.Quest.U15_24.Targuna.AncientEnemy.Mission",
+                  "operator": "==",
+                  "value": 2
+                },
+                {
+                  "progress": "Storage.Quest.U15_24.Targuna.AncientEnemy.LizardCommanderKilled",
+                  "operator": "!=",
+                  "value": 1
+                }
+              ],
+              "writes": [
+                {
+                  "progress": "Storage.Quest.U15_24.Targuna.AncientEnemy.LizardCommanderKilled",
+                  "value": 1
+                }
+              ]
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/targuna/creaturescripts_lizard_commander.lua",
+              "line": 7
+            }
+          },
+          {
+            "target": "crystalserver:interaction/targuna/creaturescripts_pirates#unresolved:0",
+            "value": {
+              "kind": "effect",
+              "operation": "party_kill_progress",
+              "argument": "mostDamageKiller",
+              "eligibility": "Require Player. Credit that player when solo or shared experience is inactive. Otherwise credit party members and leader.",
+              "helper_source": {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data/libs/functions/functions.lua",
+                "line": 1064
+              },
+              "party_source": {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data/libs/functions/party.lua",
+                "line": 129
+              },
+              "guards": [
+                {
+                  "progress": "Storage.Quest.U15_24.Targuna.LongLostTreasure.Mission",
+                  "operator": "==",
+                  "value": 2
+                }
+              ],
+              "increment": {
+                "progress": "Storage.Quest.U15_24.Targuna.LongLostTreasure.PirateKillCount",
+                "floor": 0,
+                "increment": 1,
+                "limit": 20
+              }
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/targuna/creaturescripts_pirates.lua",
+              "line": 10
+            }
+          },
+          {
+            "target": "crystalserver:interaction/targuna/movements_aragonia_matilda_return#rule:1:effect",
+            "value": {
+              "kind": "effect",
+              "operation": "teleport",
+              "actor": "player",
+              "position": [
+                31925,
+                31907,
+                7
+              ]
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/targuna/movements_aragonia.lua",
+              "line": 48
+            }
+          },
+          {
+            "target": "crystalserver:interaction/targuna/movements_crimson_court_mv#rule:1:effect",
+            "value": {
+              "kind": "effect",
+              "operation": "teleport_by_event_registration",
+              "actor": "player",
+              "routes": [
+                {
+                  "from": [
+                    32432,
+                    32652,
+                    15
+                  ],
+                  "to": [
+                    32426,
+                    32652,
+                    14
+                  ]
+                },
+                {
+                  "from": [
+                    32414,
+                    32691,
+                    12
+                  ],
+                  "to": [
+                    31962,
+                    31898,
+                    5
+                  ]
+                }
+              ]
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/targuna/movements_crimson_court.lua",
+              "line": 34
+            }
+          },
+          {
+            "target": "crystalserver:interaction/targuna/movements_herald_red_floors#rule:1:condition",
+            "value": {
+              "kind": "condition",
+              "predicate": "tile_missing_or_lacks_item",
+              "position": "callback.position",
+              "item_id": 53096
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/targuna/movements_herald_red_floors.lua",
+              "line": 77
+            }
+          },
+          {
+            "target": "crystalserver:interaction/targuna/movements_herald_red_floors#rule:4:condition",
+            "value": {
+              "kind": "condition",
+              "predicate": "all_tiles_have_items",
+              "items": [
+                {
+                  "position": [
+                    32496,
+                    32649,
+                    15
+                  ],
+                  "item_id": 53095
+                },
+                {
+                  "position": [
+                    32503,
+                    32656,
+                    15
+                  ],
+                  "item_id": 53095
+                },
+                {
+                  "position": [
+                    32496,
+                    32663,
+                    15
+                  ],
+                  "item_id": 53095
+                }
+              ]
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/targuna/movements_herald_red_floors.lua",
+              "line": 84
+            }
+          },
+          {
+            "target": "crystalserver:interaction/targuna/movements_herald_red_floors#unresolved:0",
+            "value": {
+              "kind": "effect",
+              "operation": "transform_existing_items_on_tiles",
+              "items": [
+                {
+                  "position": [
+                    32496,
+                    32649,
+                    15
+                  ],
+                  "item_id": 53095
+                },
+                {
+                  "position": [
+                    32503,
+                    32656,
+                    15
+                  ],
+                  "item_id": 53095
+                },
+                {
+                  "position": [
+                    32496,
+                    32663,
+                    15
+                  ],
+                  "item_id": 53095
+                }
+              ],
+              "new_item_id": 53096
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/targuna/movements_herald_red_floors.lua",
+              "line": 85
+            }
+          },
+          {
+            "target": "crystalserver:interaction/targuna/movements_herald_red_floors#unresolved:1",
+            "value": {
+              "kind": "effect",
+              "operation": "clear_room",
+              "fire_field_ids": [
+                2118,
+                2119,
+                2120
+              ],
+              "fire_field_area": {
+                "minimum": [
+                  32487,
+                  32649,
+                  15
+                ],
+                "maximum": [
+                  32504,
+                  32664,
+                  15
+                ],
+                "max_removals_per_item_id_per_tile": 1
+              },
+              "remove_monsters": {
+                "center": [
+                  32496,
+                  32656,
+                  15
+                ],
+                "x_radius": 12,
+                "y_radius": 12,
+                "same_floor": true,
+                "except_lowercase_name": "herald of fire"
+              }
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/targuna/movements_herald_red_floors.lua",
+              "line": 86
+            }
+          },
+          {
+            "target": "crystalserver:interaction/targuna/movements_main_continent_hint#rule:1:condition",
+            "value": {
+              "kind": "condition",
+              "predicate": "storage_equals",
+              "progress": "Storage.Quest.U15_24.Targuna.MainContinentHint",
+              "value": 1
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/targuna/movements_main_continent_hint.lua",
+              "line": 26
+            }
+          },
+          {
+            "target": "crystalserver:interaction/targuna/movements_main_continent_hint#rule:2:condition",
+            "value": {
+              "kind": "condition",
+              "predicate": "storage_lt",
+              "progress": "Storage.Quest.U15_24.Targuna.Questline",
+              "value": 1
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/targuna/movements_main_continent_hint.lua",
+              "line": 34
+            }
+          },
+          {
+            "target": "crystalserver:interaction/targuna/movements_main_continent_hint#rule:3:condition",
+            "value": {
+              "kind": "condition",
+              "predicate": "storage_lt",
+              "progress": "Storage.Quest.U15_24.Targuna.AncientEnemy.Mission",
+              "value": 1
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/targuna/movements_main_continent_hint.lua",
+              "line": 45
+            }
+          },
+          {
+            "target": "crystalserver:interaction/targuna/movements_main_continent_hint#unresolved:0",
+            "value": {
+              "kind": "effect",
+              "operation": "send_tutorial",
+              "tutorial_id": 13
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/targuna/movements_main_continent_hint.lua",
+              "line": 30
+            }
+          },
+          {
+            "target": "crystalserver:interaction/targuna/movements_main_continent_hint#unresolved:1",
+            "value": {
+              "kind": "effect",
+              "operation": "set_storage",
+              "progress": "Storage.Quest.U15_24.Targuna.MainContinentHint",
+              "value": 1
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/targuna/movements_main_continent_hint.lua",
+              "line": 31
+            }
+          },
+          {
+            "target": "crystalserver:interaction/targuna/movements_main_continent_hint#unresolved:2",
+            "value": {
+              "kind": "effect",
+              "operation": "set_storage",
+              "progress": "Storage.Quest.U15_24.Targuna.Questline",
+              "value": 1
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/targuna/movements_main_continent_hint.lua",
+              "line": 35
+            }
+          },
+          {
+            "target": "crystalserver:interaction/targuna/movements_main_continent_hint#unresolved:3",
+            "value": {
+              "kind": "effect",
+              "operation": "set_selected_storage",
+              "progress": [
+                "Storage.Quest.U15_24.Targuna.SecondaryTasks.DailyReward",
+                "Storage.Quest.U15_24.Targuna.SecondaryTasks.DepositGold",
+                "Storage.Quest.U15_24.Targuna.SecondaryTasks.StashItem",
+                "Storage.Quest.U15_24.Targuna.SecondaryTasks.TakeFromStash",
+                "Storage.Quest.U15_24.Targuna.SecondaryTasks.WithdrawGold"
+              ],
+              "value": 1,
+              "only_if_previous_lt": 1
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/targuna/movements_main_continent_hint.lua",
+              "line": 40
+            }
+          },
+          {
+            "target": "crystalserver:interaction/targuna/movements_main_continent_hint#unresolved:4",
+            "value": {
+              "kind": "effect",
+              "operation": "initialize_each_storage",
+              "progress": [
+                "Storage.Quest.U15_24.Targuna.SecondaryTasks.DailyReward",
+                "Storage.Quest.U15_24.Targuna.SecondaryTasks.DepositGold",
+                "Storage.Quest.U15_24.Targuna.SecondaryTasks.StashItem",
+                "Storage.Quest.U15_24.Targuna.SecondaryTasks.TakeFromStash",
+                "Storage.Quest.U15_24.Targuna.SecondaryTasks.WithdrawGold"
+              ],
+              "value": 1,
+              "only_if_previous_lt": 1
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/targuna/movements_main_continent_hint.lua",
+              "line": 38
+            }
+          },
+          {
+            "target": "crystalserver:interaction/targuna/movements_main_continent_hint#unresolved:5",
+            "value": {
+              "kind": "effect",
+              "operation": "set_storage",
+              "progress": "Storage.Quest.U15_24.Targuna.AncientEnemy.Mission",
+              "value": 1
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/targuna/movements_main_continent_hint.lua",
+              "line": 46
+            }
+          },
+          {
+            "target": "crystalserver:interaction/targuna/movements_sandcastles#rule:1:condition",
+            "value": {
+              "kind": "condition",
+              "predicate": "position_missing_from_index",
+              "positions": [
+                [
+                  33533,
+                  32705,
+                  7
+                ],
+                [
+                  33534,
+                  32714,
+                  7
+                ],
+                [
+                  33497,
+                  32735,
+                  7
+                ],
+                [
+                  33527,
+                  32725,
+                  7
+                ],
+                [
+                  33486,
+                  32739,
+                  7
+                ],
+                [
+                  33514,
+                  32736,
+                  7
+                ],
+                [
+                  33507,
+                  32740,
+                  7
+                ],
+                [
+                  33517,
+                  32748,
+                  7
+                ],
+                [
+                  33525,
+                  32736,
+                  7
+                ],
+                [
+                  33539,
+                  32701,
+                  7
+                ],
+                [
+                  33549,
+                  32703,
+                  7
+                ],
+                [
+                  33536,
+                  32721,
+                  7
+                ],
+                [
+                  33536,
+                  32731,
+                  7
+                ]
+              ],
+              "operand": "callback.position"
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/targuna/movements_sandcastles.lua",
+              "line": 49
+            }
+          },
+          {
+            "target": "crystalserver:interaction/targuna/movements_sandcastles#rule:2:condition",
+            "value": {
+              "kind": "condition",
+              "predicate": "player_has_achievement",
+              "achievement": "Castle Crasher"
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/targuna/movements_sandcastles.lua",
+              "line": 53
+            }
+          },
+          {
+            "target": "crystalserver:interaction/targuna/movements_sandcastles#rule:3:condition",
+            "value": {
+              "kind": "condition",
+              "predicate": "position_bit_set",
+              "progress": "Storage.Quest.U15_24.Targuna.LongLostTreasure.SandcastleCount",
+              "positions_in_bit_order": [
+                [
+                  33533,
+                  32705,
+                  7
+                ],
+                [
+                  33534,
+                  32714,
+                  7
+                ],
+                [
+                  33497,
+                  32735,
+                  7
+                ],
+                [
+                  33527,
+                  32725,
+                  7
+                ],
+                [
+                  33486,
+                  32739,
+                  7
+                ],
+                [
+                  33514,
+                  32736,
+                  7
+                ],
+                [
+                  33507,
+                  32740,
+                  7
+                ],
+                [
+                  33517,
+                  32748,
+                  7
+                ],
+                [
+                  33525,
+                  32736,
+                  7
+                ],
+                [
+                  33539,
+                  32701,
+                  7
+                ],
+                [
+                  33549,
+                  32703,
+                  7
+                ],
+                [
+                  33536,
+                  32721,
+                  7
+                ],
+                [
+                  33536,
+                  32731,
+                  7
+                ]
+              ],
+              "floor": 0
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/targuna/movements_sandcastles.lua",
+              "line": 59
+            }
+          },
+          {
+            "target": "crystalserver:interaction/targuna/movements_sandcastles#rule:5:condition",
+            "value": {
+              "kind": "condition",
+              "predicate": "mask_population_gte",
+              "progress": "Storage.Quest.U15_24.Targuna.LongLostTreasure.SandcastleCount",
+              "threshold": 10,
+              "after_current_position_bit_set": true
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/targuna/movements_sandcastles.lua",
+              "line": 67
+            }
+          },
+          {
+            "target": "crystalserver:interaction/targuna/movements_sandcastles#unresolved:0",
+            "value": {
+              "kind": "effect",
+              "operation": "declare_locals",
+              "names": [
+                "index"
+              ]
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/targuna/movements_sandcastles.lua",
+              "line": 42
+            }
+          },
+          {
+            "target": "crystalserver:interaction/targuna/movements_sandcastles#unresolved:1",
+            "value": {
+              "kind": "effect",
+              "operation": "find_first_matching_position_index",
+              "positions": [
+                [
+                  33533,
+                  32705,
+                  7
+                ],
+                [
+                  33534,
+                  32714,
+                  7
+                ],
+                [
+                  33497,
+                  32735,
+                  7
+                ],
+                [
+                  33527,
+                  32725,
+                  7
+                ],
+                [
+                  33486,
+                  32739,
+                  7
+                ],
+                [
+                  33514,
+                  32736,
+                  7
+                ],
+                [
+                  33507,
+                  32740,
+                  7
+                ],
+                [
+                  33517,
+                  32748,
+                  7
+                ],
+                [
+                  33525,
+                  32736,
+                  7
+                ],
+                [
+                  33539,
+                  32701,
+                  7
+                ],
+                [
+                  33549,
+                  32703,
+                  7
+                ],
+                [
+                  33536,
+                  32721,
+                  7
+                ],
+                [
+                  33536,
+                  32731,
+                  7
+                ]
+              ],
+              "index_base": 1
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/targuna/movements_sandcastles.lua",
+              "line": 43
+            }
+          },
+          {
+            "target": "crystalserver:interaction/targuna/movements_sandcastles#unresolved:2",
+            "value": {
+              "kind": "effect",
+              "operation": "set_position_bit",
+              "progress": "Storage.Quest.U15_24.Targuna.LongLostTreasure.SandcastleCount",
+              "positions_in_bit_order": [
+                [
+                  33533,
+                  32705,
+                  7
+                ],
+                [
+                  33534,
+                  32714,
+                  7
+                ],
+                [
+                  33497,
+                  32735,
+                  7
+                ],
+                [
+                  33527,
+                  32725,
+                  7
+                ],
+                [
+                  33486,
+                  32739,
+                  7
+                ],
+                [
+                  33514,
+                  32736,
+                  7
+                ],
+                [
+                  33507,
+                  32740,
+                  7
+                ],
+                [
+                  33517,
+                  32748,
+                  7
+                ],
+                [
+                  33525,
+                  32736,
+                  7
+                ],
+                [
+                  33539,
+                  32701,
+                  7
+                ],
+                [
+                  33549,
+                  32703,
+                  7
+                ],
+                [
+                  33536,
+                  32721,
+                  7
+                ],
+                [
+                  33536,
+                  32731,
+                  7
+                ]
+              ],
+              "floor": 0
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/targuna/movements_sandcastles.lua",
+              "line": 64
+            }
+          }
+        ]
+      },
+      "source": {
+        "repository": "zimbadev/crystalserver",
+        "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+        "path": "data-global/scripts/quests/targuna/actions_reliable_ram.lua",
+        "line": 22
+      }
+    },
+    {
+      "hold": "claim_item_semantics_missing",
+      "target": "crystalserver:reward-claim/quest/u15_24/targuna/silver_amulet_chest",
+      "value": {
+        "item_id": 3054,
+        "count": 1,
+        "charges": 1,
+        "item_type_source": {
+          "repository": "zimbadev/crystalserver",
+          "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+          "path": "data/items/items.xml",
+          "line": 6968
+        },
+        "argument_source": {
+          "repository": "zimbadev/crystalserver",
+          "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+          "path": "src/lua/functions/creatures/player/player_functions.cpp",
+          "line": 2815
+        }
+      },
+      "source": {
+        "repository": "zimbadev/crystalserver",
+        "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+        "path": "data-global/startup/tables/chest.lua",
+        "line": 3506
+      }
+    }
+  ],
+  "unresolved": [
+    {
+      "hold": "requirement_unknown",
+      "target": "min_level",
+      "reason": "Crystal gates travel at level 8, Sterling’s branch at 10 and Emiliana’s at 12. Lizzie can set the questline through a separate branch. The recorded 10 / 12 value does not establish one quest-wide gate."
+    }
+  ]
+}

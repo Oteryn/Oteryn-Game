@@ -1,0 +1,49 @@
+{
+  "schema": "OTERYN_QUEST_DATA_RECONCILE/v1",
+  "quest_key": "oteryn:quest.fire_axe_quest",
+  "resolutions": [
+    {
+      "hold": "claim_item_semantics_missing",
+      "target": "canary:reward-claim/kv/fireaxe1",
+      "value": {
+        "item_id": 3085,
+        "quantity": 1,
+        "charges_remaining": 200,
+        "unique_id": 6067,
+        "additional_sources": [
+          {
+            "repository": "zimbadev/crystalserver",
+            "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+            "path": "data/items/items.xml",
+            "line": 7320
+          },
+          {
+            "repository": "zimbadev/crystalserver",
+            "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+            "path": "data-global/scripts/actions/system/quest_reward_common.lua",
+            "line": 241
+          },
+          {
+            "repository": "zimbadev/crystalserver",
+            "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+            "path": "src/lua/functions/items/container_functions.cpp",
+            "line": 183
+          },
+          {
+            "repository": "zimbadev/crystalserver",
+            "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+            "path": "src/items/item.cpp",
+            "line": 337
+          }
+        ]
+      },
+      "source": {
+        "repository": "zimbadev/crystalserver",
+        "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+        "path": "data-global/startup/tables/chest.lua",
+        "line": 1084
+      }
+    }
+  ],
+  "unresolved": []
+}

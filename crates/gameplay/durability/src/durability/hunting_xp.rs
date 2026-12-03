@@ -60,8 +60,8 @@ pub(super) async fn read_in_transaction(
          JOIN game_character_roots r USING(character_id) \
          WHERE p.character_id=encode($1,'hex')::uuid AND p.creature_key=$2 \
          AND p.state='ACTIVE' AND p.bonus_type='XP' AND p.hunting_s_left>0 \
-         AND (p.slot=1 OR (p.slot=2 AND $3) OR EXISTS(SELECT 1 FROM game_account_prey_unlocks u JOIN game_character_roots claim ON claim.character_id=u.claiming_character_id \
-         WHERE claim.account_id=u.account_id AND claim.world_id=u.world_id AND u.account_id=r.account_id AND u.world_id=r.world_id AND u.unlock_kind='PREY_SLOT_PERMANENT' AND u.target=p.slot)) \
+         AND (p.slot=1 OR (p.slot=2 AND $3) OR EXISTS(SELECT 1 FROM game_account_prey_unlocks u \
+         WHERE u.account_id=r.account_id AND u.world_id=r.world_id AND u.unlock_kind='PREY_SLOT_PERMANENT' AND u.target=p.slot)) \
          ORDER BY p.slot LIMIT 3",
     )
     .bind(fence.character_id.as_bytes().as_slice())

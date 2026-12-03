@@ -1,0 +1,155 @@
+{
+  "creature": {
+    "identity": {
+      "key": "oteryn:creature.phrodomo",
+      "revision": "definition-r1"
+    },
+    "behavior": {
+      "family": "Behavior",
+      "key": "oteryn:behavior.creature.phrodomo",
+      "revision": "definition-r1"
+    },
+    "presentation": {
+      "family": "Presentation",
+      "key": "oteryn:presentation.creature.phrodomo",
+      "revision": "definition-r1"
+    },
+    "display_name": "Phrodomo",
+    "stats": {
+      "max_health": 150000,
+      "experience": 50000,
+      "speed": 110,
+      "armor": 0,
+      "defense": 0,
+      "critical_chance_percent": 0,
+      "initial_health": 150000
+    },
+    "flags": {
+      "illusionable": false,
+      "attackable": true,
+      "health_hidden": false
+    },
+    "summoning": {
+      "summonable": false,
+      "convinceable": false,
+      "is_familiar": false
+    },
+    "immunities": {
+      "damage_types": [
+        "earth",
+        "energy"
+      ],
+      "conditions": [
+        "invisible",
+        "paralyze"
+      ]
+    },
+    "resistances": [
+      {
+        "damage_type": "fire",
+        "reduction_percent": {
+          "numerator": 0,
+          "denominator": 1
+        }
+      }
+    ],
+    "bosstiary": {
+      "category": "nemesis",
+      "prowess_kills": 1,
+      "expertise_kills": 3,
+      "mastery_kills": 5,
+      "prowess_points": 10,
+      "expertise_points": 30,
+      "mastery_points": 60
+    },
+    "inspection": {
+      "description": "Phrodomo"
+    },
+    "damage_reflection": [],
+    "healing_from_damage": []
+  },
+  "behavior": {
+    "identity": {
+      "key": "oteryn:behavior.creature.phrodomo",
+      "revision": "definition-r1"
+    },
+    "targeting": {
+      "sense_invisible": true,
+      "flee_health": 0,
+      "hostile": true,
+      "can_target": true,
+      "target_distance_tiles": 1,
+      "static_attack_chance_percent": 95
+    },
+    "movement": {
+      "pushable": false,
+      "push_items": true,
+      "field_permissions": {
+        "energy": true,
+        "fire": true,
+        "poison": true
+      },
+      "can_walk": true,
+      "pass_through": false,
+      "push_creatures": false
+    },
+    "attacks": [
+      {
+        "ability": {
+          "family": "Ability",
+          "key": "oteryn:ability.creature.phrodomo.attack-1-melee",
+          "revision": "definition-r1"
+        },
+        "interval_ms": 2000,
+        "chance_percent": 100
+      }
+    ],
+    "defenses": [
+      {
+        "ability": {
+          "family": "Ability",
+          "key": "oteryn:ability.creature.phrodomo.defense-2-haste",
+          "revision": "definition-r1"
+        },
+        "interval_ms": 2000,
+        "chance_percent": 100
+      }
+    ],
+    "event_bindings": []
+  },
+  "presentation": {
+    "identity": {
+      "key": "oteryn:presentation.creature.phrodomo",
+      "revision": "definition-r1"
+    },
+    "appearance": {
+      "asset_binding": "canary.appearance:outfit/12",
+      "palette_bindings": [
+        {
+          "slot": "head",
+          "palette_binding": "canary.appearance:palette/114"
+        },
+        {
+          "slot": "body",
+          "palette_binding": "canary.appearance:palette/80"
+        },
+        {
+          "slot": "legs",
+          "palette_binding": "canary.appearance:palette/79"
+        },
+        {
+          "slot": "feet",
+          "palette_binding": "canary.appearance:palette/114"
+        }
+      ],
+      "attachment_bindings": [],
+      "visual_effect_bindings": []
+    },
+    "light": {
+      "level": 0
+    },
+    "audio": {
+      "event_bindings": []
+    }
+  }
+}

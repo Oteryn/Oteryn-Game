@@ -27,6 +27,7 @@ use crate::spell::formula::FormulaInputs;
 use crate::world_runtime::LocalObjectRuntime;
 use oteryn_gameplay_combat_rules::attack::formulas::player_monk_formula;
 use oteryn_gameplay_combat_rules::attack::target::Swing;
+use oteryn_gameplay_combat_rules::elite_bounty;
 use oteryn_gameplay_combat_rules::resolution::{
     creature_melee_mitigation, creature_physical_resistance, creature_physically_immune,
     equipped_offence::{CRITICAL_ROLL_MAX, CRITICAL_ROLL_MIN, EquippedOffence},
@@ -545,8 +546,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             {
                 trained.push((entry.actor, entry.session));
             }
+            if !matches!(impact, ranged::ShotImpact::Refused) {
+                entry.record_offensive_action(selected.swing.at);
+            }
             let mut offence =
                 equipped_offence::attacker_offence(&states, &runtime, entry.actor, entry.session);
+            if let Some(state) = states.get(&runtime, entry.actor, entry.session) {
+                equipped_offence::apply_avatar_critical(&mut offence, state, now);
+            }
             // Conviction leech is part of the same primary-hit projection as equipment leech.
             // Recompute it for every due swing from the session's latest committed allocation;
             // the live spell-state Premium deadline prevents expired Premium from retaining it.
@@ -1472,7 +1479,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             continue;
                         };
                         let amount = if talisman.elite(&race_key) {
-                            amount / 2
+                            elite_bounty::outgoing(amount)
                         } else {
                             amount
                         };
@@ -1577,7 +1584,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                                         talisman.elite(&candidate.state.policy.definition_key)
                                     })
                                 {
-                                    amount / 2
+                                    elite_bounty::outgoing(amount)
                                 } else {
                                     amount
                                 };
@@ -1888,6 +1895,27 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         ) else {
             return true;
         };
+        let Some(occurrence) =
+            swing_ability_occurrence(hit.actor, hit.lineage, hit.ordinal, digest, hit.revision)
+        else {
+            return true;
+        };
+        if (components.0 > 0 || components.1 > 0)
+            && states
+                .get(runtime, hit.target, target_session)
+                .is_some_and(|target| {
+                    crate::spell::actor_conditions::ruse_dodges(
+                        runtime,
+                        hit.target,
+                        target,
+                        occurrence.id().as_str().as_bytes(),
+                        0,
+                    )
+                })
+        {
+            finish_pvp_swing(states, runtime, content, hit, 0, now, trained);
+            return true;
+        }
         let ranged_damage = hit.weapon.ranged.as_ref().and_then(|ranged| {
             ranged_player_damage(
                 ranged,
@@ -1896,6 +1924,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 constants,
                 root,
                 states.target_armor(runtime, hit.target, target_session),
+                states.target_physical_protection(runtime, hit.target, target_session),
             )
         });
         let mut vitals = PlayerBiteVitals {
@@ -2031,8 +2060,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 PlayerHitKind::Holy => Kind::Holy,
                 _ => return None,
             };
-            // PvP qualification admits empty equipment or charge-only protection.
-            let sum = if hit.weapon.ranged.is_none() && kind != Kind::Physical {
+            let sum = if kind != Kind::Physical {
                 target.equipped_element_protection(kind)
             } else {
                 None
@@ -2078,11 +2106,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return true;
         }
         let atom = actor_atom(hit.target);
-        let Some(occurrence) =
-            swing_ability_occurrence(hit.actor, hit.lineage, hit.ordinal, digest, hit.revision)
-        else {
-            return true;
-        };
         let poison = hit
             .weapon
             .ranged
@@ -2355,6 +2378,9 @@ pub(super) fn select_swing(
         && facts.attackable_kind
         && facts.alive
     {
+        if character_facts.level < u32::from(ranged.projectile_min_level) {
+            return None;
+        }
         ranged
             .ready(
                 facts.distance,
@@ -2643,22 +2669,25 @@ fn ranged_player_damage(
     constants: &AttackConstants,
     root: &GameplayDecisionRoot,
     armor: u32,
+    protection: impl IntoIterator<Item = crate::content::ReferenceRationalPercent>,
 ) -> Option<crate::spell::cast::WheelAttackComponents> {
     use crate::content::ProjectV2RangedElement as Element;
     let physical = if physical > 0 {
-        oteryn_gameplay_combat_rules::resolution::swing_mitigated(
-            root,
-            constants,
-            hit.actor.placement_identity(),
-            (
-                *hit.lineage.game_session_id().as_bytes(),
-                hit.lineage.command_id().get(),
-            ),
-            hit.ordinal,
-            physical,
-            None,
-            armor,
-        )?
+        player_melee_after_defence(physical, protection, |protected| {
+            swing_mitigated(
+                root,
+                constants,
+                hit.actor.placement_identity(),
+                (
+                    *hit.lineage.game_session_id().as_bytes(),
+                    hit.lineage.command_id().get(),
+                ),
+                hit.ordinal,
+                protected,
+                None,
+                armor,
+            )
+        })?
     } else {
         0
     };
@@ -2768,7 +2797,7 @@ fn boost_attack_components(parts: [i64; 2], prey: u8, talisman: u16) -> [i64; 2]
 
 fn elite_attack_components(parts: [i64; 2], elite: bool) -> [i64; 2] {
     if elite {
-        parts.map(|part| part / 2)
+        parts.map(elite_bounty::outgoing_component)
     } else {
         parts
     }
@@ -2945,7 +2974,7 @@ mod tests {
     }
 
     #[test]
-    fn t174_elite_bounty_converted_melee_reports_halved_components() -> Result<(), &'static str> {
+    fn t174_elite_bounty_converted_melee_scales_each_component() -> Result<(), &'static str> {
         use crate::content::ProjectV2RangedElement as E;
         use crate::durability::task_board::BountyTalismanSnapshot;
         use oteryn_gameplay_quests::quest::task_board::full::{
@@ -2975,15 +3004,14 @@ mod tests {
             .ok_or("conversion")?;
         let boosted = super::boost_attack_components([physical, elemental], 20, 2500);
         let parts = super::elite_attack_components(boosted, talisman.elite("oteryn:creature.rat"));
-        // 50 -> 60 after Prey -> 75 after Talisman -> 37 per component.
-        // Halving the combined 150 would incorrectly land 75 instead of 74.
-        assert_eq!(parts, [37, 37]);
+        // 50 -> 60 after Prey -> 75 after Talisman -> 56 per component.
+        assert_eq!(parts, [56, 56]);
         let landed = u32::try_from(parts[0] + parts[1]).map_err(|_| "landed")?;
         let reported_physical = super::reported_primary(parts[0], landed);
         let reported_elemental = landed - reported_physical;
         assert_eq!(
             (reported_physical, reported_elemental, landed),
-            (37, 37, 74)
+            (56, 56, 112)
         );
         assert_eq!(
             super::ranged::analyser_element(element),

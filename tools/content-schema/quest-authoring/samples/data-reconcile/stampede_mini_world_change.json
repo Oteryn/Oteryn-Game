@@ -1,0 +1,102 @@
+{
+  "schema": "OTERYN_QUEST_DATA_RECONCILE/v1",
+  "quest_key": "oteryn:quest.stampede_mini_world_change",
+  "resolutions": [
+    {
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
+      "value": {
+        "coverage": [
+          {
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/raids/raids.xml",
+              "line": 121
+            },
+            "value": {
+              "kind": "legacy_raid",
+              "name": "porthope.stampede",
+              "interval2_minutes": 1440,
+              "margin_minutes": 360,
+              "repeat": false,
+              "scheduling_source": {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "src/lua/creature/raids.cpp",
+                "line": 121
+              },
+              "defaults_source": {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "src/lua/creature/raids.cpp",
+                "line": 85
+              }
+            }
+          },
+          {
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/raids/port_hope/stampede.xml",
+              "line": 5
+            },
+            "value": {
+              "kind": "area_spawn",
+              "delay_ms": 1000,
+              "monster": "Terrified Elephant",
+              "count": 16,
+              "minimum": [
+                32825,
+                32667,
+                7
+              ],
+              "maximum": [
+                32888,
+                32675,
+                7
+              ]
+            }
+          },
+          {
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/monster/mammals/terrified_elephant.lua",
+              "line": 17
+            },
+            "value": {
+              "kind": "attach_creature_event",
+              "event": "TerrifiedElephantDeath"
+            }
+          },
+          {
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data/scripts/creaturescripts/monster/terrified_elephant_death.lua",
+              "line": 5
+            },
+            "value": {
+              "kind": "kill_progress",
+              "receiver": "mostDamageKiller or killer, if a Player",
+              "storage": 283226,
+              "normalize_negative_count_to": 0,
+              "increment": 1,
+              "threshold": 5,
+              "achievement": "Trail of the Ape God",
+              "skip_if_achievement_present": true
+            }
+          }
+        ]
+      },
+      "source": {
+        "repository": "zimbadev/crystalserver",
+        "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+        "path": "data-global/raids/raids.xml",
+        "line": 121
+      }
+    }
+  ],
+  "unresolved": []
+}

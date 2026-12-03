@@ -6,7 +6,7 @@
     {
       "subject": {
         "kind": "stage",
-        "key": "oteryn:authored-stage/waterskin_of_mead_quest/s3",
+        "key": "s3",
         "revision": "authored-r1"
       },
       "hold": {
@@ -27,7 +27,7 @@
     {
       "subject": {
         "kind": "stage",
-        "key": "oteryn:authored-stage/waterskin_of_mead_quest/s4",
+        "key": "s4",
         "revision": "authored-r1"
       },
       "hold": {
@@ -47,8 +47,8 @@
     },
     {
       "subject": {
-        "kind": "stage",
-        "key": "oteryn:authored-stage/waterskin_of_mead_quest/s3",
+        "kind": "claim",
+        "key": "/reward_intents/2",
         "revision": "authored-r1"
       },
       "hold": {

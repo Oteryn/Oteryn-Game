@@ -1,7 +1,8 @@
 # Gem Atelier v2
 
-Winter Update 2026 (test server 15.33) removes the gem domain and Vessel Resonance. Each
-vocation's Wheel has twelve Gem Vessel nodes, the former Vessel Resonance nodes. Every fully
+Winter Update 2026 removes gem domains and Vessel Resonance. Each vocation has eight Gem
+Vessel nodes and one Revelation Mastery node per domain. Filling a Mastery node adds 125
+points towards its domain's Revelation without spending or refunding any points. Every fully
 allocated node opens the next Gem Vessel slot and grants flat damage and healing. A gem fits
 any open slot of its own quality.
 
@@ -28,7 +29,7 @@ bytes; replies at most 16,384 bytes.
 | --- | --- | --- |
 | occurrence | 1, bytes | Exactly 16 bytes; UUIDv7 Wheel receipt identity |
 | expected_wheel_revision | 2, varint | Expected Wheel revision |
-| slot | 3, varint | Gem Vessel slot, 0 through 11 |
+| slot | 3, varint | Gem Vessel slot, 0 through 7; historical indices 8 through 11 remain decodable for receipt replay |
 | gem | 4, bytes | Exactly 16 bytes; absent to empty the slot |
 
 Replace Vessel puts the gem into the slot in one Wheel write, moving it out of any other slot.
@@ -93,8 +94,9 @@ returns its recorded result.
 | resistance_capped | 13, varint | The socketed gems' summed resistance against at least one element exceeds 30% |
 
 The gem rows carry no domain field. Slot qualities follow one fixed table in
-`crates/gameplay/progression/src/atelier/vessels.rs` (lesser, regular, greater, four times);
-the published order is still open. Quotes are present on a query only, as in v1.
+`crates/gameplay/progression/src/atelier/vessels.rs` (lesser, regular, greater, lesser, greater, regular, greater, greater).
+Each fully allocated Gem Vessel node unlocks the next slot, regardless of its domain.
+Capability 483 preserves its twelve-row envelope. Its final four rows are locked and empty; updated clients show the first eight. Quotes are present on a query only, as in v1.
 
 Summed gem resistance against one element is capped at 30% (test server reply "Resistances
 cap at 30%"); each element caps separately and the excess has no effect. `resistance_capped`
@@ -106,3 +108,9 @@ Migration 2770 converts each stored four-cell domain vector into the twelve slot
 socketed gem keeps its socket and takes the first free slot of its quality, in legacy cell
 order. Wheel receipts keep their four-cell history and record new changes in
 `gem_vessels_before` and `gem_vessels_after`.
+
+Migration 3536 maps the historical twelve-slot board to the first free slot of each gem quality
+in old slot order. Excess gems remain in the Atelier inventory. Their IDs, modifiers and grades
+are preserved. Historical receipts keep their original four- or twelve-slot vectors; the first
+new receipt compares against the migrated view of the previous vector. Named twelve-slot
+presets use the same quality-order conversion when loaded against the new board.

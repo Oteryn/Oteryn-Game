@@ -207,7 +207,12 @@ pub(super) fn project(
             ))
             .id();
         commands.entity(root).add_child(panel);
-        source::dialog_caption(&mut commands, panel, "Select Character", skin.font.clone());
+        let caption = if request.training_only() {
+            "Offline Training"
+        } else {
+            "Select Character"
+        };
+        source::dialog_caption(&mut commands, panel, caption, skin.font.clone());
         let mut header = Vec::new();
         if state.outfits {
             header.push(("Outfit".to_owned(), Some(OUTFIT_WIDTH)));
@@ -382,8 +387,12 @@ pub(super) fn project(
             ),
             (Choice::Cancel, "Cancel", 43., false),
         ] {
+            if request.training_only() && !matches!(choice, Choice::Cancel) {
+                continue;
+            }
             let initial_focus = matches!(choice, Choice::Play) && !disabled
-                || matches!(choice, Choice::Cancel) && row.is_none_or(|row| !row.available);
+                || matches!(choice, Choice::Cancel)
+                    && (request.training_only() || row.is_none_or(|row| !row.available));
             let button = add_button(
                 &mut commands,
                 &skin,

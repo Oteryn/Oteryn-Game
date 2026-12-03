@@ -67,6 +67,11 @@ Source: the official test-server forum (board "Winter Update 2026"), threads 558
   - A new daily boost replaces any remaining daily boost.
 - Every daily reward includes 1 Bounty Reroll Token, and the separate daily claim on the Bounty Board is removed.
   - 12.11: the token moved to the bottom of the reward details list. CipSoft is "working on a solution" for the players' concerns.
+  - 25.11 release adjustment. The daily token claim stays on the Bounty Task Board.
+    The Daily Reward dialogue grants zero Bounty Reroll Tokens.
+    [CipSoft news 9085](https://www.tibia.com/news/?id=9085&subtopic=newsarchive),
+    [TibiaData copy](https://api.tibiadata.com/v4/news/id/9085),
+    [Tibia Wiki BR reward calendar](https://www.tibiawiki.com.br/wiki/Recompensas_Di%C3%A1rias)
 - Streak:
   - each consecutive day adds +1 percentage point chance of double Weapon Proficiency XP, up to 7%, for Free and Premium;
   - the update does not reset the streak;

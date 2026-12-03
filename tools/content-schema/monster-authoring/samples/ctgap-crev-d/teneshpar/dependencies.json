@@ -1,0 +1,194 @@
+{
+  "abilities": [
+    {
+      "identity": {
+        "key": "oteryn:ability.creature.teneshpar.melee",
+        "revision": "definition-r1"
+      },
+      "kind": "melee",
+      "range_tiles": 1,
+      "needs_target": true,
+      "needs_direction": false,
+      "effects": [
+        {
+          "family": "Effect",
+          "key": "oteryn:effect.creature.teneshpar.melee",
+          "revision": "definition-r1"
+        }
+      ]
+    },
+    {
+      "identity": {
+        "key": "oteryn:ability.creature.teneshpar.drunkenness",
+        "revision": "definition-r1"
+      },
+      "kind": "spell",
+      "range_tiles": 7,
+      "needs_target": true,
+      "needs_direction": false,
+      "effects": [
+        {
+          "family": "Effect",
+          "key": "oteryn:effect.creature.teneshpar.drunkenness",
+          "revision": "definition-r1"
+        }
+      ]
+    },
+    {
+      "identity": {
+        "key": "oteryn:ability.creature.teneshpar.invisibility",
+        "revision": "definition-r1"
+      },
+      "kind": "spell",
+      "range_tiles": 0,
+      "needs_target": false,
+      "needs_direction": false,
+      "effects": [
+        {
+          "family": "Effect",
+          "key": "oteryn:effect.creature.teneshpar.invisibility",
+          "revision": "definition-r1"
+        }
+      ]
+    },
+    {
+      "identity": {
+        "key": "oteryn:ability.creature.teneshpar.drowning",
+        "revision": "definition-r1"
+      },
+      "kind": "spell",
+      "range_tiles": 7,
+      "needs_target": true,
+      "needs_direction": false,
+      "effects": [
+        {
+          "family": "Effect",
+          "key": "oteryn:effect.creature.teneshpar.drowning",
+          "revision": "definition-r1"
+        }
+      ]
+    },
+    {
+      "identity": {
+        "key": "oteryn:ability.creature.teneshpar.healing",
+        "revision": "definition-r1"
+      },
+      "kind": "spell",
+      "range_tiles": 0,
+      "needs_target": false,
+      "needs_direction": false,
+      "effects": [
+        {
+          "family": "Effect",
+          "key": "oteryn:effect.creature.teneshpar.healing",
+          "revision": "definition-r1"
+        }
+      ]
+    }
+  ],
+  "effects": [
+    {
+      "operation": "damage",
+      "damage_type": "physical",
+      "mitigated_by": [
+        "armor",
+        "shield"
+      ],
+      "formula": {
+        "family": "Formula",
+        "key": "oteryn:formula.creature.teneshpar.melee",
+        "revision": "definition-r1"
+      },
+      "identity": {
+        "key": "oteryn:effect.creature.teneshpar.melee",
+        "revision": "definition-r1"
+      }
+    },
+    {
+      "operation": "condition",
+      "condition": {
+        "type": "drunk",
+        "lifetime": "fixed_duration"
+      },
+      "duration_ms": 10000,
+      "identity": {
+        "key": "oteryn:effect.creature.teneshpar.drunkenness",
+        "revision": "definition-r1"
+      }
+    },
+    {
+      "operation": "condition",
+      "condition": {
+        "type": "invisible",
+        "lifetime": "fixed_duration"
+      },
+      "duration_ms": 10000,
+      "identity": {
+        "key": "oteryn:effect.creature.teneshpar.invisibility",
+        "revision": "definition-r1"
+      }
+    },
+    {
+      "operation": "condition",
+      "condition": {
+        "type": "drown",
+        "lifetime": "damage_schedule",
+        "damage_over_time": {
+          "tick_profile": "fixed",
+          "first_tick": "after_interval",
+          "fixed_ticks": [
+            {
+              "count": 45,
+              "interval_ms": 2000,
+              "amount": 20
+            }
+          ]
+        }
+      },
+      "identity": {
+        "key": "oteryn:effect.creature.teneshpar.drowning",
+        "revision": "definition-r1"
+      }
+    },
+    {
+      "operation": "heal",
+      "damage_type": "healing",
+      "formula": {
+        "family": "Formula",
+        "key": "oteryn:formula.creature.teneshpar.healing",
+        "revision": "definition-r1"
+      },
+      "identity": {
+        "key": "oteryn:effect.creature.teneshpar.healing",
+        "revision": "definition-r1"
+      }
+    }
+  ],
+  "formulas": [
+    {
+      "identity": {
+        "key": "oteryn:formula.creature.teneshpar.melee",
+        "revision": "definition-r1"
+      },
+      "kind": "range",
+      "magnitude": {
+        "minimum": 0,
+        "maximum": 550
+      }
+    },
+    {
+      "identity": {
+        "key": "oteryn:formula.creature.teneshpar.healing",
+        "revision": "definition-r1"
+      },
+      "kind": "range",
+      "magnitude": {
+        "minimum": 350,
+        "maximum": 450
+      }
+    }
+  ],
+  "documents": [],
+  "items": [],
+  "loot_tables": []
+}

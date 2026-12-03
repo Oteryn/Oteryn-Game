@@ -395,13 +395,20 @@ pub(super) async fn prepare_player_with_operation(
     Ok(())
 }
 
+pub(super) fn install_scene_rooms<'a, 'f, 's>(
+    owner: &mut ComposedFreshAdmission<'a, 'f, 's>,
+    scene: &'a SourceScene,
+) {
+    owner.active_generation = scene.controller.active();
+    owner.rooms = SeamRooms::new(Some(&scene.room), Some(&scene.room));
+}
+
 pub(super) fn install_scene<'a, 'f, 's>(
     owner: &mut ComposedFreshAdmission<'a, 'f, 's>,
     scene: &'a SourceScene,
     source: PinnedActivitySourceRoom,
 ) -> TestResult {
-    owner.active_generation = scene.controller.active();
-    owner.rooms = SeamRooms::new(Some(&scene.room), Some(&scene.room));
+    install_scene_rooms(owner, scene);
     owner
         .activity_runtimes
         .register_source_room(source, &scene.room)

@@ -117,12 +117,14 @@ pub fn purchase(panel: &mut StorePanel) -> Option<ServerMechanicCommand> {
             }),
         _ => None,
     };
+    let requested_name = super::service_requests::requested_name(panel, &offer.offer_key)?;
     let quote = StorePurchaseRequest {
         purchase_request_id: panel.purchase_request_id,
         offer_key: offer.offer_key,
         catalog_revision: revision,
         price: offer.price,
         currency: offer.currency,
+        requested_name,
     };
     let payload = match customization {
         Some(c) => store::encode_hireling_purchase_request(&quote, &c),

@@ -1,0 +1,83 @@
+{
+  "boss": false,
+  "damage_taken_percent": {
+    "fire": 0,
+    "ice": 130
+  },
+  "paralyze_immune": true,
+  "infobox": {
+    "attacktype": "Melee",
+    "maxdmg": "1500+",
+    "usespells": "yes",
+    "implemented": "11.02.4128",
+    "creatureclass": "Reptiles",
+    "primarytype": "Dragons",
+    "spawntype": "Triggered",
+    "status": "event"
+  },
+  "archived_place": "First Dragon Lair's boss room.",
+  "outfit": {
+    "look_type": 34
+  },
+  "abilities": [
+    {
+      "name": "Melee",
+      "kind": "melee",
+      "wiki_ability": "{{Melee}}",
+      "template_melee_formula": {
+        "attack": 82,
+        "skill": 50
+      },
+      "authored": true
+    },
+    {
+      "name": "Fire Bomb",
+      "kind": "spell",
+      "wiki_ability": "{{Ability|[[Fire Bomb]]|element=fire}}",
+      "element": "fire",
+      "authored": true
+    },
+    {
+      "name": "Fire Wave",
+      "kind": "spell",
+      "wiki_ability": "{{Ability|[[Fire Wave]]|element=fire}}",
+      "element": "fire",
+      "authored": true
+    }
+  ],
+  "loot": [],
+  "fallbacks": [
+    "creature/stats/max_health",
+    "creature/stats/speed",
+    "creature/stats/armor",
+    "creature/stats/defense",
+    "creature/stats/critical_chance_percent",
+    "creature/stats/initial_health",
+    "creature/damage_reflection",
+    "creature/healing_from_damage",
+    "creature/flags/attackable",
+    "creature/flags/health_hidden",
+    "creature/summoning/is_familiar",
+    "behavior/movement/can_walk",
+    "behavior/movement/pass_through",
+    "behavior/movement/push_creatures",
+    "behavior/targeting/hostile",
+    "behavior/targeting/can_target",
+    "behavior/targeting/target_distance_tiles",
+    "behavior/targeting/static_attack_chance_percent",
+    "behavior/targeting/flee_health",
+    "behavior/defenses",
+    "behavior/event_bindings",
+    "presentation/appearance/palette_bindings",
+    "presentation/appearance/attachment_bindings",
+    "presentation/appearance/visual_effect_bindings",
+    "presentation/light",
+    "presentation/audio"
+  ],
+  "client_identity": "absent_from_creature_and_boss_tables",
+  "tibiadata": {
+    "race_slug": "somewhatbeatabledragon",
+    "detail_http_status": 502,
+    "listed": false
+  }
+}
