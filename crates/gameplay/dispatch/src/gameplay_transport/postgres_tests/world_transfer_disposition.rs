@@ -35,6 +35,8 @@ use oteryn_protocol_oteryn::{CommandStatus, store as wire};
 use std::sync::{Arc, Mutex};
 
 const COMMAND: &str = "TransferCharacterWorld";
+const CHARM_OFFER: &str = "store:charm-expansion";
+const SLOT_OFFER: &str = "store:permanent-prey-slot";
 const SLOT_BINDING: &str = "world transfer Permanent Prey Slot binding";
 const SLOT_ANSWER: &str = r#"{"order_id":"01890a5d-ac96-774b-bcce-b302099a8057","operation_ids":["01890a5d-ac96-774b-bcce-b302099a8058"],"result":"ACCEPTED"}"#;
 
@@ -48,6 +50,10 @@ enum Case {
     PendingSlot,
     SlotStays,
     RefusedPrey,
+    SlotReplay,
+    CharmReplay,
+    RefusedCharm,
+    RefusedSlot,
     Gameplay,
 }
 
@@ -64,6 +70,26 @@ fn world_transfer_disposition_character_bound_store_purchases() -> TestResult {
 #[test]
 fn world_transfer_disposition_replays_fulfilled_prey_purchase_without_second_debit() -> TestResult {
     run(Case::PreyReplay)
+}
+
+#[test]
+fn world_transfer_disposition_replays_permanent_slot_and_linked_retry_from_destination() -> TestResult {
+    run(Case::SlotReplay)
+}
+
+#[test]
+fn world_transfer_disposition_replays_charm_expansion_after_lost_answer_retry() -> TestResult {
+    run(Case::CharmReplay)
+}
+
+#[test]
+fn world_transfer_disposition_admits_after_charm_refusal_without_separate_release() -> TestResult {
+    run(Case::RefusedCharm)
+}
+
+#[test]
+fn world_transfer_disposition_admits_after_permanent_slot_refusal() -> TestResult {
+    run(Case::RefusedSlot)
 }
 
 #[test]
@@ -216,13 +242,143 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
             "{outcome:?}"
         );
         Some((platform, platform_ledger, payload, accepted, request.price))
-    } else if matches!(case, Case::RefusedPrey) {
+    } else if matches!(case, Case::SlotReplay) {
+        // Buy through the real Store command with the active Platform quote. The first
+        // answer is lost after the debit; a replacement ID links to and completes it.
+        let source_scope = RuntimeScopeRefV1::channel(from, channel);
+        let (fence, transport) =
+            admit(h, &store, now, &account, character, source_scope, Some(51)).await?;
+        let (revision, price) = slot_quote()?;
+        let mut request = wire::StorePurchaseRequest {
+            purchase_request_id: id(230),
+            offer_key: SLOT_OFFER.into(),
+            catalog_revision: revision,
+            price,
+            currency: "TIBIA_COIN".into(),
+            requested_name: None,
+        };
+        let platform_ledger = Arc::new(Mutex::new(Ledger {
+            balance: price * 2,
+            world: uuid(from.as_bytes()),
+            enforce_active_import: true,
+            malformed: true,
+            ..Ledger::default()
+        }));
+        let platform = Arc::new(tokio::sync::Mutex::new(StoreClient::new(
+            Box::new(FakePlatform(Arc::clone(&platform_ledger))),
+            "oteryn-game/store-consumer".into(),
+        )));
+        let original = wire::encode_purchase_request(&request).map_err(debug)?;
+        let lost = store_command(h, &authority, fence, transport, &platform, &original).await?;
+        assert_eq!(lost, (CommandStatus::Rejected, Vec::new()));
+        platform_ledger.lock().map_err(debug)?.malformed = false;
+        request.purchase_request_id = id(231);
+        let replacement = wire::encode_purchase_request(&request).map_err(debug)?;
+        let accepted = buy_prey(h, &authority, fence, transport, &platform, &replacement).await?;
+        assert_eq!(accepted.code, wire::StorePurchaseCode::Accepted);
+        assert_eq!(accepted.operation_id, Some(id(101)));
+        let linked: String = sqlx::query_scalar(
+            "SELECT world_id::text FROM game_store_purchase_retries WHERE retry_id=$1::uuid",
+        )
+        .bind(uuid(&id(231)))
+        .fetch_one(&h.pool)
+        .await?;
+        assert_eq!(linked, uuid(from.as_bytes()));
+        let outcome = store
+            .release_logout_session(fence.game_session_id, &account, transport)
+            .await
+            .map_err(debug)?;
+        assert!(
+            matches!(outcome, ExpiredLossReleaseV1::Released { .. }),
+            "{outcome:?}"
+        );
+        Some((platform, platform_ledger, original, accepted, price))
+    } else if matches!(case, Case::CharmReplay) {
+        // The first answer is lost after the debit; the same request retries the
+        // retained reservation and Platform replays its one order.
+        let source_scope = RuntimeScopeRefV1::channel(from, channel);
+        let (fence, transport) =
+            admit(h, &store, now, &account, character, source_scope, Some(51)).await?;
+        let request = wire::StorePurchaseRequest {
+            purchase_request_id: id(230),
+            offer_key: CHARM_OFFER.into(),
+            catalog_revision: crate::gameplay_transport::store::active_catalogue_revision().into(),
+            price: 450,
+            currency: "TIBIA_COIN".into(),
+            requested_name: None,
+        };
+        let platform_ledger = Arc::new(Mutex::new(Ledger {
+            balance: 900,
+            world: uuid(from.as_bytes()),
+            malformed: true,
+            ..Ledger::default()
+        }));
+        let platform = Arc::new(tokio::sync::Mutex::new(StoreClient::new(
+            Box::new(FakePlatform(Arc::clone(&platform_ledger))),
+            "oteryn-game/store-consumer".into(),
+        )));
+        let payload = wire::encode_purchase_request(&request).map_err(debug)?;
+        let lost = store_command(h, &authority, fence, transport, &platform, &payload).await?;
+        assert_eq!(lost, (CommandStatus::Rejected, Vec::new()));
+        platform_ledger.lock().map_err(debug)?.malformed = false;
+        let accepted = buy_prey(h, &authority, fence, transport, &platform, &payload).await?;
+        assert_eq!(accepted.code, wire::StorePurchaseCode::Accepted);
+        let outcome = store
+            .release_logout_session(fence.game_session_id, &account, transport)
+            .await
+            .map_err(debug)?;
+        assert!(
+            matches!(outcome, ExpiredLossReleaseV1::Released { .. }),
+            "{outcome:?}"
+        );
+        Some((platform, platform_ledger, payload, accepted, request.price))
+    } else if matches!(case, Case::RefusedCharm) {
+        // The definitive refusal releases the Charm reservation with its answer.
+        let source_scope = RuntimeScopeRefV1::channel(from, channel);
+        let (fence, transport) =
+            admit(h, &store, now, &account, character, source_scope, Some(51)).await?;
+        let journal = PurchaseRequest {
+            purchase_request_id: id(230),
+            account_id: id(40),
+            character_id: *fence.character_id.as_bytes(),
+            binding: b"world transfer Charm refusal".to_vec(),
+        };
+        h.root
+            .record_purchase_request(journal.clone())
+            .await
+            .map_err(debug)?;
+        assert!(
+            h.root
+                .reserve_charm_expansion_purchase(&authority, &h.node, fence, journal.clone())
+                .await
+                .map_err(debug)?
+        );
+        let refusal = br#"{"order_id":null,"operation_ids":[],"result":"INSUFFICIENT_BALANCE"}"#;
+        h.root
+            .record_store_answer_with_history(journal, refusal.to_vec(), None)
+            .await
+            .map_err(debug)?;
+        let outcome = store
+            .release_logout_session(fence.game_session_id, &account, transport)
+            .await
+            .map_err(debug)?;
+        assert!(
+            matches!(outcome, ExpiredLossReleaseV1::Released { .. }),
+            "{outcome:?}"
+        );
+        None
+    } else if matches!(case, Case::RefusedPrey | Case::RefusedSlot) {
         // The definitive refusal releases the reservation in its own transaction;
         // the later separate release is never run here.
         let source_scope = RuntimeScopeRefV1::channel(from, channel);
         let (fence, transport) =
             admit(h, &store, now, &account, character, source_scope, Some(51)).await?;
-        let (_, journal) = reserve_prey_journal(h, &authority, fence).await?;
+        let product = if matches!(case, Case::RefusedSlot) {
+            PreyStoreProduct::PermanentSlot
+        } else {
+            PreyStoreProduct::ListExpansion
+        };
+        let (_, journal) = reserve_prey_journal(h, &authority, fence, product).await?;
         let refusal = br#"{"order_id":null,"operation_ids":[],"result":"INSUFFICIENT_BALANCE"}"#;
         h.root
             .record_store_answer_with_history(journal, refusal.to_vec(), None)
@@ -507,6 +663,79 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
             assert!(pvp.adventurer_forfeited);
             assert!(pvp.readmission_clock.has_running_lock());
         }
+        Case::SlotReplay => {
+            let (platform, ledger, original, accepted, price) =
+                prey.ok_or("source Permanent Prey Slot purchase")?;
+            // The original request replays its retained answer through the Store command.
+            let replayed = buy_prey(h, &authority, fence, transport, &platform, &original).await?;
+            assert_eq!(replayed, accepted, "original request from the destination");
+            // The linked replacement ID resumes from its original's retained state.
+            let mut request = wire::decode_purchase_request(&original).map_err(debug)?;
+            request.purchase_request_id = id(231);
+            let replacement = wire::encode_purchase_request(&request).map_err(debug)?;
+            let replayed = buy_prey(h, &authority, fence, transport, &platform, &replacement).await?;
+            assert_eq!(replayed, accepted, "linked replacement ID from the destination");
+            // An unlinked lookup finds nothing to resume in the destination World.
+            assert!(
+                h.root
+                    .pending_prey_store_purchase(
+                        id(40),
+                        *domain_character.as_bytes(),
+                        *world.as_bytes(),
+                        PreyStoreProduct::PermanentSlot,
+                    )
+                    .await
+                    .map_err(debug)?
+                    .is_none()
+            );
+            let stored: (i64, i64, i64, i64, i64) = sqlx::query_as(
+                "SELECT (SELECT count(*) FROM game_account_prey_unlocks WHERE world_id=$1::uuid AND target=3),
+                        (SELECT count(*) FROM game_account_prey_unlocks WHERE world_id=$2::uuid),
+                        (SELECT count(*) FROM game_prey_expansion_purchases WHERE world_id=$2::uuid),
+                        (SELECT count(*) FROM store_delivery_receipts WHERE entitlement_key='permanent-prey-slot'),
+                        (SELECT count(*) FROM game_store_purchase_retries WHERE world_id=$2::uuid)",
+            )
+            .bind(uuid(from.as_bytes()))
+            .bind(uuid(world.as_bytes()))
+            .fetch_one(&h.pool)
+            .await?;
+            assert_eq!(stored, (1, 0, 0, 1, 0));
+            let ledger = ledger.lock().map_err(debug)?;
+            assert_eq!(ledger.debits, [price]);
+            assert_eq!(ledger.balance, price);
+        }
+        Case::CharmReplay => {
+            let (platform, ledger, payload, accepted, price) =
+                prey.ok_or("source Charm expansion purchase")?;
+            let replayed = buy_prey(h, &authority, fence, transport, &platform, &payload).await?;
+            assert_eq!(replayed, accepted, "Charm expansion from the destination");
+            let stored: (i64, i64, Option<String>, Option<String>) = sqlx::query_as(
+                "SELECT (SELECT count(*) FROM game_character_charm_expansions),
+                        (SELECT count(*) FROM store_delivery_receipts WHERE entitlement_key='charm-expansion'),
+                        (SELECT max(world_id::text) FROM store_delivery_receipts WHERE entitlement_key='charm-expansion'),
+                        (SELECT max(world_id::text) FROM game_charm_expansion_purchases)",
+            )
+            .fetch_one(&h.pool)
+            .await?;
+            assert_eq!(
+                stored,
+                (
+                    1,
+                    1,
+                    Some(uuid(from.as_bytes())),
+                    Some(uuid(world.as_bytes()))
+                )
+            );
+            let ledger = ledger.lock().map_err(debug)?;
+            assert_eq!(ledger.debits, [price]);
+        }
+        Case::RefusedCharm => {
+            let reserved: i64 =
+                sqlx::query_scalar("SELECT count(*) FROM game_charm_expansion_purchases")
+                    .fetch_one(&h.pool)
+                    .await?;
+            assert_eq!(reserved, 0);
+        }
         Case::SlotStays => {
             let stored: (Option<String>, i64, i64) = sqlx::query_as(
                 "SELECT (SELECT world_id::text FROM game_prey_expansion_purchases WHERE slot_account_id IS NOT NULL),
@@ -561,7 +790,7 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
             .await?;
             assert_eq!(after, (Some(uuid(from.as_bytes())), 1, 0, 1));
         }
-        Case::RefusedPrey => {
+        Case::RefusedPrey | Case::RefusedSlot => {
             let reserved: i64 =
                 sqlx::query_scalar("SELECT count(*) FROM game_prey_expansion_purchases")
                     .fetch_one(&h.pool)
@@ -715,19 +944,25 @@ async fn reserve_prey(
     authority: &ReconciledCharacterAuthority<'_, '_>,
     fence: CurrentCharacterGameplayFence,
 ) -> TestResult<wire::StorePurchaseRequest> {
-    Ok(reserve_prey_journal(h, authority, fence).await?.0)
+    Ok(reserve_prey_journal(h, authority, fence, PreyStoreProduct::ListExpansion)
+        .await?
+        .0)
 }
 
 async fn reserve_prey_journal(
     h: &Harness,
     authority: &ReconciledCharacterAuthority<'_, '_>,
     fence: CurrentCharacterGameplayFence,
+    product: PreyStoreProduct,
 ) -> TestResult<(wire::StorePurchaseRequest, PurchaseRequest)> {
     // Start after quote validation because the live catalogue disables this offer.
     // The journal is still unanswered, so the Store command must debit and deliver.
     let request = wire::StorePurchaseRequest {
         purchase_request_id: id(230),
-        offer_key: "store:prey-list-expansion".into(),
+        offer_key: match product {
+            PreyStoreProduct::ListExpansion => "store:prey-list-expansion".into(),
+            PreyStoreProduct::PermanentSlot => SLOT_OFFER.into(),
+        },
         catalog_revision: sha256(b"world transfer Prey test catalogue"),
         price: 37,
         currency: "TIBIA_COIN".into(),
@@ -756,7 +991,7 @@ async fn reserve_prey_journal(
         .map_err(debug)?;
     assert!(
         h.root
-            .reserve_prey_expansion_purchase(authority, &h.node, fence, journal.clone())
+            .reserve_prey_store_purchase(authority, &h.node, fence, journal.clone(), product)
             .await
             .map_err(debug)?
     );
@@ -771,6 +1006,38 @@ async fn buy_prey(
     platform: &StorePlatform,
     payload: &[u8],
 ) -> TestResult<wire::StorePurchaseResult> {
+    let (status, bytes) = store_command(h, authority, fence, transport, platform, payload).await?;
+    if status != CommandStatus::Accepted {
+        return Err(format!(
+            "Prey purchase rejected in World {}: {status:?}",
+            uuid(fence.runtime_scope.world_id().as_bytes())
+        )
+        .into());
+    }
+    wire::decode_purchase_result(&bytes).map_err(debug)
+}
+
+fn slot_quote() -> TestResult<(String, u64)> {
+    let active = include_str!("../../../../../../rulesets/economy/store/platform-catalogue.json");
+    let doc: serde_json::Value = serde_json::from_str(active)?;
+    let row = doc["offers"]
+        .as_array()
+        .ok_or("Platform offers")?
+        .iter()
+        .find(|row| row["offer_key"] == SLOT_OFFER && row["purchasable"] == true)
+        .ok_or("Permanent Prey Slot Platform quote")?;
+    let price = row["unit_price"].as_str().ok_or("unit price")?.parse()?;
+    Ok((sha256(active.as_bytes()), price))
+}
+
+async fn store_command(
+    h: &Harness,
+    authority: &ReconciledCharacterAuthority<'_, '_>,
+    fence: CurrentCharacterGameplayFence,
+    transport: AuthenticatedTransportRefV1,
+    platform: &StorePlatform,
+    payload: &[u8],
+) -> TestResult<(CommandStatus, Vec<u8>)> {
     let world = fence.runtime_scope.world_id();
     let (generation, _) =
         super::death_ml_loss_composed_fixtures::production_generation_with_pin(world, "content-1")?;
@@ -791,22 +1058,14 @@ async fn buy_prey(
         first_entry: FirstEntryOutcome::Positioned,
         ..deps.admitted
     };
-    let (status, bytes) = execute(
+    Ok(execute(
         &owner,
         admitted,
         1,
         wire::COMMAND_TYPE_STORE_PURCHASE,
         payload,
     )
-    .await;
-    if status != CommandStatus::Accepted {
-        return Err(format!(
-            "Prey purchase rejected in World {}: {status:?}",
-            uuid(world.as_bytes())
-        )
-        .into());
-    }
-    wire::decode_purchase_result(&bytes).map_err(debug)
+    .await)
 }
 
 async fn seed(h: &Harness, case: Case) -> TestResult {
@@ -1008,6 +1267,10 @@ async fn seed(h: &Harness, case: Case) -> TestResult {
         | Case::PendingCharm
         | Case::PendingSlot
         | Case::RefusedPrey
+        | Case::RefusedSlot
+        | Case::SlotReplay
+        | Case::CharmReplay
+        | Case::RefusedCharm
         | Case::PreyReplay => {}
     }
     tx.commit().await?;
