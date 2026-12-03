@@ -4,8 +4,13 @@ import copy
 import hashlib
 import json
 
+from native_profile_composition import (
+    MAX_ITEM_PROFILE_BYTES as MAX_ITEM_PROFILES,
+    read_starting_loadout_profiles,
+    require_item_record_bound,
+)
+
 PATH = "content/items/definitions/srx1-item-updates.json"
-MAX_ITEM_PROFILES = 24 * 1024 * 1024  # native_gameplay::MAX_ITEM_PROFILES
 # Keep the historical encoding choice for existing provider pins.
 LEGACY_ITEM_PROFILE_ENCODING_LIMIT = 16 * 1024 * 1024
 
@@ -210,6 +215,7 @@ def generate(
     import house_decoration_actions
     import qengine_reward_item_profiles
     import srx1_potion_variants
+    import starting_loadout_profiles
     import timed_item_profiles
     import writing_item_admission
 
@@ -300,7 +306,6 @@ def generate(
         base = compact_item_provider(original_document, canonical, exact_keys)
     if len(base) > MAX_ITEM_PROFILES:
         raise ValueError("SRX1_ITEM_PROVIDER_SIZE")
-    generated[profile_path] = base
     updates = with_condition_ring_updates(
         root, original_document, updates, order, house_overlay, draft=draft
     )
@@ -332,6 +337,11 @@ def generate(
     if len(data) > 200_000:
         raise ValueError("SRX1_ITEM_UPDATE_SIZE")
     manifest = json.loads(generated[manifest_path])
+    supplement = read_starting_loadout_profiles(
+        root, manifest, generated.get(starting_loadout_profiles.FRAGMENT)
+    )
+    require_item_record_bound(original_document, document, supplement)
+    generated[profile_path] = base
     manifest["item_profiles"]["sha256"] = hashlib.sha256(base).hexdigest()
     manifest["item_profile_updates"] = {
         "path": "items/definitions/srx1-item-updates.json",
@@ -388,23 +398,25 @@ if __name__ == "__main__":
     house_overlay = json.loads((root / HOUSE_PROFILES).read_bytes())
     if updates["base_sha256"] != manifest["item_profiles"]["sha256"]:
         raise ValueError("Item updates do not bind the current provider")
+    base_bytes = (root / "content" / manifest["item_profiles"]["path"]).read_bytes()
+    if hashlib.sha256(base_bytes).hexdigest() != updates["base_sha256"]:
+        raise ValueError("SRX1_ITEM_UPDATE_BASE")
+    base = json.loads(base_bytes)
     if args.write_rings or args.check_rings:
-        base_bytes = (root / "content" / manifest["item_profiles"]["path"]).read_bytes()
-        if hashlib.sha256(base_bytes).hexdigest() != updates["base_sha256"]:
-            raise ValueError("SRX1_ITEM_UPDATE_BASE")
         if (
             hashlib.sha256(current).hexdigest()
             != manifest["item_profile_updates"]["sha256"]
         ):
             raise ValueError("SRX1_ITEM_UPDATE_PIN")
         updates["records"] = with_condition_ring_updates(
-            root, json.loads(base_bytes), updates["records"], provider_order, house_overlay
+            root, base, updates["records"], provider_order, house_overlay
         )
     else:
         add_sacred_antler_profile(root, updates["records"], provider_order, house_overlay)
     data = canonical_bytes(updates)
     if len(data) > 200_000 or len(updates["records"]) > 128:
         raise ValueError("SRX1_ITEM_UPDATE_BOUNDS")
+    require_item_record_bound(base, updates, read_starting_loadout_profiles(root, manifest))
     manifest["item_profile_updates"]["sha256"] = hashlib.sha256(data).hexdigest()
     for path, expected in (
         (update_path, data),

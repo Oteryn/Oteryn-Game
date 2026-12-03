@@ -25,7 +25,12 @@ from pathlib import Path
 if __name__ == "__main__":
     sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from native_profile_composition import encode_native_profile
+from native_profile_composition import (
+    MAX_ITEM_PROFILE_BYTES,
+    encode_native_profile,
+    read_starting_loadout_profiles,
+    require_item_record_bound,
+)
 
 CANARY = "imports/canary/items-xml/items.xml"
 CANARY_SHA256 = "1cf2992cdd7cc5b97bcf930b8c89676ec1627170008e995fd2576110e26022f2"
@@ -578,7 +583,6 @@ def application_outputs(root):
     """Refresh only the native policies and the registration entries that pin them."""
     from import_spell_families import canonical_bytes, digest
     from register_spell_families import FAMILY_INDEXES, NATIVE_MANIFEST, encoded
-    from srx1_profile_updates import MAX_ITEM_PROFILES
 
     manifest = json.loads((root / NATIVE_MANIFEST).read_bytes())
     base_pin = manifest["item_profiles"]
@@ -603,8 +607,9 @@ def application_outputs(root):
     # Updates replace whole rows, so also qualify any entries for this cohort.
     apply_audit_rows(rows, updates, require_all=False)
     base_raw = canonical_bytes(base)
-    if len(base_raw) > MAX_ITEM_PROFILES:
+    if len(base_raw) > MAX_ITEM_PROFILE_BYTES:
         raise ValueError("IMBUEMENT_APPLICATION_PROVIDER_SIZE")
+    require_item_record_bound(base, updates, read_starting_loadout_profiles(root, manifest))
     base_pin["sha256"] = updates["base_sha256"] = digest(base_raw)
     update_raw = canonical_bytes(updates)
     update_pin["sha256"] = digest(update_raw)

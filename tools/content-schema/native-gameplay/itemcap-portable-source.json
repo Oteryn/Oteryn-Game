@@ -11161,5 +11161,272 @@
         "weight": "200"
       }
     }
-  ]
+  ],
+  "action_sources": {
+    "data/scripts/actions/tools/watering_can.lua": {
+      "sha256": "80f20f6ded1c51096be5308f271fa139c5c4d4e1af32b1e190124d8bbded9f9e",
+      "subjects": [
+        {
+          "id": 306,
+          "role": "watering_target",
+          "line": 2
+        },
+        {
+          "id": 316,
+          "role": "watering_target",
+          "line": 3
+        },
+        {
+          "id": 331,
+          "role": "watering_target",
+          "line": 5
+        },
+        {
+          "id": 332,
+          "role": "watering_target",
+          "line": 5
+        },
+        {
+          "id": 339,
+          "role": "watering_target",
+          "line": 5
+        },
+        {
+          "id": 340,
+          "role": "watering_target",
+          "line": 5
+        },
+        {
+          "id": 14033,
+          "role": "watering_target",
+          "line": 5
+        },
+        {
+          "id": 325,
+          "role": "watering_target",
+          "line": 5
+        },
+        {
+          "id": 333,
+          "role": "watering_target",
+          "line": 6
+        },
+        {
+          "id": 334,
+          "role": "watering_target",
+          "line": 6
+        },
+        {
+          "id": 341,
+          "role": "watering_target",
+          "line": 6
+        },
+        {
+          "id": 342,
+          "role": "watering_target",
+          "line": 6
+        },
+        {
+          "id": 14034,
+          "role": "watering_target",
+          "line": 6
+        },
+        {
+          "id": 326,
+          "role": "watering_target",
+          "line": 6
+        },
+        {
+          "id": 335,
+          "role": "watering_target",
+          "line": 7
+        },
+        {
+          "id": 336,
+          "role": "watering_target",
+          "line": 7
+        },
+        {
+          "id": 343,
+          "role": "watering_target",
+          "line": 7
+        },
+        {
+          "id": 344,
+          "role": "watering_target",
+          "line": 7
+        },
+        {
+          "id": 14036,
+          "role": "watering_target",
+          "line": 7
+        },
+        {
+          "id": 327,
+          "role": "watering_target",
+          "line": 7
+        },
+        {
+          "id": 337,
+          "role": "watering_target",
+          "line": 8
+        },
+        {
+          "id": 338,
+          "role": "watering_target",
+          "line": 8
+        },
+        {
+          "id": 345,
+          "role": "watering_target",
+          "line": 8
+        },
+        {
+          "id": 346,
+          "role": "watering_target",
+          "line": 8
+        },
+        {
+          "id": 14035,
+          "role": "watering_target",
+          "line": 8
+        },
+        {
+          "id": 328,
+          "role": "watering_target",
+          "line": 8
+        },
+        {
+          "id": 9069,
+          "role": "watering_target",
+          "line": 9
+        },
+        {
+          "id": 9070,
+          "role": "watering_target",
+          "line": 9
+        },
+        {
+          "id": 9077,
+          "role": "watering_target",
+          "line": 9
+        },
+        {
+          "id": 9078,
+          "role": "watering_target",
+          "line": 9
+        },
+        {
+          "id": 14038,
+          "role": "watering_target",
+          "line": 9
+        },
+        {
+          "id": 9071,
+          "role": "watering_target",
+          "line": 9
+        },
+        {
+          "id": 9073,
+          "role": "watering_target",
+          "line": 10
+        },
+        {
+          "id": 9074,
+          "role": "watering_target",
+          "line": 10
+        },
+        {
+          "id": 9075,
+          "role": "watering_target",
+          "line": 10
+        },
+        {
+          "id": 9076,
+          "role": "watering_target",
+          "line": 10
+        },
+        {
+          "id": 14037,
+          "role": "watering_target",
+          "line": 10
+        },
+        {
+          "id": 9072,
+          "role": "watering_target",
+          "line": 10
+        },
+        {
+          "id": 321,
+          "role": "watering_target",
+          "line": 18
+        },
+        {
+          "id": 324,
+          "role": "watering_target",
+          "line": 19
+        },
+        {
+          "id": 329,
+          "role": "watering_target",
+          "line": 20
+        },
+        {
+          "id": 330,
+          "role": "watering_target",
+          "line": 21
+        },
+        {
+          "id": 14030,
+          "role": "watering_target",
+          "line": 35
+        },
+        {
+          "id": 14031,
+          "role": "watering_target",
+          "line": 36
+        },
+        {
+          "id": 14032,
+          "role": "watering_target",
+          "line": 37
+        },
+        {
+          "id": 14029,
+          "role": "watering_target",
+          "line": 38
+        },
+        {
+          "id": 650,
+          "role": "action_item",
+          "line": 134
+        }
+      ]
+    },
+    "data/scripts/actions/tools/prepared_bucket.lua": {
+      "sha256": "5e0d0253f913cb788a7fcbd6be41ad465b56ab1026c68226f80f79c31cefe01f",
+      "subjects": [
+        {
+          "id": 12722,
+          "role": "action_item",
+          "line": 67
+        },
+        {
+          "id": 12819,
+          "role": "action_item",
+          "line": 82
+        }
+      ]
+    },
+    "data/scripts/actions/items/premium_scroll.lua": {
+      "sha256": "e202f50e55ba8cbfe1aa8121317c938b54b5f28810eda586a16f47745216a92f",
+      "subjects": [
+        {
+          "id": 14758,
+          "role": "action_item",
+          "line": 16
+        }
+      ]
+    }
+  }
 }

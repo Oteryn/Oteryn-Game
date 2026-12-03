@@ -19,8 +19,8 @@ class ItemcapPortableProfilesTests(unittest.TestCase):
 
     def test_closed_cohort_replays_exact_identities_and_core_custody(self):
         self.assertEqual(len(self.outcomes), 1821)
-        self.assertEqual(len(self.profiles), 1245)
-        self.assertEqual(len(self.outcomes) - len(self.profiles), 576)
+        self.assertEqual(len(self.profiles), 1197)
+        self.assertEqual(len(self.outcomes) - len(self.profiles), 624)
         definitions = {
             row["identity"]["key"]: row
             for row in itemcap.definitions(itemcap.ROOT, self.profiles)
@@ -50,20 +50,54 @@ class ItemcapPortableProfilesTests(unittest.TestCase):
 
     def test_expiry_requires_the_complete_exact_crystal_chain(self):
         profiles, *_ = itemcap.sources(itemcap.ROOT)
-        source = self.profiles["oteryn:item.tibia.i14030"]
+        source = self.profiles["oteryn:item.tibia.i5669"]
         self.assertEqual(
             itemcap.known_value(
                 itemcap.group_value(source, "temporal"), "decay_target"
             ),
-            {"key": "oteryn:item.tibia.i14031", "revision": "definition-r1"},
+            {"key": "oteryn:item.tibia.i5668", "revision": "definition-r1"},
         )
         self.assertTrue(
             itemcap.has_closed_decay_chain(source, profiles | self.profiles)
         )
-        profiles.pop("oteryn:item.tibia.i14031")
+        profiles.pop("oteryn:item.tibia.i5668")
         self.assertFalse(
             itemcap.has_closed_decay_chain(source, profiles | self.profiles)
         )
+
+    def test_xml_capacity_without_container_role_remains_held(self):
+        packet = itemcap.read(itemcap.ROOT / itemcap.PACKET)
+        facts = {row["id"]: row["facts"] for row in packet["candidates"]}
+        _, _, appearances, _, _ = itemcap.sources(itemcap.ROOT)
+        for item, slots in ((118, 15), (119, 10), (350, 1), (14153, 5)):
+            with self.subTest(item=item):
+                self.assertEqual(facts[item]["containersize"], str(slots))
+                self.assertNotIn("type", facts[item])
+                self.assertFalse(itemcap.has_flags(appearances[item]["flags"], "container"))
+                self.assertEqual(self.outcomes[f"{itemcap.PREFIX}{item}"], "unqualified_container_role")
+
+    def test_pinned_action_subjects_need_an_independent_owner(self):
+        packet = itemcap.read(itemcap.ROOT / itemcap.PACKET)
+        subjects = {
+            row["id"]: (path, row["role"], row["line"])
+            for path, action in packet["action_sources"].items()
+            for row in action["subjects"]
+        }
+        prepared = "data/scripts/actions/tools/prepared_bucket.lua"
+        self.assertEqual(subjects[650], (itemcap.WATERING_ACTION, "action_item", 134))
+        self.assertEqual(subjects[12722], (prepared, "action_item", 67))
+        self.assertEqual(subjects[12819], (prepared, "action_item", 82))
+        self.assertEqual(subjects[14758], ("data/scripts/actions/items/premium_scroll.lua", "action_item", 16))
+        self.assertEqual(subjects[14030], (itemcap.WATERING_ACTION, "watering_target", 35))
+        self.assertEqual(subjects[14031], (itemcap.WATERING_ACTION, "watering_target", 36))
+        facts = {row["id"]: row["facts"] for row in packet["candidates"]}
+        self.assertEqual(facts[14030]["expiry"]["target"], 14031)
+        for item in (321, 329, 650, 12722, 12819, 14030, 14758):
+            self.assertEqual(self.outcomes[f"{itemcap.PREFIX}{item}"], "external_action_owner")
+        # The pre-existing W19b planting provider independently owns i14031.
+        self.assertNotIn(f"{itemcap.PREFIX}14031", self.outcomes)
+        published, *_ = itemcap.sources(itemcap.ROOT)
+        self.assertIn(f"{itemcap.PREFIX}14031", published)
 
     def test_published_native_and_reference_custody_match(self):
         from lower_global_item_admissions import PORTABLE_CUSTODY_GROUPS

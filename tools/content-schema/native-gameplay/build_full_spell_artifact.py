@@ -17,6 +17,9 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
+sys.path.insert(0, str(ROOT / 'tools/content-migration'))
+from native_profile_composition import MAX_ITEM_PROFILE_BYTES, require_item_record_bound
+
 NATIVE = ROOT / 'tools/content-schema/native-gameplay'
 SAMPLES = ROOT / 'tools/content-schema/spell-authoring/samples'
 CANARY = '99902524e052f37574194466c2949c576e4ab269'
@@ -25,16 +28,11 @@ FORMAL = '47dfd51f45280a59a1d3e50ba7edd573d7234446'
 VOCATIONS = ('druid', 'knight', 'monk', 'paladin', 'sorcerer')
 LIMITS = {'catalog': 32 * 1024**2, 'source_selection': 256 * 1024,
           'creature_profiles': 8 * 1024**2, 'presentation_profiles': 8 * 1024**2,
-          # Match production MAX_ITEM_PROFILES in native_gameplay.rs.
-          'item_profiles': 24 * 1024**2, 'spell_appearances': 8 * 1024**2,
+          'item_profiles': MAX_ITEM_PROFILE_BYTES, 'spell_appearances': 8 * 1024**2,
           'build_training': 8 * 1024**2, 'familiar_config': 4096,
           'familiar_defenses': 32 * 1024, 'wheel_profile': 64 * 1024,
           'source_world': 8 * 1024**2, 'progression': 256 * 1024,
           'item_keys': 8 * 1024**2, 'loot_tables': 8 * 1024**2}
-# The expanded bound accommodates a larger cohort of registered Item records.
-# Keep the former byte budget for providers within the former record limit.
-LEGACY_ITEM_RECORDS_MAX = 9_216
-LEGACY_ITEM_BYTES_MAX = 16 * 1024**2
 ITEM_DEFINITIONS = ROOT / 'content/items/definitions'
 ITEM_KEYS = NATIVE / 'item-keys.json'
 CREATURE_DEFINITIONS = ROOT / 'content/creatures/definitions'
@@ -1053,9 +1051,10 @@ def build(args) -> dict:
             population_proof['appearance_source_paths'] if population_proof else None))
     closure['executable_appearance_closure'] = qualify_appearance_closure(
         creatures, presentations, json.loads(payloads['spell_appearances']))
-    items = json.loads(payloads['item_profiles'])
-    if len(items['records']) <= LEGACY_ITEM_RECORDS_MAX and len(payloads['item_profiles']) > LEGACY_ITEM_BYTES_MAX:
+    if len(payloads['item_profiles']) > LIMITS['item_profiles']:
         raise ValueError('Native input exceeds bounded provider size: item_profiles')
+    items = json.loads(payloads['item_profiles'])
+    require_item_record_bound(items)
     item_closure = qualify_item_closure(catalog, items)
     closure['executable_item_closure'] = item_closure
     if not items['records']:

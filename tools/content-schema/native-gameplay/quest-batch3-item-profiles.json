@@ -219,7 +219,7 @@
     },
     {
       "path": "content/items/definitions/items-01500-01999.json",
-      "sha256": "f389f6309884fe7b09309825b8254abec55c15dc3bb355f0d4436ec9f97ee5a8"
+      "sha256": "89ba181101246aec077a49881203e081fa3eeee7a06b9f8c6de6dd42d399d0af"
     },
     {
       "path": "content/items/definitions/items-03500-03999.json",
@@ -267,15 +267,15 @@
     },
     {
       "path": "content/items/definitions/items-18500-18999.json",
-      "sha256": "34a4f8b59de26d29ee1bd7c223bf6b738368f1f3a6989237b7d9a588405da8b1"
+      "sha256": "fdaebfdcb1ab4c2dce192b1d5ec41749faed06d66f5852f0d4bc34a33c0e6971"
     },
     {
       "path": "content/items/definitions/items-20500-20999.json",
-      "sha256": "b3e7731261ae6b471e54c75f5938f55dcea277ae4f1e4e6c408bc0836e74fbc4"
+      "sha256": "fe788c6fbe226f6c527919a6a266220aa7dd1f4c9497eee60fb9b188e42ca7e9"
     },
     {
       "path": "content/items/definitions/items-21000-21499.json",
-      "sha256": "68fa57c1958fe4af9b625e08730bf9d60a1110caeef3bbc5bd0981a2fcdc79f8"
+      "sha256": "ef93838b4281ee86dc99d974fb845e39cac24454bf92b3d392fb2ecb5da429e7"
     },
     {
       "path": "content/items/definitions/items-21500-21999.json",
@@ -323,7 +323,7 @@
     },
     {
       "path": "content/items/definitions/items-30000-30499.json",
-      "sha256": "de4dae8fd308b6ef0d86ea5166a3ac2d0f02dc88c690479f7eeb9b5c191c99cf"
+      "sha256": "c79953f2b52b14482048f753dc894239c41bed9faa35f6ba0e03964f08fb3bf8"
     },
     {
       "path": "content/items/definitions/items-31000-31499.json",
@@ -343,7 +343,7 @@
     },
     {
       "path": "content/items/definitions/items-33000-33499.json",
-      "sha256": "cba98238b91f2c12bb60c1210c7d48d64afd6bfe44722550979e560422103d2b"
+      "sha256": "f72da7d9309339ef88b217a3a6d9d5d081851f127ec4d45e0f20e127a49bd7a8"
     }
   ],
   "binding_input": {

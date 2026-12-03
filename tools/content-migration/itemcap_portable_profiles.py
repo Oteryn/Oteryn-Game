@@ -4,6 +4,7 @@ import argparse
 import copy
 import hashlib
 import json
+import re
 from collections import Counter
 from pathlib import Path
 from subprocess import check_output
@@ -27,6 +28,12 @@ REPORT = "docs/agents/evidence/ITEMCAP-2026-12-03-outcomes.json"
 SCHEMA = "OTERYN_ITEMCAP_PORTABLE_SOURCE/v1"
 XML_SHA = SOURCE_HASHES["items.xml"]
 HEADER_SHA = "06d52ee83250ba852fe804c6b006b0aac150ceb26893e9079fa8c93502d209ca"
+WATERING_ACTION = "data/scripts/actions/tools/watering_can.lua"
+ACTION_SOURCES = {
+    WATERING_ACTION: "80f20f6ded1c51096be5308f271fa139c5c4d4e1af32b1e190124d8bbded9f9e",
+    "data/scripts/actions/tools/prepared_bucket.lua": "5e0d0253f913cb788a7fcbd6be41ad465b56ab1026c68226f80f79c31cefe01f",
+    "data/scripts/actions/items/premium_scroll.lua": "e202f50e55ba8cbfe1aa8121317c938b54b5f28810eda586a16f47745216a92f",
+}
 DEFAULTS = {
     "item_type": "ITEM_TYPE_NONE",
     "weight": 0,
@@ -120,7 +127,41 @@ def crystal_facts(node):
     return facts
 
 
-def capture(root, path, header):
+def capture_action_sources(crystal_root):
+    """Capture exact action subjects and watering targets from the reviewed files."""
+    actions = {}
+    for path, sha in ACTION_SOURCES.items():
+        text = checked(crystal_root / path, sha).decode()
+        registered = set(re.findall(r"^\s*(\w+):register\(\)\s*$", text, re.MULTILINE))
+        subjects = []
+        for number, line in enumerate(text.splitlines(), 1):
+            if registration := re.fullmatch(r"\s*(\w+):id\(([\d, ]+)\)", line):
+                if registration[1] not in registered:
+                    raise ValueError(f"ITEMCAP_CRYSTAL_ACTION_REGISTRATION {path}:{number}")
+                subjects.extend(
+                    {"id": int(item), "role": "action_item", "line": number}
+                    for item in registration[2].split(",")
+                )
+            if path != WATERING_ACTION:
+                continue
+            if target := re.match(r"\s*ITEM_ACTION\[(\d+)\] = ", line):
+                subjects.append({"id": int(target[1]), "role": "watering_target", "line": number})
+            if pots := re.fullmatch(r"local (?:EMPTY|SEED)_POT = (\d+)", line):
+                subjects.append({"id": int(pots[1]), "role": "watering_target", "line": number})
+            if plant := re.fullmatch(
+                r"\s*\w+ = \{ stages = (\{.*\}), done = (\d+), withered = (\d+) \},", line
+            ):
+                subjects.extend(
+                    {"id": int(item), "role": "watering_target", "line": number}
+                    for item in re.findall(r"\d+", " ".join(plant.groups()))
+                )
+        if not any(row["role"] == "action_item" for row in subjects):
+            raise ValueError(f"ITEMCAP_CRYSTAL_ACTION_REGISTRATION {path}")
+        actions[path] = {"sha256": sha, "subjects": subjects}
+    return actions
+
+
+def capture(root, path, header, crystal_root):
     from lower_global_item_admissions import plan
 
     if check_output(["git", "rev-parse", "HEAD"], cwd=root, text=True).strip() != BASE:
@@ -158,6 +199,7 @@ def capture(root, path, header):
             "sha256": HEADER_SHA,
             "values": DEFAULTS,
         },
+        "action_sources": capture_action_sources(crystal_root),
         "candidates": [
             {"id": item, "facts": crystal_facts(nodes.get(item))} for item in ids
         ],
@@ -178,6 +220,7 @@ def profile(
     routed,
     protected,
     decay_target=None,
+    external_action=False,
 ):
     """Build a custody profile only where the original canonical gate also agrees."""
     identity = definition["identity"]
@@ -210,6 +253,8 @@ def profile(
         return None, "readable_or_writable_owner"
     if "owner" in facts:
         return None, facts["owner"]
+    if external_action:
+        return None, "external_action_owner"
     if has_flags(flags, "corpse", "player_corpse", "wrap", "unwrap", "wrapkit"):
         return None, "typed_item_owner"
 
@@ -311,11 +356,12 @@ def profile(
     container = has_flags(flags, "container") or facts.get("type") == "container"
     capacity = known_value(group_value(definition, "container"), "capacity")
     if "containersize" in facts:
+        if not container:
+            return None, "unqualified_container_role"
         crystal_capacity = int(facts["containersize"])
         if capacity is not None and capacity != crystal_capacity:
             return None, "retained_container_conflict"
         capacity = crystal_capacity
-        container = True
     if container and capacity is None:
         capacity = DEFAULTS["container_capacity"]
     if container and (
@@ -463,6 +509,12 @@ def plan(root, existing, outcomes=None):
         "values": DEFAULTS,
     }:
         raise ValueError("ITEMCAP_CRYSTAL_LOADER_DEFAULTS")
+    action_sources = packet["action_sources"]
+    if {path: row["sha256"] for path, row in action_sources.items()} != ACTION_SOURCES:
+        raise ValueError("ITEMCAP_CRYSTAL_ACTION_SOURCES")
+    action_items = {
+        row["id"] for source in action_sources.values() for row in source["subjects"]
+    }
     rows = {f"{PREFIX}{row['id']}": row for row in packet["candidates"]}
     if len(rows) != len(packet["candidates"]):
         raise ValueError("ITEMCAP_DUPLICATE_CANDIDATE")
@@ -492,6 +544,7 @@ def plan(root, existing, outcomes=None):
             decay_target=edge["target"]
             if edge and edge["disposition"] == "EXACT"
             else None,
+            external_action=item in action_items,
         )
         if record is not None:
             result[key] = record
@@ -529,9 +582,16 @@ def main():
     )
     parser.add_argument("--write-report", action="store_true")
     parser.add_argument("--list-ids", action="store_true")
+    parser.add_argument("--capture-action-sources", type=Path, metavar="CRYSTAL_ROOT")
     args = parser.parse_args()
     if args.capture:
-        packet = capture(ROOT, *args.capture)
+        if args.capture_action_sources is None:
+            parser.error("--capture requires --capture-action-sources")
+        packet = capture(ROOT, *args.capture, args.capture_action_sources)
+    elif args.capture_action_sources:
+        packet = read(ROOT / PACKET)
+        packet["action_sources"] = capture_action_sources(args.capture_action_sources)
+    if args.capture or args.capture_action_sources:
         (ROOT / PACKET).write_text(
             json.dumps(packet, ensure_ascii=False, indent=2) + "\n"
         )

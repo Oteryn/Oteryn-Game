@@ -3732,7 +3732,7 @@ mod tests {
             .iter()
             .filter_map(|(key, outcome)| (outcome == "admitted").then_some(key))
             .collect();
-        assert_eq!(admitted.len(), 1_245);
+        assert_eq!(admitted.len(), 1_197);
         assert_eq!(state.item_profiles().count(), 10_818 + admitted.len());
         for key in admitted {
             let policy = state.item_policy(key, "definition-r1").unwrap();

@@ -5,6 +5,9 @@ on:
     branches: [main]
     paths:
       - content/world/**
+      - content/creatures/authoring/ctgap-crev-b/**
+      - content/presentations/definitions/spell-native-profiles.json
+      - imports/crystalserver/bindings/items.json
       - deploy/synology-game/preprod-topology.toml
       - apps/game-server/examples/materialize_content_world_project_v2.rs
       - apps/game-server/tests/content_world_project_repository.rs
@@ -20,15 +23,26 @@ on:
       - .github/workflows/world-project-package.yml
       - tools/content-migration/native_world_canonicalization.py
       - tools/content-migration/test_native_world_canonicalization.py
+      - tools/content-migration/ctgap_creature_admission.py
+      - tools/content-migration/test_ctgap_creature_admission.py
       - tools/content-migration/prebuilt.py
       - tools/content-migration/test_prebuilt.py
       - tools/content-migration/questpc7_thaian_authoring.py
       - tools/content-migration/questpc7_world_seal.py
       - tools/content-migration/regenerate_content.py
       - tools/content-migration/creature_admission_stage.py
+      - tools/content-schema/monster-authoring/samples/ctgap-crea-a/**
+      - tools/content-schema/monster-authoring/samples/ctgap-crea-b/**
+      - tools/content-schema/monster-authoring/wiki-authored/ctgap-crea-c/**
+      - tools/content-schema/monster-authoring/samples/wiki-authored-2026-12-02/**
+      - tools/content-schema/monster-authoring/samples/ctgap-crev-a/**
+      - tools/content-schema/monster-authoring/samples/ctgap-crev-c/**
+      - tools/content-schema/monster-authoring/samples/ctgap-crev-d/**
+      - tools/content-schema/native-gameplay/loot-tables.json
       - tools/content-schema/quest-authoring/questpc7-thaian-authoring.json
       - tools/content-schema/validate_materialized_game_tree.py
       - docs/agents/evidence/OTV2-20260925-full-game-content-ruleset-tree-v1.json
+      - docs/agents/evidence/CTRAIN2-2026-12-03-residuals.json
       - docs/agents/evidence/OTV2-20260925-world-successor-tree-closure-v1.json
       - docs/agents/tasks/active/OTV2-20260925-g4-canonical-worldproject-package-seed.md
       - docs/agents/evidence/OTV2-20260925-g4-canonical-worldproject-package-seed.json
