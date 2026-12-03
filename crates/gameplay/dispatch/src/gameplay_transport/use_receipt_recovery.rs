@@ -139,6 +139,20 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     Some(DepotSearchRetrieval::NotFound) => ItemMoveOutcome::Stale,
                     None => ItemMoveOutcome::Rejected,
                 };
+                if outcome == ItemMoveOutcome::Moved
+                    && !super::quest_collections::after_move(
+                        self,
+                        lost.runtime_actor?,
+                        UseCommand {
+                            game_session_id: reference.game_session_id(),
+                            command_id: reference.command_id().get(),
+                            item_fence: Some(fence),
+                        },
+                    )
+                    .await
+                {
+                    return None;
+                }
                 return ingress.complete_item_move(reference, outcome);
             }
         };
@@ -166,22 +180,30 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             command_id: reference.command_id().get(),
             item_fence: Some(fence),
         };
-        let moved = self
+        use super::item_move::{EquipmentMoveReplay, LoopMoveReplay};
+        let collection = if self
             .read_committed_item_move(actor, command)
             .await
             .ok()?
             .is_some()
-            || matches!(
-                super::loop_move::committed_loop_move(self, command).await?,
-                super::item_move::LoopMoveReplay::Moved
-            );
-        if !moved {
-            // No confirmed move. Leave the reservation to the existing resume checks.
-            return Some(());
-        }
+        {
+            true
+        } else {
+            // Match live Command 9: transfer, equipment, then the inventory loop.
+            match super::equipment_move::committed_equipment_move(self, command).await? {
+                EquipmentMoveReplay::Moved => false,
+                EquipmentMoveReplay::Conflicting => return Some(()),
+                EquipmentMoveReplay::Absent => {
+                    match super::loop_move::committed_loop_move(self, command).await? {
+                        LoopMoveReplay::Moved => true,
+                        LoopMoveReplay::Absent | LoopMoveReplay::Conflicting => return Some(()),
+                    }
+                }
+            }
+        };
         // Resume has not advanced either generation. The original owner and immutable
         // move receipt still satisfy the ordinary durable collection fence.
-        if !super::quest_collections::after_move(self, actor, command).await {
+        if collection && !super::quest_collections::after_move(self, actor, command).await {
             return None;
         }
         self.states.command_ingress.complete_item_move(

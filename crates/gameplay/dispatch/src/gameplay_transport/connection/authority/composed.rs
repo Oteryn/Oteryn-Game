@@ -1062,8 +1062,10 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         command: connection::UseCommand,
     ) -> Option<item_move::LoopMoveReplay> {
         let replay = loop_move::committed_loop_move(self, command).await;
-        if replay == Some(item_move::LoopMoveReplay::Moved) {
-            quest_collections::after_move(self, actor, command).await;
+        if replay == Some(item_move::LoopMoveReplay::Moved)
+            && !quest_collections::after_move(self, actor, command).await
+        {
+            return None;
         }
         replay
     }
@@ -1075,8 +1077,11 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         request: item_move::LoopMove,
     ) -> item_move::LoopMoveResult {
         let result = loop_move::move_loop_item(self, actor, command, request).await;
-        if result == item_move::LoopMoveResult::Committed {
-            quest_collections::after_move(self, actor, command).await;
+        if result == item_move::LoopMoveResult::Committed
+            && !quest_collections::after_move(self, actor, command).await
+        {
+            // The move is durable. Keep Command 9 pending until recovery observes it.
+            return item_move::LoopMoveResult::Unknown;
         }
         result
     }
@@ -1106,8 +1111,11 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
             house_capacity_v2,
         )
         .await;
-        if result == item_move::LoopMoveResult::Committed {
-            quest_collections::after_move(self, actor, command).await;
+        if result == item_move::LoopMoveResult::Committed
+            && !quest_collections::after_move(self, actor, command).await
+        {
+            // The move is durable. Keep Command 9 pending until recovery observes it.
+            return item_move::LoopMoveResult::Unknown;
         }
         result
     }
@@ -2460,8 +2468,10 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         crate::durability::item_transfer::ItemTransferError,
     > {
         let replay = self.read_committed_item_move(actor, command).await?;
-        if replay.is_some() {
-            quest_collections::after_move(self, actor, command).await;
+        if replay.is_some() && !quest_collections::after_move(self, actor, command).await {
+            return Err(crate::durability::item_transfer::ItemTransferError::Unavailable(
+                crate::durability::DurabilityError::CommitOutcomeUnknown,
+            ));
         }
         Ok(replay)
     }
@@ -2526,8 +2536,13 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
                 crate::durability::item_transfer::ItemTransferOutcome::Committed(_)
                     | crate::durability::item_transfer::ItemTransferOutcome::AlreadyCommitted(_)
             )
-        ) {
-            quest_collections::after_move(self, actor, command).await;
+        ) && !quest_collections::after_move(self, actor, command).await
+        {
+            return Err(crate::gameplay_transport::item_move::CorpsePickupError::Transfer(
+                crate::durability::item_transfer::ItemTransferError::Unavailable(
+                    crate::durability::DurabilityError::CommitOutcomeUnknown,
+                ),
+            ));
         }
         result
     }

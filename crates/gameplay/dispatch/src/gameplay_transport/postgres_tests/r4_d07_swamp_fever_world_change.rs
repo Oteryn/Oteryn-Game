@@ -203,6 +203,39 @@ fn r4_d07_swamp_fever_collection_is_scoped_to_ottokars_current_save() -> TestRes
                     item_fence: Some(fence),
                 }
             };
+            let copy = owner
+                .states
+                .quest_sessions
+                .lock()
+                .map_err(debug)?
+                .get_mut(&admitted.game_session_id)
+                .ok_or("quest session")?
+                .copy
+                .take();
+            assert!(
+                copy.is_some(),
+                "the fixture suspends an admitted quest copy"
+            );
+            let deferred = owner.committed_item_move(deps.actor, fifth).await;
+            owner
+                .states
+                .quest_sessions
+                .lock()
+                .map_err(debug)?
+                .get_mut(&admitted.game_session_id)
+                .ok_or("quest session")?
+                .copy = copy;
+            assert!(
+                matches!(
+                    deferred,
+                    Err(
+                        crate::durability::item_transfer::ItemTransferError::Unavailable(
+                            crate::durability::DurabilityError::CommitOutcomeUnknown
+                        )
+                    )
+                ),
+                "a committed pickup cannot be acknowledged until collection can observe it"
+            );
             drop(pending_stream);
             assert_eq!(
                 collection_receipts().await?,
