@@ -27,7 +27,8 @@ CREATE CONSTRAINT TRIGGER store_hireling_delivery_proven
     ) EXECUTE FUNCTION game_store_hireling_delivery_proven();
 
 -- A pending Prey Store debit is retried in the World it was reserved in. A
--- World transfer must not move an unresolved reservation of either product.
+-- World transfer must not move an unresolved reservation of either product,
+-- and never moves a Permanent Prey Slot reservation (account and World keyed).
 CREATE OR REPLACE FUNCTION game_character_world_transfer_dispose() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public,pg_temp AS $$
 BEGIN
@@ -64,8 +65,10 @@ BEGIN
     -- delivery receipts and daily claim receipts preserve the original World.
     UPDATE game_character_prey_expansions SET world_id=NEW.world_id
         WHERE character_id=OLD.character_id AND world_id=OLD.world_id;
+    -- A Permanent Prey Slot belongs to the account in its purchase World: its
+    -- reservation stays there with the account unlock it proves.
     UPDATE game_prey_expansion_purchases SET world_id=NEW.world_id
-        WHERE character_id=OLD.character_id AND world_id=OLD.world_id;
+        WHERE character_id=OLD.character_id AND world_id=OLD.world_id AND slot_account_id IS NULL;
     UPDATE game_charm_expansion_purchases SET world_id=NEW.world_id
         WHERE character_id=OLD.character_id AND world_id=OLD.world_id;
     -- Charm entitlement itself has only a Character key.

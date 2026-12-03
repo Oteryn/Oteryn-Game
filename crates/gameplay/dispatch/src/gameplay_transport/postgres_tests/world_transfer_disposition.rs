@@ -42,6 +42,8 @@ enum Case {
     PendingPrey,
     PendingCharm,
     PendingSlot,
+    SlotStays,
+    RefusedPrey,
     Gameplay,
 }
 
@@ -69,6 +71,16 @@ fn world_transfer_disposition_refuses_unfulfilled_expansions() -> TestResult {
 #[test]
 fn world_transfer_disposition_refuses_pending_slot_beside_owned_expansion() -> TestResult {
     run(Case::PendingSlot)
+}
+
+#[test]
+fn world_transfer_disposition_keeps_permanent_slot_in_its_world() -> TestResult {
+    run(Case::SlotStays)
+}
+
+#[test]
+fn world_transfer_disposition_admits_after_refusal_without_separate_release() -> TestResult {
+    run(Case::RefusedPrey)
 }
 
 #[test]
@@ -200,6 +212,27 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
             "{outcome:?}"
         );
         Some((platform, platform_ledger, payload, accepted, request.price))
+    } else if matches!(case, Case::RefusedPrey) {
+        // The definitive refusal releases the reservation in its own transaction;
+        // the later separate release is never run here.
+        let source_scope = RuntimeScopeRefV1::channel(from, channel);
+        let (fence, transport) =
+            admit(h, &store, now, &account, character, source_scope, Some(51)).await?;
+        let (_, journal) = reserve_prey_journal(h, &authority, fence).await?;
+        let refusal = br#"{"order_id":null,"operation_ids":[],"result":"INSUFFICIENT_BALANCE"}"#;
+        h.root
+            .record_store_answer_with_history(journal, refusal.to_vec(), None)
+            .await
+            .map_err(debug)?;
+        let outcome = store
+            .release_logout_session(fence.game_session_id, &account, transport)
+            .await
+            .map_err(debug)?;
+        assert!(
+            matches!(outcome, ExpiredLossReleaseV1::Released { .. }),
+            "{outcome:?}"
+        );
+        None
     } else {
         seed(h, case).await?;
         None
@@ -248,6 +281,13 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
         .fetch_one(&h.pool)
         .await?;
         assert_eq!(stored, (uuid(from.as_bytes()), revision));
+        if matches!(case, Case::PendingSlot) {
+            let refused = direct_disposition(h, &character_text, &uuid(world.as_bytes())).await?;
+            assert!(
+                refused.contains("every Prey Store purchase resolved"),
+                "{refused}"
+            );
+        }
         return Ok(());
     }
     assert!(
@@ -463,11 +503,53 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
             assert!(pvp.adventurer_forfeited);
             assert!(pvp.readmission_clock.has_running_lock());
         }
+        Case::SlotStays => {
+            let stored: (Option<String>, i64, i64) = sqlx::query_as(
+                "SELECT (SELECT world_id::text FROM game_prey_expansion_purchases WHERE slot_account_id IS NOT NULL),
+                        (SELECT count(*) FROM game_account_prey_unlocks WHERE world_id=$1::uuid AND target=3),
+                        (SELECT count(*) FROM game_account_prey_unlocks WHERE world_id=$2::uuid)",
+            )
+            .bind(uuid(from.as_bytes()))
+            .bind(uuid(world.as_bytes()))
+            .fetch_one(&h.pool)
+            .await?;
+            assert_eq!(stored, (Some(uuid(from.as_bytes())), 1, 0));
+        }
+        Case::RefusedPrey => {
+            let reserved: i64 =
+                sqlx::query_scalar("SELECT count(*) FROM game_prey_expansion_purchases")
+                    .fetch_one(&h.pool)
+                    .await?;
+            assert_eq!(reserved, 0);
+        }
         Case::PendingPrey | Case::PendingCharm | Case::PendingSlot => {
             return Err("unfinished expansion admitted".into());
         }
     }
     Ok(())
+}
+
+/// Run the World disposition trigger on its own, past the transfer-row proof, and
+/// return the database refusal.
+async fn direct_disposition(h: &Harness, character: &str, to: &str) -> TestResult<String> {
+    let mut tx = h.pool.begin().await?;
+    sqlx::raw_sql(
+        "SET LOCAL session_replication_role = replica;
+         ALTER TABLE game_character_roots ENABLE ALWAYS TRIGGER game_character_world_transfer_dispose;
+         CREATE OR REPLACE FUNCTION game_character_world_transfer_rekeys(p_character UUID, p_from UUID, p_to UUID)
+         RETURNS BOOLEAN LANGUAGE sql STABLE SET search_path=pg_catalog,public,pg_temp AS 'SELECT true';",
+    )
+    .execute(&mut *tx)
+    .await?;
+    let refused = sqlx::query("UPDATE game_character_roots SET world_id=$2::uuid WHERE character_id=$1::uuid")
+        .bind(character)
+        .bind(to)
+        .execute(&mut *tx)
+        .await
+        .err()
+        .ok_or("direct disposition admitted a pending Prey Store purchase")?;
+    tx.rollback().await?;
+    Ok(refused.to_string())
 }
 
 async fn publish_world(h: &Harness, now: i64, world: WorldId, channel: ChannelId) -> TestResult {
@@ -587,6 +669,14 @@ async fn reserve_prey(
     authority: &ReconciledCharacterAuthority<'_, '_>,
     fence: CurrentCharacterGameplayFence,
 ) -> TestResult<wire::StorePurchaseRequest> {
+    Ok(reserve_prey_journal(h, authority, fence).await?.0)
+}
+
+async fn reserve_prey_journal(
+    h: &Harness,
+    authority: &ReconciledCharacterAuthority<'_, '_>,
+    fence: CurrentCharacterGameplayFence,
+) -> TestResult<(wire::StorePurchaseRequest, PurchaseRequest)> {
     // Start after quote validation because the live catalogue disables this offer.
     // The journal is still unanswered, so the Store command must debit and deliver.
     let request = wire::StorePurchaseRequest {
@@ -620,11 +710,11 @@ async fn reserve_prey(
         .map_err(debug)?;
     assert!(
         h.root
-            .reserve_prey_expansion_purchase(authority, &h.node, fence, journal)
+            .reserve_prey_expansion_purchase(authority, &h.node, fence, journal.clone())
             .await
             .map_err(debug)?
     );
-    Ok(request)
+    Ok((request, journal))
 }
 
 async fn buy_prey(
@@ -835,7 +925,41 @@ async fn seed(h: &Harness, case: Case) -> TestResult {
                 .execute(&mut *tx)
                 .await?;
         }
-        Case::Position | Case::PendingPrey | Case::PendingCharm | Case::PendingSlot | Case::PreyReplay => {}
+        Case::SlotStays => {
+            sqlx::raw_sql(
+                "WITH buyer AS (SELECT character_id,world_id,account_id FROM game_character_roots),
+                 purchase AS (
+                     INSERT INTO store_purchase_requests(purchase_request_id,account_id,character_id,binding_digest,state,answer)
+                     SELECT uuidv7(),account_id,character_id,decode(repeat('01',32),'hex'),2,convert_to('{}','UTF8')
+                     FROM buyer RETURNING purchase_request_id AS id
+                 ), slot AS (
+                     INSERT INTO game_prey_expansion_purchases(character_id,purchase_id,world_id,slot_account_id)
+                     SELECT character_id,id,world_id,account_id FROM buyer,purchase RETURNING *
+                 ), receipt AS (
+                     INSERT INTO store_delivery_receipts(operation_id,account_id,character_id,world_id,
+                         fulfilment_unit_id,result,recovery_generation,decided_at,receipt,entitlement_key,purchase_request_id)
+                     SELECT operation.id,buyer.account_id,slot.character_id,slot.world_id,'slot-transfer','COMMITTED',1,1,
+                         convert_to(jsonb_build_object(
+                             'operation_id',operation.id,'account_id',buyer.account_id,'character_id',slot.character_id,
+                             'world_id',slot.world_id,'fulfilment_unit_id','slot-transfer','result','COMMITTED',
+                             'recovery_generation','1','decided_at','1'
+                         )::text,'UTF8'),'permanent-prey-slot',slot.purchase_id
+                     FROM slot,buyer,(SELECT uuidv7() AS id) operation
+                     RETURNING operation_id,account_id,world_id,character_id
+                 )
+                 INSERT INTO game_account_prey_unlocks
+                     (account_id,world_id,unlock_kind,target,source,claiming_character_id,store_operation_id)
+                 SELECT account_id,world_id,'PREY_SLOT_PERMANENT',3,'STORE_CLAIM',character_id,operation_id FROM receipt",
+            )
+            .execute(&mut *tx)
+            .await?;
+        }
+        Case::Position
+        | Case::PendingPrey
+        | Case::PendingCharm
+        | Case::PendingSlot
+        | Case::RefusedPrey
+        | Case::PreyReplay => {}
     }
     tx.commit().await?;
     Ok(())

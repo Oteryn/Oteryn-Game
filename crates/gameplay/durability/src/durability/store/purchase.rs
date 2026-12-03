@@ -404,6 +404,18 @@ impl DurabilityRoot {
                             sqlx::query(sql).bind(request.purchase_request_id.as_slice()).execute(&mut *tx).await?;
                         }
                     }
+                    // Release entitlement reservations with the definitive refusal itself, so
+                    // a crash before the separate release cannot leave a stale debit pending.
+                    // The later release stays an idempotent no-op.
+                    if super::prey_purchase::definitive_refusal(&answer) {
+                        for sql in [
+                            "DELETE FROM game_prey_expansion_purchases WHERE purchase_id=encode($1,'hex')::uuid AND character_id=encode($2,'hex')::uuid",
+                            "DELETE FROM game_charm_expansion_purchases WHERE purchase_id=encode($1,'hex')::uuid AND character_id=encode($2,'hex')::uuid",
+                        ] {
+                            sqlx::query(sql).bind(request.purchase_request_id.as_slice())
+                                .bind(request.character_id.as_slice()).execute(&mut *tx).await?;
+                        }
+                    }
                     commit_semantic_transaction(tx, deadline).await?;
                     Ok(Ok(answer))
                 })
