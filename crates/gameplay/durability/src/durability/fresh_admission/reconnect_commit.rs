@@ -22,11 +22,8 @@ impl FreshAdmissionStore {
             && let Some(root) = root
         {
             let now = tokio::time::Instant::now();
-            // The join deadline gates the start; a started commit keeps its own pass deadline.
+            // The join deadline bounds holder waits only; the commit keeps its own pass deadline.
             let deadline = now + super::db::DB_PASS_DEADLINE;
-            if super::db::holder_deadline().is_some_and(|outer| outer <= now) {
-                return Err(DurabilityError::RootPassDeadlineExceeded);
-            }
             let mut holder = root.try_acquire_ready()?;
             let task_root = root.clone();
             let task = root.spawn_task(async move {

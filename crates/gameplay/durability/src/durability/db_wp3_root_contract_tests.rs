@@ -486,6 +486,23 @@ fn explicit_pass_budget_bounds_the_pass_and_expired_budget_refuses_start()
 }
 
 #[test]
+fn expired_join_deadline_does_not_refuse_a_pass_start() -> Result<(), Box<dyn std::error::Error>> {
+    let root = DurabilityRoot::new(config()?)?;
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()?;
+    runtime.block_on(with_holder_deadline(TokioInstant::now(), async {
+        // The join deadline bounds waits only: the start is gated by holder availability.
+        assert!(root.semantic_deadline().is_ok());
+        assert!(!matches!(
+            root.try_issue_semantic_pass_by(TokioInstant::now() + Duration::from_secs(1)),
+            Err(DurabilityError::RootPassDeadlineExceeded)
+        ));
+    }));
+    Ok(())
+}
+
+#[test]
 fn expired_commit_deadline_is_known_uncommitted_and_does_not_send_commit()
 -> Result<(), Box<dyn std::error::Error>> {
     let runtime = tokio::runtime::Builder::new_current_thread()

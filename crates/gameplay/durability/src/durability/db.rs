@@ -2198,7 +2198,9 @@ impl DurabilityRoot {
     ) -> Result<IssuedSemanticPass, DurabilityError> {
         let issued = Instant::now();
         let now = TokioInstant::now();
-        if deadline <= now || holder_deadline().is_some_and(|holder| holder <= now) {
+        // The join deadline bounds holder waits only; a pass that finds an idle
+        // holder starts under its own explicit budget.
+        if deadline <= now {
             return Err(DurabilityError::RootPassDeadlineExceeded);
         }
         let holder = self.try_acquire_ready_at(caller)?;
@@ -2210,11 +2212,7 @@ impl DurabilityRoot {
         })
     }
     fn semantic_deadline(&self) -> Result<TokioInstant, DurabilityError> {
-        let now = TokioInstant::now();
-        if holder_deadline().is_some_and(|deadline| deadline <= now) {
-            return Err(DurabilityError::RootUnavailable);
-        }
-        Ok(now + self.pass_deadline())
+        Ok(TokioInstant::now() + self.pass_deadline())
     }
 
 }
@@ -2267,7 +2265,7 @@ impl IssuedSemanticPass {
     /// the supported escrow item limit.
     pub(super) fn with_market_expiry_budget(mut self, end: TokioInstant) -> Self {
         let expiry_deadline = end.min(TokioInstant::now() + Duration::from_secs(5));
-        self.deadline = holder_deadline().map_or(expiry_deadline, |outer| outer.min(expiry_deadline));
+        self.deadline = expiry_deadline;
         self
     }
 
