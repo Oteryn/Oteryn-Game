@@ -41,6 +41,7 @@ enum Case {
     PreyReplay,
     PendingPrey,
     PendingCharm,
+    PendingSlot,
     Gameplay,
 }
 
@@ -63,6 +64,11 @@ fn world_transfer_disposition_replays_fulfilled_prey_purchase_without_second_deb
 fn world_transfer_disposition_refuses_unfulfilled_expansions() -> TestResult {
     run(Case::PendingPrey)?;
     run(Case::PendingCharm)
+}
+
+#[test]
+fn world_transfer_disposition_refuses_pending_slot_beside_owned_expansion() -> TestResult {
+    run(Case::PendingSlot)
 }
 
 #[test]
@@ -225,7 +231,10 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
             Input::Intent(intent.as_bytes()),
         )
         .await;
-    if matches!(case, Case::PendingPrey | Case::PendingCharm) {
+    if matches!(
+        case,
+        Case::PendingPrey | Case::PendingCharm | Case::PendingSlot
+    ) {
         assert!(
             matches!(&outcome, Decision::Publish { result_code, .. }
                 if result_code == "CHAR_CMD_CHARACTER_NOT_TRANSFERABLE"),
@@ -454,7 +463,7 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
             assert!(pvp.adventurer_forfeited);
             assert!(pvp.readmission_clock.has_running_lock());
         }
-        Case::PendingPrey | Case::PendingCharm => {
+        Case::PendingPrey | Case::PendingCharm | Case::PendingSlot => {
             return Err("unfinished expansion admitted".into());
         }
     }
@@ -689,6 +698,38 @@ async fn seed(h: &Harness, case: Case) -> TestResult {
         ),
         _ => None,
     };
+    if matches!(case, Case::PendingSlot) {
+        // A delivered List Expansion must not hide a pending Permanent Slot debit.
+        let mut tx = h.pool.begin().await?;
+        sqlx::query("SET LOCAL session_replication_role = replica")
+            .execute(&mut *tx)
+            .await?;
+        sqlx::raw_sql(
+            "INSERT INTO store_purchase_requests(purchase_request_id,account_id,character_id,binding_digest,state)
+             SELECT p,account_id,character_id,decode(repeat('01',32),'hex'),1
+             FROM game_character_roots CROSS JOIN unnest(ARRAY[uuidv7(),uuidv7()]) p;
+             WITH buyer AS (SELECT character_id,world_id,account_id FROM game_character_roots),
+             purchases AS (
+                 SELECT purchase_request_id AS id, row_number() OVER (ORDER BY purchase_request_id) AS n
+                 FROM store_purchase_requests
+             ), prey AS (
+                 INSERT INTO game_prey_expansion_purchases(character_id,purchase_id,world_id)
+                 SELECT character_id,id,world_id FROM buyer,purchases WHERE n=1 RETURNING *
+             ), prey_delivery AS (
+                 INSERT INTO game_prey_expansion_deliveries(operation_id,character_id,world_id,occurrence,fulfilment_unit_id)
+                 SELECT purchase_id,character_id,world_id,purchase_id,'prey-transfer' FROM prey RETURNING *
+             ), prey_expansion AS (
+                 INSERT INTO game_character_prey_expansions(character_id,world_id,delivery_operation_id)
+                 SELECT character_id,world_id,operation_id FROM prey_delivery
+             )
+             INSERT INTO game_prey_expansion_purchases(character_id,purchase_id,world_id,slot_account_id)
+             SELECT character_id,id,world_id,account_id FROM buyer,purchases WHERE n=2;",
+        )
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        return Ok(());
+    }
     if let Some(reservation) = pending {
         let purchase: sqlx::types::Uuid = sqlx::query_scalar(
             "INSERT INTO store_purchase_requests(purchase_request_id,account_id,character_id,binding_digest,state)
@@ -794,7 +835,7 @@ async fn seed(h: &Harness, case: Case) -> TestResult {
                 .execute(&mut *tx)
                 .await?;
         }
-        Case::Position | Case::PendingPrey | Case::PendingCharm | Case::PreyReplay => {}
+        Case::Position | Case::PendingPrey | Case::PendingCharm | Case::PendingSlot | Case::PreyReplay => {}
     }
     tx.commit().await?;
     Ok(())
