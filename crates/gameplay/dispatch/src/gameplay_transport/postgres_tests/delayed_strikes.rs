@@ -341,6 +341,32 @@ async fn scenario_inner(admin: String, plan: Plan) -> TestResult {
             floor: -7,
         },
     };
+    let self_origin = matches!(plan.case, Case::EchoSelfOrigin | Case::GrenadeSelfOrigin);
+    let (room, start) = if self_origin {
+        // Keep the source-relative combat geometry inside the bundle's unsigned tile space.
+        // Bundle storage uses floor -7; its movement frame uses floor 7.
+        let start = crate::content::NativeEntryStart {
+            x: start.x + 16,
+            y: start.y + 16,
+            floor: 7,
+        };
+        let bundle =
+            crate::map::spell_tiles::tests::movement_arena::rectangle((0, 0), (24, 36), -7);
+        let cells = bundle
+            .movement_cells(room.movement_cells())
+            .map_err(debug)?;
+        let room = room
+            .bundle_view(
+                cells,
+                bundle.frame_binding_digest(world),
+                bundle.map_revision_digest(),
+                start,
+            )
+            .ok_or("self-origin bundle room")?;
+        (room, start)
+    } else {
+        (room, start)
+    };
     let cp = ChannelContentPin::from_activation(
         world,
         1,
@@ -670,7 +696,7 @@ async fn scenario_inner(admin: String, plan: Plan) -> TestResult {
     admitted.continuity.selected_capabilities =
         SelectedCapabilities::select(owner.offered_capabilities(), &[6, 7])
             .ok_or("chat capabilities")?;
-    if matches!(plan.case, Case::EchoSelfOrigin | Case::GrenadeSelfOrigin) {
+    if self_origin {
         let capability = actor_spell::CAPABILITY_SPELL_SELF_ORIGIN_V1;
         admitted.continuity.selected_capabilities =
             SelectedCapabilities::select(owner.offered_capabilities(), &[6, 7, 17, capability])
