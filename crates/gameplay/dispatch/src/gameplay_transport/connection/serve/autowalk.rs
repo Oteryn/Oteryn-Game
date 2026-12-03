@@ -6,10 +6,12 @@ use std::time::Duration;
 
 const WALK_USE_RETRY_DELAY: Duration = Duration::from_millis(400);
 
+#[must_use]
 pub(super) enum WalkOutcome {
     Arrived,
     Cancelled,
     NoPath,
+    HolderBusy(crate::gameplay_transport::HolderBusy),
 }
 
 pub(super) fn too_far(dispatch: &Dispatch) -> bool {
@@ -179,6 +181,7 @@ where
         let deadline = crate::gameplay_transport::operation_deadline(
             crate::gameplay_transport::COMMAND_HOLDER_WINDOW,
         );
+        let mut holder_busy = None;
         let Some((disposition, moved, current)) =
             crate::gameplay_transport::within_operation(deadline, async {
                 let Some(step_input) = authority
@@ -195,18 +198,33 @@ where
                     .await;
                     return Ok(None);
                 };
-                let (outcome, duration, current) = tokio::time::timeout(
+                let attempt = tokio::time::timeout(
                     Duration::from_secs(10),
-                    authority.item_walk_step(
+                    crate::gameplay_transport::detect_parked_command(authority.item_walk_step(
                         session.actor,
                         session.admitted.game_session_id,
                         queue.expected,
                         direction,
                         None,
-                    ),
+                    )),
                 )
                 .await
                 .map_err(|_| ServeEnd::Disconnected)?;
+                let (outcome, duration, current) = match attempt {
+                    Ok(result) => result,
+                    Err(busy) => {
+                        holder_busy = Some(busy);
+                        record_actor_step(
+                            &mut session.pacer,
+                            authority,
+                            session.actor,
+                            &session.step_holder,
+                            None,
+                        )
+                        .await;
+                        return Ok(None);
+                    }
+                };
                 record_actor_step(
                     &mut session.pacer,
                     authority,
@@ -240,7 +258,7 @@ where
             .await
             .map_err(|_| ServeEnd::Disconnected)??
         else {
-            return Ok(WalkOutcome::Cancelled);
+            return Ok(holder_busy.map_or(WalkOutcome::Cancelled, WalkOutcome::HolderBusy));
         };
         let Some(current) = current.filter(|_| moved) else {
             return Ok(if disposition == StepDisposition::Blocked {

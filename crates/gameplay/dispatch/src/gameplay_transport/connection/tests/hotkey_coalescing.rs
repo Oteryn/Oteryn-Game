@@ -62,9 +62,9 @@ impl FreshAdmissionAuthority for EquipAuthority {
         _: ExactActorRef,
         command: UseCommand,
         request: Request,
-    ) -> Option<ItemMoveOutcome> {
+    ) -> Result<Option<ItemMoveOutcome>, crate::durability::HolderBusy> {
         if (self.committed_first || self.committed_ammo) && command.command_id == 1 {
-            return Some(ItemMoveOutcome::Moved);
+            return Ok(Some(ItemMoveOutcome::Moved));
         }
         tokio::time::sleep_until(self.due.get()).await;
         let now = tokio::time::Instant::now();
@@ -72,7 +72,7 @@ impl FreshAdmissionAuthority for EquipAuthority {
             .borrow_mut()
             .push((command.command_id, request.definition.get(), now));
         self.due.set(now + Duration::from_millis(200));
-        Some(ItemMoveOutcome::Moved)
+        Ok(Some(ItemMoveOutcome::Moved))
     }
 
     async fn committed_equipment_move(

@@ -5,6 +5,11 @@ use crate::durability::item_craft::{SkinningOutcome, SkinningRequest};
 use crate::durability::item_transfer::CurrentCharacterItemFence;
 use crate::durability::spell_owner_commit::SpellLanePermit;
 
+#[cfg(test)]
+tokio::task_local! {
+    pub(in crate::gameplay_transport) static FAIL_SKINNING_PROJECTION: bool;
+}
+
 impl ComposedFreshAdmission<'_, '_, '_> {
     pub(in crate::gameplay_transport) async fn use_skinning(
         &self,
@@ -112,7 +117,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .await
             .map_err(|error| busy(&error))?
         {
-            return self.finish_skinning(permit, fence, result).await.map(Some);
+            return Ok(Some(self.finish_skinning(permit, fence, result).await));
         }
         if hotkey.is_none() && !matches!(source, Some(ItemKey::Instance(_))) {
             return Ok(None);
@@ -279,7 +284,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .await
             .map_err(|error| busy(&error))?
             .ok_or(JamRouteError::Failed)?;
-        self.finish_skinning(permit, fence, result).await.map(Some)
+        Ok(Some(self.finish_skinning(permit, fence, result).await))
     }
 
     async fn finish_skinning(
@@ -287,11 +292,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         permit: SpellLanePermit,
         fence: CurrentCharacterItemFence,
         result: SkinningOutcome,
-    ) -> Result<UseOutcome, JamRouteError> {
+    ) -> UseOutcome {
         if result.disposition == UseDisposition::Committed {
             self.states.loop_ground.invalidate();
-            self.refresh_skinning_projection(fence, result.corpse)
-                .await?;
+            self.refresh_skinning_projection(fence, result.corpse).await;
         }
         drop(permit);
         if let Some(feet) = result.rabbit_feet {
@@ -306,10 +310,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .chat
                 .push_quest_feedback(fence.game_session_id, message);
         }
-        Ok(UseOutcome {
+        UseOutcome {
             disposition: result.disposition,
             ..UseOutcome::rejected()
-        })
+        }
     }
 
     /// Read the exact committed corpse even when older Ground exceeds the admission cap.
@@ -318,20 +322,34 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         &self,
         fence: CurrentCharacterItemFence,
         item: Option<[u8; 16]>,
-    ) -> Result<(), JamRouteError> {
-        let schedule = match self
+    ) {
+        let checkout = self
             .root
             .checkout_corpse_schedule_page(self.character, fence.runtime_scope, item)
             .await
-            .checkout_outcome()
+            .checkout_outcome();
+        #[cfg(test)]
+        let checkout = if FAIL_SKINNING_PROJECTION
+            .try_with(|fail| *fail)
+            .unwrap_or(false)
         {
+            CheckoutOutcome::Busy(super::super::HolderBusy)
+        } else {
+            checkout
+        };
+        let schedule = match checkout {
             CheckoutOutcome::Acquired(schedule) => schedule,
-            CheckoutOutcome::Busy(busy) => return Err(JamRouteError::Busy(busy)),
+            CheckoutOutcome::Busy(super::super::HolderBusy) => {
+                crate::gameplay_transport::operator_event(
+                    "event=skinning_projection_failed error=holder_busy",
+                );
+                return;
+            }
             CheckoutOutcome::Failed(error) => {
                 crate::gameplay_transport::operator_event(&format!(
                     "event=skinning_projection_failed error={error}"
                 ));
-                return Err(JamRouteError::Failed);
+                return;
             }
         };
         let mut runtime = self.runtime.lock().await;
@@ -340,7 +358,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .owner_fence()
                 .is_ok_and(|owner| owner.generation() == fence.scope_ownership_generation)
         {
-            return Ok(());
+            return;
         }
         for corpse in &schedule.corpses {
             let _ = runtime.refresh_corpse_item(
@@ -350,6 +368,5 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 &corpse.definition.revision_ref,
             );
         }
-        Ok(())
     }
 }

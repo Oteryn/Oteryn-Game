@@ -205,6 +205,7 @@ pub(super) enum StepDrainError {
 enum StepDrainResult {
     Complete(Option<MovementPositionSnapshot>),
     HolderBusy,
+    RetrySql,
     DoorDrainActive,
     /// A departed-door close whose character session lost control stays pending until
     /// a resume adopts it or the session ends ([`StepPublications::forget_session`]).
@@ -419,8 +420,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let settled = match self.settle_step_publications_outcome(actor, session).await {
             Ok(settled) => settled,
             Err(busy) => {
-                super::park_command(busy);
-                return (StepOutcome::rejected(), None);
+                return super::park_step(busy);
             }
         };
         if !settled {
@@ -460,8 +460,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     continue;
                 }
                 crate::gameplay_transport::CheckoutOutcome::Busy(busy) => {
-                    super::park_command(busy);
-                    return (StepOutcome::rejected(), None);
+                    return super::park_step(busy);
                 }
                 crate::gameplay_transport::CheckoutOutcome::Failed(error) => {
                     crate::gameplay_transport::report_checkout_failure(&error);
@@ -497,32 +496,34 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 states.cooldown_transport_generation(actor, session),
             )
         };
-        if !source_map_initialized {
+        let source_refusal = if !source_map_initialized {
+            Some("event=step_rejected_source_map")
+        } else {
+            match super::loop_move::reconcile_cask_collision(self).await {
+                super::CheckoutOutcome::Acquired(()) => None,
+                super::CheckoutOutcome::Busy(busy) => return super::park_step(busy),
+                super::CheckoutOutcome::Failed(error) => {
+                    if let crate::durability::map_item_mint::MapItemMintError::Unavailable(error) =
+                        error
+                    {
+                        super::report_checkout_failure(&error);
+                    }
+                    Some("event=step_rejected_cask_collision")
+                }
+            }
+        };
+        if let Some(event) = source_refusal {
             #[cfg(test)]
             eprintln!("M25 movement preflight rejected at {}", line!());
-            operator_event("event=step_rejected_source_map");
+            operator_event(event);
             return (StepOutcome::rejected(), None);
-        }
-        match super::loop_move::reconcile_cask_collision(self).await {
-            super::CheckoutOutcome::Acquired(()) => {}
-            super::CheckoutOutcome::Busy(busy) => {
-                super::park_command(busy);
-                return (StepOutcome::rejected(), None);
-            }
-            super::CheckoutOutcome::Failed(error) => {
-                operator_event(&format!(
-                    "event=step_rejected_cask_collision error={error:?}"
-                ));
-                return (StepOutcome::rejected(), None);
-            }
         }
         if let Err(error) = self
             .refresh_pvp_locks_result(actor, session, Some(generation))
             .await
         {
             if let Some(busy) = super::checkout_outcome(&error) {
-                super::park_command(busy);
-                return (StepOutcome::rejected(), None);
+                return super::park_step(busy);
             }
             #[cfg(test)]
             eprintln!("M25 movement preflight rejected at {}", line!());
@@ -556,8 +557,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let optional_pvp = match self.observe_special_movement_policy(actor, session).await {
             Ok(policy) => policy,
             Err(busy) => {
-                super::park_command(busy);
-                return (StepOutcome::rejected(), None);
+                return super::park_step(busy);
             }
         };
         let (permit, mut runtime, states, objects, field_pass) = loop {
@@ -573,8 +573,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     continue;
                 }
                 CheckoutOutcome::Busy(busy) => {
-                    super::park_command(busy);
-                    return (StepOutcome::rejected(), None);
+                    return super::park_step(busy);
                 }
                 CheckoutOutcome::Failed(error) => {
                     crate::gameplay_transport::report_checkout_failure(&error);
@@ -674,8 +673,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .preflight
                 .get_or_insert_with(|| super::AdmissionRetryBudget::for_command(self.root));
             if !retry.retries_unavailable(Unavailable).await {
-                super::park_command(busy);
-                return (StepOutcome::rejected(), None);
+                return super::park_step(busy);
             }
         };
         // A periodic condition turn may finish while this step waits for the
@@ -1089,6 +1087,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         return Err(super::HolderBusy);
                     }
                 }
+                Some(StepDrainResult::RetrySql) => {
+                    let budget =
+                        retry.get_or_insert_with(|| AdmissionRetryBudget::for_command(self.root));
+                    if !budget.retries_changed_snapshot().await {
+                        return Ok(false);
+                    }
+                }
                 Some(StepDrainResult::Parked) | None => return Ok(false),
             }
         }
@@ -1139,9 +1144,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         match self.try_drain_step_publication(actor, session).await {
             Some(StepDrainResult::Complete(at)) => Ok(at),
             Some(StepDrainResult::HolderBusy) => Err(StepDrainError::HolderBusy(super::HolderBusy)),
-            Some(StepDrainResult::DoorDrainActive | StepDrainResult::Parked) | None => {
-                Err(StepDrainError::Unavailable)
-            }
+            Some(
+                StepDrainResult::DoorDrainActive
+                | StepDrainResult::Parked
+                | StepDrainResult::RetrySql,
+            )
+            | None => Err(StepDrainError::Unavailable),
         }
     }
 
@@ -1253,6 +1261,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 return Some(StepDrainResult::Complete(Some(step.at)));
             }
             let mut parked = false;
+            let mut retry_sql = false;
             let callback = Box::pin(async {
                 #[cfg(test)]
                 if let Ok(Some(barrier)) = STEP_CALLBACK_BARRIER.try_with(|(phase, barrier)| {
@@ -1272,8 +1281,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             // source cursor; the committed STEP continues as before.
                             Ok(_) => {}
                             // Keep this phase pending; the drain retries it through the FIFO.
-                            Err(super::HolderBusy) => {
-                                super::NO_HOLDER_WAIT.with(|blocked| blocked.set(true));
+                            Err(busy) => {
+                                super::flag_busy(busy);
                                 return None;
                             }
                         }
@@ -1359,6 +1368,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                                     parked = true;
                                     return None;
                                 }
+                                Ok(DoorClose::RetrySql) => {
+                                    retry_sql = true;
+                                    return None;
+                                }
                                 Err(busy) => {
                                     super::flag_busy(busy);
                                     return None;
@@ -1441,21 +1454,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 Some(phase)
             });
             let next = if guarded {
-                let (phase, blocked) = super::NO_HOLDER_WAIT
-                    .scope(std::cell::Cell::new(false), async {
-                        let phase = callback.await;
-                        (phase, super::NO_HOLDER_WAIT.with(std::cell::Cell::get))
-                    })
-                    .await;
-                if blocked {
-                    return Some(StepDrainResult::HolderBusy);
+                match super::without_holder_wait(async { Ok(callback.await) }).await {
+                    Ok(phase) => phase,
+                    Err(super::HolderBusy) => return Some(StepDrainResult::HolderBusy),
                 }
-                phase
             } else {
                 callback.await
             };
             if parked {
                 return Some(StepDrainResult::Parked);
+            }
+            if retry_sql {
+                return Some(StepDrainResult::RetrySql);
             }
             step.phase = next?;
             let mut pending = self.states.step_publications.pending.lock().ok()?;
@@ -1549,6 +1559,7 @@ fn nbroute_step_rejections_have_closed_schema_operator_evidence() -> Result<(), 
         "movement",
         "operation_deadline",
         "pending_publication",
+        "cask_collision",
     ] {
         assert!(
             body.contains(&format!("event=step_rejected_{branch}")),

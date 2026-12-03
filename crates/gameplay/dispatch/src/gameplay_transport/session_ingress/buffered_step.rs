@@ -7,7 +7,7 @@ use oteryn_protocol_oteryn::world_spatial::{
 };
 
 impl SessionCommandStream {
-    /// Called only after the movement owner returned Wait, before the original frame is buffered.
+    /// Marks the original STEP before buffering it for pacing or holder contention.
     pub(in crate::gameplay_transport) fn buffer_step(
         &mut self,
         command: oteryn_protocol_oteryn::ClientCommandView<'_>,

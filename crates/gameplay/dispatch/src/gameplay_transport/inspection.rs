@@ -100,6 +100,7 @@ enum InspectionRetry {
     None,
     Holder,
     Changed,
+    LaneBusy,
 }
 
 async fn retry_inspection<T>(
@@ -115,6 +116,7 @@ async fn retry_inspection<T>(
                 .retries_unavailable(super::connection::AdmissionRefusal::Unavailable)
                 .await,
             InspectionRetry::Changed => budget.retries_changed_snapshot().await,
+            InspectionRetry::LaneBusy => budget.retries_observation().await,
         };
         if !repeat {
             return None;
@@ -415,7 +417,7 @@ impl InspectionRead {
     fn begin(lane: &crate::durability::spell_owner_commit::SpellLane, retry: &mut InspectionRetry) -> Option<Self> {
         let fence = lane.try_observe_read_fence();
         if fence.is_none() {
-            *retry = InspectionRetry::Changed;
+            *retry = InspectionRetry::LaneBusy;
         }
         fence.map(Self)
     }

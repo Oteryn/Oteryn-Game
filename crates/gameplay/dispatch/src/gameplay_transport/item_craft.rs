@@ -69,6 +69,8 @@ mod harvest;
 mod planting;
 pub(super) mod rope;
 mod skinning;
+#[cfg(test)]
+pub(super) use skinning::FAIL_SKINNING_PROJECTION;
 pub(super) mod terrain;
 
 #[cfg(test)]
@@ -242,7 +244,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             Ok(None) => {}
             Err(rope::RopeUseError::Preflight) => return Some(UseOutcome::rejected()),
             // Still busy after the bounded holder FIFO wait; nothing was committed.
-            Err(rope::RopeUseError::HolderBusy(_)) => return Some(UseOutcome::rejected()),
+            Err(rope::RopeUseError::HolderBusy(busy)) => {
+                super::park_command(busy);
+                return None;
+            }
             Err(rope::RopeUseError::OutcomeUnknown) => return None,
         }
         match self

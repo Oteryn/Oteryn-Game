@@ -34,6 +34,23 @@ pub(super) struct State {
 }
 
 impl State {
+    pub(super) async fn replay_item<A: FreshAdmissionAuthority>(
+        &mut self,
+        authority: &A,
+        admitted: &mut AdmittedSession,
+        command: oteryn_protocol_oteryn::ClientCommandView<'_>,
+    ) -> Result<Option<Dispatch>, ()> {
+        routing::item_move::replay(
+            authority,
+            self.actor,
+            admitted,
+            command,
+            &mut self.items,
+            &mut self.containers,
+        )
+        .await
+    }
+
     pub(super) async fn route<A: FreshAdmissionAuthority>(
         &mut self,
         authority: &A,

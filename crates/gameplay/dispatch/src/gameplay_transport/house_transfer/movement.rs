@@ -209,10 +209,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return (StepOutcome::rejected(), None);
         }
-        let Ok((current, _)) = FreshAdmissionStore::from_root(self.root.clone())
+        let current = FreshAdmissionStore::from_root(self.root.clone())
             .current_session_at(session)
-            .await
-        else {
+            .await;
+        let Some((current, _)) = crate::gameplay_transport::flag_lane_checkout(
+            crate::gameplay_transport::CheckoutResult::classify(current).checkout_outcome(),
+        ) else {
             return (StepOutcome::rejected(), None);
         };
         if current.session_state() != GameSessionState::Active {
@@ -221,7 +223,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Some(fence) = crate::gameplay_transport::item_fence_of(current) else {
             return (StepOutcome::rejected(), None);
         };
-        let Some(lane) = self.spell_lane_permit().await else {
+        let Some(lane) = crate::gameplay_transport::flag_lane_checkout(
+            self.try_spell_lane_permit().await.checkout_outcome(),
+        ) else {
             return (StepOutcome::rejected(), None);
         };
         let (runtime, states) = self.runtime_with_spell_states().await;

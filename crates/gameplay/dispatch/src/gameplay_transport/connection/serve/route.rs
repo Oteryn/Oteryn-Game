@@ -2,8 +2,10 @@
 
 use super::*;
 
+#[must_use]
 pub(super) enum StepAction {
     Wait(tokio::time::Instant),
+    HolderBusy(crate::gameplay_transport::HolderBusy),
     Dispatch(Dispatch),
 }
 
@@ -70,7 +72,17 @@ pub(super) async fn step<A: FreshAdmissionAuthority>(
                     .await
                     {
                         Ok(outcome) => outcome,
-                        Err(busy) => return StepAction::Dispatch(Dispatch::Retry(busy)),
+                        Err(busy) => {
+                            record_actor_step(
+                                &mut session.pacer,
+                                authority,
+                                session.actor,
+                                &session.step_holder,
+                                None,
+                            )
+                            .await;
+                            return StepAction::HolderBusy(busy);
+                        }
                     };
                 // The command still terminalizes its committed STEP if
                 // owner notification used up the remaining publication time.
