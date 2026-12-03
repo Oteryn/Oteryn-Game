@@ -166,36 +166,73 @@ fn store_retained_answer_keeps_every_platform_result() {
 }
 
 #[test]
-fn prey_expansion_placeholder_is_hidden_until_it_has_an_approved_price() {
+fn prey_expansion_catalogue_hides_disabled_offers_and_rejects_missing_prices() {
     let embedded = include_bytes!("../../../../../../rulesets/economy/store/catalogue.json");
     let mut document: serde_json::Value = serde_json::from_slice(embedded).expect("catalogue");
-    let expansion = document["offers"].as_array_mut().expect("offers").iter_mut()
-        .find(|offer| offer["key"] == "store:prey-list-expansion").expect("placeholder");
-    assert_eq!(expansion["price"], serde_json::Value::Null);
-    assert_eq!(expansion["enabled"], false);
-    assert!(CATALOGUE.as_ref().expect("catalogue").rules.offer("store:prey-list-expansion").is_none());
-    expansion["enabled"] = serde_json::json!(true);
+    let index = document["offers"]
+        .as_array()
+        .expect("offers")
+        .iter()
+        .position(|offer| offer["key"] == "store:prey-list-expansion")
+        .expect("offer");
+    document["offers"][index]["price"] = serde_json::Value::Null;
+    document["offers"][index]["enabled"] = serde_json::json!(false);
+    let disabled = RuntimeCatalogue::from_json(&serde_json::to_vec(&document).expect("encode"))
+        .expect("disabled offer is valid");
+    assert!(disabled.rules.offer("store:prey-list-expansion").is_none());
+    document["offers"][index]["enabled"] = serde_json::json!(true);
     assert!(RuntimeCatalogue::from_json(&serde_json::to_vec(&document).expect("encode")).is_none());
 }
 
 #[test]
 fn prey_expansion_store_offer_has_one_per_character_unlock_and_no_item_delivery() {
-    let embedded = include_bytes!("../../../../../../rulesets/economy/store/catalogue.json");
-    let mut document: serde_json::Value = serde_json::from_slice(embedded).expect("catalogue");
-    let expansion = document["offers"].as_array_mut().expect("offers").iter_mut()
-        .find(|offer| offer["key"] == "store:prey-list-expansion").expect("placeholder");
-    // A fixture price exercises admission; the production offer remains owner-priced and disabled.
-    expansion["enabled"] = serde_json::json!(true);
-    expansion["price"] = serde_json::json!(17);
-    let catalogue = RuntimeCatalogue::from_json(&serde_json::to_vec(&document).expect("encode")).expect("priced catalogue");
-    let offer = catalogue.rules.offer("store:prey-list-expansion").expect("offer");
-    assert_eq!(offer.delivery, rules::DeliveryKind::Unlock { unlock_key: "prey-list-expansion".into() });
+    let active = CATALOGUE.as_ref().expect("production catalogue");
+    assert!(active.rules.offer("store:prey-list-expansion").is_none());
+    let catalogue = PREDECESSOR_CATALOGUES.iter().flatten()
+        .find(|catalogue| catalogue.rules.offer("store:prey-list-expansion").is_some())
+        .expect("retained catalogue with the previously active expansion");
+    assert_eq!(
+        platform_unit_kind(catalogue.rules.revision(), "store:prey-list-expansion"),
+        Some("COSMETIC")
+    );
+    let offer = catalogue
+        .rules
+        .offer("store:prey-list-expansion")
+        .expect("offer");
+    assert_eq!(
+        offer.delivery,
+        rules::DeliveryKind::Unlock {
+            unlock_key: "prey-list-expansion".into()
+        }
+    );
     assert_eq!(offer.eligibility.per_character_limit, Some(1));
     assert_eq!(catalogue.item_revision(&offer.key), None);
     let mut character = rules::CharacterStoreView::default();
-    assert_eq!(rules::build_quote(&catalogue.rules, &offer.key, &character).expect("new").price, 17);
+    assert_eq!(
+        rules::build_quote(&catalogue.rules, &offer.key, &character)
+            .expect("new")
+            .price,
+        900
+    );
     character.owned_unlocks.insert("prey-list-expansion".into());
-    assert_eq!(rules::build_quote(&catalogue.rules, &offer.key, &character), Err(rules::QuoteRefusal::UnlockAlreadyOwned));
+    assert_eq!(
+        rules::build_quote(&catalogue.rules, &offer.key, &character),
+        Err(rules::QuoteRefusal::UnlockAlreadyOwned)
+    );
+}
+
+#[test]
+fn permanent_prey_slot_catalogue_routes_the_900_coin_entitlement() {
+    let catalogue = CATALOGUE.as_ref().expect("production catalogue");
+    let key = "store:permanent-prey-slot";
+    let offer = catalogue.rules.offer(key).expect("Permanent Prey Slot");
+    assert_eq!(offer.price_coins, 900);
+    assert_eq!(offer.delivery, rules::DeliveryKind::Unlock {
+        unlock_key: "permanent-prey-slot".into(),
+    });
+    assert_eq!(catalogue.item_revision(key), None);
+    assert_eq!(platform_unit_kind(catalogue.rules.revision(), key), Some("COSMETIC"));
+    assert!(matches!(prey_retry::product(key), Some(PreyStoreProduct::PermanentSlot)));
 }
 
 #[test]

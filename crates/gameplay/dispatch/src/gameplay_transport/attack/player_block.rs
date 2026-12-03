@@ -127,7 +127,28 @@ impl CreatureBiteVitals for PlayerBiteVitals<'_> {
         target: ExactActorRef,
         session: GameSessionId,
         base_damage: u32,
+        occurrence: &str,
     ) -> bool {
+        if base_damage > 0
+            && self
+                .states
+                .get(runtime, target, session)
+                .is_some_and(|state| {
+                    let occurrence = self
+                        .conditions
+                        .as_ref()
+                        .map_or(occurrence, |source| source.occurrence_text.as_str());
+                    crate::spell::actor_conditions::ruse_dodges(
+                        runtime,
+                        target,
+                        state,
+                        occurrence.as_bytes(),
+                        0,
+                    )
+                })
+        {
+            return true;
+        }
         let Some(charm) = &mut self.charm else {
             return false;
         };
@@ -361,7 +382,7 @@ impl CreatureBiteVitals for PlayerBiteVitals<'_> {
                 .prey_percent(runtime, target, target_session, c.race, 2, now.get())
         });
         let magnitude = magnitude - (u64::from(magnitude) * u64::from(percent) / 100) as u32;
-        let hit = self.states.apply_creature_damage_kind_from(
+        let hit = self.states.apply_resolved_creature_bite(
             runtime,
             target,
             target_session,

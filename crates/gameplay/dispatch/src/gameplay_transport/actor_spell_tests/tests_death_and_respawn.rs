@@ -289,7 +289,7 @@ fn pubproj_native_lethal_owner_retains_source_identity_in_death_work() {
     let cause = PublicDeathCause::creature("oteryn:creature.dragon", "Dragon")
         .expect("native source identity");
     let hit = states
-        .apply_creature_damage_kind_from(
+        .apply_resolved_creature_bite(
             &runtime,
             actor,
             session,

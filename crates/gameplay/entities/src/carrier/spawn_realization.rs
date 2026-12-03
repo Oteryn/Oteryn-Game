@@ -1016,21 +1016,21 @@ impl ChannelRuntimeV1 {
         let mut timing = definition.timing(ordinal)?;
         use oteryn_gameplay_foundation::scheduled_events;
         let mut rate = scheduled_events::current_rates().spawn;
-        let point = definition.point(ordinal)?;
+        let definition_point = definition.point(ordinal)?;
         // A World change can project a reward boss onto an existing home point.
         if rate > scheduled_events::NEUTRAL_RATE
-            && point.world_change.is_some()
+            && definition_point.world_change.is_some()
             && self
-                .companion_policy(&point.creature_target_identity)
+                .companion_policy(&definition_point.creature_target_identity)
                 .is_ok_and(|policy| policy.reward_boss == Some(true))
         {
-            timing.respawn_delay_micros = point.respawn_delay_micros;
+            timing.respawn_delay_micros = definition_point.respawn_delay_micros;
             return Ok(timing);
         }
         let creature = if definition.weighted.contains_key(&ordinal) {
-            &point.base_creature
+            &definition_point.base_creature
         } else {
-            &point.creature_target_identity
+            &definition_point.creature_target_identity
         };
         if self
             .daily_boost

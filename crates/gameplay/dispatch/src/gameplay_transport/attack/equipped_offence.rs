@@ -20,6 +20,30 @@ pub(super) fn attacker_offence(
         .unwrap_or_default()
 }
 
+/// Crystal player.cpp:7448-7458 applies Avatar critical skills to weapon swings.
+pub(super) fn apply_avatar_critical(
+    offence: &mut EquippedOffence,
+    state: &crate::spell::cast::PlayerSpellState,
+    now: SemanticTimeMicros,
+) {
+    use oteryn_gameplay_domain::domain::condition::ConditionValues;
+    if let Some(ConditionValues::Attributes {
+        critical_chance_percent,
+        critical_extra_percentage_points,
+        ..
+    }) = state.owned_conditions().attributes_at(now.get())
+    {
+        let permyriad =
+            |percent: u32| u16::try_from(percent.saturating_mul(100)).unwrap_or(u16::MAX);
+        offence.critical_chance = offence
+            .critical_chance
+            .saturating_add(permyriad(critical_chance_percent));
+        offence.critical_damage = offence
+            .critical_damage
+            .saturating_add(permyriad(critical_extra_percentage_points));
+    }
+}
+
 /// `Combat::applyExtensions` (`combat.cpp:2724-2742`): a drawn swing meets the critical roll
 /// before the target's defence, armor or the PvP halving. The caller supplies the attack's
 /// shared tagged critical draw; target-specific damage draws remain independent. EQMOD2 then
