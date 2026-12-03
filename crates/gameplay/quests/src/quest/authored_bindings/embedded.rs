@@ -1,5 +1,5 @@
 //! Native boot admission for closed authored binding documents. This does not qualify a quest.
-use super::{Bindings, MAX_BINDING_BYTES, MAX_BOUND_QUESTS};
+use super::{Bindings, MAX_BINDING_BYTES};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
@@ -12,7 +12,7 @@ mod native_claim_item_evidence;
 impl Bindings {
     /// Combine a complete trusted binding snapshot; names never imply another source document.
     pub fn parse_documents(documents: &[&str]) -> Result<Self, String> {
-        if documents.len() > MAX_BOUND_QUESTS
+        if documents.len() > MAX_BINDING_DOCUMENTS
             || documents
                 .iter()
                 .try_fold(0usize, |sum, document| sum.checked_add(document.len()))

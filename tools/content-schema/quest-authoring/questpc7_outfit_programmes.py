@@ -4,6 +4,8 @@ import hashlib
 import json
 from copy import deepcopy
 
+from quest_native_witness import source_shard_digest
+
 from questpc7_grave_programme import PASSAGES, counter, state
 
 DECISION = "owner:questpc7:selected-outfit-item-bindings:2026-11-07"
@@ -116,7 +118,7 @@ def append(root, callbacks, inputs, pin):
         if parent_suffix is not None:
             requirements["completed_quests"] = [next(key for key in definitions if key.endswith("." + parent_suffix))]
         sources = [
-            f"canonical:{path}:1#/records/{index}/definition:sha256:{hashlib.sha256(raw).hexdigest()}",
+            f"canonical:{path}:1#/records/{index}/definition:sha256:{source_shard_digest(raw)}",
             f"crystal:{pin}:{source}:1-{len(inputs[source].splitlines())}:sha256:{hashlib.sha256(inputs[source]).hexdigest()}",
         ]
         track = f"oteryn:quest-progress/questpc7/{slug}/programme"
@@ -287,7 +289,7 @@ def append_formal(root, callbacks, inputs, pin):
     quest = definition["identity"]["key"]
     track = "oteryn:quest-progress/questpc7/formal/programme"
     outfit = "oteryn:outfit.formal_dress"
-    canonical = f"canonical:{path}:1#/records/{index}/definition:sha256:{hashlib.sha256(raw).hexdigest()}"
+    canonical = f"canonical:{path}:1#/records/{index}/definition:sha256:{source_shard_digest(raw)}"
     requirements = {
         "min_level": recipe["requirements"]["min_level"],
         "premium": recipe["requirements"]["premium"],
