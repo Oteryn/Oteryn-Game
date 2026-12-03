@@ -5,7 +5,7 @@
       "recipe_sha256": "46279d5d60d87a6550030ce0e8c24026681f65ce721a5a464995b6d5b0abefb4",
       "sources": [
         "content/quests/original-definitions/drift-watch.json#/records/0/definition/recipe",
-        "content/world/npc-placements/placements-01163-01163.json",
+        "content/world/npc-placements/placements-00500-00999.json#/records/248/declaration",
         "content/world/spawns/spawns-06000-07999.json"
       ],
       "stages": [
@@ -35,7 +35,7 @@
               ],
               "sources": [
                 "content/quests/original-definitions/drift-watch.json#/records/0/definition/recipe",
-                "content/world/npc-placements/placements-01163-01163.json",
+                "content/world/npc-placements/placements-00500-00999.json#/records/248/declaration",
                 "content/world/spawns/spawns-06000-07999.json"
               ],
               "storage": [
@@ -74,7 +74,7 @@
               ],
               "sources": [
                 "content/quests/original-definitions/drift-watch.json#/records/0/definition/recipe",
-                "content/world/npc-placements/placements-01163-01163.json",
+                "content/world/npc-placements/placements-00500-00999.json#/records/248/declaration",
                 "content/world/spawns/spawns-06000-07999.json"
               ],
               "storage": [
@@ -122,7 +122,7 @@
               ],
               "sources": [
                 "content/quests/original-definitions/drift-watch.json#/records/0/definition/recipe",
-                "content/world/npc-placements/placements-01163-01163.json",
+                "content/world/npc-placements/placements-00500-00999.json#/records/248/declaration",
                 "content/world/spawns/spawns-06000-07999.json"
               ],
               "storage": [

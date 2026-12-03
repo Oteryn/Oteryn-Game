@@ -512,8 +512,8 @@ def test_package_tree_contract():
         "Encounter.Raid": json.loads(
             (ROOT / "content/encounters/raids/index.json").read_text()
         )["record_count"],
-        "NPC": 1292,
-        "Dialogue": 855,
+        "NPC": 1293,
+        "Dialogue": 856,
         "Service.Trade": 326,
         "Service.Travel": 57,
         "Service.Bank": 2,
@@ -564,11 +564,11 @@ def test_package_tree_contract():
     assert all(not path.startswith("content/world/") for path in paths)
 
     assert manifest["families"]["NPC"] == {
-        "records": 1292,
+        "records": 1293,
         "index": "content/npcs/definitions/index.json",
     }
     assert manifest["families"]["Dialogue"] == {
-        "records": 855,
+        "records": 856,
         "index": "content/dialogues/definitions/index.json",
     }
     assert manifest["families"]["Service.Trade"] == {
