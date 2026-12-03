@@ -166,7 +166,7 @@ pub(super) async fn use_board(
             owner
                 .states
                 .chat
-                .push_quest_feedback(command.game_session_id, line);
+                .push_quest_feedback(command.game_session_id, &line);
         }
         UseDisposition::Committed
     };
