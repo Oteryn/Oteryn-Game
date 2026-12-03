@@ -186,6 +186,7 @@ pub(super) fn initialize<T: Stepper>(
     outbox.highscores_initialize(
         session.server_mechanic_selected(9),
         session.feature_selected(498),
+        session.feature_selected(667),
     );
     outbox.highscores_catalogue_initialize(
         session.feature_selected(oteryn_session::highscores_catalogue::CAPABILITY),

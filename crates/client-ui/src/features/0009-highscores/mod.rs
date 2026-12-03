@@ -1,13 +1,16 @@
 //! Live World highscores: server ranks and snapshot tokens remain authoritative.
 mod input;
+#[path = "../0667-highscores-loyalty/protocol.rs"]
+pub mod loyalty_v2;
 mod protocol;
 mod state;
 mod view;
 pub use input::open_key;
+pub use loyalty_v2::missing_own_rank_text;
 pub use protocol::{apply_result, catalogue_continuation, request, world_choices};
 pub use state::{Action, HighscoresPanel};
 pub use view::{panel_text, parse_world, world_text};
-// Category 13 (Loyalty) is added by capability 498 (`crate::highscores_loyalty`); 15 (Taint) is reserved; Game filters preserve explicit wire IDs.
+// Capabilities 498 and 667 add category 13 (Loyalty). Category 15 (Taint) is reserved.
 pub const CATEGORY_IDS: [u32; 15] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 14, 16, 17];
 pub const CATEGORIES: [&str; 15] = [
     "Experience",
