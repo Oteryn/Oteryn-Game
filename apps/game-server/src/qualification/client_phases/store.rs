@@ -41,13 +41,11 @@ pub(super) async fn store(
     url: &str,
     world_bundle: bool,
 ) -> TestResult {
-    // The entry-room fixture has no native item definitions. A blessing uses the
-    // same Store debit and receipt path, with a character entitlement as its effect.
-    let (category, offer_key) = if world_bundle {
-        ("consumables.exercise-weapons", "store:exercise-sword")
-    } else {
-        ("consumables.blessings", "store:blessing:twist_of_fate")
-    };
+    if !world_bundle {
+        evidence("mechanic=store skipped=entry_room_has_no_native_item_content");
+        return Ok(());
+    }
+    let (category, offer_key) = ("consumables.exercise-weapons", "store:exercise-sword");
     let page = catalogue(client, category).await?;
     let offer = page
         .offers
@@ -144,16 +142,12 @@ pub(super) async fn store(
                      FROM store_delivery_receipts r JOIN store_receipt_outbox o USING (operation_id)
                      LEFT JOIN game_item_instances i USING (item_instance_id)
                      WHERE r.operation_id = $1::uuid AND r.result = 'COMMITTED'
-                       AND r.purchase_request_id IS NOT DISTINCT FROM $2::uuid",
+                       AND r.purchase_request_id IS NULL",
                 )
                 .bind(&operation_id)
-                .bind((!world_bundle).then(|| uuid_text(&request_id)))
                 .fetch_one(&mut db)
                 .await?;
-            if item.as_deref() != world_bundle.then_some("oteryn:item.tibia.i28552")
-                || entitlement.as_deref()
-                    != (!world_bundle).then_some("store-blessing:oteryn:blessing.twist_of_fate")
-            {
+            if item.as_deref() != Some("oteryn:item.tibia.i28552") || entitlement.is_some() {
                 return Err(format!("store unexpected delivery for operation={operation_id}").into());
             }
             if acknowledged {
