@@ -64,7 +64,7 @@ impl Occurrence {
     pub(in crate::quest) fn qualify(&self, transition: &mut QuestTransition) {
         transition.world_change = Some(self.gate().into());
     }
-    pub(super) fn transition(&self) -> Result<QuestTransition, String> {
+    pub(in crate::quest) fn transition(&self) -> Result<QuestTransition, String> {
         let mut transition = crate::quest::reward_callbacks::primary_transition(self.restart())?;
         for effect in &mut transition.effects {
             effect.from = QuestComparison::Any;
