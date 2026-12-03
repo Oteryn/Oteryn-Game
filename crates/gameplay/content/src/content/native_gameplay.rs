@@ -97,10 +97,10 @@ const LEGACY_ITEM_PROFILE_ENCODING_LIMIT: usize = 16 * 1024 * 1024;
 // serving Creature provider. Keep this bound separate from all other profiles.
 const MAX_CREATURE_PROFILES: usize = 32 * 1024 * 1024;
 const MAX_RECORDS: usize = 4096;
-/// The base provider has 10,770 records, including Crystal's Unnatural Selection
-/// skull (10159). SRX1 adds six identities and the starter loadout adds ten.
-/// The composed section also has to fit MAX_ITEM_PROFILES.
-const MAX_ITEM_RECORDS: usize = 10_786;
+/// The base provider has 10,796 records, including Crystal's Unnatural Selection
+/// skull (10159) and 26 Item identities for W18 House rotation. SRX1 adds twelve
+/// identities and the starter loadout adds ten. The byte bound still applies.
+const MAX_ITEM_RECORDS: usize = 10_818;
 const LIMITS: [usize; 5] = [
     super::production::FIRST_PRODUCTION_MAX_SERVER_ARTIFACT_BYTES,
     MAX_CATALOG,
@@ -243,6 +243,8 @@ struct ProvisioningManifest {
 pub struct CreatureProfileRecord {
     pub profile: ProjectV2AuthoringProfile,
     pub presentation: ProjectV2DefinitionRef,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub registration_name: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub behavior: Option<ProjectV2AuthoringProfile>,
     /// Explicit source-qualified approximation; absence disables wild melee.
@@ -988,6 +990,26 @@ impl NativeGameplayInput {
             }
             None => native_cosmetics::unavailable(),
         };
+        let item_keys = manifest
+            .item_keys
+            .map(|pin| load(pin, MAX_PROFILES))
+            .transpose()?;
+        let item_profiles = starting_loadout_input::merge(
+            item_profile_updates::merge(
+                manifest
+                    .item_profiles
+                    .map(|pin| load(pin, MAX_ITEM_PROFILES))
+                    .transpose()?,
+                manifest
+                    .item_profile_updates
+                    .map(|pin| load(pin, MAX_PROFILES))
+                    .transpose()?,
+            )?,
+            manifest
+                .starting_loadout_item_profiles
+                .map(|pin| load(pin, MAX_PROFILES))
+                .transpose()?,
+        )?;
         Ok(Self {
             cosmetics,
             native_map_profile: manifest.native_map_profile,
@@ -1011,10 +1033,7 @@ impl NativeGameplayInput {
                 .progression
                 .map(|pin| load(pin, MAX_PROGRESSION_SECTION_BYTES))
                 .transpose()?,
-            item_keys: manifest
-                .item_keys
-                .map(|pin| load(pin, MAX_PROFILES))
-                .transpose()?,
+            item_keys,
             loot_tables: manifest
                 .loot_tables
                 .map(|pin| load(pin, MAX_PROFILES))
@@ -1023,22 +1042,7 @@ impl NativeGameplayInput {
             source_selection: load(manifest.source_selection, MAX_SELECTION)?,
             creature_profiles: load(manifest.creature_profiles, MAX_CREATURE_PROFILES)?,
             presentation_profiles: load(manifest.presentation_profiles, MAX_PROFILES)?,
-            item_profiles: starting_loadout_input::merge(
-                item_profile_updates::merge(
-                    manifest
-                        .item_profiles
-                        .map(|pin| load(pin, MAX_ITEM_PROFILES))
-                        .transpose()?,
-                    manifest
-                        .item_profile_updates
-                        .map(|pin| load(pin, MAX_PROFILES))
-                        .transpose()?,
-                )?,
-                manifest
-                    .starting_loadout_item_profiles
-                    .map(|pin| load(pin, MAX_PROFILES))
-                    .transpose()?,
-            )?,
+            item_profiles,
             spell_appearances: manifest
                 .spell_appearances
                 .map(|pin| load(pin, MAX_PROFILES))
@@ -2180,6 +2184,7 @@ pub fn decode(bytes: &[u8]) -> Result<DecodedNativeGameplay<'_>, ContentError> {
     };
     let mut policies = CompiledCreaturePolicies::from_active_artifact(source_digest, records)
         .map_err(|_| invalid("native gameplay creature policy table"))?;
+    policies.bind_registration_names(&creatures);
     policies.bind_spawn_eligibility(&creatures);
     policies.bind_soul_war_health_callbacks(&creatures);
     Ok(DecodedNativeGameplay {
@@ -2336,6 +2341,13 @@ fn creature_policies(
     let mut seen = BTreeSet::new();
     let mut records = Vec::new();
     for record in &creatures.records {
+        if record
+            .registration_name
+            .as_ref()
+            .is_some_and(|name| name.trim().is_empty())
+        {
+            return Err(invalid("native gameplay empty creature registration name"));
+        }
         validate_source_item_abilities(record)?;
         validate_attack_definitions(record)?;
         super::project::validate_native_gameplay_profile(&record.profile)
@@ -2493,6 +2505,7 @@ fn creature_policies(
 pub mod test_support {
     #![allow(clippy::expect_used, clippy::unwrap_used, clippy::panic)]
     pub mod cosmetics_fixture;
+    pub mod drome_wave;
     use super::*;
     use crate::content::production::test_source;
     use crate::content::{
@@ -2617,6 +2630,64 @@ mod tests {
         qualify_native_entry_room_with_gameplay,
     };
     use serde_json::Value;
+
+    #[test]
+    fn spell_lookup_preserves_crystal_registration_names() -> Result<(), Box<dyn std::error::Error>>
+    {
+        let path =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../content/spells.manifest.json");
+        let fixture = callback_native_policy_fixture_at(&path)?;
+        let input = NativeGameplayInput::from_manifest(&path)?;
+        let appearances = super::super::native_spell_appearances::compile(
+            &input.spell_appearances.ok_or("spell appearances")?.bytes,
+            fixture.source_digest(),
+        )?;
+        let mut failures = Vec::new();
+        for (name, suffix, summonable, illusion_bound) in [
+            ("Bear", "bear", true, true),
+            ("Bug", "bug", true, true),
+            ("Nomad", "nomad", true, false),
+            ("Orc", "orc", true, true),
+            ("Pig", "pig", true, true),
+            ("Spider", "spider", true, true),
+            ("Wasp", "wasp", true, true),
+            ("Wolf", "wolf", true, true),
+            ("Purple Butterfly", "purple_butterfly", false, true),
+        ] {
+            let Some(policy) = fixture.policies().by_registration_name(name) else {
+                failures.push(format!("{name}: missing or ambiguous registration"));
+                continue;
+            };
+            assert_eq!(policy.definition_key, format!("oteryn:creature.{suffix}"));
+            assert_eq!(policy.summonable, summonable, "{name}");
+            assert_eq!(
+                appearances
+                    .for_creature(&policy.definition_key, &policy.definition_revision)
+                    .is_some(),
+                illusion_bound,
+                "{name}",
+            );
+            if name == "Purple Butterfly" {
+                assert_eq!(policy.display_name, "Butterfly");
+            }
+        }
+        assert!(failures.is_empty(), "{failures:?}");
+        for (name, key) in [
+            ("Rat", "canary:creature/rat"),
+            ("Skeleton", "canary:creature/skeleton"),
+        ] {
+            let mut matches = fixture.policies().matching_registration_name(name);
+            let first = matches.next().ok_or("canary registration")?;
+            assert_eq!(first.definition_key, key);
+            assert!(matches.next().is_some());
+            assert!(
+                appearances
+                    .for_creature(&first.definition_key, &first.definition_revision)
+                    .is_some()
+            );
+        }
+        Ok(())
+    }
 
     fn global_item_details(ids: &[u64]) -> Result<BTreeMap<u64, Value>, ContentError> {
         let path = Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -3003,12 +3074,32 @@ mod tests {
                     ("extradef", "extra_defense"),
                 ] {
                     let expected = match (id, field) {
+                        // Global Cyclopedia base defence supersedes the older Crystal values.
+                        // Line numbers refer to docs/reference/content-prep/item-cyclopedia-capture-1/items.jsonl.
+                        (3417, "defense") => 43, // 764
+                        (3422, "defense") => 50, // 769
+                        (3423, "defense") => 52, // 770
+                        (3427, "defense") => 36, // 774
+                        (3437, "defense") => 42, // 784
+                        (3438, "defense") => 42, // 785
+                        (3444, "defense") => 29, // 791
+                        (3445, "defense") => 34, // 792
                         // Current Global Cyclopedia supersedes the Crystal defence.
                         (6390 | 6432, "defense") => 49,
                         (16107 | 16116, "defense") => global[&id]["Defence"]
                             .as_str()
                             .and_then(|value| value.parse().ok())
                             .expect("captured defence"),
+                        (8076, "defense") => 20,  // 1433
+                        (8090, "defense") => 26,  // 1442
+                        (9372, "defense") => 13,  // 1694
+                        (9377, "defense") => 11,  // 1699
+                        (9380, "defense") => 11,  // 1702
+                        (9401, "defense") => 33,  // 1723
+                        (11688, "defense") => 47, // 2114
+                        (11691, "defense") => 23, // 2117
+                        (14769, "defense") => 31, // 2425
+                        (17810, "defense") => 37, // 2564
                         _ => number(name).unwrap_or_default(),
                     };
                     assert_eq!(weapon[field]["value"], expected, "{key} {field}");
@@ -4659,10 +4750,19 @@ mod tests {
                     _ => &weapon.extra_defense,
                 };
                 let expected = match (id, field) {
+                    // Global Cyclopedia base defence supersedes the older Crystal values.
+                    // Line numbers refer to docs/reference/content-prep/item-cyclopedia-capture-1/items.jsonl.
+                    (17810, "defense") => 37, // 2564
                     // The approved Global Cyclopedia capture supersedes the
                     // Crystal defence for these two quest shields.
                     (19363, "defense") => 41,
                     (19373, "defense") => 45,
+                    (20088, "defense") => 23, // 2741
+                    (20089, "defense") => 26, // 2742
+                    (20090, "defense") => 32, // 2743
+                    (21401, "defense") => 15, // 2877
+                    (22755, "defense") => 29, // 3099
+                    (22758, "defense") => 50, // 3102
                     _ => points.parse()?,
                 };
                 assert_eq!(
@@ -7029,6 +7129,22 @@ mod equipment_projection_tests {
                 };
                 weapon.extra_defense = Field::Known(ReferenceSignedPoints(0));
             }
+            // Global Cyclopedia base defence supersedes the older Crystal values.
+            // Line numbers refer to docs/reference/content-prep/item-cyclopedia-capture-1/items.jsonl.
+            let global_defence = match expected.production_binding.external_id.as_str() {
+                "40594" => Some(32), // 4753
+                "52355" => Some(34), // 6121
+                "52356" => Some(34), // 6122
+                "52357" => Some(52), // 6123
+                "52649" => Some(54), // 6137
+                _ => None,
+            };
+            if let Some(defence) = global_defence {
+                let Field::Known(weapon) = &mut expected.semantics.weapon else {
+                    return Err(format!("expected Crystal weapon defense for {key}").into());
+                };
+                weapon.defense = Field::Known(ReferenceSignedPoints(defence));
+            }
             assert_eq!(actual.admission, expected.admission, "{key}");
             assert_eq!(
                 actual.semantics.physical, expected.semantics.physical,
@@ -7622,11 +7738,13 @@ pub fn callback_source_native_test_policies(
         .map_err(|_| invalid("callback source Creature fixture"))?;
     let presentations: PresentationProfilesDocument = serde_json::from_slice(presentation_bytes)
         .map_err(|_| invalid("callback source Presentation fixture"))?;
-    CompiledCreaturePolicies::from_active_artifact(
+    let mut policies = CompiledCreaturePolicies::from_active_artifact(
         digest,
         creature_policies(&creatures, &presentations)?,
     )
-    .map_err(|_| invalid("callback native source fixture policy pin"))
+    .map_err(|_| invalid("callback native source fixture policy pin"))?;
+    policies.bind_registration_names(&creatures);
+    Ok(policies)
 }
 
 /// Actual manifest-pinned policy data for tests which do not exercise World,
@@ -7696,6 +7814,7 @@ pub fn callback_native_policy_fixture_at(
         creature_policies(&creatures, &presentations)?,
     )
     .map_err(|_| invalid("callback native source fixture policy pin"))?;
+    policies.bind_registration_names(&creatures);
     policies.bind_soul_war_health_callbacks(&creatures);
     Ok(CallbackNativePolicyFixture {
         policies,

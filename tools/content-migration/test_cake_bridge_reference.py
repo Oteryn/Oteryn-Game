@@ -17,7 +17,7 @@ class CakeBridgeReferenceTests(unittest.TestCase):
         reference.extend_records(records, ROOT)
         # Crystal 201189f8 data/items/items.xml:81432-81441 skips 48227.
         # The appearance flags use src/items/items.cpp:171-181,219-251.
-        # src/items/items.hpp:276-300 sets the remaining ItemType defaults.
+        # src/items/items.hpp:276-306 sets the remaining ItemType defaults.
         expected = definition(reference.KEY)
         expected['semantics'].update({
             'charges': {'state': 'NOT_APPLICABLE'},
@@ -31,6 +31,12 @@ class CakeBridgeReferenceTests(unittest.TestCase):
                 'pickupable': {'state': 'KNOWN', 'value': False},
                 'weight': {'state': 'KNOWN', 'value': 0},
             }},
+            'presentation': {'state': 'KNOWN', 'value': {
+                'name': {'state': 'UNKNOWN'},
+                'description': {'state': 'NOT_APPLICABLE'},
+            }},
+            'protection': {'state': 'NOT_APPLICABLE'},
+            'skill_modifiers': {'state': 'NOT_APPLICABLE'},
             'stack': {'state': 'KNOWN', 'value': {
                 'stackable': {'state': 'KNOWN', 'value': False},
                 'stack_max': {'state': 'NOT_APPLICABLE'},

@@ -84,12 +84,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .expert_context(&runtime, actor, session, command_id, &permit)
             .await?;
         // Global fixes Hardcore to Red Fist; ignore the requested expert choice there.
-        if world == WorldPvpType::Hardcore {
+        if world.is_hardcore() {
             modes.expert = ExpertMode::RedFist;
             modes.modes.secure = false;
         } else if world == WorldPvpType::Optional {
             // Expert controls are disabled outside Open PvP; ignore the requested choice.
             modes.expert = ExpertMode::Dove;
+        } else if world == WorldPvpType::RetroOpen {
+            modes.expert = ExpertMode::RedFist;
         } else if black && modes.expert == ExpertMode::RedFist {
             return Ok(AttackIntentDisposition::Rejected);
         }
@@ -125,11 +127,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .await
             .ok()?;
         match world {
-            WorldPvpType::Hardcore => {
+            WorldPvpType::Hardcore | WorldPvpType::RetroHardcore => {
                 modes.expert = ExpertMode::RedFist;
                 modes.modes.secure = false;
             }
             WorldPvpType::Optional => modes.expert = ExpertMode::Dove,
+            WorldPvpType::RetroOpen => modes.expert = ExpertMode::RedFist,
             WorldPvpType::Open if black && modes.expert == ExpertMode::RedFist => {
                 modes.expert = ExpertMode::Dove;
             }
@@ -144,7 +147,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod tests {
     use super::*;
     use oteryn_gameplay_combat_rules::pvp::{

@@ -21,6 +21,8 @@ struct State {
     ui_assets: Option<PathBuf>,
     pending: Option<Receiver<worker::Event>>,
     report: String,
+    #[cfg(target_os = "linux")]
+    package_updates: bool,
 }
 #[derive(Component, Clone, Copy, PartialEq, Eq)]
 enum Action {
@@ -36,12 +38,36 @@ struct Dialog;
 struct Status;
 
 pub(super) fn install(app: &mut App, ui_assets: Option<PathBuf>) {
-    app.add_message::<AppExit>().insert_non_send(State {
+    #[cfg(target_os = "linux")]
+    {
+        let _ = ui_assets;
+        install_with_state(
+            app,
+            State {
+                report: tr!("Update the Oteryn Linux package, then sign in again.").into(),
+                package_updates: true,
+                ..Default::default()
+            },
+        );
+    }
+    #[cfg(not(target_os = "linux"))]
+    install_managed(app, ui_assets);
+}
+
+#[cfg(any(not(target_os = "linux"), test))]
+fn install_managed(app: &mut App, ui_assets: Option<PathBuf>) {
+    install_with_state(app, State {
         directory: std::env::current_exe().ok().and_then(|path| worker::installation(&path)),
         ui_assets,
         report: "Stable release updates use the build-pinned signing root.\nCheck / Retry checks metadata; Download verifies a package without activating it.\nClose client and maintain opens the launcher for update, verification or repair.".into(),
         ..Default::default()
-    }).add_systems(Startup, widgets::setup.after(super::ui::setup))
+    });
+}
+
+fn install_with_state(app: &mut App, state: State) {
+    app.add_message::<AppExit>()
+        .insert_non_send(state)
+        .add_systems(Startup, widgets::setup.after(super::ui::setup))
         .add_systems(Update, project.before(super::input::route))
         .add_observer(activate);
 }
@@ -68,6 +94,10 @@ fn activate(
     }
     if *action == Action::Open {
         state.open = true;
+        return;
+    }
+    #[cfg(target_os = "linux")]
+    if state.package_updates {
         return;
     }
     if state.pending.is_some() {

@@ -3,9 +3,17 @@ pub(super) mod items;
 #[path = "state/measurements.rs"]
 mod measurements;
 pub use items::ItemStats;
+pub(super) use measurements::HOUR_SECONDS;
 pub use measurements::{Clock, Series, chart_values, eta_seconds, per_hour};
 mod report;
 pub use report::Report;
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Capabilities {
+    pub party_interval: bool,
+    pub party_valuation: bool,
+    pub npc_prices: bool,
+}
+
 // Measurements continue while the window is closed; charts retain at most 60 minute buckets.
 #[derive(Debug, Clone, Default)]
 pub struct Panel {
@@ -21,6 +29,8 @@ pub struct Panel {
     pub boss_drops: std::collections::VecDeque<super::bosses::Drop>,
     pub boss_drops_truncated: bool,
     pub tool: Tool,
+    pub capabilities: Capabilities,
+    pub party_interval: Option<super::party::Interval>,
     pub party: Vec<oteryn_client_runtime::analyser::party::Member>,
     pub party_adjustments: super::party::Adjustments,
     pub party_pending: bool,
@@ -32,6 +42,8 @@ pub struct Panel {
     pub xp_chart: Series,
     pub raw_xp_chart: Series,
     pub gold_chart: Series,
+    pub loot_gold_window: measurements::LootWindow,
+    pub omitted_loot_window: measurements::LootWindow,
     pub damage_chart: Series,
     pub healing_chart: Series,
     pub received_chart: Series,
@@ -41,19 +53,24 @@ pub struct Panel {
     pub loot: std::collections::BTreeMap<u32, ItemStats>,
     pub auto_track_value: u64,
     pub auto_tracked: std::collections::BTreeSet<u32>,
-    pub pending_drop_groups: std::collections::VecDeque<Vec<u32>>,
+    pub loot_receipt_sequence: u64,
+    // These field names are also used by the mailbox activity-scope reset.
+    pub pending_drop_groups: super::tracking::DeferredReceipts,
+    pub pending_drop_values: super::tracking::DeferredReceiptOmissions,
     pub tracked_loot_receipts: u64,
-    pub pending_drop_values: std::collections::BTreeMap<u32, u64>,
+    pub pending_drop_alerts: super::tracking::DropAlerts,
     pub loot_tracked: std::collections::BTreeSet<u32>,
     pub loot_only_tracked: bool,
     pub drop_race_names: std::collections::BTreeMap<u32, String>,
-    pub loot_drops: std::collections::VecDeque<super::tracking::Drop>,
+    pub loot_drops: std::sync::Arc<std::collections::VecDeque<super::tracking::Drop>>,
     pub omitted_drops: u64,
     pub supply: std::collections::BTreeMap<u32, ItemStats>,
     pub supply_prices: std::collections::BTreeMap<u32, u64>,
     pub omitted_supplies: u64,
     pub item_info: std::collections::BTreeMap<u32, oteryn_client_runtime::analyser::ItemInfo>,
     pub catalogue_pending: Vec<u32>,
+    pub npc_prices: std::sync::Arc<std::collections::BTreeMap<u32, Option<u64>>>,
+    pub npc_prices_pending: Vec<u32>,
     pub loot_sources: std::collections::BTreeMap<u32, super::PriceSource>,
     pub loot_prices: std::sync::Arc<std::collections::BTreeMap<u32, u64>>,
     pub price_input: [String; 2],

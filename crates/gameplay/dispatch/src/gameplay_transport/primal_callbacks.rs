@@ -31,7 +31,7 @@ tokio::task_local! {
 
 mod deferred;
 mod normal;
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod retention_tests;
 use deferred::DeferredCallbacks;
 

@@ -6,10 +6,29 @@ pub(super) async fn exchange(
     admitted: AdmittedSession,
     payloads: &[Vec<u8>],
 ) -> TestResult<(Vec<UseDisposition>, AdmittedSession)> {
+    exchange_with(
+        &WireOwner {
+            owner,
+            ledger: false,
+            lost_ack: false,
+        },
+        admitted,
+        admitted.continuity.next_command_id,
+        payloads,
+    )
+    .await
+}
+
+pub(super) async fn exchange_with(
+    owner: &WireOwner<'_, '_, '_, '_>,
+    admitted: AdmittedSession,
+    first_command: u64,
+    payloads: &[Vec<u8>],
+) -> TestResult<(Vec<UseDisposition>, AdmittedSession)> {
     let (mut server, mut client) = tokio::io::duplex(1 << 20);
-    for (command_id, payload) in (admitted.continuity.next_command_id..).zip(payloads) {
+    for (command_id, payload) in (first_command..).zip(payloads) {
         let frame = oteryn_protocol_oteryn::encode_client_command(
-            1,
+            admitted.continuity.connection_generation,
             &oteryn_protocol_oteryn::ClientCommandValue {
                 command_id,
                 command_type: 2,
@@ -25,7 +44,7 @@ pub(super) async fn exchange(
     let end = crate::gameplay_transport::connection::serve_admitted(
         &mut server,
         admitted,
-        &WireOwner(owner),
+        owner,
         crate::gameplay_transport::connection::IDLE_LIVENESS,
     )
     .await;
@@ -45,6 +64,12 @@ pub(super) async fn exchange(
             crate::foundation::decode_wire_envelope(&output[cursor + 4..cursor + 4 + length])?;
         if frame.message_type() == crate::foundation::MessageType::CommandResult {
             let result = oteryn_protocol_oteryn::decode_command_result(frame.payload())?;
+            if result.command_id < admitted.continuity.next_command_id {
+                assert_eq!(
+                    result.status,
+                    oteryn_protocol_oteryn::CommandStatus::DuplicateReplay
+                );
+            }
             results.push(
                 oteryn_protocol_oteryn::world_object::decode_use_result(result.payload)
                     .map_err(debug)?,

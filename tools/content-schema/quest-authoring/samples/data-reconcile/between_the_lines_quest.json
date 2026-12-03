@@ -1,0 +1,441 @@
+{
+  "schema": "OTERYN_QUEST_DATA_RECONCILE/v1",
+  "quest_key": "oteryn:quest.between_the_lines_quest",
+  "resolutions": [
+    {
+      "hold": "reported_source_gap",
+      "target": "interactions_with_gaps",
+      "value": {
+        "entries": [
+          {
+            "interaction_id": "crystalserver:interaction/between_the_lines/actions_teleport_book_world",
+            "operands": [
+              "/rules/0/branch/0/when/unresolved",
+              "/rules/0/branch/0/then/0",
+              "/rules/0/branch/1/when/unresolved",
+              "/rules/0/branch/1/then/0",
+              "/rules/0/branch/2/when/unresolved",
+              "/rules/0/branch/2/then/0",
+              "/rules/0/branch/3/when/unresolved",
+              "/rules/0/branch/3/then/0",
+              "/rules/0/branch/4/when/unresolved",
+              "/rules/0/branch/4/then/0",
+              "/rules/0/branch/5/when/unresolved",
+              "/rules/0/branch/5/then/0/branch/0/when/unresolved",
+              "/rules/0/branch/5/then/0/branch/0/then/0"
+            ],
+            "semantics": {
+              "operation": "Match the used item ID and its map position. Teleport the player to the paired destination and emit the book machine and book spell effects at the destination and source respectively. A nonmatching use returns false.",
+              "routes": [
+                {
+                  "item_id": 50978,
+                  "from": [
+                    [
+                      33185,
+                      31794,
+                      7
+                    ]
+                  ],
+                  "to": [
+                    32520,
+                    32514,
+                    8
+                  ]
+                },
+                {
+                  "item_id": 51528,
+                  "from": [
+                    [
+                      32522,
+                      32512,
+                      8
+                    ]
+                  ],
+                  "to": [
+                    33185,
+                    31795,
+                    7
+                  ]
+                },
+                {
+                  "item_id": 51624,
+                  "from": [
+                    [
+                      32526,
+                      32512,
+                      8
+                    ]
+                  ],
+                  "to": [
+                    32526,
+                    32513,
+                    9
+                  ]
+                },
+                {
+                  "item_id": 51625,
+                  "from": [
+                    [
+                      32536,
+                      32512,
+                      8
+                    ]
+                  ],
+                  "to": [
+                    32526,
+                    32513,
+                    9
+                  ]
+                },
+                {
+                  "item_id": 51626,
+                  "from": [
+                    [
+                      32540,
+                      32512,
+                      8
+                    ]
+                  ],
+                  "to": [
+                    32585,
+                    32558,
+                    11
+                  ]
+                },
+                {
+                  "item_id": 51756,
+                  "from": [
+                    [
+                      32526,
+                      32512,
+                      9
+                    ],
+                    [
+                      32552,
+                      32594,
+                      10
+                    ],
+                    [
+                      32585,
+                      32557,
+                      11
+                    ]
+                  ],
+                  "to": [
+                    32520,
+                    32514,
+                    8
+                  ]
+                }
+              ]
+            },
+            "additional_sources": [
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/between_the_lines/actions_teleport_book_world.lua",
+                "line": 8
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/between_the_lines/actions_teleport_book_world.lua",
+                "line": 14
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/between_the_lines/actions_teleport_book_world.lua",
+                "line": 15
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/between_the_lines/actions_teleport_book_world.lua",
+                "line": 20
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/between_the_lines/actions_teleport_book_world.lua",
+                "line": 21
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/between_the_lines/actions_teleport_book_world.lua",
+                "line": 26
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/between_the_lines/actions_teleport_book_world.lua",
+                "line": 27
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/between_the_lines/actions_teleport_book_world.lua",
+                "line": 32
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/between_the_lines/actions_teleport_book_world.lua",
+                "line": 33
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/between_the_lines/actions_teleport_book_world.lua",
+                "line": 38
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/between_the_lines/actions_teleport_book_world.lua",
+                "line": 39
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/between_the_lines/actions_teleport_book_world.lua",
+                "line": 41
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/between_the_lines/actions_teleport_book_world.lua",
+                "line": 42
+              }
+            ]
+          }
+        ]
+      },
+      "source": {
+        "repository": "zimbadev/crystalserver",
+        "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+        "path": "data-global/scripts/quests/between_the_lines/actions_teleport_book_world.lua",
+        "line": 7
+      }
+    },
+    {
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
+      "value": {
+        "entries": [
+          {
+            "interaction_id": "crystalserver:interaction/between_the_lines/actions_teleport_book_world",
+            "operands": [
+              "/rules/0/branch/0/when/unresolved",
+              "/rules/0/branch/0/then/0",
+              "/rules/0/branch/1/when/unresolved",
+              "/rules/0/branch/1/then/0",
+              "/rules/0/branch/2/when/unresolved",
+              "/rules/0/branch/2/then/0",
+              "/rules/0/branch/3/when/unresolved",
+              "/rules/0/branch/3/then/0",
+              "/rules/0/branch/4/when/unresolved",
+              "/rules/0/branch/4/then/0",
+              "/rules/0/branch/5/when/unresolved",
+              "/rules/0/branch/5/then/0/branch/0/when/unresolved",
+              "/rules/0/branch/5/then/0/branch/0/then/0"
+            ],
+            "semantics": {
+              "operation": "Match the used item ID and its map position. Teleport the player to the paired destination and emit the book machine and book spell effects at the destination and source respectively. A nonmatching use returns false.",
+              "routes": [
+                {
+                  "item_id": 50978,
+                  "from": [
+                    [
+                      33185,
+                      31794,
+                      7
+                    ]
+                  ],
+                  "to": [
+                    32520,
+                    32514,
+                    8
+                  ]
+                },
+                {
+                  "item_id": 51528,
+                  "from": [
+                    [
+                      32522,
+                      32512,
+                      8
+                    ]
+                  ],
+                  "to": [
+                    33185,
+                    31795,
+                    7
+                  ]
+                },
+                {
+                  "item_id": 51624,
+                  "from": [
+                    [
+                      32526,
+                      32512,
+                      8
+                    ]
+                  ],
+                  "to": [
+                    32526,
+                    32513,
+                    9
+                  ]
+                },
+                {
+                  "item_id": 51625,
+                  "from": [
+                    [
+                      32536,
+                      32512,
+                      8
+                    ]
+                  ],
+                  "to": [
+                    32526,
+                    32513,
+                    9
+                  ]
+                },
+                {
+                  "item_id": 51626,
+                  "from": [
+                    [
+                      32540,
+                      32512,
+                      8
+                    ]
+                  ],
+                  "to": [
+                    32585,
+                    32558,
+                    11
+                  ]
+                },
+                {
+                  "item_id": 51756,
+                  "from": [
+                    [
+                      32526,
+                      32512,
+                      9
+                    ],
+                    [
+                      32552,
+                      32594,
+                      10
+                    ],
+                    [
+                      32585,
+                      32557,
+                      11
+                    ]
+                  ],
+                  "to": [
+                    32520,
+                    32514,
+                    8
+                  ]
+                }
+              ]
+            },
+            "additional_sources": [
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/between_the_lines/actions_teleport_book_world.lua",
+                "line": 8
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/between_the_lines/actions_teleport_book_world.lua",
+                "line": 14
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/between_the_lines/actions_teleport_book_world.lua",
+                "line": 15
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/between_the_lines/actions_teleport_book_world.lua",
+                "line": 20
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/between_the_lines/actions_teleport_book_world.lua",
+                "line": 21
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/between_the_lines/actions_teleport_book_world.lua",
+                "line": 26
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/between_the_lines/actions_teleport_book_world.lua",
+                "line": 27
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/between_the_lines/actions_teleport_book_world.lua",
+                "line": 32
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/between_the_lines/actions_teleport_book_world.lua",
+                "line": 33
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/between_the_lines/actions_teleport_book_world.lua",
+                "line": 38
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/between_the_lines/actions_teleport_book_world.lua",
+                "line": 39
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/between_the_lines/actions_teleport_book_world.lua",
+                "line": 41
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/between_the_lines/actions_teleport_book_world.lua",
+                "line": 42
+              }
+            ]
+          }
+        ]
+      },
+      "source": {
+        "repository": "zimbadev/crystalserver",
+        "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+        "path": "data-global/scripts/quests/between_the_lines/actions_teleport_book_world.lua",
+        "line": 7
+      }
+    }
+  ],
+  "unresolved": []
+}

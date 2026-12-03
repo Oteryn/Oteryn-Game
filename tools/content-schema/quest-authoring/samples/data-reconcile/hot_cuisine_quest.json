@@ -1,0 +1,95 @@
+{
+  "schema": "OTERYN_QUEST_DATA_RECONCILE/v1",
+  "quest_key": "oteryn:quest.hot_cuisine_quest",
+  "resolutions": [
+    {
+      "hold": "reported_source_gap",
+      "target": "interactions_with_gaps",
+      "value": {
+        "interactions": [
+          {
+            "interaction_id": "canary:interaction/hot_cuisine/actions_cookbook1",
+            "semantics": {
+              "item_id": 9093,
+              "operation": "show_text_dialog",
+              "text_operand": "table.concat(config[1..10]) in numeric order",
+              "dialog_item_operand": "item.itemid"
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/hot_cuisine/actions_cookbook1.lua",
+              "line": 17
+            }
+          },
+          {
+            "interaction_id": "canary:interaction/hot_cuisine/actions_cookbook2",
+            "semantics": {
+              "item_id": 11541,
+              "operation": "show_text_dialog",
+              "text_operand": "table.concat(config[1..4]) in numeric order",
+              "dialog_item_operand": "item.itemid"
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/hot_cuisine/actions_cookbook2.lua",
+              "line": 11
+            }
+          }
+        ]
+      },
+      "source": {
+        "repository": "zimbadev/crystalserver",
+        "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+        "path": "data-global/scripts/quests/hot_cuisine/actions_cookbook1.lua",
+        "line": 17
+      }
+    },
+    {
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
+      "value": {
+        "interactions": [
+          {
+            "interaction_id": "canary:interaction/hot_cuisine/actions_cookbook1",
+            "semantics": {
+              "item_id": 9093,
+              "operation": "show_text_dialog",
+              "text_operand": "table.concat(config[1..10]) in numeric order",
+              "dialog_item_operand": "item.itemid"
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/hot_cuisine/actions_cookbook1.lua",
+              "line": 17
+            }
+          },
+          {
+            "interaction_id": "canary:interaction/hot_cuisine/actions_cookbook2",
+            "semantics": {
+              "item_id": 11541,
+              "operation": "show_text_dialog",
+              "text_operand": "table.concat(config[1..4]) in numeric order",
+              "dialog_item_operand": "item.itemid"
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/hot_cuisine/actions_cookbook2.lua",
+              "line": 11
+            }
+          }
+        ]
+      },
+      "source": {
+        "repository": "zimbadev/crystalserver",
+        "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+        "path": "data-global/scripts/quests/hot_cuisine/actions_cookbook1.lua",
+        "line": 17
+      }
+    }
+  ],
+  "unresolved": []
+}

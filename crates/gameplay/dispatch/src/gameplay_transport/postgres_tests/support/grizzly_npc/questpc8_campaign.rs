@@ -15,6 +15,7 @@ pub(in super::super) enum Part {
     ThirdRound,
     HydraProgress,
     HydraCompletion,
+    Journey,
 }
 
 thread_local! {
@@ -51,7 +52,8 @@ pub(super) async fn exercise(
         .await
         .map_err(|()| "campaign fence")?
         .ok_or("campaign fence")?;
-    if part == Part::FirstRound {
+    let starts_fresh = matches!(part, Part::FirstRound | Part::Journey);
+    if starts_fresh {
         assert!(owner.track_restored(
             admitted.game_session_id,
             actor,
@@ -87,7 +89,7 @@ pub(super) async fn exercise(
     .into_iter()
     .find(|(race, _)| race.key() == "oteryn:creature.bane_of_light")
     .ok_or("Bane of Light Bestiary entry")?;
-    if part == Part::FirstRound {
+    if starts_fresh {
         assert_eq!(race.kill_thresholds(), [2, 3, 5]);
     }
     hunt_with_decay(
@@ -100,7 +102,7 @@ pub(super) async fn exercise(
         HunterRefresh::OncePerHunt,
     )
     .await?;
-    if part == Part::FirstRound {
+    if starts_fresh {
         let permit: i64 = sqlx::query_scalar(
             "SELECT count(*) FROM game_account_achievements WHERE achievement_key='oteryn:achievement/hunting_permit'",
         ).fetch_one(&h.pool).await?;
@@ -116,10 +118,10 @@ pub(super) async fn exercise(
         Part::FirstRound => 0,
         Part::SecondRound => 1,
         Part::ThirdRound => 2,
-        Part::HydraProgress | Part::HydraCompletion => 3,
+        Part::HydraProgress | Part::HydraCompletion | Part::Journey => 3,
     };
     for repetition in 0..=round.min(2) {
-        let verify = repetition == round;
+        let verify = repetition == round || part == Part::Journey;
         for (task, name, boss) in [(1, "crocodiles", 1), (4, "carniphilas", 3)] {
             say(owner, admitted, npc, &mut command, &["hi", name, "yes"]).await?;
             let source = quest::task(u8::try_from(task)?).ok_or("native task")?;
@@ -207,7 +209,7 @@ pub(super) async fn exercise(
             return Ok(());
         }
         // Replay the promotion to reach phase 7 and earn the Huntsman achievement.
-        Part::HydraProgress | Part::HydraCompletion => {
+        Part::HydraProgress | Part::HydraCompletion | Part::Journey => {
             say(owner, admitted, npc, &mut command, &["hi", "promotion"]).await?;
         }
     }
@@ -279,7 +281,9 @@ pub(super) async fn exercise(
         owner,
         admitted,
         HYDRA,
-        if part == Part::HydraProgress {
+        if part == Part::Journey {
+            HYDRA_TOTAL
+        } else if part == Part::HydraProgress {
             HYDRA_CHECKPOINT
         } else {
             HYDRA_TOTAL - HYDRA_CHECKPOINT

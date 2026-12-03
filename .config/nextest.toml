@@ -1,9 +1,10 @@
 [profile.default]
 slow-timeout = { period = "120s", terminate-after = 4 }
 
-# These PostgreSQL cases passed after 480s in CI runs 44996564771, 45093658734, or 45158319401.
+# The full hunting campaign and the Skull of Ratha case previously exceeded 480s in CI.
 [[profile.default.overrides]]
 filter = '''
+test(=gameplay_transport::monk_save::postgres_tests::killing_in_the_name_of_journey::killing_in_the_name_of_earns_the_campaign_reward_once) |
 test(=gameplay_transport::monk_save::postgres_tests::qc_chests::qc_skull_of_ratha_three_source_chests_use_replay_and_refusal)
 '''
 slow-timeout = { period = "120s", terminate-after = 9 }

@@ -9,6 +9,7 @@ pub(super) enum Event {
     Progress(String),
     Finished(Result<String, UpdateError>),
 }
+#[cfg(any(not(target_os = "linux"), test))]
 pub(super) fn installation(executable: &Path) -> Option<PathBuf> {
     let release = executable.parent()?;
     let releases = release.parent()?;

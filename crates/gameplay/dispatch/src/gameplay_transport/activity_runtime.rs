@@ -443,6 +443,7 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
             return Err(ActivityRuntimeRegistrationError);
         }
         let mut states = self.states.for_activity();
+        states.register_ghulosh(&template.key, &runtime, room, active)?;
         if let Some(callbacks) = source_callbacks {
             states.spell_states.get_mut().soul_war_callbacks = callbacks;
         }
@@ -515,10 +516,10 @@ fn move_session_entry<T>(
 
 include!("activity_runtime/refusal_tests.rs");
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "activity_runtime/switch_tests.rs"]
 mod switch_tests;
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "activity_runtime/lineage_tests.rs"]
 mod lineage_tests;

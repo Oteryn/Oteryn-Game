@@ -137,7 +137,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 let sources = world_party::read_world_party_views_for_scope_in_transaction(&mut tx,owner.root,&authority,runtime).await.map_err(|_|unavailable())?;
                 let source = sources.iter().find(|s|s.character == observer).ok_or_else(unavailable)?;
                 let policy = crate::durability::spell_field_policy::read_world_field_policy_in_transaction(&mut tx,owner.root,scope,binding.scope_generation().get()).await.map_err(|_|unavailable())?.ok_or_else(unavailable)?;
-                let open = policy.bind(&tx).mode() == crate::durability::spell_field_policy::FieldWorldType::Pvp;
+                let open = policy.bind(&tx).mode().combat_type().uses_frag_penalties();
                 let visible = runtime.visible_entities();
                 let now = owner.owner_now();
                 let mut members = BTreeMap::new();
@@ -179,7 +179,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod tests {
     use super::*;
     #[test]

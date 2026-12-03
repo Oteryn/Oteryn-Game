@@ -21,7 +21,7 @@ use oteryn_protocol_oteryn::stash::*;
 use tokio::io::{AsyncReadExt, AsyncWriteExt, DuplexStream};
 
 pub(super) async fn scenario(h: &Harness, owner: &ComposedFreshAdmission<'_, '_, '_>,
-    mut admitted: AdmittedSession, actor: ExactActorRef, hireling: [u8;16]) -> TestResult {
+    mut admitted: AdmittedSession, actor: ExactActorRef, hireling: [u8;16], suspended: bool) -> TestResult {
     super::super::item_look_fixtures::seed_main_backpack(h, &[("oteryn:item.tibia.i3028", 100)]).await?;
     guest_fixture(h, hireling).await?;
     let npc = prepare_npc(owner, admitted, actor, hireling).await?;
@@ -65,8 +65,17 @@ pub(super) async fn scenario(h: &Harness, owner: &ComposedFreshAdmission<'_, '_,
         let withdraw = StashIntent { page: 0, action: StashAction::Withdraw {
             row: stowed.rows[0].handle, amount: 37,
         } };
+        if suspended {
+            super::super::suspended_capacity_fixture::suspend(&h.pool, owner, admitted, true).await?;
+        }
         send(&mut client.stream, generation, first + 2, withdraw).await?;
         let withdrawn = result(&mut client.stream, first + 2, CommandStatus::Accepted, &mut item).await?;
+        if suspended {
+            assert_eq!(withdrawn.outcome, StashOutcome::Overweight);
+            assert_eq!(withdrawn.rows[0].quantity, 100);
+            client.close().await?;
+            return Ok((first, stow, stowed, withdraw, withdrawn));
+        }
         assert_eq!(withdrawn.outcome, StashOutcome::Committed);
         assert_eq!(withdrawn.rows[0].quantity, 63);
         assert_ne!(withdrawn.rows[0].handle, stowed.rows[0].handle);
@@ -88,6 +97,7 @@ pub(super) async fn scenario(h: &Harness, owner: &ComposedFreshAdmission<'_, '_,
         Ok::<_, Box<dyn std::error::Error>>((first, stow, stowed, withdraw, withdrawn))
     };
     let (current,(first,stow,stowed,withdraw,withdrawn)) = drive(owner,admitted,&mut server,client_run).await?;
+    if suspended { return Ok(()); }
     admitted = current;
     let command = |command_id| UseCommand {
         game_session_id: admitted.game_session_id, command_id, item_fence: admitted.item_fence,

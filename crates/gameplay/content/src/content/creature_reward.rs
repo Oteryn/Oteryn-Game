@@ -497,7 +497,7 @@ impl LootTablesSection {
 fn canonical_races() -> &'static HashMap<String, BestiaryRace> {
     static RACES: LazyLock<HashMap<String, BestiaryRace>> = LazyLock::new(|| {
         let limits = ProjectEvidenceLimits {
-            max_documents: 5,
+            max_documents: 6,
             max_document_bytes: 2_500_000,
             max_total_bytes: 8_000_000,
             max_json_depth: 10,

@@ -1,3 +1,6 @@
+#[path = "world_open.rs"]
+pub(in crate::play) mod world_open;
+
 use crate::play::{Outbox, mailbox::lock};
 impl Outbox {
     pub(in crate::play) fn item_forge_initialize(&self, selected: bool) {

@@ -66,14 +66,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if !self.premium_only {
             return Ok(None);
         }
-        self.admit_premium(account, session);
-        let entry = PremiumEntry {
-            sessions: &self.states.premium_sessions,
-            refresher: &self.premium,
-            account,
-            session,
-            retained: false,
-        };
+        let entry = self.register_pending_premium(account, session);
         let wait = async {
             loop {
                 if self.premium_gate(account).await.require().is_ok() {
@@ -87,6 +80,42 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .await
             .map_err(|_| AdmissionRefusal::PremiumRequired)?;
         Ok(Some(entry))
+    }
+
+    /// First-time waiters may have no local evidence. Share the account's
+    /// existing pull, and release the temporary registration on every exit.
+    pub(super) async fn queue_premium_current(
+        &self,
+        account: [u8; 16],
+        session: GameSessionId,
+        deadline: tokio::time::Instant,
+    ) -> bool {
+        let deadline = deadline.min(tokio::time::Instant::now() + Duration::from_secs(2));
+        tokio::time::timeout_at(deadline, async {
+            if self.premium_gate(account).await.premium_current() {
+                return true;
+            }
+            let _entry = self.register_pending_premium(account, session);
+            let _ = self.premium.refresh_on_demand(account).await;
+            self.premium_gate(account).await.premium_current()
+        })
+        .await
+        .unwrap_or(false)
+    }
+
+    fn register_pending_premium(
+        &self,
+        account: [u8; 16],
+        session: GameSessionId,
+    ) -> PremiumEntry<'_> {
+        self.admit_premium(account, session);
+        PremiumEntry {
+            sessions: &self.states.premium_sessions,
+            refresher: &self.premium,
+            account,
+            session,
+            retained: false,
+        }
     }
 
     /// PREM-1b: start (or wake) the account's Premium pulls for `session`.

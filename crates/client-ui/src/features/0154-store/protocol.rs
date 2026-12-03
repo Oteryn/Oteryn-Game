@@ -117,12 +117,14 @@ pub fn purchase(panel: &mut StorePanel) -> Option<ServerMechanicCommand> {
             }),
         _ => None,
     };
+    let requested_name = super::service_requests::requested_name(panel, &offer.offer_key)?;
     let quote = StorePurchaseRequest {
         purchase_request_id: panel.purchase_request_id,
         offer_key: offer.offer_key,
         catalog_revision: revision,
         price: offer.price,
         currency: offer.currency,
+        requested_name,
     };
     let payload = match customization {
         Some(c) => store::encode_hireling_purchase_request(&quote, &c),
@@ -191,6 +193,9 @@ pub fn request(
     Some(command)
 }
 pub fn apply_result(panel: &mut StorePanel, result: &ServerMechanicResponse) {
+    if super::extensions::apply(panel, result) {
+        return;
+    }
     if panel.pending_action == store::browse::COMMAND_TYPE {
         super::browser::apply_browse(panel, result);
         return;
@@ -225,8 +230,14 @@ pub fn apply_result(panel: &mut StorePanel, result: &ServerMechanicResponse) {
             .map(|balance| panel.cosmetic_tokens = Some(balance)),
         COMMAND_TYPE_STORE_CATALOGUE_PAGE => {
             store::decode_catalogue_page(&result.payload).map(|v| {
-                panel.selected_offer = 0;
-                panel.catalogue = Some(v);
+                if panel.catalogue_category == super::browser::BLESSINGS_CATEGORY
+                    && panel.browser.category == super::browser::BLESSINGS_CATEGORY
+                {
+                    super::browser::apply_blessings(panel, v);
+                } else {
+                    panel.selected_offer = 0;
+                    panel.catalogue = Some(v);
+                }
             })
         }
         COMMAND_TYPE_STORE_HISTORY_PAGE if coin_history => {

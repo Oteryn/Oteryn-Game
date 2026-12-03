@@ -27,6 +27,8 @@ mod actions;
 pub(crate) mod custody;
 #[path = "character_atelier/resources.rs"]
 mod resources;
+#[path = "character_atelier/starter_gems.rs"]
+mod starter_gems;
 pub use resources::ResourceBalances;
 
 /// Server-resolved content and coin change facts. Never decoded from a client request.
@@ -334,7 +336,7 @@ fn initialize_gems(
                     .ok_or(DurabilityError::InvalidStoredState)?
                     .iter()
                     .filter_map(|v| v.as_u64().and_then(|v| u16::try_from(v).ok()))
-                    .filter(|v| !mods.contains(v))
+                    .filter(|v| starter_gems::is_elemental_resistance(*v) && !mods.contains(v))
                     .collect();
                 if choices.is_empty() {
                     return Err(DurabilityError::InvalidStoredState);

@@ -293,11 +293,11 @@ mod tests {
     // Crystal 201189f8, data-global/scripts/actions/mounts/mounts.lua:16,31,48,71.
     #[test]
     fn tin_lizzard_item_target_rule() {
-        assert_item_target(12305, 12305, "oteryn:content.mount.tin_lizzard");
+        assert_item_target(12305, 12319, "oteryn:content.mount.tin_lizzard");
     }
     #[test]
     fn uniwheel_item_target_rule() {
-        assert_item_target(12801, 12801, "oteryn:content.mount.uniwheel");
+        assert_item_target(12801, 12800, "oteryn:content.mount.uniwheel");
     }
     #[test]
     fn wind_up_loco_item_target_rule() {

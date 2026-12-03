@@ -1,0 +1,317 @@
+{
+  "schema": "OTERYN_QUEST_DATA_RECONCILE/v1",
+  "quest_key": "oteryn:quest.afflicted_outfits_quest",
+  "resolutions": [
+    {
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
+      "value": {
+        "entries": [
+          {
+            "coverage_check": "questlog/manifest.json#/source_checks/script_coverage_holds/27",
+            "semantics": {
+              "outfit_ids": [
+                430,
+                431
+              ],
+              "premium": true,
+              "base_components": [
+                {
+                  "item_id": 12551,
+                  "quantity": 1,
+                  "source_monster": "Feverish Citizen",
+                  "loot_chance": 1660
+                },
+                {
+                  "item_id": 12552,
+                  "quantity": 1,
+                  "source_monster": "Feverish Citizen",
+                  "loot_chance": 1720
+                },
+                {
+                  "item_id": 12553,
+                  "quantity": 1,
+                  "source_monster": "Feverish Citizen",
+                  "loot_chance": 2290
+                },
+                {
+                  "item_id": 12554,
+                  "quantity": 1,
+                  "source_monster": "Feverish Citizen",
+                  "loot_chance": 2006
+                },
+                {
+                  "item_id": 12555,
+                  "quantity": 1,
+                  "source_monster": "Feverish Citizen",
+                  "loot_chance": 2060
+                },
+                {
+                  "item_id": 12556,
+                  "quantity": 1,
+                  "source_monster": "Feverish Citizen",
+                  "loot_chance": 2290
+                }
+              ],
+              "addons": [
+                {
+                  "item_id": 12787,
+                  "addon": 1,
+                  "roll_range": [
+                    9429,
+                    9515
+                  ]
+                },
+                {
+                  "item_id": 12786,
+                  "addon": 2,
+                  "roll_range": [
+                    9733,
+                    9791
+                  ]
+                }
+              ],
+              "acquisition": {
+                "medicine_pouch": 12517,
+                "pouch_source_monster": "Swamp Troll",
+                "loot_chance": 2160,
+                "exchange_npc": "Ottokar",
+                "exchange_reward_item_id": 12413,
+                "package_roll_range": [
+                  1,
+                  10001
+                ]
+              },
+              "operation": "Require premium for item use. If the selected sex base look is absent, use any base component while carrying all six to consume one of each and grant both looks. For an addon require the base and lack of the requested addon, grant it to both looks, advance Beak Doctor progress with threshold 2 and consume the addon item. Ottokar offers a one-for-one pouch trade and checks removal on yes at topic 1. Use the returned package for an inclusive random roll and consume the package after matching a reward row."
+            },
+            "additional_sources": [
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data/scripts/actions/items/usable_afflicted_outfit_items.lua",
+                "line": 4
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data/scripts/actions/items/usable_afflicted_outfit_items.lua",
+                "line": 9
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data/scripts/actions/items/usable_afflicted_outfit_items.lua",
+                "line": 10
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data/scripts/actions/items/usable_afflicted_outfit_items.lua",
+                "line": 15
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data/scripts/actions/items/usable_afflicted_outfit_items.lua",
+                "line": 19
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data/scripts/actions/items/usable_afflicted_outfit_items.lua",
+                "line": 21
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data/scripts/actions/items/usable_afflicted_outfit_items.lua",
+                "line": 26
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data/scripts/actions/items/usable_afflicted_outfit_items.lua",
+                "line": 30
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data/scripts/actions/items/usable_afflicted_outfit_items.lua",
+                "line": 39
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data/scripts/actions/items/usable_afflicted_outfit_items.lua",
+                "line": 45
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data/scripts/actions/items/usable_afflicted_outfit_items.lua",
+                "line": 48
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data/scripts/actions/items/usable_afflicted_outfit_items.lua",
+                "line": 56
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/monster/humans/feverish_citizen.lua",
+                "line": 90
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/monster/humans/feverish_citizen.lua",
+                "line": 91
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/monster/humans/feverish_citizen.lua",
+                "line": 92
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/monster/humans/feverish_citizen.lua",
+                "line": 93
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/monster/humans/feverish_citizen.lua",
+                "line": 94
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/monster/humans/feverish_citizen.lua",
+                "line": 95
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/monster/humanoids/swamp_troll.lua",
+                "line": 90
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data/items/items.xml",
+                "line": 30535
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data/items/items.xml",
+                "line": 30539
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data/items/items.xml",
+                "line": 30543
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data/items/items.xml",
+                "line": 30547
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data/items/items.xml",
+                "line": 30551
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data/items/items.xml",
+                "line": 30555
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/npc/ottokar.lua",
+                "line": 61
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/npc/ottokar.lua",
+                "line": 69
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/npc/ottokar.lua",
+                "line": 70
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/npc/ottokar.lua",
+                "line": 71
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/actions/valuables/random_items.lua",
+                "line": 2
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/actions/valuables/random_items.lua",
+                "line": 21
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/actions/valuables/random_items.lua",
+                "line": 25
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/actions/valuables/random_items.lua",
+                "line": 202
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/actions/valuables/random_items.lua",
+                "line": 205
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/actions/valuables/random_items.lua",
+                "line": 207
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/actions/valuables/random_items.lua",
+                "line": 218
+              }
+            ]
+          }
+        ]
+      },
+      "source": {
+        "repository": "zimbadev/crystalserver",
+        "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+        "path": "data/scripts/actions/items/usable_afflicted_outfit_items.lua",
+        "line": 37
+      }
+    }
+  ],
+  "unresolved": []
+}

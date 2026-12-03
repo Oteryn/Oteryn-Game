@@ -216,6 +216,7 @@ pub(super) async fn exercise(
     source: [u8; 16],
     actor: ExactActorRef,
     fence: CurrentCharacterItemFence,
+    suspended: bool,
 ) -> TestResult {
     // Production stash writes run as the runtime role; the admin role hid a missing
     // UPDATE privilege on backpack slot rows (node boot run 79).
@@ -229,6 +230,23 @@ pub(super) async fn exercise(
             .selected_capabilities
             .contains(CAPABILITY_STASH_V1)
     );
+    if suspended {
+        use crate::gameplay_transport::item_view::ItemKey;
+        let command = |command_id| UseCommand {
+            game_session_id: admitted.game_session_id, command_id, item_fence: Some(fence),
+        };
+        let stowed = owner.stash(actor, command(1), StashIntent {
+            page: 0, action: StashAction::Stow(handle),
+        }, Some(ItemKey::Instance(source)), true).await.ok_or("stow")?;
+        assert_eq!(stowed.outcome, StashOutcome::Committed);
+        super::super::suspended_capacity_fixture::suspend(pool, owner, admitted, true).await?;
+        let withdrawn = owner.stash(actor, command(2), StashIntent {
+            page: 0, action: StashAction::Withdraw { row: stowed.rows[0].handle, amount: 37 },
+        }, None, true).await.ok_or("withdraw")?;
+        assert_eq!(withdrawn.outcome, StashOutcome::Overweight);
+        assert_eq!(withdrawn.rows[0].quantity, 100);
+        return Ok(());
+    }
     let (mut server, mut client) = tokio::io::duplex(1 << 20);
     let server_run = serve_admitted(&mut server, admitted, owner, SCENARIO_LIVENESS);
     let client_run = async {

@@ -283,10 +283,10 @@ pub(super) async fn execute(
     )
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "player_typing_tests.rs"]
 mod tests;
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "player_typing_wire_tests.rs"]
 mod wire_tests;

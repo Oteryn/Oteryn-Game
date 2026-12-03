@@ -42,7 +42,8 @@ def outputs(root):
     if receipt['approval']['path'] != guard.APPROVAL:
         raise ValueError('wrong SOURCE approval path')
     guard.verify_file(root, receipt['approval'])
-    digest = hashlib.sha256((root / COMPILER).read_bytes()).hexdigest()
+    source_compiler = guard.frozen_compiler_path(root, COMPILER)
+    digest = hashlib.sha256((root / source_compiler).read_bytes()).hexdigest()
     for category in ('immutable_inputs', 'compiler_inputs', 'proof_inputs'):
         if approval[category] != receipt[category]:
             raise ValueError('SOURCE approval inputs differ from receipt')
@@ -51,7 +52,7 @@ def outputs(root):
                 if descriptor['sha256'] not in PREVIOUS | {digest}:
                     raise ValueError('unrecognized prior SOURCE compiler pin')
             else:
-                guard.verify_file(root, descriptor)
+                guard.verify_file(root, descriptor, compiler_input=category == 'compiler_inputs')
     verify_source_view(root)
     for document in (approval, receipt):
         matches = [d for d in document['compiler_inputs'] if d['path'] == COMPILER]

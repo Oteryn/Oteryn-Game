@@ -365,6 +365,12 @@ def build_records(claims: list, manifest: dict, items: dict,
         }
         if claim.get("quest"):
             record["quest"] = claim["quest"]
+        if marker == "kv.legiondawnport":
+            # Crystal 201189f8 chest.lua:623 and storages.lua:2225 place UID 6006 in Dawnport.
+            record["quest"] = {
+                **record["quest"],
+                "key": "canary:quest/sanctuary_of_the_lizard_god",
+            }
         native = charge_native.derive(record, items, stack_problem)
         if native is not None:
             record["native_contents"] = native

@@ -1,4 +1,5 @@
 use super::*;
+use oteryn_protocol_oteryn::connection_trace::CAPABILITY_CONNECTION_TRACE_V1;
 
 pub async fn serve_listener<
     A: FreshAdmissionAuthority,
@@ -318,76 +319,106 @@ where
         return None;
     }
     let admit_started = tokio::time::Instant::now();
-    let admitted = match trace {
-        Some(trace) => {
-            connection::with_connection_trace(
+    use connection::join_recovery::{JOIN_RECOVERY, JoinRecovery};
+    let join_deadline = admit_started + crate::durability::ROOT_RECOVERY_WINDOW;
+    // Keep the admission and serving state out of the listener's recovery scope.
+    let join = Box::pin(async {
+        let admitted = match trace {
+            Some(trace) => {
+                connection::with_connection_trace(
+                    trace,
+                    connection::admit_frame_by(
+                        &mut stream,
+                        &frame,
+                        authority,
+                        identifiers,
+                        join_deadline,
+                    ),
+                )
+                .await
+            }
+            None => {
+                connection::admit_frame_by(
+                    &mut stream,
+                    &frame,
+                    authority,
+                    identifiers,
+                    join_deadline,
+                )
+                .await
+            }
+        };
+        drop(unit);
+        match &admitted {
+            Err(end) => operator_event_with_trace(
+                &format!(
+                    "event=connection_admit_failed end={} ms={}",
+                    connection_end_kind(end),
+                    admit_started.elapsed().as_millis(),
+                ),
                 trace,
-                admit_frame(&mut stream, &frame, authority, identifiers),
+            ),
+            Ok(_) => operator_event_with_trace(
+                &format!(
+                    "event=connection_admitted ms={}",
+                    admit_started.elapsed().as_millis()
+                ),
+                trace,
+            ),
+        }
+        let (end, served) = match admitted {
+            // A durably admitted or resumed session whose acceptance could not be delivered
+            // still has a controller that is gone: it enters the loss lifecycle, never limbo.
+            Err(end @ ConnectionEnd::AdmittedThenDisconnected(_)) => (end, true),
+            Err(end) => (end, false),
+            Ok(admitted) => match first(
+                async {
+                    let serving = Box::pin(connection::serve_admitted_by(
+                        &mut stream,
+                        admitted,
+                        authority,
+                        IDLE_LIVENESS,
+                        Some(join_deadline),
+                    ));
+                    match trace {
+                        Some(trace)
+                            if admitted
+                                .continuity
+                                .selected_capabilities
+                                .contains(CAPABILITY_CONNECTION_TRACE_V1) =>
+                        {
+                            connection::with_selected_connection_trace(trace, serving).await
+                        }
+                        Some(_) | None => serving.await,
+                    }
+                },
+                async {
+                    match drain {
+                        Some(drain) => {
+                            let _ = first(shutdown.cancelled(), drain.requested()).await;
+                        }
+                        None => shutdown.cancelled().await,
+                    }
+                },
             )
             .await
-        }
-        None => admit_frame(&mut stream, &frame, authority, identifiers).await,
-    };
-    drop(unit);
-    match &admitted {
-        Err(end) => operator_event_with_trace(
-            &format!(
-                "event=connection_admit_failed end={} ms={}",
-                connection_end_kind(end),
-                admit_started.elapsed().as_millis(),
-            ),
-            trace,
-        ),
-        Ok(_) => operator_event_with_trace(
-            &format!(
-                "event=connection_admitted ms={}",
-                admit_started.elapsed().as_millis()
-            ),
-            trace,
-        ),
-    }
-    let (end, served) = match admitted {
-        // A durably admitted or resumed session whose acceptance could not be delivered
-        // still has a controller that is gone: it enters the loss lifecycle, never limbo.
-        Err(end @ ConnectionEnd::AdmittedThenDisconnected(_)) => (end, true),
-        Err(end) => (end, false),
-        Ok(admitted) => match first(
-            async {
-                match trace {
-                    Some(trace)
-                        if admitted.continuity.selected_capabilities.contains(
-                            oteryn_protocol_oteryn::connection_trace::CAPABILITY_CONNECTION_TRACE_V1,
-                        ) => connection::with_selected_connection_trace(
-                            trace,
-                            serve_admitted(&mut stream, admitted, authority, IDLE_LIVENESS),
-                        )
-                        .await,
-                    Some(_) | None => {
-                        serve_admitted(&mut stream, admitted, authority, IDLE_LIVENESS).await
-                    }
-                }
-            },
-            async {
-                match drain {
-                    Some(drain) => {
-                        let _ = first(shutdown.cancelled(), drain.requested()).await;
-                    }
-                    None => shutdown.cancelled().await,
-                }
-            },
-        )
-        .await
-        {
-            Some(end) => (end, true),
-            // A shutdown drain is not evidence of lost playable control.
-            None => (
-                ConnectionEnd::AdmittedThenDisconnected(
-                    authority.current_activity_connection(admitted),
+            {
+                Some(end) => (end, true),
+                // A shutdown drain is not evidence of lost playable control.
+                None => (
+                    ConnectionEnd::AdmittedThenDisconnected(
+                        authority.current_activity_connection(admitted),
+                    ),
+                    drain.and_then(|d| d.reset()).is_some(),
                 ),
-                drain.and_then(|d| d.reset()).is_some(),
-            ),
-        },
-    };
+            },
+        };
+        JOIN_RECOVERY.with(|join| (end, served, join.take_pending(), join.published()))
+    });
+    let (end, served, pending_join, published) = JOIN_RECOVERY
+        .scope(JoinRecovery::by(join_deadline), join)
+        .await;
+    drop(stream);
     report_transport_close(&end, served, admit_started.elapsed(), trace);
     if let ConnectionEnd::AdmittedThenClosed(session, _)
     | ConnectionEnd::AdmittedThenDisconnected(session)
@@ -406,13 +437,18 @@ where
             true,
         ) => Some((
             *session,
-            IDLE_LIVENESS
-                .interval
-                .saturating_mul(IDLE_LIVENESS.missed_limit),
+            if published {
+                IDLE_LIVENESS
+                    .interval
+                    .saturating_mul(IDLE_LIVENESS.missed_limit)
+            } else {
+                Duration::ZERO
+            },
         )),
-        _ => None,
+        _ => pending_join
+            .as_ref()
+            .map(|pending| (pending.source, Duration::ZERO)),
     };
-    drop(stream);
     // This physical socket has no subsequent loss/grace owner. Keep its
     // root through the whole serve future (including shutdown), then drop
     // only local aliases after the listener has selected the final result.
@@ -428,6 +464,7 @@ where
     lost.map(|(session, wait)| {
         let reset = drain.and_then(|drain| drain.reset());
         LostControl {
+            pending_join,
             session,
             wait: if reset.is_some() {
                 Duration::ZERO
@@ -441,6 +478,7 @@ where
 
 /// An ended admitted connection whose control is lost after `wait` without restored control.
 pub(super) struct LostControl {
+    pub(super) pending_join: Option<Box<connection::join_recovery::UnpublishedJoin>>,
     pub(super) session: AdmittedSession,
     pub(super) wait: Duration,
     pub(super) reset: Option<crate::durability::world_reset::RetiringWorldReset>,
@@ -455,10 +493,34 @@ pub(super) async fn control_loss_lifecycle<A: FreshAdmissionAuthority>(
 ) {
     // Cancellation may fall between durable handoff and barrier publication.
     // Resolve retained owner work before losing control of an exact successor.
+    let mut lost = lost;
     let settle = async {
         let mut backoff = RECONCILE_BACKOFF;
         loop {
-            match authority.settle_activity_connection(lost.session).await {
+            let deadline = tokio::time::Instant::now() + crate::durability::ROOT_RECOVERY_WINDOW;
+            let settled = connection::join_stage(
+                Some(deadline),
+                Box::pin(async {
+                    let session = match lost.pending_join.as_deref_mut() {
+                        Some(pending) => {
+                            authority
+                                .settle_unpublished_join(pending, lost.session)
+                                .await?
+                        }
+                        None => lost.session,
+                    };
+                    if lost.pending_join.is_some() && session.runtime_actor.is_none() {
+                        return Ok(None);
+                    }
+                    authority
+                        .settle_activity_connection(session)
+                        .await
+                        .map(Some)
+                }),
+            )
+            .await
+            .unwrap_or(Err(()));
+            match settled {
                 Ok(session) => break session,
                 Err(()) => {
                     tokio::time::sleep(backoff).await;
@@ -467,7 +529,7 @@ pub(super) async fn control_loss_lifecycle<A: FreshAdmissionAuthority>(
             }
         }
     };
-    let Some(session) = first(settle, shutdown.cancelled()).await else {
+    let Some(Some(session)) = first(settle, shutdown.cancelled()).await else {
         return;
     };
     let lost = LostControl { session, ..lost };
@@ -555,7 +617,7 @@ pub(super) async fn control_loss_lifecycle<A: FreshAdmissionAuthority>(
     let _ = first(lifecycle, shutdown.cancelled()).await;
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod logging_tests {
     use super::*;
 

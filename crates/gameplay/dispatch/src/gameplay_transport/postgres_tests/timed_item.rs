@@ -236,6 +236,15 @@ fn scenario() -> TestResult {
         owner.active_generation = Some(active);
         deps.initialize(&owner).await;
         let session = deps.admitted.game_session_id;
+        let (current, _) =
+            crate::durability::fresh_admission::FreshAdmissionStore::from_root(h.root.clone())
+                .current_session_at(session)
+                .await?;
+        deps.runtime
+            .lock()
+            .await
+            .bind_attacker_lease(deps.actor, session, current.current_character_lease())
+            .map_err(debug)?;
         let fence = owner
             .current_quest_fence(session)
             .await
@@ -388,12 +397,13 @@ fn scenario() -> TestResult {
         let lifecycle:i16=sqlx::query_scalar("SELECT lifecycle FROM game_item_instances WHERE item_instance_id=encode($1,'hex')::uuid").bind(id(100).as_slice()).fetch_one(&h.pool).await?;
         assert_eq!(lifecycle, 2);
         recovery::exercise(&owner, &h, admitted, &commands[3].1).await?;
-        repair::exercise(&mut owner, &h, &deps, admitted).await?;
-        duration::exercise(&mut owner, &h, &deps, admitted).await?;
+        let aldo = repair::exercise(&mut owner, &h, &deps, admitted).await?;
+        let equipment_admitted = duration::exercise(&mut owner, &h, admitted).await?;
         standard_use::exercise(&owner, &h, admitted).await?;
         authority::concurrency(&owner, &h, admitted)
             .await
             .map_err(|error| format!("timed concurrency: {error}"))?;
+        duration::expired_boots_refusals(&mut owner, &h, equipment_admitted, aldo).await?;
         drop(owner);
         drop(authority);
         let reopened = h

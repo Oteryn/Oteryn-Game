@@ -1,0 +1,185 @@
+{
+  "schema": "OTERYN_QUEST_DATA_RECONCILE/v1",
+  "quest_key": "oteryn:quest.liquid_black_quest",
+  "resolutions": [
+    {
+      "hold": "reported_source_gap",
+      "target": "interactions_with_gaps",
+      "value": {
+        "interactions": [
+          {
+            "interaction_id": "canary:interaction/liquid_black/actions_seashell_key",
+            "semantics": {
+              "item_id": 14009,
+              "target_item_id": 14066,
+              "success_draw": {
+                "min": 0,
+                "max": 100,
+                "op": ">=",
+                "value": 85
+              },
+              "reward_draw": {
+                "min": 0,
+                "max": 1000,
+                "ranges": [
+                  [
+                    0,
+                    332,
+                    14173
+                  ],
+                  [
+                    333,
+                    666,
+                    14175
+                  ],
+                  [
+                    667,
+                    1000,
+                    14174
+                  ]
+                ]
+              },
+              "consume_key": 1,
+              "consume_on_failed_roll": true
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/liquid_black/actions_seashell_key.lua",
+              "line": 6
+            }
+          },
+          {
+            "interaction_id": "canary:interaction/liquid_black/creaturescripts_deepling_boss_kill",
+            "semantics": {
+              "bosses": {
+                "jaul": {
+                  "status": 2,
+                  "storage": "Storage.DeeplingBosses.Jaul"
+                },
+                "tanjis": {
+                  "status": 3,
+                  "storage": "Storage.DeeplingBosses.Tanjis"
+                },
+                "obujos": {
+                  "status": 4,
+                  "storage": "Storage.DeeplingBosses.Obujos"
+                }
+              },
+              "receiver": "Each entry of the dead creature damage map that resolves to a player",
+              "effects": "Raise DeeplingStatus to the configured value if lower and set the configured boss storage to 1.",
+              "receiver_source": {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data/libs/functions/functions.lua",
+                "line": 1075
+              }
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/liquid_black/creaturescripts_deepling_boss_kill.lua",
+              "line": 9
+            }
+          }
+        ]
+      },
+      "source": {
+        "repository": "zimbadev/crystalserver",
+        "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+        "path": "data-global/scripts/quests/liquid_black/actions_seashell_key.lua",
+        "line": 6
+      }
+    },
+    {
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
+      "value": {
+        "interactions": [
+          {
+            "interaction_id": "canary:interaction/liquid_black/actions_seashell_key",
+            "semantics": {
+              "item_id": 14009,
+              "target_item_id": 14066,
+              "success_draw": {
+                "min": 0,
+                "max": 100,
+                "op": ">=",
+                "value": 85
+              },
+              "reward_draw": {
+                "min": 0,
+                "max": 1000,
+                "ranges": [
+                  [
+                    0,
+                    332,
+                    14173
+                  ],
+                  [
+                    333,
+                    666,
+                    14175
+                  ],
+                  [
+                    667,
+                    1000,
+                    14174
+                  ]
+                ]
+              },
+              "consume_key": 1,
+              "consume_on_failed_roll": true
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/liquid_black/actions_seashell_key.lua",
+              "line": 6
+            }
+          },
+          {
+            "interaction_id": "canary:interaction/liquid_black/creaturescripts_deepling_boss_kill",
+            "semantics": {
+              "bosses": {
+                "jaul": {
+                  "status": 2,
+                  "storage": "Storage.DeeplingBosses.Jaul"
+                },
+                "tanjis": {
+                  "status": 3,
+                  "storage": "Storage.DeeplingBosses.Tanjis"
+                },
+                "obujos": {
+                  "status": 4,
+                  "storage": "Storage.DeeplingBosses.Obujos"
+                }
+              },
+              "receiver": "Each entry of the dead creature damage map that resolves to a player",
+              "effects": "Raise DeeplingStatus to the configured value if lower and set the configured boss storage to 1.",
+              "receiver_source": {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data/libs/functions/functions.lua",
+                "line": 1075
+              }
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/liquid_black/creaturescripts_deepling_boss_kill.lua",
+              "line": 9
+            }
+          }
+        ]
+      },
+      "source": {
+        "repository": "zimbadev/crystalserver",
+        "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+        "path": "data-global/scripts/quests/liquid_black/actions_seashell_key.lua",
+        "line": 6
+      }
+    }
+  ],
+  "unresolved": []
+}

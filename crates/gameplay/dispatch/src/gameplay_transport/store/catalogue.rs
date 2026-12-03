@@ -22,6 +22,7 @@ struct Offer {
     category: String,
     title: String,
     price: Option<u64>,
+    offer_order: Option<u16>,
     #[serde(default = "enabled_by_default")]
     enabled: bool,
     currency: String,
@@ -50,6 +51,7 @@ struct Item {
     _charges: u32,
 }
 
+pub(super) const PERMANENT_PREY_SLOT_UNLOCK: &str = "permanent-prey-slot";
 pub(super) const PREY_EXPANSION_UNLOCK: &str = "prey-list-expansion";
 pub(super) const CHARM_EXPANSION_UNLOCK: &str = "charm-expansion";
 pub(super) const BLESSING_CATEGORY: &str = "consumables.blessings";
@@ -58,6 +60,14 @@ const BLESSING_ENTITLEMENT_PREFIX: &str = "store-blessing:";
 
 pub(super) fn blessing_storage_key(entitlement: &str) -> Option<&str> {
     entitlement.strip_prefix(BLESSING_ENTITLEMENT_PREFIX)
+}
+
+fn character_service_order(key: &str) -> Option<u16> {
+    match key {
+        crate::durability::store::CHARACTER_SEX_CHANGE_OFFER => Some(733),
+        super::wire::CHARACTER_NAME_CHANGE_OFFER => Some(740),
+        _ => None,
+    }
 }
 
 fn enabled_by_default() -> bool {
@@ -76,6 +86,7 @@ pub(super) struct RuntimeCatalogue {
     titles: BTreeMap<String, String>,
     keys: Vec<String>,
     previews: BTreeMap<String, (u8, String)>,
+    offer_orders: BTreeMap<String, u16>,
     item_revisions: BTreeMap<String, String>,
     hirelings: BTreeMap<String, HirelingOffer>,
 }
@@ -162,8 +173,12 @@ impl RuntimeCatalogue {
             if key.starts_with("store:hireling:") && hireling.is_none() {
                 continue;
             }
-            let unlock_key = if !is_item && hireling.is_none() {
-                if !matches!(grant, PREY_EXPANSION_UNLOCK | CHARM_EXPANSION_UNLOCK)
+            let offer_order = character_service_order(key);
+            if offer_order.is_some() && (kind != "COSMETIC" || grant != key) {
+                return None;
+            }
+            let unlock_key = if !is_item && hireling.is_none() && offer_order.is_none() {
+                if !matches!(grant, CHARM_EXPANSION_UNLOCK | PERMANENT_PREY_SLOT_UNLOCK | PREY_EXPANSION_UNLOCK)
                     && !crate::content::store_cosmetics::offer(key)
                         .is_some_and(|offer| offer.unlock_key == grant)
                 {
@@ -178,6 +193,7 @@ impl RuntimeCatalogue {
                 category: "retained".into(),
                 title: key.into(),
                 price: Some(entry.get("unit_price")?.as_str()?.parse().ok()?),
+                offer_order,
                 enabled: true,
                 currency: "TIBIA_COIN".into(),
                 item,
@@ -204,6 +220,7 @@ impl RuntimeCatalogue {
         let mut titles = BTreeMap::new();
         let mut keys = Vec::new();
         let mut previews = BTreeMap::new();
+        let mut offer_orders = BTreeMap::new();
         let mut item_revisions = BTreeMap::new();
         let mut hirelings = BTreeMap::new();
         let mut offers = Vec::with_capacity(document.offers.len());
@@ -216,7 +233,20 @@ impl RuntimeCatalogue {
             if offer.currency != currency_text(rules::CurrencyKind::TibiaCoin) {
                 return None;
             }
-            let (kind, delivery, eligibility) = if let Some(hireling) = offer.hireling {
+            if offer.offer_order != character_service_order(&offer.key) {
+                return None;
+            }
+            let (kind, delivery, eligibility) = if let Some(order) = offer.offer_order {
+                if offer.item.is_some() || offer.hireling.is_some() || offer.unlock_key.is_some() {
+                    return None;
+                }
+                offer_orders.insert(offer.key.clone(), order);
+                (
+                    rules::OfferKind::Service,
+                    rules::DeliveryKind::Service,
+                    rules::Eligibility::default(),
+                )
+            } else if let Some(hireling) = offer.hireling {
                 let valid = match hireling.effect.as_str() {
                     "hire" => {
                         hireling.source_id == 25440
@@ -274,7 +304,7 @@ impl RuntimeCatalogue {
                     (None, Some(unlock_key))
                         if matches!(
                             unlock_key.as_str(),
-                            PREY_EXPANSION_UNLOCK | CHARM_EXPANSION_UNLOCK
+                            CHARM_EXPANSION_UNLOCK | PERMANENT_PREY_SLOT_UNLOCK | PREY_EXPANSION_UNLOCK
                         ) || crate::content::store_cosmetics::offers().is_some_and(
                             |offers| offers.iter().any(|o| o.unlock_key == *unlock_key),
                         ) =>
@@ -324,6 +354,7 @@ impl RuntimeCatalogue {
             titles,
             keys,
             previews,
+            offer_orders,
             item_revisions,
             hirelings,
         })
@@ -331,6 +362,9 @@ impl RuntimeCatalogue {
 
     pub(super) fn entries(&self) -> impl Iterator<Item = &rules::AdmittedOffer> {
         self.keys.iter().filter_map(|key| self.rules.offer(key))
+    }
+    pub(super) fn offer_order(&self, key: &str) -> Option<u16> {
+        self.offer_orders.get(key).copied()
     }
     pub(super) fn preview(&self, key: &str) -> Option<&(u8, String)> {
         self.previews.get(key)
@@ -381,7 +415,7 @@ pub(super) const fn currency_text(currency: rules::CurrencyKind) -> &'static str
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod tests {
     use super::*;
     const UTF8: &[u8] = include_bytes!(

@@ -287,6 +287,7 @@ fn scenario(tokens: bool, previous_revision: bool, regression: Option<Regression
                 "TIBIA_COIN"
             }
             .into(),
+            requested_name: None,
         };
         let command = |request: &wire::StorePurchaseRequest| -> TestResult<_> {
             Ok((
@@ -813,6 +814,7 @@ async fn blessing_import(
             catalog_revision: page.catalog_revision.clone(),
             price: offer.price,
             currency: offer.currency.clone(),
+            requested_name: None,
         };
         let result = super::store_fixtures::purchase(
             owner,
@@ -1585,6 +1587,7 @@ async fn buy_catalogue_expansion(
                 catalog_revision: product.revision.clone(),
                 price: product.offer.price,
                 currency: product.offer.currency.clone(),
+                requested_name: None,
             };
             let result = super::store_fixtures::purchase(
                 owner,

@@ -6,7 +6,7 @@
 use super::*;
 use oteryn_gameplay_encounters::bosses::reward_chest::RewardParticipation;
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "boss_reward_contribution_tests.rs"]
 mod tests;
 

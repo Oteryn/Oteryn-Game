@@ -565,7 +565,7 @@ fn crystal_equipment_single_element_spell_reflects_before_wheel_damage() {
 }
 
 #[test]
-fn crystal_equipment_elite_spell_halves_each_component() {
+fn crystal_equipment_elite_spell_scales_each_component() {
     spell_reflection(false, true, true);
 }
 
@@ -769,12 +769,12 @@ fn spell_reflection(capped: bool, split: bool, elite: bool) {
         assert!(
             matches!(
                 lowered.batch.effects[0].change,
-                OwnerCombatChange::Damage { magnitude, .. } if magnitude == physical / 2 + fire / 2
+                OwnerCombatChange::Damage { magnitude, .. } if magnitude == physical * 3 / 4 + fire * 3 / 4
             ),
-            "elite halves physical {physical} and fire {fire} independently"
+            "elite scales physical {physical} and fire {fire} independently"
         );
         states.open_analyser_for_test(f.caster, f.session);
-        expected_elite = Some([physical / 2, fire / 2]);
+        expected_elite = Some([physical * 3 / 4, fire * 3 / 4]);
     }
     let before = f.state.vitals();
     let preflight = stage_player_batch_with_magnitude(

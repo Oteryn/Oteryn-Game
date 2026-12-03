@@ -371,10 +371,9 @@ fn scenario_with_creature_observed(
         // The queued kill row carries the native XP; the fresh level-1 Character is then
         // awarded the Global low-level bonus of 100%.
         let queued_xp = expected_xp;
-        // W05d: a scheduled event in force at the settle scales the kill's experience before
-        // that bonus (`scheduled_events::test_clock` sets one on this thread).
+        // The event and the level-1 bonus each apply to the original share.
         let event_rates = oteryn_gameplay_foundation::scheduled_events::current_rates();
-        let expected_xp = 2 * (expected_xp * i64::from(event_rates.experience) / 100);
+        let expected_xp = expected_xp + expected_xp * i64::from(event_rates.experience) / 100;
         if settle_radiant {
             // Select a positive real occurrence without changing a drop probability.
             // Roll back unused player reservations to advance the reusable creature
@@ -643,13 +642,11 @@ fn scenario_with_creature_observed(
                 .bind(world.as_bytes().as_slice())
                 .execute(&harness.pool)
                 .await?;
-            let permit = owner.spell_lane_permit().await.ok_or("daily permit")?;
             let selection = owner
                 .root
                 .prepare_daily_boost(
                     &authority,
                     &harness.node,
-                    &permit,
                     crate::durability::daily_boost::DailyBoostBinding {
                         scope: crate::foundation::RuntimeScopeRefV1::channel(world, channel),
                         generation: 1,

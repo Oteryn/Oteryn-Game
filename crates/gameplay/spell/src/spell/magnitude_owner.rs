@@ -13,10 +13,13 @@ use crate::foundation::{
     ChannelRuntimeV1, CharacterId, CompanionSnapshot, ExactActorRef, GameSessionId,
     NativeHealthChangeObservation,
 };
+use oteryn_gameplay_combat_rules::elite_bounty;
 use oteryn_gameplay_domain::domain::condition::ConditionValues;
 use oteryn_gameplay_foundation::foundation::condition::ConditionBuffDelta;
 
 pub use oteryn_gameplay_domain::domain::magnitude_policy::MagnitudePolicy;
+
+type EquipmentBlock<'a> = dyn FnMut(u32, crate::player_lethal::PlayerHitKind) -> Option<u32> + 'a;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ExactRatio {
@@ -619,7 +622,7 @@ impl PreparedMagnitudeOwner {
                 self.finish_damage_components(boosted, record.finish, record.hit_bonus, target)?
             };
             Ok::<_, Error>(if elite {
-                parts.map(|part| part / 2)
+                parts.map(elite_bounty::outgoing_component)
             } else {
                 parts
             })
@@ -1384,10 +1387,29 @@ impl PreparedMagnitudeOwner {
         binding: &LiveActorBinding,
         draw: &mut dyn FnMut(i64, i64) -> i64,
     ) -> Result<(i64, i64), Error> {
+        self.finish_with_player_equipment(plan, hit, binding, draw, &mut |damage, _| Some(damage))
+    }
+
+    /// The transport's charged equipment owner resolves protection between the
+    /// player's baseline block and Wheel, just as it does for a direct swing.
+    pub fn finish_with_player_equipment(
+        &mut self,
+        plan: &NativeCombatPlan,
+        hit: &MagnitudePlan,
+        binding: &LiveActorBinding,
+        draw: &mut dyn FnMut(i64, i64) -> i64,
+        equipment_block: &mut EquipmentBlock<'_>,
+    ) -> Result<(i64, i64), Error> {
         let mut healing = 0;
         let mut finish = DamageFinish::default();
-        let (primary, secondary, secondary_element) =
-            self.finish_inner(plan, hit, binding, draw, &mut healing, &mut finish)?;
+        let (primary, secondary, secondary_element) = self.finish_inner(
+            plan,
+            hit,
+            binding,
+            (draw, equipment_block),
+            &mut healing,
+            &mut finish,
+        )?;
         let magnitude = primary
             .checked_add(secondary)
             .ok_or(Error::InvalidMagnitude)?;
@@ -1409,8 +1431,7 @@ impl PreparedMagnitudeOwner {
                 effect_ordinal: None,
             });
         }
-        if magnitude > 0
-            && matches!(plan, NativeCombatPlan::Combat(combat) if combat.element != Element::Healing)
+        if matches!(plan, NativeCombatPlan::Combat(combat) if combat.element != Element::Healing)
             && self.targets.iter().any(|target| {
                 target.actor == binding.actor && matches!(target.owner, TargetOwner::Player(_))
             })
@@ -1440,7 +1461,7 @@ impl PreparedMagnitudeOwner {
         plan: &NativeCombatPlan,
         hit: &MagnitudePlan,
         binding: &LiveActorBinding,
-        draw: &mut dyn FnMut(i64, i64) -> i64,
+        (draw, equipment_block): (&mut dyn FnMut(i64, i64) -> i64, &mut EquipmentBlock<'_>),
         damage_healing: &mut i64,
         finish: &mut DamageFinish,
     ) -> Result<(i64, i64, Option<Element>), Error> {
@@ -1629,12 +1650,19 @@ impl PreparedMagnitudeOwner {
         let (health, maximum) = Self::target_health(&target)?;
         let (primary, secondary, health, side_percent) = match &target.owner {
             TargetOwner::Player(target_state) => {
-                let block = |element, raw| {
-                    self.player_component(&target, target_state, element, raw, damage_dealt)
+                let mut block = |element, raw, check_armor| {
+                    self.player_component(
+                        &target,
+                        target_state,
+                        element,
+                        raw,
+                        (damage_dealt, check_armor),
+                        (&mut *draw, &mut *equipment_block),
+                    )
                 };
-                let primary = block(element, value)?;
+                let primary = block(element, value, armor)?;
                 let secondary = secondary
-                    .map(|(element, raw)| block(element, raw))
+                    .map(|(element, raw)| block(element, raw, false))
                     .transpose()?
                     .unwrap_or(0);
                 (primary, secondary, health, None)
@@ -1738,8 +1766,9 @@ impl PreparedMagnitudeOwner {
         target: &Target,
         target_state: &PlayerSpellState,
         element: Element,
-        mut value: i64,
-        damage_dealt: u32,
+        value: i64,
+        (damage_dealt, check_armor): (u32, bool),
+        (draw, equipment_block): (&mut dyn FnMut(i64, i64) -> i64, &mut EquipmentBlock<'_>),
     ) -> Result<i64, Error> {
         let black = self
             .pvp_targets
@@ -1755,6 +1784,20 @@ impl PreparedMagnitudeOwner {
         );
         let pvp = u32::try_from(percent(i64::from(pvp), damage_dealt)?)
             .map_err(|_| Error::InvalidMagnitude)?;
+        let armor_reduction = if check_armor && pvp > 0 {
+            use oteryn_gameplay_combat_rules::attack::{AttackConstants, armor_reduction_bounds};
+            let constants = AttackConstants::checked_in().ok_or(Error::InvalidBatch)?;
+            let (minimum, maximum) =
+                armor_reduction_bounds(constants, target_state.equipped_armor());
+            if minimum == maximum {
+                minimum
+            } else {
+                u32::try_from(checked_draw(draw, i64::from(minimum), i64::from(maximum))?)
+                    .map_err(|_| Error::InvalidMagnitude)?
+            }
+        } else {
+            0
+        };
         let shielding = self
             .player_block_shielding
             .iter()
@@ -1766,11 +1809,10 @@ impl PreparedMagnitudeOwner {
             .now_ms
             .checked_mul(1_000)
             .ok_or(Error::InvalidMagnitude)?;
-        value = i64::from(
-            target_state
-                .after_player_baseline(pvp, kind, shielding, now_us)
-                .ok_or(Error::InvalidMagnitude)?,
-        );
+        let blocked = target_state
+            .after_player_baseline(pvp.saturating_sub(armor_reduction), kind, shielding, now_us)
+            .ok_or(Error::InvalidMagnitude)?;
+        let mut value = i64::from(equipment_block(blocked, kind).ok_or(Error::InvalidMagnitude)?);
         use oteryn_gameplay_content::content::ReferenceResistanceKind as Resistance;
         let resistance = match element {
             Element::Physical => Resistance::Physical,
@@ -1836,10 +1878,13 @@ impl PreparedMagnitudeOwner {
             };
             let armor_value =
                 signed_round(f64::from(base) * (1.0 - f64::from(penetration) / 10000.0))?;
-            let blocked = if armor_value > 3 {
-                checked_draw(draw, armor_value / 2, armor_value - (armor_value % 2 + 1))?
+            // TibiaWiki's Armor Reduction bounds, as in ordinary weapon combat.
+            let minimum = armor_value / 2;
+            let maximum = (2 * minimum - 1).max(0);
+            let blocked = if minimum == maximum {
+                minimum
             } else {
-                i64::from(armor_value > 0)
+                checked_draw(draw, minimum, maximum)?
             };
             value = value.saturating_sub(blocked).max(0);
         }
@@ -2181,6 +2226,8 @@ mod tests {
     use crate::spell::Vocation;
     use crate::spell::cast::CharacterCastFacts;
     use crate::spell::native_combat::CombatPlan;
+
+    mod armor_reduction;
 
     fn id(n: u8) -> [u8; 16] {
         let mut id = [n; 16];

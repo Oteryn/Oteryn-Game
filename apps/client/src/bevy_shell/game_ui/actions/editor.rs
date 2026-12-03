@@ -205,6 +205,7 @@ pub(super) fn setup(mut commands: Commands, skins: Res<Skins>) {
         commands.entity(frame).add_child(field);
         commands.entity(panel).add_children(&[label, frame]);
         if index == 0 {
+            catalog::spawn_parameter_field(&mut commands, panel, &skins);
             let choices = commands
                 .spawn((
                     catalog::CatalogRoot,
@@ -445,7 +446,7 @@ pub(super) fn project(
     if state.rendered != state.selected {
         state.pending = None;
         if let Some((slot, _)) = state.selected {
-            let mut values: [String; 6] = Default::default();
+            let mut values: [String; catalog::PARAMETER_FIELD + 1] = Default::default();
             if let Some(binding) = slot_binding(slot) {
                 let chat_on = owner
                     .play
@@ -488,20 +489,11 @@ pub(super) fn project(
                     focus.set(entity, FocusCause::Navigated);
                 }
             }
-            let object = matches!(
-                owner.settings.preferences.bar_actions.0.get(&slot),
-                Some(BarAction::Use { .. } | BarAction::Equip { .. })
-            );
             let description = owner
                 .play
                 .as_ref()
                 .and_then(|play| play.link.spell_slot_tooltips().get(slot).cloned())
                 .unwrap_or_default();
-            let description = if object {
-                "Object appearance unavailable.".into()
-            } else {
-                description
-            };
             for mut text in &mut descriptions {
                 text.0 = format!("Slot {}\n{}", slot + 1, description);
             }

@@ -1,0 +1,61 @@
+{
+  "schema": 1,
+  "callbacks": [
+    {
+      "key": "oteryn:quest-reward/chondur-stampor",
+      "quest": "oteryn:quest.stampor_mount",
+      "npc": "oteryn:npc.chondur",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 7,
+      "next_topic": 0,
+      "clear_topic_on_refusal": true,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/stampor/received",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i12312",
+          "count": 50
+        },
+        {
+          "item": "oteryn:item.tibia.i12313",
+          "count": 100
+        },
+        {
+          "item": "oteryn:item.tibia.i12314",
+          "count": 30
+        }
+      ],
+      "give": null,
+      "outfit": null,
+      "mount": "oteryn:content.mount.stampor_mount",
+      "achievement": "oteryn:achievement/thick_skinned",
+      "magic_effects": [
+        {
+          "effect": "CONST_ME_MAGIC_RED"
+        }
+      ],
+      "reply": [
+        "Ohhhhh Mmmmmmmmmmmm Ammmmmgggggggaaaaaaa ...",
+        "Aaaaaaaaaahhmmmm Mmmaaaaaaaaaa Kaaaaaamaaaa ...",
+        "Brrt! I think it worked! It's a male stampor. I linked this spirit to yours. You can probably already summon him to you ...",
+        "So, since we are done here... I need to prepare another ritual, so please let me work, child."
+      ],
+      "failure_reply": [
+        "Sorry you don't have the necessary items."
+      ],
+      "sources": [
+        "https://tibia.fandom.com/?curid=50260",
+        "https://tibia.fandom.com/?curid=75144",
+        "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/chondur.lua#L151-L180"
+      ]
+    }
+  ]
+}

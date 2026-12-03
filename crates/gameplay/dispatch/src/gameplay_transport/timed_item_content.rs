@@ -141,6 +141,6 @@ pub(super) fn supported(active: Option<&crate::content::ActiveGeneration>) -> bo
         })
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "timed_item_content_crystal_parity_tests.rs"]
 mod crystal_parity_tests;

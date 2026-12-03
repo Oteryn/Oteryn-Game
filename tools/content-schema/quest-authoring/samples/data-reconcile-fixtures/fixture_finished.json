@@ -1,0 +1,18 @@
+{
+  "schema": "OTERYN_QUEST_DATA_RECONCILE/v1",
+  "quest_key": "oteryn:quest.fixture_finished",
+  "resolutions": [
+    {
+      "hold": "requirement_unknown",
+      "target": "min_level",
+      "value": 12,
+      "source": {
+        "wiki": "tibiawiki_br",
+        "curid": 1,
+        "revid": 2,
+        "field": "lvl"
+      }
+    }
+  ],
+  "unresolved": []
+}

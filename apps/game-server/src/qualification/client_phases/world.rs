@@ -831,7 +831,7 @@ async fn walk_with_landings(
     path: &[StepDirection],
     landing: impl Fn(TilePos, StepDirection) -> Option<TilePos>,
 ) -> TestResult {
-    walk_with_landing_budget(client, path, landing, None, None).await
+    walk_with_landing_budget(client, path, landing, None, None, |_| {}).await
 }
 
 fn visible_blocking_tiles(
@@ -860,6 +860,7 @@ async fn walk_with_landing_budget(
     landing: impl Fn(TilePos, StepDirection) -> Option<TilePos>,
     step_budget: Option<Duration>,
     detour_center: Option<TilePos>,
+    mut observe: impl FnMut(&oteryn_dev_client::SessionEvent),
 ) -> TestResult {
     let mut path = VecDeque::from(path.to_vec());
     let mut blocked = std::collections::BTreeSet::new();
@@ -937,7 +938,9 @@ async fn walk_with_landing_budget(
             )
             .into());
         }
-        client.take_events();
+        for event in client.take_events() {
+            observe(&event);
+        }
     }
     Ok(())
 }
@@ -3340,7 +3343,7 @@ pub(super) async fn journeys(
     shop_journey(&mut client, world, &metadata.npcs, clients).await?;
     client_hotkey_equip::hotkey_equip(&mut client).await?;
     client_item_forge::item_forge(&mut client).await?;
-    client_store::store(&mut client).await?;
+    client_store::store(&mut client, clients.url, true).await?;
     let after = destination(
         world,
         tile(client.world_spatial().actor_position)?,

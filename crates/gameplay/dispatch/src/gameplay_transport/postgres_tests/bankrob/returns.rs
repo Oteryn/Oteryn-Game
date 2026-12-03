@@ -532,6 +532,7 @@ impl Bank {
             floor: i8::try_from(-self.origin.floor)?,
         };
         let placement = crate::map::view::placement_key(pos, 1).ok_or("Board placement")?;
+        owner.states.chat.drain(fence.game_session_id);
         let result = owner
             .use_object(
                 self.actor,
@@ -550,14 +551,55 @@ impl Bank {
             result.disposition,
             oteryn_protocol_oteryn::world_object::UseDisposition::Committed
         );
+        let board_lines = owner.states.chat.drain(fence.game_session_id);
         assert!(
-            owner
-                .states
-                .chat
-                .drain(fence.game_session_id)
+            board_lines
                 .iter()
                 .any(|value| format!("{value:?}").contains(bank_robbery::BOARD_LINE))
         );
+        let world = fence.runtime_scope.world_id();
+        let day = h
+            .root
+            .world_changes(world, owner.reset_epoch)
+            .await?
+            .ok_or("World Board day")?;
+        let nightmare = match day.nightmare_isles {
+            "nightmare_isle/ankrahmun-north" => "Avoid the Ankhramun tar pits!.",
+            "nightmare_isle/darashia-north" => "Avoid the northernmost coast!",
+            "nightmare_isle/darashia-west" => "Avoid the river near Drefia!",
+            _ => return Err("unknown Nightmare Isles variant".into()),
+        };
+        let nightmare = format!("A sandstorm travels through Darama, leading to isles full of deadly creatures inside a nightmare. {nightmare}");
+        let mut expected = vec![
+            bank_robbery::BOARD_LINE,
+            "A fiery fury gate has opened near one of the major cities somewhere in Tibia.",
+            "The full moon has a strange impact on the island of Grimvale. The small forest there seems darker, filled with nightly howls.",
+            &nightmare,
+            "Oriental ships sighted! A trader for exotic creature products may currently be visiting Carlin, Ankrahmun or Liberty Bay.",
+        ];
+        if oteryn_gameplay_world_change::owner::is_active(&day, "fire_from_the_earth") {
+            expected.push("The volcano on Goroma sends its fiery message into the sky. A lot of creatures are flooding the lands together with its lava.");
+        }
+        if h.root.world_change_active(world, "lumberjack").await? {
+            expected.push("Looks like the Queen's own royal trees are being cut down! The lumberjacks responsible shall be put to justice.");
+        }
+        if day.stampede {
+            expected.push("Stampede! The Ape God has stirred up Tiquanda's elephants again!");
+        }
+        if day.thawing {
+            expected.push("Judging by the unnerved mammoths in Svargrond, enough snow has melted away to reveal some very special flora.");
+        }
+        let mut actual: Vec<&str> = board_lines
+            .iter()
+            .filter_map(|line| match line {
+                oteryn_protocol_oteryn::chat::ChatLine::System { text } => Some(text.as_str()),
+                _ => None,
+            })
+            .collect();
+        expected.sort_unstable();
+        actual.sort_unstable();
+        assert_eq!(actual, expected);
+        eprintln!("N19_WORLD_BOARD_USE_EXECUTED");
         let mut cycle = {
             let runtime = self.runtime.lock().await;
             let talk = owner.states.chat.npc_talk().ok_or("Towncryer voice book")?;
@@ -606,15 +648,19 @@ impl Bank {
 }
 
 async fn seed_december_robbery(h: &Harness, world: crate::foundation::WorldId) -> TestResult<u64> {
-    // Use an odd epoch with all three daily changes from the real, independent draws.
+    // Use an odd epoch with the daily changes from the real, independent draws.
     let epoch = (1..=255)
         .step_by(2)
         .find(|&epoch| {
             let day =
                 oteryn_gameplay_world_change::daily::roll_calendar(world.as_bytes(), epoch, 12, 13);
-            day.fury_gates.is_some() && day.grimvale_full_moon && day.their_masters_voice
+            day.fury_gates.is_some()
+                && day.grimvale_full_moon
+                && day.their_masters_voice
+                && day.oriental_trader.is_some()
+                && day.stampede
         })
-        .ok_or("December 13 with all three daily changes")?;
+        .ok_or("December 13 with Fury Gates, Grimvale, Their Master's Voice, Yasir and Stampede")?;
     let epoch_id = epoch.to_string();
     let world_id = world.as_bytes().as_slice();
     sqlx::query("INSERT INTO game_world_reset_epochs

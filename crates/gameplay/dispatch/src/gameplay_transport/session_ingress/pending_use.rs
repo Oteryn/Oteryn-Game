@@ -1,10 +1,10 @@
-//! The active USE can name one receipt owner for its outstanding reservation.
+//! One outstanding reservation can name its durable receipt owner.
 use super::{CommandId, ExactActorRef, SessionCommands};
 use crate::durability::item_transfer::CurrentCharacterItemFence;
 use crate::durability::item_use::promotion_scroll::PromotionScrollReceiptKey;
 use crate::foundation::{CommandRef, GameSessionId};
 
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 pub(in crate::gameplay_transport) enum UseReceipt {
     Drome,
     CrystalPackage,
@@ -13,15 +13,45 @@ pub(in crate::gameplay_transport) enum UseReceipt {
     RewardBag([u8; 16]),
     Harvest,
     House,
+    MountTaming,
     Terrain,
     Coin,
     PromotionScroll(PromotionScrollReceiptKey),
+    ItemMutation(std::sync::Arc<ItemMutationReceipt>),
+}
+
+#[derive(Clone, Copy)]
+pub(in crate::gameplay_transport) enum RotationReply {
+    WorldUse,
+    Generic,
+    House,
+}
+
+pub(in crate::gameplay_transport) enum ItemMutationReceipt {
+    ChannelRotation {
+        map: bool,
+        intent: Vec<u8>,
+        reply: RotationReply,
+    },
+    HouseItemRotation {
+        house: crate::durability::house_scope_handoff::HouseId,
+        request: crate::durability::consume_transform::ConsumeTransformRequest,
+        reply: RotationReply,
+    },
+    HouseBaseDecoration {
+        house: crate::durability::house_scope_handoff::HouseId,
+        bundle: [u8; 32],
+        intent: Vec<u8>,
+        reply: RotationReply,
+    },
+    InboxWithdrawal([u8; 16]),
 }
 
 pub(in crate::gameplay_transport) struct PendingUseReceipt {
     pub command: CommandRef,
     pub wire: Vec<u8>,
     pub receipt: Option<UseReceipt>,
+    pub awaiting_receipt: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -115,7 +145,7 @@ impl SessionCommands {
         if !state.active || pending.command != command.command_id().get() {
             return None;
         }
-        // Autowalk dispatches the same reserved USE again after reaching the target.
+        // Autowalk dispatches the same reserved command again after reaching the target.
         if let Some(original) = &state.pending_use {
             return (original.command == command && original.wire == wire).then_some(());
         }
@@ -123,6 +153,7 @@ impl SessionCommands {
             command,
             wire: wire.to_vec(),
             receipt: None,
+            awaiting_receipt: false,
         });
         Some(())
     }
@@ -141,6 +172,31 @@ impl SessionCommands {
         {
             pending.receipt = receipt;
         }
+    }
+
+    pub(in crate::gameplay_transport) fn wait_for_use_receipt(&self, command: CommandRef) {
+        if let Ok(commands) = self.0.lock()
+            && let Some(entry) = commands.get(&command.game_session_id())
+            && let Ok(mut state) = entry.lock()
+            && let Some(pending) = state.pending_use.as_mut()
+            && pending.command == command
+        {
+            pending.awaiting_receipt = true;
+        }
+    }
+
+    pub(in crate::gameplay_transport) fn awaiting_use_receipt(&self, command: CommandRef) -> bool {
+        self.0.lock().is_ok_and(|commands| {
+            commands
+                .get(&command.game_session_id())
+                .is_some_and(|entry| {
+                    entry.lock().is_ok_and(|state| {
+                        state.pending_use.as_ref().is_some_and(|pending| {
+                            pending.command == command && pending.awaiting_receipt
+                        })
+                    })
+                })
+        })
     }
 
     pub(in crate::gameplay_transport) fn crystal_use_pending(
@@ -171,7 +227,7 @@ impl SessionCommands {
         let Some(pending) = &state.pending_use else {
             return Some(None);
         };
-        let Some(receipt) = pending.receipt else {
+        let Some(receipt) = pending.receipt.clone() else {
             return Some(None);
         };
         let id = CommandId::new(state.pending_delivery?.command).ok()?;

@@ -62,15 +62,11 @@ fn e2e_w04_replays_raid_schedule_state_and_refusal() -> Result<(), Error> {
     assert_eq!(panel.feedback, "Raid schedule updated");
     let key = value(&expected, "key")?;
     let confirmed = if key.is_empty() {
-        "No raid scheduled".to_owned()
+        "No recorded raid firing".to_owned()
     } else {
         format!(
             "{key} | {}\r\nCommitted steps: {} | Active creatures: {}",
-            if value(&expected, "running")? == "true" {
-                "Running"
-            } else {
-                "Scheduled"
-            },
+            if value(&expected, "running")? == "true" { "Running" } else { "Completed" },
             value(&expected, "steps")?,
             value(&expected, "creatures")?
         )
@@ -88,5 +84,26 @@ fn e2e_w04_replays_raid_schedule_state_and_refusal() -> Result<(), Error> {
         assert_eq!(panel.summary, confirmed);
     }
     assert_eq!(panel.feedback, "Invalid raid schedule reply");
+    Ok(())
+}
+
+#[test]
+fn empty_raid_reply_reports_no_recorded_firing() -> Result<(), Error> {
+    let mut panel = Panel {
+        pending: true,
+        ..Panel::default()
+    };
+    let query = command(&panel, Intent::Query)?;
+    panel.pending_kind = query.kind;
+    let payload = wire::encode_raid_schedule_state(&wire::RaidScheduleState {
+        raid_key: String::new(),
+        running: false,
+        committed_steps: 0,
+        active_creatures: 0,
+    })
+    .map_err(|error| format!("{error:?}"))?;
+    apply(&mut panel, &query, &result(CommandStatus::Accepted, &payload));
+    assert!(!panel.pending);
+    assert_eq!(panel.summary, "No recorded raid firing");
     Ok(())
 }

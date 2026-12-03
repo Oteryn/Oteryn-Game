@@ -1,3 +1,4 @@
+use crate::play::feature_0152_item_forge::protocol::world_open::{self, UseOutcome};
 use crate::play::{Outbox, Stepper, mailbox::lock};
 use oteryn_client_runtime::world_interaction::{Command, Response};
 impl Outbox {
@@ -26,6 +27,9 @@ impl Outbox {
         ) {
             self.target_walk_replaced();
         }
+        if let UseOutcome::Handled = world_open::try_open(self, session, command).await? {
+            return Ok(());
+        }
         // Selections stay native (map tiles); only creature checks and the position target
         // are taken to the wire frame, inside the runtime send.
         let raw_wire = lock(&self.0).wire_frame() == crate::play::wire_frame::WireFrame::Raw;
@@ -46,6 +50,31 @@ impl Outbox {
                 mailbox
                     .world_context
                     .set_feedback(text, std::time::Instant::now());
+                Ok(())
+            }
+            Ok(Response::PotionUtterance(utterance)) => {
+                oteryn_client_ui::potion_utterance::apply_utterance(
+                    &mut mailbox.world_context,
+                    utterance,
+                    std::time::Instant::now(),
+                );
+                #[cfg(bevy_shell)]
+                publish_use_feedback(&mut mailbox);
+                Ok(())
+            }
+            Ok(Response::MultiOfflineTraining) => {
+                #[cfg(any(bevy_shell, test))]
+                if !mailbox.world_input_blocked() {
+                    mailbox.multi_training_offered = true;
+                }
+                Ok(())
+            }
+            Ok(Response::RewardGranted(_)) => {
+                mailbox
+                    .world_context
+                    .set_feedback("You found a reward.".into(), std::time::Instant::now());
+                #[cfg(bevy_shell)]
+                publish_use_feedback(&mut mailbox);
                 Ok(())
             }
             Ok(Response::Imbuement(response)) => {
@@ -73,6 +102,15 @@ impl Outbox {
                 Err(error)
             }
         }
+    }
+}
+
+#[cfg(bevy_shell)]
+fn publish_use_feedback(mailbox: &mut crate::play::mailbox::Mailbox) {
+    use crate::play::feature_local_text_messages::view::NoticeKind;
+    mailbox.world_context.feedback_at = None;
+    if let Some(text) = mailbox.world_context.feedback.take() {
+        mailbox.window_notice(NoticeKind::System, text);
     }
 }
 
@@ -141,3 +179,7 @@ impl Outbox {
 #[cfg(test)]
 #[path = "tests/shrine_handoff_tests.rs"]
 mod shrine_handoff_tests;
+
+#[cfg(test)]
+#[path = "../0148-wheel-allocation/tests/client_gap_receipts.rs"]
+pub(crate) mod use_receipts;

@@ -23,7 +23,7 @@ impl ChannelSpellStates {
             crate::player_lethal::PlayerHitKind::Death,
             now,
             oteryn_protocol_oteryn::analyser::AnalyserDamageSource::Creature(None),
-            true,
+            super::PlayerHitOrigin::DirectHealth,
             None,
         )
     }

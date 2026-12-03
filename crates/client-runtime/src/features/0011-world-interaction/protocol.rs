@@ -44,6 +44,9 @@ pub struct Command {
 pub enum Response {
     Feedback(String),
     Imbuement(ImbueResponse),
+    PotionUtterance(world_object::PotionUtterance),
+    RewardGranted([u8; 16]),
+    MultiOfflineTraining,
 }
 
 pub fn look_payload(target: &Target) -> Result<Vec<u8>, SessionError> {
@@ -107,6 +110,9 @@ pub async fn send_framed<S: SessionStream>(
         match send_framed_response(session, command, raw_wire).await? {
             Response::Feedback(text) => text,
             Response::Imbuement(_) => "Imbuement shrine opened".into(),
+            Response::PotionUtterance(utterance) => utterance.text().into(),
+            Response::MultiOfflineTraining => "Choose characters for offline training".into(),
+            Response::RewardGranted(_) => "You found a reward.".into(),
         },
     )
 }
@@ -195,6 +201,19 @@ pub async fn send_framed_response<S: SessionStream>(
         }
         _ => return Ok(Response::Feedback(format!("{label} unavailable"))),
     };
+    // The exchange discards delayed replays for earlier command IDs. Present only
+    // optional fields on this command's own accepted USE result.
+    if !matches!(command.action, Action::Look | Action::Bed(_))
+        && result.status == CommandStatus::Accepted
+        && let Ok(receipt) = session.decode_use_receipt(&result.payload)
+    {
+        if let Some(utterance) = receipt.utterance {
+            return Ok(Response::PotionUtterance(utterance));
+        }
+        if let Some(reward) = receipt.reward {
+            return Ok(Response::RewardGranted(reward));
+        }
+    }
     Ok(decode_response(
         command,
         label,
@@ -264,7 +283,16 @@ fn decode_response(
         }
         return Response::Feedback(format!("{label}: unknown result"));
     };
+    if disposition == UseDisposition::MultiOfflineTraining
+        && result.status == CommandStatus::Accepted
+        && matches!(command.action, Action::Use | Action::Open)
+        && matches!(command.target, Target::Object(_))
+        && selected_capabilities.contains(&world_object::CAPABILITY_MULTI_OFFLINE_TRAINING_V1)
+    {
+        return Response::MultiOfflineTraining;
+    }
     let text = match disposition {
+        UseDisposition::MultiOfflineTraining => "unknown result",
         UseDisposition::Committed => "completed",
         UseDisposition::BedChooseSkill => "choose an offline training skill in the server dialog",
         UseDisposition::BedOccupied => "this bed is occupied",
@@ -306,6 +334,43 @@ mod shrine_use_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn multi_training_offer_requires_negotiated_accepted_world_use() -> Result<(), SessionError> {
+        let command = Command {
+            target: Target::Object(WorldObjectTarget {
+                placement: vec![1; 40],
+                expected_revision: 1,
+            }),
+            action: Action::Use,
+            selection: None,
+        };
+        let mut result = GatedCommandResult {
+            command_id: 1,
+            status: CommandStatus::Accepted,
+            server_sequence: 1,
+            payload: world_object::encode_use_result(
+                world_object::UseDisposition::MultiOfflineTraining,
+            )?,
+        };
+        let capability = world_object::CAPABILITY_MULTI_OFFLINE_TRAINING_V1;
+        assert_eq!(
+            decode_response(&command, "Use", &result, &[capability]),
+            Response::MultiOfflineTraining
+        );
+        assert_ne!(
+            decode_response(&command, "Use", &result, &[]),
+            Response::MultiOfflineTraining
+        );
+        for status in [CommandStatus::Rejected, CommandStatus::DuplicateReplay] {
+            result.status = status;
+            assert_ne!(
+                decode_response(&command, "Use", &result, &[capability]),
+                Response::MultiOfflineTraining
+            );
+        }
+        Ok(())
+    }
+
     #[test]
     fn bed_payload_keeps_handle_and_all_six_existing_skills() -> Result<(), SessionError> {
         for skill in 1..=6 {

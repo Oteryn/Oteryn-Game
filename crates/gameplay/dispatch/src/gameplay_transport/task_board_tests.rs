@@ -53,6 +53,7 @@ fn the_board_reply_projects_every_task_and_the_stored_tracks() {
     commit.view.balances = rules::TaskBoardBalances {
         points: 100,
         bounty_points: 50,
+        elite_bounty_points: 0,
         soulseals: 9,
         talisman_levels: [1, 15, 55, 355],
     };

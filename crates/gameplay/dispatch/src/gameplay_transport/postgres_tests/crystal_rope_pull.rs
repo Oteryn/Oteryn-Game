@@ -2,6 +2,11 @@ use super::TestResult;
 use super::vertical_move_fixtures::{RopeUse, agent_rope};
 
 #[test]
+fn crystal_rope_pull_rechecks_control_before_item_commit() -> TestResult {
+    exercise(RopeUse::PullInterrupted, &[3003])
+}
+
+#[test]
 fn crystal_rope_tools_pull_ground_stack_through_open_hole() -> TestResult {
     exercise(RopeUse::Pull, &[3003, 646, 9594, 9596, 9598])
 }
@@ -19,6 +24,11 @@ fn crystal_rope_skips_occupied_creature_landing() -> TestResult {
 #[test]
 fn crystal_rope_pulled_player_gets_stairhop_cooldown() -> TestResult {
     exercise(RopeUse::PullPlayer, &[3003])
+}
+
+#[test]
+fn crystal_rope_denies_ghost_swimming_landing() -> TestResult {
+    exercise(RopeUse::PullGhost, &[3003])
 }
 
 #[test]

@@ -448,7 +448,7 @@ fn modal_fence_context_menu_blocks_background_and_keeps_its_own_open_command() -
                 &skins,
                 slot,
                 Vec2::ZERO,
-                (false, false),
+                (false, false, false),
                 None,
             )
         })
@@ -934,3 +934,5 @@ fn left_smart_inventory_click_looks_at_a_blocking_item() -> TestResult {
     );
     Ok(())
 }
+
+include!("quick_loot_tests.rs");

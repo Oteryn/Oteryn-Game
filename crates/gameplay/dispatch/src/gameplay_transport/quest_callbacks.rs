@@ -14,7 +14,7 @@ mod condition;
 mod court_warlock;
 mod creature_removal;
 #[cfg(test)]
-pub(super) use court_warlock::PRE_SOURCE_BOSS_CHARGE;
+pub(super) use court_warlock::{PRE_SOURCE_BOSS_CHARGE, SOURCE_BOSS_PAID};
 #[path = "daily_world_gates.rs"]
 mod daily_world_gates;
 mod definition_target;
@@ -142,6 +142,7 @@ pub(super) struct PendingCallbacks {
     pub(super) lose_source_boss_commit_ack: std::sync::atomic::AtomicBool,
     #[cfg(test)]
     pub(super) interrupt_source_boss_before_projection: std::sync::atomic::AtomicBool,
+    source_boss_parties: std::sync::Arc<court_warlock::PublishingParties>,
     timed: std::sync::Mutex<scheduler::QuestScheduler<timed_encounter::TimedEncounter>>,
     encounters: std::sync::Mutex<encounter::EncounterVisits>,
     pub(super) cancelled_creature_uses: std::sync::Mutex<Vec<ExactActorRef>>,
@@ -1065,7 +1066,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let native = self.active_generation.and_then(|g| g.native_gameplay());
             let weights = native.map(|n| {
                 crate::gameplay_transport::item_ref_admission::NativeItemWeights(n)
-                    .with_wheel(self.premium_coordinator)
+                    .for_admission(self)
             });
             let admission = self
                 .callback_content()
@@ -1245,7 +1246,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
 
     /// Both a paid occurrence and tomb entry need their original actors for settlement.
     pub(super) fn has_pending_paid_quest_callback(&self, session: GameSessionId) -> bool {
-        if self.has_pending_source_boss(session) {
+        if self.source_boss_publishing(session) {
             return true;
         }
         self.states
@@ -1583,6 +1584,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         None,
                         None,
                         pending.ingress_settled,
+                        None,
                         None,
                     ));
                     encounter::STEP_ORIGIN
@@ -2104,7 +2106,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let deadline = selection_deadline
             .unwrap_or_else(|| tokio::time::Instant::now() + std::time::Duration::from_secs(10));
         let publication = std::sync::atomic::AtomicBool::new(false);
+        let source_lever = court_warlock::source_boss_lever(callback).is_some();
         let result = finish_quest_use(deadline, &publication, async {
+            let source_fence = if source_lever && character_fence_required(callback) {
+                match self.source_boss_fence(command.game_session_id).await {
+                    Ok(fence) => Some(fence),
+                    Err(disposition) => return disposition,
+                }
+            } else {
+                None
+            };
             let permit = match selection_permit {
                 Some(permit) => permit,
                 None => match self.spell_lane_permit().await {
@@ -2112,7 +2123,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     None => return UseDisposition::Rejected,
                 },
             };
-            let fence = if character_fence_required(callback) {
+            let fence = if source_lever {
+                source_fence
+            } else if character_fence_required(callback) {
                 self.current_quest_fence(command.game_session_id).await.ok().flatten()
             } else { None };
             if fence.is_some_and(|f| command.item_fence != Some(f.item_fence())) {
@@ -2149,9 +2162,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let observation=match self.observe_stateless_world_callback(
                 &permit,fence,actor,command.game_session_id,map,callback,resolved.placement_key,target.expected_revision,None,
             ).await {Ok(observation)=>observation,Err(disposition)=>return disposition};
-            let optional_pvp = self
-                .special_movement_policy(&permit, actor, command.game_session_id)
-                .await;
+            let optional_pvp = if source_lever {
+                // Encounter staging checks protection-zone entry for every member.
+                None
+            } else {
+                self.special_movement_policy(&permit, actor, command.game_session_id).await
+            };
             let read_only_gate = if callback.is_read_only() {
                 let (Some(fence), Some(catalogue)) = (fence, self.quest_catalogue.as_ref()) else {
                     return UseDisposition::Rejected;
@@ -2254,6 +2270,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 publication.store(true, std::sync::atomic::Ordering::Relaxed);
             }
             let mut scene_publication = None;
+            let mut source_boss_use = None;
             let original_use = CommandRef::new(command.game_session_id, id);
             let mut guards = Some(self.lock_callback_guards().await);
             let execution = Box::pin(self.execute_quest_callback(
@@ -2277,15 +2294,20 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 Some(&publication),
                 false,
                 None,
+                Some(&mut source_boss_use),
             ));
-            let result = if court_warlock::source_boss_lever(callback).is_some() {
-                let Some(initiator) = command.item_fence else { return UseDisposition::Rejected; };
-                court_warlock::INITIATOR_FENCE.scope(initiator, execution).await
-            } else {
-                execution.await
-            };
+            let result = execution.await;
             drop(guards);
             drop(slot);
+            if let Some((after, lever)) = source_boss_use {
+                return self.execute_source_boss_lever(
+                    actor, expected, permit, &publication,
+                    court_warlock::SourceBossUse {
+                        map, callback, key: resolved.placement_key, revision: target.expected_revision,
+                        after, cause: QuestCause::Use(original_use), lever,
+                    },
+                ).await;
+            }
             if let (Some(items), Some(scene)) = (scene_items, scene_publication) {
                 return self.commit_scene_items(
                     permit, map, callback, resolved.placement_key, actor, original_use, optional_pvp, items, scene,
@@ -2674,6 +2696,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         None,
                         false,
                         Some(&mut final_position),
+                        None,
                     ))
                     .await
                 }
@@ -3113,7 +3136,7 @@ pub(in crate::gameplay_transport) fn prepare_bak_public_reset(
     rotten_flame::prepare_public_reset(runtime, map, prepared)
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod native_selector_tests {
     use super::*;
 

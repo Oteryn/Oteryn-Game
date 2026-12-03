@@ -1,4 +1,5 @@
 //! Counted command 9 -> real composed dispatch -> existing fenced loop receipts -> reload.
+use super::antidup;
 use super::fixture::{Harness, debug, id, run};
 use super::{Dependencies, TestResult, prepare_current_session};
 use crate::foundation::{ChannelContentPin, ChannelRuntimeV1, MovementLocalPosition};
@@ -10,6 +11,11 @@ use crate::gameplay_transport::connection::{
 };
 use oteryn_protocol_oteryn::item_view::*;
 use tokio::io::AsyncWriteExt;
+
+#[path = "stack_quantity/item_move_9.rs"]
+mod item_move_9;
+
+const MOVE_WRITE_LOCK: &str = "LOCK TABLE game_item_nested_entries IN SHARE MODE";
 
 #[test]
 fn stack_quantity_dispatch_split_merge_drop_replay_and_atomic_refusals() -> TestResult {
@@ -52,11 +58,18 @@ fn inventory_capacity_rereads_after_own_drop_postgres() -> TestResult {
     Ok(())
 }
 
+#[test]
+fn value_command_guard() -> TestResult {
+    antidup::value_command_guard()
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Mode {
     Stack,
     BossFences,
     CapacityReread,
+    InterruptedMove,
+    RelogMove,
 }
 
 fn scenario(mode: Mode) -> TestResult {
@@ -65,6 +78,7 @@ fn scenario(mode: Mode) -> TestResult {
         let harness =
             Harness::create_with_admission_seed(admin, "stack_quantity", true, false).await?;
         super::reset();
+        let contender = antidup::prepare_session_contender(&harness, mode == Mode::RelogMove).await?;
         prepare_current_session(&harness).await?;
         let seal = harness.recovery.seal_current().map_err(debug)?;
         let authority = harness
@@ -227,6 +241,47 @@ fn scenario(mode: Mode) -> TestResult {
                     .fetch_one(&harness.pool)
                     .await?;
             assert_eq!(receipts, 1);
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            return harness.cleanup().await;
+        }
+        if matches!(mode, Mode::InterruptedMove | Mode::RelogMove) {
+            let before = antidup::totals(&harness.pool).await?;
+            let move_stack = exchange(&owner, admitted, 1, None, 100, true, true);
+            let next = if mode == Mode::InterruptedMove {
+                antidup::interrupt(
+                    &harness.pool,
+                    MOVE_WRITE_LOCK,
+                    move_stack,
+                )
+                .await?;
+                admitted
+            } else {
+                let (next, outcome, _) = antidup::with_competing_session(
+                    &harness.pool,
+                    contender.as_ref().ok_or("missing move contender")?,
+                    MOVE_WRITE_LOCK,
+                    move_stack,
+                )
+                .await?;
+                assert_eq!(outcome, ItemMoveOutcome::Moved);
+                let nested: Vec<i64> = sqlx::query_scalar(
+                    "SELECT i.quantity FROM game_item_nested_entries n
+                     JOIN game_item_instances i USING (item_instance_id)
+                     WHERE n.parent_item_instance_id = encode($1,'hex')::uuid",
+                )
+                .bind(id(72).as_slice())
+                .fetch_all(&harness.pool)
+                .await?;
+                assert_eq!(nested, [100]);
+                next
+            };
+            antidup::unchanged_after(&harness.pool, &before, async {
+                antidup::relogin(&harness, next).await?;
+                Ok(())
+            })
+            .await?;
             drop(owner);
             drop(authority);
             drop(seal);

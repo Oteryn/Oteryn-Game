@@ -41,6 +41,9 @@ mod expert_cases;
 
 use tokio::io::{AsyncWriteExt, DuplexStream};
 
+pub(super) const GEARED_OPEN: i16 = 22;
+pub(super) const GEARED_OPTIONAL: i16 = 23;
+
 const SPLASH_SECOND_MEMBER: u8 = 2;
 const SPLASH_SECOND_SHOOTER: u8 = 100 + SPLASH_SECOND_MEMBER;
 const SPLASH_SECOND_SESSION: u8 = 112;
@@ -487,6 +490,48 @@ async fn melee_fault(
     Ok(())
 }
 
+async fn seed_pvp_gear(
+    h: &Harness,
+    native: &crate::content::native_gameplay::NativeGameplayState,
+) -> TestResult {
+    let mut tx = h.pool.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role=replica").execute(&mut *tx).await?;
+    for (character, item, slot, source) in [(41, 184, 5_i16, 3264), (101, 187, 2, 3361)] {
+        let policy = native.item_policy_for_source_id(source).ok_or("geared PvP item")?;
+        let definition = &policy.record().production_definition;
+        sqlx::query("INSERT INTO game_item_instances(item_instance_id,world_id,definition_family,definition_production_key,definition_revision_ref,quantity,lifecycle,minted_transaction_id) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,'Item',$3,$4,1,1,encode($5,'hex')::uuid)")
+            .bind(id(item).as_slice()).bind(id(42).as_slice()).bind(&definition.production_key).bind(&definition.revision_ref).bind(id(item+1).as_slice()).execute(&mut *tx).await?;
+        sqlx::query("INSERT INTO game_character_equipment_slots(character_id,slot,item_instance_id,world_id,placed_transaction_id) VALUES(encode($1,'hex')::uuid,$2,encode($3,'hex')::uuid,encode($4,'hex')::uuid,encode($5,'hex')::uuid)")
+            .bind(id(character).as_slice()).bind(slot).bind(id(item).as_slice()).bind(id(42).as_slice()).bind(id(item+2).as_slice()).execute(&mut *tx).await?;
+    }
+    tx.commit().await?;
+    Ok(())
+}
+
+async fn assert_ordinary_locks(h: &Harness) -> TestResult {
+    // Deadline writes precede the receipt in the same transaction. Allow for that
+    // statement time while distinguishing the 60 s duration from the old 70 s one.
+    let (unjustified, attacker_logout, pz, white_skull, defender_logout, retaliation):
+        (bool, bool, bool, bool, bool, bool) = sqlx::query_as(
+        "SELECT hit.unjustified,
+                a.logout_block_until - hit.created_at BETWEEN interval '59 seconds' AND interval '60 seconds',
+                a.pz_block_until - hit.created_at BETWEEN interval '59 seconds' AND interval '60 seconds',
+                a.white_skull_until - hit.created_at BETWEEN interval '59 seconds' AND interval '60 seconds',
+                v.logout_block_until - hit.created_at BETWEEN interval '59 seconds' AND interval '60 seconds',
+                ag.until_at - hit.created_at BETWEEN interval '59 seconds' AND interval '60 seconds'
+         FROM game_character_pvp_harm hit
+         JOIN game_character_pvp_state a ON a.character_id=hit.attacker
+         JOIN game_character_pvp_state v ON v.character_id=hit.victim
+         JOIN game_character_pvp_aggression ag ON ag.attacker=hit.attacker AND ag.target=hit.victim
+         WHERE hit.command_id=5
+         ORDER BY hit.ordinal DESC LIMIT 1",
+    ).fetch_one(&h.pool).await?;
+    assert!(unjustified, "ordinary Open PvP aggression is unjustified");
+    assert!(attacker_logout && defender_logout, "both logout locks last 60 s");
+    assert!(pz && white_skull && retaliation, "the initiator's PZ lock, white skull and retaliation window last 60 s");
+    Ok(())
+}
+
 async fn seed_protective_charges(
     h: &Harness,
     native: &crate::content::native_gameplay::NativeGameplayState,
@@ -512,6 +557,9 @@ async fn protective_charges(h: &Harness) -> TestResult<Vec<(i16, i32, bool)>> {
         "SELECT i.lifecycle,t.charges,EXISTS(SELECT 1 FROM game_character_equipment_slots s WHERE s.item_instance_id=i.item_instance_id) FROM game_item_instances i JOIN game_item_timed_states t USING(item_instance_id) WHERE item_instance_id IN(encode($1,'hex')::uuid,encode($2,'hex')::uuid) ORDER BY item_instance_id",
     ).bind(id(180).as_slice()).bind(id(183).as_slice()).fetch_all(&h.pool).await?)
 }
+
+pub(super) const RETRO_OPEN_CASE: i16 = 24;
+pub(super) const RETRO_HARDCORE_CASE: i16 = 25;
 
 pub(super) fn scenario(mode: i16) -> TestResult {
     // One mechanic uses one database bootstrap at a time on the owner's shared cluster.
@@ -743,7 +791,15 @@ pub(super) fn scenario(mode: i16) -> TestResult {
         sqlx::query("INSERT INTO game_control_scope_grants VALUES(session_user,encode($1,'hex')::uuid,encode($2,'hex')::uuid,4)").bind(id(42).as_slice()).bind(id(43).as_slice()).execute(&h.pool).await?;
         sqlx::query("SELECT game_content_record_activation(encode($1,'hex')::uuid,encode($2,'hex')::uuid,1,NULL,$3,$4,$5)").bind(id(42).as_slice()).bind(id(43).as_slice()).bind(pin.identity().server_artifact_digest().as_slice()).bind(pin.identity().client_artifact_digest().as_slice()).bind(pin.frame_binding().digest().as_slice()).execute(&h.pool).await?;
         sqlx::query("INSERT INTO game_control_field_policy_grants VALUES(session_user,encode($1,'hex')::uuid,'policy-1')").bind(id(42).as_slice()).execute(&h.pool).await?;
-        sqlx::query("INSERT INTO game_spell_field_world_policies(world_id,world_policy_revision,world_type,protection_level,in_fight_ms,source_pin,control_role,decision_identity) VALUES(encode($1,'hex')::uuid,'policy-1',$2,8,60000,'99902524e052f37574194466c2949c576e4ab269',session_user,'pvp-live-fixture')").bind(id(42).as_slice()).bind(if mode==1 || mode==12 {1_i16}else if mode==8 {3_i16}else{2_i16}).execute(&h.pool).await?;
+        let world_type: i16 = match mode {
+            1 | 12 | GEARED_OPTIONAL => 1,
+            8 => 3,
+            RETRO_OPEN_CASE => 4,
+            RETRO_HARDCORE_CASE => 5,
+            _ => 2,
+        };
+        let retro = matches!(mode, RETRO_OPEN_CASE | RETRO_HARDCORE_CASE);
+        sqlx::query("INSERT INTO game_spell_field_world_policies(world_id,world_policy_revision,world_type,protection_level,in_fight_ms,source_pin,control_role,decision_identity) VALUES(encode($1,'hex')::uuid,'policy-1',$2,8,60000,'99902524e052f37574194466c2949c576e4ab269',session_user,'pvp-live-fixture')").bind(id(42).as_slice()).bind(world_type).execute(&h.pool).await?;
         let current =
             crate::durability::fresh_admission::FreshAdmissionStore::from_root(h.root.clone())
                 .current_session_at(session)
@@ -775,7 +831,13 @@ pub(super) fn scenario(mode: i16) -> TestResult {
                 generation: p.generation,
             }
         };
-        if matches!(mode, 15 | 19) || splash.is_some() {
+        if retro {
+            sqlx::query("INSERT INTO game_character_blessings(character_id, blessing_key, provenance)
+                VALUES (encode($1,'hex')::uuid, 'oteryn:blessing.spiritual_shielding', 'fixture'),
+                       (encode($1,'hex')::uuid, 'oteryn:blessing.twist_of_fate', 'fixture')")
+                .bind(id(101).as_slice()).execute(&h.pool).await?;
+        }
+        if retro || matches!(mode, 15 | 19) || splash.is_some() {
             wait_for_login_protection_to_expire(&h.pool, session).await?;
         }
         if let Some(case) = splash {
@@ -809,6 +871,17 @@ pub(super) fn scenario(mode: i16) -> TestResult {
             drop(seal);
             h.cleanup().await?;
             return Ok(());
+        }
+        if matches!(mode, GEARED_OPEN | GEARED_OPTIONAL) {
+            seed_pvp_gear(&h, native).await?;
+            let effects = owner.read_admission_effects(target_session).await
+                .map_err(|()| "read defender equipment effects")?
+                .ok_or("defender equipment effects")?;
+            let runtime = owner.runtime.lock().await;
+            owner.install_admission_suppressions(&runtime, target, target_session, Some(effects))
+                .await.ok_or("install defender equipment effects")?;
+            let states = owner.states.spell_states.lock().await;
+            assert!(states.get(&runtime, target, target_session).ok_or("defender")?.equipped_armor() > 0);
         }
         if mode == 17 {
             seed_protective_charges(&h, native).await?;
@@ -876,7 +949,81 @@ pub(super) fn scenario(mode: i16) -> TestResult {
                 client.shutdown().await?;
                 return Ok::<_, Box<dyn std::error::Error>>(());
             }
-            let target_command = if !matches!(mode, 2 | 6 | 17) {
+            if retro {
+                let payload = attack::encode_attack_target_intent(Some(&entity)).map_err(debug)?;
+                let swing = if mode == RETRO_OPEN_CASE {
+                    let result = command(
+                        &mut client,
+                        1,
+                        attack::COMMAND_TYPE_ATTACK_TARGET_INTENT,
+                        &payload,
+                    )
+                    .await?;
+                    assert_eq!(
+                        attack::decode_attack_intent_result(&result).map_err(debug)?,
+                        attack::AttackIntentDisposition::Rejected
+                    );
+                    let result = command(
+                        &mut client,
+                        2,
+                        attack::COMMAND_TYPE_FIGHT_MODES_INTENT,
+                        &attack::encode_fight_modes_intent(&attack::FightModes {
+                            secure: false,
+                            ..attack::FightModes::DEFAULT
+                        }),
+                    )
+                    .await?;
+                    assert_eq!(
+                        attack::decode_attack_intent_result(&result).map_err(debug)?,
+                        attack::AttackIntentDisposition::Ok
+                    );
+                    3
+                } else {
+                    1
+                };
+                {
+                    let mut states = owner.states.spell_states.lock().await;
+                    crate::gameplay_transport::actor_spell::tests::wound(
+                        &mut states,
+                        target,
+                        target_session,
+                        1,
+                    );
+                }
+                let result = command(
+                    &mut client,
+                    swing,
+                    attack::COMMAND_TYPE_ATTACK_TARGET_INTENT,
+                    &payload,
+                )
+                .await?;
+                assert_eq!(
+                    attack::decode_attack_intent_result(&result).map_err(debug)?,
+                    attack::AttackIntentDisposition::Ok
+                );
+                let death = tokio::time::timeout(Duration::from_secs(10), async {
+                    loop {
+                        let death = {
+                            let runtime = owner.runtime.lock().await;
+                            let states = owner.states.spell_states.lock().await;
+                            states.player_death(&runtime, target, target_session)
+                        };
+                        if let Some(death) = death {
+                            return Ok::<_, Box<dyn std::error::Error>>(death);
+                        }
+                        wait_live(&mut client, Duration::from_millis(25)).await?;
+                    }
+                })
+                .await
+                .map_err(|_| "live Retro melee did not kill the wounded target")??;
+                assert_eq!(
+                    settle_death_when_ready(&owner, target, target_session, death).await?,
+                    crate::gameplay_transport::SessionDeath::Durable
+                );
+                client.shutdown().await?;
+                return Ok(());
+            }
+            let target_command = if !matches!(mode, 2 | 6 | 17 | GEARED_OPEN) {
                 let result = command(
                     &mut client,
                     1,
@@ -909,7 +1056,7 @@ pub(super) fn scenario(mode: i16) -> TestResult {
                 attack::decode_attack_intent_result(&result).map_err(debug)?,
                 attack::AttackIntentDisposition::Rejected
             );
-            if !matches!(mode, 2 | 6 | 17) {
+            if !matches!(mode, 2 | 6 | 17 | GEARED_OPEN) {
                 client.shutdown().await?;
                 return Ok::<_, Box<dyn std::error::Error>>(());
             }
@@ -977,10 +1124,12 @@ pub(super) fn scenario(mode: i16) -> TestResult {
                 return Ok::<_, Box<dyn std::error::Error>>(());
             }
             melee_fault(&mut client, &owner, 4, &payload, Point::AfterCommit).await?;
-            assert!(
-                health(&owner, target).await? < original_health,
-                "live melee changes player HP"
-            );
+            if mode != GEARED_OPEN {
+                assert!(
+                    health(&owner, target).await? < original_health,
+                    "live melee changes player HP"
+                );
+            }
             let forfeiture: (bool, bool) = sqlx::query_as("SELECT (SELECT adventurer_forfeited FROM game_character_pvp_state WHERE character_id=encode($1,'hex')::uuid), (SELECT adventurer_forfeited FROM game_character_pvp_state WHERE character_id=encode($2,'hex')::uuid)")
                 .bind(id(41).as_slice()).bind(id(101).as_slice()).fetch_one(&h.pool).await?;
             assert_eq!(
@@ -1027,6 +1176,10 @@ pub(super) fn scenario(mode: i16) -> TestResult {
                 attack::decode_attack_intent_result(&result).map_err(debug)?,
                 attack::AttackIntentDisposition::Ok
             );
+            if mode == GEARED_OPEN {
+                assert!(health(&owner, target).await? < original_health);
+                assert_ordinary_locks(&h).await?;
+            }
             let spell = (1..=deps.spells.source_len())
                 .find_map(|i| {
                     std::num::NonZeroU32::new(u32::try_from(i).ok()?).filter(|i| {
@@ -1173,14 +1326,38 @@ pub(super) fn scenario(mode: i16) -> TestResult {
         let receipt_count: i64 = sqlx::query_scalar("SELECT count(*) FROM game_character_pvp_harm")
             .fetch_one(&h.pool)
             .await?;
-        if mode == 17 {
+        if retro {
+            assert!(receipt_count > 0);
+            let points: Vec<i32> = sqlx::query_scalar("SELECT points_milli FROM game_character_unjustified_points WHERE character_id=encode($1,'hex')::uuid")
+                .bind(id(41).as_slice()).fetch_all(&h.pool).await?;
+            let white: bool = sqlx::query_scalar("SELECT COALESCE(white_skull_until > clock_timestamp(), false) FROM game_character_pvp_state WHERE character_id=encode($1,'hex')::uuid")
+                .bind(id(41).as_slice()).fetch_one(&h.pool).await?;
+            let victim_pz_locked: bool = sqlx::query_scalar("SELECT COALESCE(pz_block_until > clock_timestamp(), false) FROM game_character_pvp_state WHERE character_id=encode($1,'hex')::uuid")
+                .bind(id(101).as_slice()).fetch_one(&h.pool).await?;
+            assert_eq!(victim_pz_locked, mode == RETRO_OPEN_CASE);
+            if mode == RETRO_OPEN_CASE {
+                assert_eq!(points, [1_000]);
+                assert!(white);
+            } else {
+                assert!(points.is_empty());
+                assert!(!white);
+            }
+            let blessings: Vec<String> = sqlx::query_scalar("SELECT blessing_key FROM game_character_blessings WHERE character_id=encode($1,'hex')::uuid ORDER BY blessing_key")
+                .bind(id(101).as_slice()).fetch_all(&h.pool).await?;
+            assert_eq!(blessings, ["oteryn:blessing.twist_of_fate"]);
+        } else if mode == 17 {
             assert!(receipt_count >= 2);
         } else if matches!(mode, 7 | 11 | 13..=15) {
             assert!(receipt_count > 0);
             assert!(health(&owner, target).await? < original_health);
-        } else if mode != 2 && mode != 6 {
+        } else if !matches!(mode, 2 | 6 | GEARED_OPEN) {
             assert_eq!(receipt_count, 0);
             assert_eq!(health(&owner, target).await?, original_health);
+            if mode == GEARED_OPTIONAL {
+                let locks: i64 = sqlx::query_scalar("SELECT count(*) FROM game_character_pvp_state WHERE logout_block_until > clock_timestamp() OR pz_block_until > clock_timestamp() OR white_skull_until > clock_timestamp()")
+                    .fetch_one(&h.pool).await?;
+                assert_eq!(locks, 0);
+            }
         } else {
             assert!(receipt_count >= 2);
             let points:i64=sqlx::query_scalar("SELECT count(*) FROM game_character_unjustified_points WHERE character_id=encode($1,'hex')::uuid").bind(id(41).as_slice()).fetch_one(&h.pool).await?;
@@ -1204,7 +1381,7 @@ pub(super) fn scenario(mode: i16) -> TestResult {
         drop(owner);
         drop(authority);
         drop(seal);
-        if mode == 2 || mode == 6 {
+        if matches!(mode, 2 | 6 | GEARED_OPEN) {
             h.restart_appearance_root().await?;
             let seal = h.recovery.seal_current().map_err(debug)?;
             let a = h

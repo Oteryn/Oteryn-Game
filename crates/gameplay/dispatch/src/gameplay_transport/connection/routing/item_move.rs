@@ -19,6 +19,13 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
     container_views: &mut Option<ContainerViewState>,
     selected_capabilities: SelectedCapabilities,
 ) -> Option<Dispatch> {
+    if let Some(ledger) = authority.session_commands() {
+        let reference = crate::foundation::CommandRef::new(
+            admitted.game_session_id,
+            crate::foundation::CommandId::new(command.command_id).ok()?,
+        );
+        ledger.remember_use_wire(reference, command.payload)?;
+    }
     Some({
         // ITEM-MOVE-1 (WIRE-0 §5): replay first, then an entry of the open corpse into the
         // main backpack. An unknown outcome ends the connection before the CommandId is
@@ -58,7 +65,9 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
                         None,
                     ));
                 }
-                let step = item_move::item_move_with_house_capacity(
+                let retry_until = tokio::time::Instant::now() + transport::COMMAND_HOLDER_WINDOW;
+                let step = loop {
+                    let result = item_move::item_move_with_house_capacity(
                     authority,
                     actor,
                     UseCommand {
@@ -73,6 +82,11 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
                     view,
                 )
                 .await;
+                    if result != ItemMoveStep::Retry || tokio::time::Instant::now() >= retry_until {
+                        break result;
+                    }
+                    tokio::time::sleep(transport::HOLDER_RETRY_FLOOR).await;
+                };
                 admitted.continuity.item_view = view.continuity();
                 match step {
                     ItemMoveStep::Result(outcome, mut deltas) => {
@@ -99,7 +113,7 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
                     ItemMoveStep::Refused(outcome, detail) => {
                         Dispatch::ItemMove(outcome, Vec::new(), Some(detail))
                     }
-                    ItemMoveStep::Disconnect => {
+                    ItemMoveStep::Retry | ItemMoveStep::Disconnect => {
                         return None;
                     }
                 }

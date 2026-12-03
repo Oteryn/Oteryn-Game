@@ -22,6 +22,10 @@ pub enum PlayCommand {
     Depot(oteryn_session::DepotIntent, Option<u32>),
     DepotContainer(oteryn_session::ItemHandle),
     AccountAchievements(u32),
+    AccountAchievementsFiltered(
+        u32,
+        oteryn_client_runtime::account_achievements::AchievementCompletion,
+    ),
     Animus(Vec<u8>),
     /// Capability-16 query encoded by its feature controls.
     QuestLog(Vec<u8>),
@@ -53,6 +57,11 @@ pub enum PlayCommand {
     Logout,
     TaskBoard(oteryn_client_runtime::task_board::TaskBoardCommand),
     Stash(oteryn_client_runtime::stash::StashCommand),
+    #[cfg(any(test, bevy_shell))]
+    StashPrices {
+        row: [u8; 16],
+        serial: u64,
+    },
     NpcTalk(oteryn_session::npc_service::NpcTalkIntent),
     NpcTrade(oteryn_session::npc_service::NpcTradeIntent),
     NpcShop(oteryn_client_runtime::npc_shop::NpcShopCommand),

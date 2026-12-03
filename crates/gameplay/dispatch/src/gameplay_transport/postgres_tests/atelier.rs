@@ -237,6 +237,7 @@ fn scenario() -> TestResult {
                 );
                 assert!(!gem.locked && !gem.vessel);
                 assert_eq!(gem.ruleset_revision, data.revision());
+                assert!(gem.mods.iter().all(|id| matches!(id, 1..=6 | 9..=14)));
                 if quality == GemQuality::Regular {
                     assert_ne!(gem.mods[0], gem.mods[1]);
                 }
@@ -608,7 +609,7 @@ async fn migration_reapplication(h: &Harness) -> TestResult {
     // Gem Vessel slots replace the domain vessel guard that reapplying 0314 restored.
     sqlx::raw_sql(include_str!(concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/../../../apps/game-server/migrations/2770_gem_vessel_slots.sql"
+        "/../../../apps/game-server/migrations/3536_winter_gem_vessels.sql"
     )))
     .execute(&mut *tx)
     .await?;

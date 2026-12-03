@@ -35,24 +35,26 @@ impl Drop for InitialVitalsHold<'_> {
 }
 
 impl ComposedFreshAdmission<'_, '_, '_> {
-    async fn tutorial_vocation_current(
+    async fn tutorial_vocation_in_area(
         &self,
         actor: ExactActorRef,
         session: GameSessionId,
         fence: &crate::durability::character_progression::CurrentCharacterGameplayFence,
-    ) -> bool {
+    ) -> Option<bool> {
         if self.states.spell_states.lock().await.is_dead(actor) {
-            return false;
+            return None;
         }
         let runtime = self.runtime.lock().await;
         let binding = runtime.binding();
-        fence.runtime_scope == binding.runtime_scope()
-            && fence.scope_ownership_generation == binding.scope_generation()
-            && runtime.owner_fence().is_ok()
-            && runtime.player_control_facts(actor, session).is_ok()
-            && runtime
-                .read_actor_position(actor)
-                .is_ok_and(|at| super::tutorial_session::tutorial_cell(at.position()))
+        if fence.runtime_scope != binding.runtime_scope()
+            || fence.scope_ownership_generation != binding.scope_generation()
+            || runtime.owner_fence().is_err()
+            || runtime.player_control_facts(actor, session).is_err()
+        {
+            return None;
+        }
+        let at = runtime.read_actor_position(actor).ok()?;
+        Some(super::tutorial_session::tutorial_cell(at.position()))
     }
 
     async fn newhaven_kit_has_room(
@@ -104,18 +106,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return None;
         }
-        if !self.tutorial_enabled().await {
+        if !self.tutorial_enabled().await
+            || !self.tutorial_vocation_in_area(actor, session, &initial).await?
+        {
             return if choice.is_none() {
                 wire::Observation::default().encode()
             } else {
                 None
             };
-        }
-        if !self
-            .tutorial_vocation_current(actor, session, &initial)
-            .await
-        {
-            return None;
         }
         let group = self
             .root
@@ -205,7 +203,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .await
                 .ok()?;
             if before.vocation() != NO_VOCATION
-                || !self.tutorial_vocation_current(actor, session, &fence).await
+                || !self.tutorial_vocation_in_area(actor, session, &fence).await?
             {
                 return None;
             }

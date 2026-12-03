@@ -31,7 +31,10 @@ class SourceFixGuardTests(unittest.TestCase):
   descriptors=[self.receipt['approval']]+sum((self.receipt[k] for k in ('immutable_inputs','compiler_inputs','proof_inputs')),[])
   if 'owner_associations' in self.receipt:descriptors.append(self.receipt['owner_associations'])
   for path in {guard.RECEIPT}|{d['path'] for d in descriptors}:
-   dest=self.root/path;dest.parent.mkdir(parents=True,exist_ok=True);shutil.copyfile(FIXTURE/path,dest)
+   source = guard.frozen_compiler_path(FIXTURE, path)
+   dest = self.root / path
+   dest.parent.mkdir(parents=True, exist_ok=True)
+   shutil.copyfile(FIXTURE / source, dest)
  def write_receipt(self):
   (self.root/guard.RECEIPT).write_text(json.dumps(self.receipt))
  def reject_effective(self):

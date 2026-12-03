@@ -53,6 +53,8 @@ fn creation_vocation_entry(regression: Option<FamiliarRegression>) -> TestResult
         let checkout = matches!(regression, Some(FamiliarRegression::WriteCheckout));
         let respawn_pending = matches!(regression, Some(FamiliarRegression::RespawnPending));
         let paused_login = checkout || respawn_pending;
+        let swiftness_cast = matches!(regression, Some(FamiliarRegression::SwiftnessCast));
+        let swiftness_return = matches!(regression, Some(FamiliarRegression::SwiftnessReturn));
         tokio::runtime::Builder::new_current_thread().enable_all().build()?.block_on(async move {
             let normal_cases = [
                 ("Knight", true),
@@ -62,7 +64,7 @@ fn creation_vocation_entry(regression: Option<FamiliarRegression>) -> TestResult
                 ("Monk", true),
                 ("Sorcerer", false),
             ];
-            let cases: &[(&str, bool)] = if paused_login { &[("Druid", false)] } else if regression.is_some() { &normal_cases[5..] } else { &normal_cases[..] };
+            let cases: &[(&str, bool)] = if paused_login { &[("Druid", false)] } else if swiftness_return || swiftness_cast { &[("Knight", swiftness_cast)] } else if regression.is_some() { &normal_cases[5..] } else { &normal_cases[..] };
             for &(vocation, with_premium) in cases {
                 let h = Harness::create_newhaven(admin.clone(), "creation_entry").await?;
                 let world = crate::foundation::WorldId::decode(&id(42)).map_err(debug)?;
@@ -71,7 +73,7 @@ fn creation_vocation_entry(regression: Option<FamiliarRegression>) -> TestResult
                 let active = controller.active().ok_or("active generation")?;
                 super::tutorial_vitals_fixture::native_asset_revisions(&h, active).await?;
                 let room = pin.qualified_room().clone();
-                let native_familiar = paused_login || vocation == "Sorcerer";
+                let native_familiar = paused_login || swiftness_return || swiftness_cast || vocation == "Sorcerer";
                 let spells = if native_familiar {
                     let native = active.native_gameplay().ok_or("native gameplay")?;
                     assert!(native.familiar_config().is_some());
@@ -80,7 +82,7 @@ fn creation_vocation_entry(regression: Option<FamiliarRegression>) -> TestResult
                 } else {
                     crate::spell::cast::v1_spell_book().map_err(debug)?
                 };
-                let deps = if matches!(regression, Some(FamiliarRegression::BlockedReturn)) {
+                let deps = if matches!(regression, Some(FamiliarRegression::BlockedReturn | FamiliarRegression::SwiftnessReturn)) {
                     Dependencies::with_content_and_capacity(pin.into_channel_parts().0, room, spells, 16)?
                 } else {
                     Dependencies::with_content(pin.into_channel_parts().0, room, spells)?
@@ -545,6 +547,8 @@ async fn bootstrap(
 enum FamiliarRegression {
     ExistingLook { revoked: bool },
     BlockedReturn,
+    SwiftnessCast,
+    SwiftnessReturn,
     WriteCheckout,
     RespawnPending,
 }
@@ -564,16 +568,20 @@ fn familiar_waiting_return_finishes_without_premium_after_tile_frees_postgres() 
     creation_vocation_entry(Some(FamiliarRegression::BlockedReturn))
 }
 
-#[allow(
-    dead_code,
-    reason = "shared mTLS fixture serves other Premium test cases"
-)]
-#[path = "../../../../social/src/premium/test_producer.rs"]
-mod premium_test_producer;
+#[test]
+fn knight_familiar_cast_inherits_powerful_swiftness_postgres() -> TestResult {
+    creation_vocation_entry(Some(FamiliarRegression::SwiftnessCast))
+}
+
+#[test]
+fn knight_familiar_return_inherits_powerful_swiftness_postgres() -> TestResult {
+    creation_vocation_entry(Some(FamiliarRegression::SwiftnessReturn))
+}
 
 async fn revoked_premium(
     root: &crate::durability::DurabilityRoot,
 ) -> TestResult<crate::gameplay_transport::spell_premium_coordinator::SpellPremiumCoordinator> {
+    use super::premium_test_producer::producer::{Reply, TestPki, TestProducer, snapshot};
     use crate::gameplay_transport::spell_premium_coordinator::{
         PremiumActivation, RegisteredPremiumClock, SpellPremiumCoordinator, clock_registration,
     };
@@ -581,7 +589,6 @@ async fn revoked_premium(
         IngestOutcome, PremiumClass, TrustedNow,
         client::{PremiumClientConfig, PremiumSnapshotClient, fresh_nonce},
     };
-    use premium_test_producer::{Reply, TestPki, TestProducer, snapshot};
 
     // Use the producer's current, full-lease fixture window in the registered clock.
     struct FixtureClock(TrustedNow);
@@ -658,8 +665,10 @@ async fn check_familiar_regression(
         .and_then(|active| active.native_gameplay())
         .ok_or("native gameplay")?;
     let config = native.familiar_config().ok_or("Familiar config")?;
+    let swiftness_cast = matches!(regression, FamiliarRegression::SwiftnessCast);
+    let swiftness = swiftness_cast || matches!(regression, FamiliarRegression::SwiftnessReturn);
     let index = owner
-        .active_familiar_index("sorcerer")
+        .active_familiar_index(if swiftness { "knight" } else { "sorcerer" })
         .ok_or("Familiar index")?;
     let (spell, true) = owner.spells.source_indexed(index).ok_or("Familiar spell")? else {
         return Err("Familiar spell must be active".into());
@@ -677,13 +686,45 @@ async fn check_familiar_regression(
         .progression_binding(session)
         .ok_or("progression binding")?;
     let fence = super::death_ml_loss_composed_fixtures::current_fence(owner, session).await?;
+    if swiftness {
+        let mut tx = h.pool.begin().await?;
+        sqlx::query("SET LOCAL session_replication_role=replica").execute(&mut *tx).await?;
+        sqlx::query("INSERT INTO game_item_instances(item_instance_id,world_id,definition_family,definition_production_key,definition_revision_ref,quantity,lifecycle,minted_transaction_id) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,'Item','oteryn:item.tibia.i3554','definition-r1',1,1,encode($1,'hex')::uuid)")
+            .bind(id(112).as_slice()).bind(id(42).as_slice()).execute(&mut *tx).await?;
+        let replaced = sqlx::query("UPDATE game_character_equipment_slots SET item_instance_id=encode($3,'hex')::uuid,placed_transaction_id=encode($3,'hex')::uuid WHERE character_id=encode($1,'hex')::uuid AND world_id=encode($2,'hex')::uuid AND slot=4")
+            .bind(fence.character_id.as_bytes().as_slice()).bind(id(42).as_slice()).bind(id(112).as_slice()).execute(&mut *tx).await?;
+        assert_eq!(replaced.rows_affected(), 1, "replace the equipped starter boots");
+        sqlx::query("INSERT INTO game_item_imbuements(item_instance_id,slot,category,imbuement_key,imbuement_revision,tier,remaining_ms,applying_occurrence_id,applying_transaction_id) VALUES(encode($1,'hex')::uuid,0,9,'oteryn:imbuement.swiftness','r1',3,72000000,game_character_uuid_v7(),game_character_uuid_v7())")
+            .bind(id(112).as_slice()).execute(&mut *tx).await?;
+        tx.commit().await?;
+    }
+    if swiftness_cast {
+        use crate::gameplay_transport::actor_spell::NativeCastDispatch;
+        use oteryn_protocol_oteryn::actor_spell::{SpellCastDisposition, SpellCastIntent, SpellTarget};
+
+        let access = owner.refresh_and_apply_spell_access(actor, session).await;
+        let intent = SpellCastIntent {
+            spell: index,
+            target: SpellTarget::None,
+            aim_at_target: false,
+        };
+        let cast = owner
+            .cast_native_familiar(actor, session, 1, &intent, &access)
+            .await;
+        assert!(
+            matches!(cast, NativeCastDispatch::Outcome(outcome)
+                if outcome.disposition == SpellCastDisposition::Cast),
+            "{cast:?}"
+        );
+        return assert_swift_familiar_speed(owner, actor, session).await;
+    }
     let before = h
         .root
         .read_character_familiar_state(owner.character, fence.character_id)
         .await?;
     let mut historical = before.state().clone();
     let mut blockers = Vec::new();
-    let returning = matches!(regression, FamiliarRegression::BlockedReturn);
+    let returning = matches!(regression, FamiliarRegression::BlockedReturn | FamiliarRegression::SwiftnessReturn);
     historical.lifecycle = Some(FamiliarLifecycleV2 {
         version: 2,
         familiar_remaining_ms: if returning { 90_123 } else { 0 },
@@ -860,6 +901,9 @@ async fn check_familiar_regression(
             .await
             .map_err(|()| "due Return refused with no Premium proof")?
     );
+    if swiftness {
+        assert_swift_familiar_speed(owner, actor, session).await?;
+    }
     let returned = h
         .root
         .read_character_familiar_state(owner.character, fence.character_id)
@@ -900,6 +944,37 @@ async fn check_familiar_regression(
     assert_eq!(
         still_returned.committed_character_revision(),
         returned.committed_character_revision()
+    );
+    Ok(())
+}
+
+
+async fn assert_swift_familiar_speed(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    actor: ExactActorRef,
+    session: GameSessionId,
+) -> TestResult {
+    let now = owner.owner_now().get();
+    let movement = owner
+        .read_movement_equipment(actor, session)
+        .await
+        .ok_or("movement equipment")?;
+    let runtime = owner.runtime.lock().await;
+    let states = owner.states.spell_states.lock().await;
+    let delta = movement
+        .current_delta(&runtime, &states, actor, session)
+        .ok_or("movement speed delta")?;
+    let player = states.get(&runtime, actor, session).ok_or("player spell state")?;
+    let speed = crate::gameplay_transport::actor_spell::actor_movement::spell_state_speed(
+        &runtime, player, actor, session, now, Some(delta), true,
+    )
+    .ok_or("movement speed")?;
+    let companions = runtime.owned_companions(actor, session).map_err(debug)?;
+    let familiar = companions.first().ok_or("Knight Familiar")?;
+    assert_eq!(
+        familiar.state.current_speed(now).map_err(debug)?,
+        i32::from(speed),
+        "Knight Familiar inherits the walking speed with Powerful Swiftness",
     );
     Ok(())
 }

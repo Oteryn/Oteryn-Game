@@ -9,6 +9,8 @@ pub enum WheelControl {
     Empty,
     Fill,
     Inspect(usize),
+    InspectCharacter(String),
+    GiftStatus,
     Node(usize),
     Preset(String),
     PresetVessel(u8),
@@ -161,6 +163,20 @@ impl PlayLink {
                 let nonce = reply.request.nonce;
                 return diagram::slot(&mut m.wheel, nonce, index);
             }
+            WheelControl::InspectCharacter(id) => {
+                let Some(id) = oteryn_platform_client::native_login::parse_uuid_v7(id.trim())
+                else {
+                    m.wheel.feedback = Some("Enter a valid character ID.");
+                    return false;
+                };
+                let command =
+                    oteryn_client_ui::wheel_allocation::inspect_character(&mut m.wheel, id);
+                return send_presentation(&mut m.wheel, &self.commands, command);
+            }
+            WheelControl::GiftStatus => {
+                let command = oteryn_client_ui::wheel_allocation::gift_status_query(&mut m.wheel);
+                return send_presentation(&mut m.wheel, &self.commands, command);
+            }
             WheelControl::Fill | WheelControl::Empty => {
                 let index = m.wheel.slot;
                 return adjust(&mut m.wheel, index, action == WheelControl::Empty, true);
@@ -223,6 +239,23 @@ impl PlayLink {
         }
         true
     }
+}
+
+fn send_presentation(
+    panel: &mut WheelPanel,
+    commands: &tokio::sync::mpsc::UnboundedSender<crate::combat_input::PlayCommand>,
+    command: Option<oteryn_client_ui::wheel_allocation::WheelCommand>,
+) -> bool {
+    let Some(command) = command else { return false };
+    if commands
+        .send(crate::combat_input::PlayCommand::Wheel(command))
+        .is_err()
+    {
+        panel.pending = None;
+        panel.feedback = Some(tr!("The session has ended"));
+        return false;
+    }
+    true
 }
 
 impl PlayLink {

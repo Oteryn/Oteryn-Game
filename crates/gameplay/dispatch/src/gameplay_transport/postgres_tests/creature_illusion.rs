@@ -79,12 +79,16 @@ fn creature_illusion_parameter_dispatch_outfit_duration_and_refusals_postgres() 
             let spell = std::num::NonZeroU32::new(u32::try_from(index + 1)?).ok_or("index")?;
             let entity = EntityRef { identity: actor.placement_identity(), generation: actor.actor_local_generation() };
             let initial = owner.appearance_observation(actor, session, vec![entity]).await.ok_or("initial look")?.bindings[0].look.clone();
-            let allowed = native.policies().policies().iter().find(|p| p.flags.illusionable && native.spell_appearances().and_then(|a| a.for_creature(&p.definition_key, &p.definition_revision)).is_some()).ok_or("illusionable monster")?;
-            let denied = native.policies().policies().iter().find(|p| !p.flags.illusionable).ok_or("forbidden monster")?;
+            let allowed = native.policies().policies().iter().find(|p| p.definition_key == "oteryn:creature.purple_butterfly").ok_or("Purple Butterfly")?;
+            assert!(allowed.flags.illusionable);
+            assert_eq!(allowed.display_name, "Butterfly");
+            let denied = native.policies().policies().iter().find(|p| p.definition_key == "oteryn:creature.ancient_scarab").ok_or("Ancient Scarab")?;
+            assert!(!denied.flags.illusionable);
+            assert!(native.spell_appearances().and_then(|a| a.for_creature(&denied.definition_key, &denied.definition_revision)).is_some());
             for (command, name, disposition, text) in [
                 (1, "unknown C17c monster", SpellCastDisposition::Rejected, "A creature with this name does not exist."),
                 (2, denied.display_name.as_str(), SpellCastDisposition::Rejected, "Sorry, not possible."),
-                (3, allowed.display_name.as_str(), SpellCastDisposition::Cast, ""),
+                (3, "Purple Butterfly", SpellCastDisposition::Cast, ""),
             ] {
                 let intent = ParameterSpellCastIntent { intent: SpellCastIntent { spell, target: SpellTarget::None, aim_at_target: false }, parameter: Some(name.into()) };
                 let access = owner.refresh_spell_access(actor, session).await;

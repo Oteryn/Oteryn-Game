@@ -81,7 +81,7 @@ pub(super) async fn authorize(
     }
     let mut quick = !config.require_character_picker;
     let directory_client = directory_client(config)?;
-    let (selected, channel_id, training_requested) = loop {
+    let (selected, channel_id, training_requested, _roster, preselection) = loop {
         let characters = if let Some(token) = &token {
             client
                 .owner_characters(token, cancellation.clone())
@@ -118,6 +118,9 @@ pub(super) async fn authorize(
             .map_err(retry_login)?;
         let rows = crate::character_selection::join(characters, &directory);
         use crate::character_selection::SelectionAction;
+        // A queued training character is itself the explicit selection; the login
+        // preselection only binds the first, interactive choice.
+        let mut queued = false;
         let action =
             if quick && let Some((character_id, channel_id)) = config.channel_switch.clone() {
                 // chsw: the switch's fresh admission; the selection check below still requires the
@@ -127,6 +130,7 @@ pub(super) async fn authorize(
                     channel_id: Some(channel_id),
                 }
             } else if let Some(selection) = config.training_queue.next() {
+                queued = true;
                 SelectionAction::Train {
                     character_id: selection.character_id,
                     channel_id: selection.channel_id,
@@ -154,6 +158,7 @@ pub(super) async fn authorize(
                     .training_queue
                     .start(&rows, characters)
                     .ok_or_else(|| rejected(PublicClass::RetryLogin))?;
+                queued = true;
                 SelectionAction::Train {
                     character_id: first.character_id,
                     channel_id: first.channel_id,
@@ -171,13 +176,25 @@ pub(super) async fn authorize(
                 character_id,
                 channel_id,
             } => {
+                let roster = rows.clone();
+                let preselection = if queued {
+                    String::new()
+                } else {
+                    config.character_id.clone()
+                };
                 let selected = selection_for_ticket(
                     rows,
-                    &config.character_id,
+                    &preselection,
                     &character_id,
                     channel_id.as_deref(),
                 )?;
-                break (selected, channel_id, training_requested);
+                break (
+                    selected,
+                    channel_id,
+                    training_requested,
+                    roster,
+                    preselection,
+                );
             }
             SelectionAction::TrainMany { .. } => return Err(rejected(PublicClass::RetryLogin)),
             SelectionAction::Create => {
@@ -265,6 +282,7 @@ pub(super) async fn authorize(
                 let (ticket, selected) = fresh_ticket(
                     client,
                     config,
+                    &preselection,
                     &character_id,
                     channel_id.as_deref(),
                     cancellation,
@@ -290,6 +308,9 @@ pub(super) async fn authorize(
         character_name,
         training_requested,
         channels,
+        preselection,
+        #[cfg(bevy_shell)]
+        roster: _roster,
     })
 }
 
@@ -328,8 +349,13 @@ pub(super) struct Authorized {
     pub channel_id: Option<String>,
     pub character_name: String,
     pub training_requested: bool,
+    #[cfg(bevy_shell)]
+    pub roster: Vec<crate::character_selection::CharacterRow>,
     /// The Channels of the selected World, as the directory listed them (chsw, capability 513).
     pub channels: Vec<crate::character_selection::ChannelChoice>,
+    /// The explicit selection a refreshed ticket must match: the login
+    /// preselection, or none for a queued training character.
+    preselection: String,
 }
 
 impl Authorized {
@@ -342,6 +368,7 @@ impl Authorized {
         let (ticket, selected) = fresh_ticket(
             client,
             config,
+            &self.preselection,
             &self.character_id,
             self.channel_id.as_deref(),
             cancel,
@@ -358,6 +385,7 @@ impl Authorized {
 async fn fresh_ticket(
     client: &NativeLoginClient,
     config: &NativeLoginConfig,
+    preselection: &str,
     character_id: &str,
     channel_id: Option<&str>,
     cancel: CancellationToken,
@@ -372,7 +400,7 @@ async fn fresh_ticket(
         .await
         .map_err(retry_login)?;
     let rows = crate::character_selection::join(characters, &directory);
-    let selected = selection_for_ticket(rows, &config.character_id, character_id, channel_id)?;
+    let selected = selection_for_ticket(rows, preselection, character_id, channel_id)?;
     let ticket = client
         .issue_native_ticket(fresh, cancel)
         .await
