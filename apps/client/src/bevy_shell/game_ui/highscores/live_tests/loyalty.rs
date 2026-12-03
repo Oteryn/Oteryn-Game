@@ -1,3 +1,5 @@
+mod world_type;
+
 use super::{activate_kind, click, highscores_app, settle};
 use crate::bevy_shell::{game_ui::highscores::*, owner::ActivePlay};
 use crate::play::{PlayView, play_channel, run_session};
@@ -27,18 +29,15 @@ fn score(rank: u64, name: &str) -> HighscoreRow {
     }
 }
 
-async fn admit_peer(peer: &mut tokio::io::DuplexStream, offers_v2: bool) -> Result<Vec<u32>> {
+async fn admit_peer(peer: &mut tokio::io::DuplexStream, selected: &[u32]) -> Result {
     let bootstrap = read_frame(peer).await?;
     let envelope = wire::decode_wire_envelope(&bootstrap)?;
     let hello = envelope.client_bootstrap()?;
-    let mut selected = vec![9, CAPABILITY_HIGHSCORES_LOYALTY_V1];
-    if offers_v2
-        && hello
-            .supported_capabilities
-            .contains(&CAPABILITY_HIGHSCORES_LOYALTY_V2)
-    {
-        selected.push(CAPABILITY_HIGHSCORES_LOYALTY_V2);
-    }
+    assert!(
+        selected
+            .iter()
+            .all(|capability| hello.supported_capabilities.contains(capability))
+    );
     write_frame(
         peer,
         &wire::encode_server_accepted(&wire::ServerAcceptedValue {
@@ -49,7 +48,7 @@ async fn admit_peer(peer: &mut tokio::io::DuplexStream, offers_v2: bool) -> Resu
             current_server_sequence: 0,
             next_command_id: 1,
             schema_revision: 1,
-            selected_capabilities: &selected,
+            selected_capabilities: selected,
         })?,
     )
     .await?;
@@ -85,7 +84,7 @@ async fn admit_peer(peer: &mut tokio::io::DuplexStream, offers_v2: bool) -> Resu
     )? {
         write_frame(peer, &frame).await?;
     }
-    Ok(selected)
+    Ok(())
 }
 
 enum Response {
@@ -131,7 +130,11 @@ async fn dialogue(
     script: Vec<Exchange>,
     finished: tokio::sync::oneshot::Receiver<()>,
 ) -> Result<Vec<u32>> {
-    let selected = admit_peer(&mut peer, offers_v2).await?;
+    let mut selected = vec![9, CAPABILITY_HIGHSCORES_LOYALTY_V1];
+    if offers_v2 {
+        selected.push(CAPABILITY_HIGHSCORES_LOYALTY_V2);
+    }
+    admit_peer(&mut peer, &selected).await?;
     for (index, expected) in script.into_iter().enumerate() {
         let frame = read_frame(&mut peer).await?;
         let command = wire::decode_wire_envelope(&frame)?.client_command(1)?;
@@ -204,13 +207,34 @@ fn scenario(
     script: Vec<Exchange>,
     drive: impl FnOnce(&mut App) -> Result + Send + 'static,
 ) -> Result<Vec<u32>> {
+    wire_scenario(
+        Request::Filter {
+            category: LOYALTY_CATEGORY,
+            vocation: 0,
+        },
+        move |peer, finished| dialogue(peer, offers_v2, script, finished),
+        drive,
+    )
+}
+
+fn wire_scenario<F, T>(
+    initial_request: Request,
+    dialogue: impl FnOnce(tokio::io::DuplexStream, tokio::sync::oneshot::Receiver<()>) -> F
+    + Send
+    + 'static,
+    drive: impl FnOnce(&mut App) -> Result + Send + 'static,
+) -> Result<T>
+where
+    F: std::future::Future<Output = Result<T>> + Send + 'static,
+    T: Send + 'static,
+{
     std::thread::Builder::new()
         .stack_size(64 << 20)
         .spawn(move || {
             let runtime = oteryn_client_runtime::ClientRuntime::new()?;
             let (client, peer) = tokio::io::duplex(64 * 1024);
             let (finished, finish_signal) = tokio::sync::oneshot::channel();
-            let wire_peer = runtime.spawn(dialogue(peer, offers_v2, script, finish_signal))?;
+            let wire_peer = runtime.spawn(dialogue(peer, finish_signal))?;
             let session = runtime.block_on(Session::admit(
                 client,
                 Admission {
@@ -233,10 +257,7 @@ fn scenario(
                 std::thread::yield_now();
             }
             assert!(link.highscores_panel().loyalty_selected);
-            link.highscores_request(Request::Filter {
-                category: LOYALTY_CATEGORY,
-                vocation: 0,
-            });
+            link.highscores_request(initial_request);
             let mut owner = HostOwner::new(None).map_err(|error| error.to_string())?;
             owner.play = Some(ActivePlay {
                 view: PlayView::new(oteryn_renderer::TileCoord::new(100, 100), 7, &[])?,
@@ -249,11 +270,11 @@ fn scenario(
             finished
                 .send(())
                 .map_err(|_| "highscores peer ended before the final UI assertion")?;
-            let selected = runtime
+            let result = runtime
                 .block_on(async { tokio::time::timeout(DEADLINE, wire_peer).await })????;
             drop(app);
             task.abort();
-            Ok(selected)
+            Ok(result)
         })?
         .join()
         .map_err(|_| "loyalty highscores scenario panicked")?
