@@ -1,6 +1,6 @@
 //! W19: ordinary framed USE in actual House custody, including a real guest ACL.
-use super::house_balloon_fixtures::{Case, run_case};
 use super::TestResult;
+use super::house_balloon_fixtures::{Case, run_case};
 
 #[test]
 fn w19_house_balloon_guest_uses_real_map_handle_and_replays() -> TestResult {
@@ -40,7 +40,9 @@ fn house_container_slotted_move_over_connection_postgres() -> TestResult {
 #[test]
 fn house_container_committed_move_recovers_from_lost_response_postgres() -> TestResult {
     use crate::gameplay_transport::loop_move::HouseMoveCommitFault;
-    run_case(Case::ContainerMove(Some(HouseMoveCommitFault::LostResponse)))
+    run_case(Case::ContainerMove(Some(
+        HouseMoveCommitFault::LostResponse,
+    )))
 }
 
 #[test]

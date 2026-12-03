@@ -618,8 +618,8 @@ async fn write<C: ItemLoopContent>(
     };
     let mut conversion = if matches!(ground, ActionContext::CrystalPackage) {
         let quantity: i64 = source.try_get("quantity")?;
-        let Some(plan) = crystal_plan(native, &definition)
-            .filter(|_| request.target.is_none() && quantity == 1)
+        let Some(plan) =
+            crystal_plan(native, &definition).filter(|_| request.target.is_none() && quantity == 1)
         else {
             return Ok(ConsumeTransformResult::refused(UseDisposition::StaleState));
         };

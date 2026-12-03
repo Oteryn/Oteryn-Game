@@ -307,7 +307,10 @@ pub(super) async fn scenario(
         sqlx::query_scalar("SELECT count(*) FROM game_item_container_sort_receipts")
             .fetch_one(&h.pool)
             .await?;
-    assert_eq!(sort_receipts, 1, "one House ordinal receipt for the slotted move");
+    assert_eq!(
+        sort_receipts, 1,
+        "one House ordinal receipt for the slotted move"
+    );
     assert_eq!(
         move_item(131, bag, LoopTarget::MainBackpack).await,
         LoopMoveResult::Committed
@@ -412,7 +415,10 @@ pub(super) async fn scenario(
         "T135 wraps the cupboard and sends the unbound bag to the seller's depot inbox"
     );
     let wrapped:String=sqlx::query_scalar("SELECT definition_production_key FROM game_item_instances WHERE item_instance_id=encode($1,'hex')::uuid").bind(id(71).as_slice()).fetch_one(&h.pool).await?;
-    assert_eq!(wrapped,"oteryn:item.tibia.i23398","T135 cupboard becomes a kit after collecting its contents");
+    assert_eq!(
+        wrapped, "oteryn:item.tibia.i23398",
+        "T135 cupboard becomes a kit after collecting its contents"
+    );
     let retained_parent:Vec<u8>=sqlx::query_scalar("SELECT uuid_send(n.parent_item_instance_id) FROM game_item_nested_entries n JOIN game_item_character_inbox_locations root ON root.item_instance_id=n.parent_item_instance_id WHERE n.item_instance_id=encode($1,'hex')::uuid AND root.character_id=encode($2,'hex')::uuid")
         .bind(id(73).as_slice()).bind(id(101).as_slice()).fetch_one(&h.pool).await?;
     assert_eq!(
@@ -573,10 +579,18 @@ pub(super) async fn wire_move(
     bag: std::num::NonZeroU32,
     fault: Option<crate::gameplay_transport::loop_move::HouseMoveCommitFault>,
 ) -> TestResult {
-    use crate::gameplay_transport::{connection::{serve_admitted, IDLE_LIVENESS}, tcp_tls::{read_frame, write_frame}};
-    use oteryn_protocol_oteryn::{ClientCommandValue, CommandStatus, MessageType, decode_wire_envelope, decode_snapshot_chunk, encode_client_command, decode_command_result};
-    use oteryn_protocol_oteryn::{container_tree as tree, item_view as item, world_map as map, world_spatial as movement};
     use crate::gameplay_transport::loop_move::{HOUSE_MOVE_COMMIT_FAULT, HouseMoveCommitFault};
+    use crate::gameplay_transport::{
+        connection::{IDLE_LIVENESS, serve_admitted},
+        tcp_tls::{read_frame, write_frame},
+    };
+    use oteryn_protocol_oteryn::{
+        ClientCommandValue, CommandStatus, MessageType, decode_command_result,
+        decode_snapshot_chunk, decode_wire_envelope, encode_client_command,
+    };
+    use oteryn_protocol_oteryn::{
+        container_tree as tree, item_view as item, world_map as map, world_spatial as movement,
+    };
     use tokio::io::AsyncWriteExt;
     let first_command_id = admitted.continuity.next_command_id;
     let open_id = first_command_id + u64::from(fault.is_some());
@@ -585,21 +599,22 @@ pub(super) async fn wire_move(
     let fence = admitted.item_fence.ok_or("House container fence")?;
     let fill_cupboard = || async {
         assert_eq!(
-            owner.move_loop_item(
-                actor,
-                UseCommand {
-                    game_session_id: admitted.game_session_id,
-                    command_id: 90,
-                    item_fence: Some(fence),
-                },
-                LoopMove {
-                    item: ItemKey::Instance(id(73)),
-                    count: None,
-                    target: LoopTarget::Container(ItemKey::Instance(id(71))),
-                    slot: None,
-                },
-            )
-            .await,
+            owner
+                .move_loop_item(
+                    actor,
+                    UseCommand {
+                        game_session_id: admitted.game_session_id,
+                        command_id: 90,
+                        item_fence: Some(fence),
+                    },
+                    LoopMove {
+                        item: ItemKey::Instance(id(73)),
+                        count: None,
+                        target: LoopTarget::Container(ItemKey::Instance(id(71))),
+                        slot: None,
+                    },
+                )
+                .await,
             LoopMoveResult::Committed,
         );
     };
@@ -617,9 +632,15 @@ pub(super) async fn wire_move(
         }
     };
     let send = |id, command_type, payload: &[u8]| {
-        encode_client_command(admitted.continuity.connection_generation, &ClientCommandValue {
-            command_id: id, command_type, payload,
-        }).map_err(debug)
+        encode_client_command(
+            admitted.continuity.connection_generation,
+            &ClientCommandValue {
+                command_id: id,
+                command_type,
+                payload,
+            },
+        )
+        .map_err(debug)
     };
     let client = async {
         let (mut destination, mut source) = (None, None);
@@ -639,25 +660,43 @@ pub(super) async fn wire_move(
             for domain in decode_snapshot_chunk(envelope.payload()).map_err(debug)?.1 {
                 if domain.domain_id == item::STATE_DOMAIN_CHARACTER_INVENTORY {
                     source = item::decode_character_inventory_with_equip_drop(domain.payload, true)
-                        .map_err(debug)?.entries.into_iter().find(|entry| entry.item_definition_ref == bag).map(|entry| entry.handle);
+                        .map_err(debug)?
+                        .entries
+                        .into_iter()
+                        .find(|entry| entry.item_definition_ref == bag)
+                        .map(|entry| entry.handle);
                 } else if domain.domain_id == map::STATE_DOMAIN_WORLD_MAP_VIEW {
-                    destination = map::decode_world_map_snapshot(domain.payload).map_err(debug)?.tiles.into_iter()
+                    destination = map::decode_world_map_snapshot(domain.payload)
+                        .map_err(debug)?
+                        .tiles
+                        .into_iter()
                         .flat_map(|tile| tile.items)
                         .find_map(|entry| match entry {
-                            map::MapItem { definition: map::MapDefinition::Item(definition), origin: map::MapOrigin::Handle(handle), .. }
-                                if definition == cupboard => Some(handle),
+                            map::MapItem {
+                                definition: map::MapDefinition::Item(definition),
+                                origin: map::MapOrigin::Handle(handle),
+                                ..
+                            } if definition == cupboard => Some(handle),
                             _ => None,
                         });
                 }
             }
         }
         let destination = destination.ok_or("House cupboard handle")?;
-        let open = tree::encode_container_view_intent(&tree::ContainerViewIntent::Open { handle: destination, replace_view: None }).map_err(debug)?;
+        let open = tree::encode_container_view_intent(&tree::ContainerViewIntent::Open {
+            handle: destination,
+            replace_view: None,
+        })
+        .map_err(debug)?;
         if fault.is_some() {
             let step = movement::encode_step_intent(movement::StepDirection::East);
             write_frame(
                 &mut client,
-                &send(first_command_id, movement::COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT, &step)?,
+                &send(
+                    first_command_id,
+                    movement::COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT,
+                    &step,
+                )?,
             )
             .await?;
         } else {
@@ -667,7 +706,12 @@ pub(super) async fn wire_move(
             )
             .await?;
         }
-        let selection = item::ItemMoveSelection { equip_drop: true, container_tree: true, world_interaction: true, manual_sort: true };
+        let selection = item::ItemMoveSelection {
+            equip_drop: true,
+            container_tree: true,
+            world_interaction: true,
+            manual_sort: true,
+        };
         loop {
             let raw = match read_frame(&mut client).await {
                 Ok(raw) => raw,
@@ -722,7 +766,10 @@ pub(super) async fn wire_move(
             } else {
                 assert_eq!(reply.command_id, move_id);
                 assert!(fault.is_none(), "the interrupted Move must await recovery");
-                assert_eq!(item::decode_item_move_result_for(reply.payload, selection).map_err(debug)?, item::ItemMoveOutcome::Moved);
+                assert_eq!(
+                    item::decode_item_move_result_for(reply.payload, selection).map_err(debug)?,
+                    item::ItemMoveOutcome::Moved
+                );
                 break;
             }
         }
@@ -753,8 +800,10 @@ pub(super) async fn wire_move(
         use super::super::item_mutation_receipt::resume_replay_move;
         use crate::foundation::{CommandId, CommandRef};
         use crate::gameplay_transport::connection::ControlLossResult;
-        let reference =
-            CommandRef::new(current.game_session_id, CommandId::new(move_id).map_err(debug)?);
+        let reference = CommandRef::new(
+            current.game_session_id,
+            CommandId::new(move_id).map_err(debug)?,
+        );
         assert!(owner.quest_catalogue.is_some());
         assert_eq!(current.continuity.next_command_id, move_id);
         super::super::maintain_ready(owner.root).await?;
@@ -795,7 +844,10 @@ pub(super) async fn wire_move(
             HouseMoveCommitFault::LostResponse => item::ItemMoveOutcome::Moved,
             HouseMoveCommitFault::Rollback => item::ItemMoveOutcome::Rejected,
         };
-        assert_eq!(item::decode_item_move_result(&reply).map_err(debug)?, expected);
+        assert_eq!(
+            item::decode_item_move_result(&reply).map_err(debug)?,
+            expected
+        );
         eprintln!("NAMED_HOUSE_MOVE_RECEIPT_PG {fault:?}: {expected:?}");
     }
     let rolled_back = fault == Some(HouseMoveCommitFault::Rollback);
@@ -811,7 +863,10 @@ pub(super) async fn wire_move(
         vec![id(73).to_vec(), id(72).to_vec()]
     };
     assert_eq!(order, expected_order);
-    let receipts: i64 = sqlx::query_scalar("SELECT count(*) FROM game_item_container_sort_receipts").fetch_one(&h.pool).await?;
+    let receipts: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM game_item_container_sort_receipts")
+            .fetch_one(&h.pool)
+            .await?;
     assert_eq!(receipts, i64::from(!rolled_back));
     Ok(())
 }

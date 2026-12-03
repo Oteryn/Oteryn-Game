@@ -198,7 +198,10 @@ pub(super) enum Case {
     Container,
     ContainerMove(Option<crate::gameplay_transport::loop_move::HouseMoveCommitFault>),
     ContainerCapacity,
-    CarpetTile { other: u32, removed: bool },
+    CarpetTile {
+        other: u32,
+        removed: bool,
+    },
     CarpetWire {
         other: u32,
         neighbor: CarpetNeighbor,

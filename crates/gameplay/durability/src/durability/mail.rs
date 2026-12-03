@@ -5,8 +5,13 @@ use super::character_progression::uuid_text;
 use crate::domain::character_name::{CharacterName, NAMING_POLICY_REVISION};
 use crate::domain::{CharacterId, WorldId};
 use crate::durability::character_authority::{ReconciledCharacterAuthority, assert_recovery_fence};
-use crate::durability::db::{begin_semantic_transaction, commit_semantic_read, commit_semantic_transaction, lock_admission_relations};
-use crate::durability::item_transfer::{CurrentCharacterItemFence, character_item_fence_is_current, character_item_fence_without_root};
+use crate::durability::db::{
+    begin_semantic_transaction, commit_semantic_read, commit_semantic_transaction,
+    lock_admission_relations,
+};
+use crate::durability::item_transfer::{
+    CurrentCharacterItemFence, character_item_fence_is_current, character_item_fence_without_root,
+};
 use crate::durability::runtime_scope_assignment::NodeIncarnationProof;
 use crate::foundation::{CommandId, CommandRef, RuntimeScopeRefV1};
 use sha2::{Digest, Sha256};
@@ -57,7 +62,11 @@ impl crate::durability::DurabilityRoot {
         item: [u8; 16],
         mailbox: u64,
     ) -> Result<Option<MailPostReplay>, DurabilityError> {
-        let RuntimeScopeRefV1::Channel { world_id, channel_id } = fence.runtime_scope else {
+        let RuntimeScopeRefV1::Channel {
+            world_id,
+            channel_id,
+        } = fence.runtime_scope
+        else {
             return Ok(None);
         };
         if command.game_session_id() != fence.game_session_id || mailbox == 0 {
@@ -67,29 +76,41 @@ impl crate::durability::DurabilityRoot {
             .record_for(self)
             .map_err(|_| DurabilityError::Unavailable)?;
         let node = node.clone();
-        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
-            let mut tx = begin_semantic_transaction(holder, deadline).await?;
-            assert_recovery_fence(&mut tx, &record).await?;
-            // The posting owner takes the same relation locks before any reads or writes.
-            lock_admission_relations(&mut tx).await?;
-            if !character_item_fence_is_current(
-                &mut tx, &node, &fence, command, fence.character_id, *world_id.as_bytes(),
-                *channel_id.as_bytes(),
-            )
-            .await?
-            {
-                return Ok(None);
-            }
-            let replay = match read_post_intent(&mut tx, command, fence.character_id).await? {
-                Some((root, placement)) if replay_intent_matches(&root, &placement, &item, mailbox) => {
-                    MailPostReplay::Posted
-                }
-                Some(_) => MailPostReplay::Conflicting,
-                None => MailPostReplay::Absent,
-            };
-            commit_semantic_read(tx, deadline).await?;
-            Ok(Some(replay))
-        })).await
+        self.try_issue_semantic_pass()?
+            .run(move |holder, deadline| {
+                Box::pin(async move {
+                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
+                    assert_recovery_fence(&mut tx, &record).await?;
+                    // The posting owner takes the same relation locks before any reads or writes.
+                    lock_admission_relations(&mut tx).await?;
+                    if !character_item_fence_is_current(
+                        &mut tx,
+                        &node,
+                        &fence,
+                        command,
+                        fence.character_id,
+                        *world_id.as_bytes(),
+                        *channel_id.as_bytes(),
+                    )
+                    .await?
+                    {
+                        return Ok(None);
+                    }
+                    let replay =
+                        match read_post_intent(&mut tx, command, fence.character_id).await? {
+                            Some((root, placement))
+                                if replay_intent_matches(&root, &placement, &item, mailbox) =>
+                            {
+                                MailPostReplay::Posted
+                            }
+                            Some(_) => MailPostReplay::Conflicting,
+                            None => MailPostReplay::Absent,
+                        };
+                    commit_semantic_read(tx, deadline).await?;
+                    Ok(Some(replay))
+                })
+            })
+            .await
     }
 
     /// Production MAIL owner. It qualifies the current session, derives the address and
@@ -434,7 +455,12 @@ async fn read_post_intent(
     .await?)
 }
 
-fn replay_intent_matches(root: &[u8], mailbox: &[u8], item: &[u8; 16], requested_mailbox: u64) -> bool {
+fn replay_intent_matches(
+    root: &[u8],
+    mailbox: &[u8],
+    item: &[u8; 16],
+    requested_mailbox: u64,
+) -> bool {
     root == item && mailbox == requested_mailbox.to_be_bytes()
 }
 

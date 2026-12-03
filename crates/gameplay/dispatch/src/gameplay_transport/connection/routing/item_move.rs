@@ -49,21 +49,21 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
                 };
                 // Foundation has already classified replay. Observe the reservation before
                 // legacy receipt reads can yield to the partner's observation cadence.
-                let stack_count = selected_capabilities.contains(
-                    oteryn_protocol_oteryn::item_view::CAPABILITY_ITEM_STACK_COUNT_V1,
-                );
-                if let Ok((intent, _)) = item_move::decode_move(command.payload, selection, stack_count)
+                let stack_count = selected_capabilities
+                    .contains(oteryn_protocol_oteryn::item_view::CAPABILITY_ITEM_STACK_COUNT_V1);
+                if let Ok((intent, _)) =
+                    item_move::decode_move(command.payload, selection, stack_count)
                     && !authority
-                    .player_trade_item_available(
-                        actor,
-                        UseCommand {
-                            game_session_id: admitted.game_session_id,
-                            command_id: command.command_id,
-                            item_fence: admitted.item_fence,
-                        },
-                        view.resolve(intent.source),
-                    )
-                    .await?
+                        .player_trade_item_available(
+                            actor,
+                            UseCommand {
+                                game_session_id: admitted.game_session_id,
+                                command_id: command.command_id,
+                                item_fence: admitted.item_fence,
+                            },
+                            view.resolve(intent.source),
+                        )
+                        .await?
                 {
                     return Some(Dispatch::ItemMove(
                         ItemMoveOutcome::Rejected,

@@ -252,35 +252,42 @@ impl DurabilityRoot {
             .map_err(|_| DurabilityError::Unavailable)?;
         let node = node.clone();
         let context = context.clone();
-        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
-            let mut tx = super::super::db::begin_semantic_transaction(holder, deadline).await?;
-            assert_recovery_fence(&mut tx, &record).await?;
-            match current(&mut tx, &node, &context).await {
-                Ok(true) => {}
-                Ok(false) | Err(LoopError::Refused(_)) => return Ok(None),
-                Err(LoopError::Durability(error)) => return Err(error),
-                Err(LoopError::Database(error)) => return Err(error.into()),
-            }
-            lock_loop_command(&mut tx, command).await?;
-            let character: Option<String> = sqlx::query_scalar(
-                "SELECT character_id::text FROM game_item_loop_move_receipts \
+        self.try_issue_semantic_pass()?
+            .run(move |holder, deadline| {
+                Box::pin(async move {
+                    let mut tx =
+                        super::super::db::begin_semantic_transaction(holder, deadline).await?;
+                    assert_recovery_fence(&mut tx, &record).await?;
+                    match current(&mut tx, &node, &context).await {
+                        Ok(true) => {}
+                        Ok(false) | Err(LoopError::Refused(_)) => return Ok(None),
+                        Err(LoopError::Durability(error)) => return Err(error),
+                        Err(LoopError::Database(error)) => return Err(error.into()),
+                    }
+                    lock_loop_command(&mut tx, command).await?;
+                    let character: Option<String> = sqlx::query_scalar(
+                        "SELECT character_id::text FROM game_item_loop_move_receipts \
                  WHERE quick_loot_ordinal=0 AND game_session_id=encode($1,'hex')::uuid \
                    AND command_id=$2::text::numeric(20,0)",
-            )
-            .bind(command.game_session_id().as_bytes().as_slice())
-            .bind(command.command_id().get().to_string())
-            .fetch_optional(&mut *tx)
-            .await?;
-            let replay = match character {
-                None => LoopMoveReplay::Absent,
-                Some(character) if uuid_text(&character)? == *fence.character_id.as_bytes() => {
-                    LoopMoveReplay::Moved
-                }
-                Some(_) => LoopMoveReplay::Conflicting,
-            };
-            super::super::db::commit_semantic_read(tx, deadline).await?;
-            Ok(Some(replay))
-        })).await
+                    )
+                    .bind(command.game_session_id().as_bytes().as_slice())
+                    .bind(command.command_id().get().to_string())
+                    .fetch_optional(&mut *tx)
+                    .await?;
+                    let replay = match character {
+                        None => LoopMoveReplay::Absent,
+                        Some(character)
+                            if uuid_text(&character)? == *fence.character_id.as_bytes() =>
+                        {
+                            LoopMoveReplay::Moved
+                        }
+                        Some(_) => LoopMoveReplay::Conflicting,
+                    };
+                    super::super::db::commit_semantic_read(tx, deadline).await?;
+                    Ok(Some(replay))
+                })
+            })
+            .await
     }
 
     /// Same-current-House read; the carried-container API never supplies House custody.

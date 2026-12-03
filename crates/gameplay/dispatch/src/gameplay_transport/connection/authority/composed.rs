@@ -2455,9 +2455,11 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
     > {
         let replay = self.read_committed_item_move(actor, command).await?;
         if replay.is_some() && !quest_collections::after_move(self, actor, command).await {
-            return Err(crate::durability::item_transfer::ItemTransferError::Unavailable(
-                crate::durability::DurabilityError::CommitOutcomeUnknown,
-            ));
+            return Err(
+                crate::durability::item_transfer::ItemTransferError::Unavailable(
+                    crate::durability::DurabilityError::CommitOutcomeUnknown,
+                ),
+            );
         }
         Ok(replay)
     }
@@ -2524,11 +2526,13 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
             )
         ) && !quest_collections::after_move(self, actor, command).await
         {
-            return Err(crate::gameplay_transport::item_move::CorpsePickupError::Transfer(
-                crate::durability::item_transfer::ItemTransferError::Unavailable(
-                    crate::durability::DurabilityError::CommitOutcomeUnknown,
+            return Err(
+                crate::gameplay_transport::item_move::CorpsePickupError::Transfer(
+                    crate::durability::item_transfer::ItemTransferError::Unavailable(
+                        crate::durability::DurabilityError::CommitOutcomeUnknown,
+                    ),
                 ),
-            ));
+            );
         }
         result
     }

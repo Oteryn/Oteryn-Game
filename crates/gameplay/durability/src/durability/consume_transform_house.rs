@@ -382,9 +382,13 @@ impl DurabilityRoot {
                 Box::pin(async move {
                     let mut tx =
                         crate::durability::db::begin_semantic_transaction(holder, deadline).await?;
-                    let current =
-                        house_action_current_in_transaction(&mut tx, &node, context.fence, &context.house)
-                            .await?;
+                    let current = house_action_current_in_transaction(
+                        &mut tx,
+                        &node,
+                        context.fence,
+                        &context.house,
+                    )
+                    .await?;
                     crate::durability::db::commit_semantic_read(tx, deadline).await?;
                     Ok(current)
                 })

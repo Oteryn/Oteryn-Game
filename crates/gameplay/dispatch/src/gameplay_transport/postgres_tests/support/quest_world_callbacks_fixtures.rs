@@ -1,5 +1,5 @@
-use crate::content::channel_content_pin::ChannelContentPin;
 use super::fixture::{Harness, debug, id, run};
+use crate::content::channel_content_pin::ChannelContentPin;
 
 use super::{Dependencies, TestResult, prepare_current_session};
 
@@ -53,13 +53,31 @@ pub(super) async fn with_moving_bystander<T>(
         let session = crate::foundation::GameSessionId::decode(&id(211)).map_err(debug)?;
         let reserved = runtime.reserve_fresh_session(session).map_err(debug)?;
         let actor = runtime.commit_fresh_session(reserved).map_err(debug)?;
-        runtime.initialize_pinned_test_position(actor, MovementLocalPosition {
-            x: 300, y: 300, floor: 0,
-        }).map_err(debug)?;
+        runtime
+            .initialize_pinned_test_position(
+                actor,
+                MovementLocalPosition {
+                    x: 300,
+                    y: 300,
+                    floor: 0,
+                },
+            )
+            .map_err(debug)?;
         actor
     };
-    let result = observe_blocked(owner, h, lock, operation, Some((actor, hold_after_unlock))).await?;
-    assert_eq!(owner.runtime.lock().await.read_actor_position(actor).map_err(debug)?.position().x, 301);
+    let result =
+        observe_blocked(owner, h, lock, operation, Some((actor, hold_after_unlock))).await?;
+    assert_eq!(
+        owner
+            .runtime
+            .lock()
+            .await
+            .read_actor_position(actor)
+            .map_err(debug)?
+            .position()
+            .x,
+        301
+    );
     Ok(result)
 }
 
@@ -72,7 +90,9 @@ async fn observe_blocked<T>(
 ) -> TestResult<T> {
     let mut blocker = h.pool.begin().await?;
     sqlx::query(lock).execute(&mut *blocker).await?;
-    let pid: i32 = sqlx::query_scalar("SELECT pg_backend_pid()").fetch_one(&mut *blocker).await?;
+    let pid: i32 = sqlx::query_scalar("SELECT pg_backend_pid()")
+        .fetch_one(&mut *blocker)
+        .await?;
     let observe = async {
         let waited = tokio::time::timeout(std::time::Duration::from_secs(5), async {
             loop {
@@ -83,16 +103,29 @@ async fn observe_blocked<T>(
                 tokio::task::yield_now().await;
             }
         }).await;
-        let available = owner.runtime.try_lock().is_ok() && owner.states.spell_states.try_lock().is_ok();
+        let available =
+            owner.runtime.try_lock().is_ok() && owner.states.spell_states.try_lock().is_ok();
         waited??;
         if let Some((actor, hold)) = bystander {
-            let mut runtime = owner.runtime.try_lock().map_err(|_| "runtime held during encounter write")?;
+            let mut runtime = owner
+                .runtime
+                .try_lock()
+                .map_err(|_| "runtime held during encounter write")?;
             let context = runtime.encounter_position_context();
             let (carrier, continuity) = runtime.encounter_parts_mut();
             let before = carrier.read_position(continuity, actor.0).map_err(debug)?;
-            carrier.compare_commit_position(continuity, before, context, crate::domain::carrier_values::LocalPosition {
-                x: 301, y: 300, floor: 0,
-            }).map_err(debug)?;
+            carrier
+                .compare_commit_position(
+                    continuity,
+                    before,
+                    context,
+                    crate::domain::carrier_values::LocalPosition {
+                        x: 301,
+                        y: 300,
+                        floor: 0,
+                    },
+                )
+                .map_err(debug)?;
             if hold.is_zero() {
                 drop(runtime);
                 blocker.rollback().await?;
@@ -104,7 +137,10 @@ async fn observe_blocked<T>(
         } else {
             blocker.rollback().await?;
         }
-        assert!(available, "channel owners unavailable while waiting on {lock}");
+        assert!(
+            available,
+            "channel owners unavailable while waiting on {lock}"
+        );
         Ok::<_, Box<dyn std::error::Error>>(())
     };
     let (observed, outcome) = tokio::join!(observe, operation);
@@ -114,7 +150,8 @@ async fn observe_blocked<T>(
 
 pub(super) fn callback(name: &str) -> TestResult<Callback> {
     // The Stampede entry is an authored binding of the content catalogue.
-    if name == "m01b/asura-palace/s1/entry" || name == super::m01c_stampede_entry_fixtures::CALLBACK {
+    if name == "m01b/asura-palace/s1/entry" || name == super::m01c_stampede_entry_fixtures::CALLBACK
+    {
         let label = if name == super::m01c_stampede_entry_fixtures::CALLBACK {
             "content-1"
         } else {
@@ -127,7 +164,9 @@ pub(super) fn callback(name: &str) -> TestResult<Callback> {
             .find(|callback| callback.key.ends_with(name))
             .ok_or_else(|| "authored Asura callback".into());
     }
-    if name == "engitem-native-seal-paint" || name == super::engitem_seal_paint_lost_ack_fixtures::NAME {
+    if name == "engitem-native-seal-paint"
+        || name == super::engitem_seal_paint_lost_ack_fixtures::NAME
+    {
         return oteryn_gameplay_quests::quest::ice_islands_seals::callbacks::definition(
             super::engitem_seal_paint_fixtures::SEALS[0],
         )
@@ -185,8 +224,15 @@ pub(super) async fn input_item(
     n: u64,
     carried: bool,
 ) -> TestResult {
-    input_item_with_transfer_ordinal(owner, fence, offering, n, carried, input_item_transfer_ordinal(n))
-        .await
+    input_item_with_transfer_ordinal(
+        owner,
+        fence,
+        offering,
+        n,
+        carried,
+        input_item_transfer_ordinal(n),
+    )
+    .await
 }
 
 pub(super) async fn input_item_with_transfer_ordinal(
@@ -324,15 +370,17 @@ pub(super) async fn input_item_with_transfer_ordinal(
         .map_err(|error| format!("input item n={n} at line {}: {error:?}", line!()))?;
     let weights = NativeItemWeights(native);
     let commit = async |transfer: &mut _| {
-        owner.root.commit_item_transfer(
-            &permit,
-            owner.character,
-            owner.holder,
-            fence,
-            transfer,
-            &weights,
-        )
-        .await
+        owner
+            .root
+            .commit_item_transfer(
+                &permit,
+                owner.character,
+                owner.holder,
+                fence,
+                transfer,
+                &weights,
+            )
+            .await
     };
     let transfer_outcome = match commit(&mut transfer).await {
         Err(ItemTransferError::Unavailable(DurabilityError::CommitOutcomeUnknown)) => {
@@ -475,7 +523,10 @@ pub(super) fn world_cells(
         callback.native_rule,
         Some(oteryn_gameplay_quests::quest::native_rules::NativeRule::IceSealPaint { seal: 122 })
     );
-    if callback.key.ends_with(super::serpentine_tower_fixtures::NAME) {
+    if callback
+        .key
+        .ends_with(super::serpentine_tower_fixtures::NAME)
+    {
         // Scene evacuation requires source-aware tile facts at its landings.
         data.manifest.palette[0].key = "oteryn:terrain.tibia.i423".into();
     } else if callback.key == oteryn_gameplay_quests::quest::targuna_ram::KEY {
@@ -845,7 +896,10 @@ pub(super) fn world_cells(
                 cells.entry((-15, x, y)).or_default();
             }
         }
-        for (appearance, position) in super::l6_ancient_tombs_fixtures::INSTRUMENTS.into_iter().skip(1) {
+        for (appearance, position) in super::l6_ancient_tombs_fixtures::INSTRUMENTS
+            .into_iter()
+            .skip(1)
+        {
             let palette = u32::try_from(data.manifest.palette.len())?;
             data.manifest.palette.push(bundle::PaletteEntry {
                 key: format!("oteryn:terrain.tibia.i{appearance}"),
