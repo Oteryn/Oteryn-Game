@@ -268,7 +268,7 @@ fn hotkey_equip_holder_busy_parks_and_replays() -> TestResult {
                     let mut admitted = admitted(false)?;
                     admitted.continuity.selected_capabilities = SelectedCapabilities::select(
                         BUNDLE_WORLD_OFFERED_CAPABILITIES,
-                        &[4, 12, 14, 179],
+                        &[4, 6, 12, 14, 179],
                     )
                     .ok_or("hotkey capabilities")?;
                     let actor = admitted.runtime_actor.ok_or("actor")?;
