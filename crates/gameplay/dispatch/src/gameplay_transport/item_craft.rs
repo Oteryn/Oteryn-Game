@@ -195,6 +195,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             Ok(Some(outcome)) => return Some(outcome),
             Ok(None) => {}
             Err(rope::RopeUseError::Preflight) => return Some(UseOutcome::rejected()),
+            // Still busy after the bounded holder FIFO wait; nothing was committed.
+            Err(rope::RopeUseError::HolderBusy(_)) => return Some(UseOutcome::rejected()),
             Err(rope::RopeUseError::OutcomeUnknown) => return None,
         }
         match self

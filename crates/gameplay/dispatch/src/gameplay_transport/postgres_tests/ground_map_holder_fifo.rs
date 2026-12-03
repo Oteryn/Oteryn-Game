@@ -22,20 +22,36 @@ fn ground_map_poll_releases_channel_lane_before_waiting_for_holder() -> TestResu
         tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()?
-            .block_on(scenario(admin))
+            .block_on(scenario(admin, false))
     })
 }
 
-async fn scenario(admin: String) -> TestResult {
+#[test]
+fn m06_holder_fifo_initial_map_snapshot_outlasts_command_window() -> TestResult {
+    let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+        return Ok(());
+    };
+    super::kill_reward_e2e_fixtures::scenario_thread::run("initial-map-holder-fifo", move || {
+        tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()?
+            .block_on(scenario(admin, true))
+    })
+}
+
+async fn scenario(admin: String, outlast_command_window: bool) -> TestResult {
     let harness =
         Harness::create_with_admission_seed(admin, "ground_map_holder_fifo", true, false).await?;
-    let result = observe_during_holder_checkout(&harness).await;
+    let result = observe_during_holder_checkout(&harness, outlast_command_window).await;
     let cleanup = harness.cleanup().await;
     result?;
     cleanup
 }
 
-async fn observe_during_holder_checkout(harness: &Harness) -> TestResult {
+async fn observe_during_holder_checkout(
+    harness: &Harness,
+    outlast_command_window: bool,
+) -> TestResult {
     prepare_current_session(harness).await?;
     let seal = harness.recovery.seal_current().map_err(debug)?;
     let authority = harness
@@ -106,6 +122,16 @@ async fn observe_during_holder_checkout(harness: &Harness) -> TestResult {
         .ok_or("map poll waited for Ground while holding the Channel lane")?;
     drop(lane);
     tokio::time::timeout(COMMAND_HOLDER_WINDOW, registered.notified()).await?;
+    if outlast_command_window {
+        // An initial snapshot is never deferred as "unchanged": it keeps its place in
+        // the holder FIFO past one command window instead of ending the admission.
+        assert!(
+            tokio::time::timeout(2 * COMMAND_HOLDER_WINDOW, &mut update)
+                .await
+                .is_err(),
+            "the initial map snapshot gave up after one command window"
+        );
+    }
 
     holder.run(|_, _| Box::pin(async { Ok(()) })).await?;
     let observed = tokio::time::timeout(COMMAND_HOLDER_WINDOW, update)

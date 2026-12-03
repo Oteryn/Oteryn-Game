@@ -872,8 +872,29 @@ pub(super) async fn loop_ground_in_lane(
     _permit: &crate::durability::spell_owner_commit::SpellLanePermit,
     base: &Arc<WorldBase>,
     index: &ItemDefinitionIndex,
-) -> Option<Arc<LoopGroundOverlay>> {
-    loop_ground_with_policy(admission, base, Some(index), true).await
+) -> Result<Arc<LoopGroundOverlay>, LaneGroundError> {
+    let read = super::without_holder_wait(async {
+        Ok(loop_ground_with_policy(admission, base, Some(index), true).await)
+    })
+    .await;
+    match read {
+        Ok(Some(ground)) => Ok(ground),
+        Ok(None) => Err(LaneGroundError::Unavailable),
+        Err(busy) => {
+            // An enclosing guarded phase observes the same busy holder.
+            let _ = super::NO_HOLDER_WAIT.try_with(|blocked| blocked.set(true));
+            Err(LaneGroundError::HolderBusy(busy))
+        }
+    }
+}
+
+/// Why a lane-held Ground read returned no projection.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum LaneGroundError {
+    /// Retry outside the lane through the holder FIFO.
+    HolderBusy(super::HolderBusy),
+    /// The projection cannot be built for this scope or pin.
+    Unavailable,
 }
 
 async fn loop_ground_with_policy(
@@ -2251,6 +2272,33 @@ async fn observe_container_with_house_capacity_inner(
         return None;
     };
     let fence = fence?;
+    // A busy holder met under the lane is retried here, after the lane is released.
+    let budget = super::AdmissionRetryBudget::for_command(admission.root);
+    loop {
+        let observed = super::without_holder_wait(async {
+            Ok(observe_loop_container(admission, actor, fence, container).await)
+        })
+        .await;
+        match observed {
+            Ok(observed) => return observed,
+            Err(super::HolderBusy) => {
+                if !budget
+                    .retries_unavailable(super::AdmissionRefusal::Unavailable)
+                    .await
+                {
+                    return None;
+                }
+            }
+        }
+    }
+}
+
+async fn observe_loop_container(
+    admission: &ComposedFreshAdmission<'_, '_, '_>,
+    actor: ExactActorRef,
+    fence: CurrentCharacterItemFence,
+    container: [u8; 16],
+) -> Option<ContainerObservation> {
     // Retain the Channel lane across current position and durable custody reads.
     // The resulting view is historical data, never permission for a later write.
     let permit = admission.spell_lane_permit().await?;
@@ -2304,7 +2352,9 @@ async fn observe_container_with_house_capacity_inner(
                 placement_context,
             )
         };
-        let overlay = loop_ground_in_lane(admission, &permit, &base, index).await?;
+        let overlay = loop_ground_in_lane(admission, &permit, &base, index)
+            .await
+            .ok()?;
         let Some(root) = admission
             .root
             .read_item_loop_ground_container_root(admission.character, fence, container)

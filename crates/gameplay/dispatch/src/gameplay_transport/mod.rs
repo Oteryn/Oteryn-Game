@@ -1585,6 +1585,31 @@ tokio::task_local! {
     static NO_HOLDER_WAIT: std::cell::Cell<bool>;
 }
 
+/// A lane-held phase met a checked-out durability holder. Nothing after the
+/// phase's last commit was written. Its owner releases the Channel lane and
+/// retries through the holder FIFO ([`AdmissionRetryBudget::retries_unavailable`]).
+/// It deliberately has no conversion into a refusal or an unknown outcome.
+#[must_use]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct HolderBusy;
+
+/// Runs one lane-held attempt and reports whether any read in it met a busy
+/// holder, including reads that signal through [`NO_HOLDER_WAIT`].
+async fn without_holder_wait<T>(
+    attempt: impl std::future::Future<Output = Result<T, HolderBusy>>,
+) -> Result<T, HolderBusy> {
+    let (result, flagged) = NO_HOLDER_WAIT
+        .scope(std::cell::Cell::new(false), async {
+            let result = attempt.await;
+            (result, NO_HOLDER_WAIT.with(std::cell::Cell::get))
+        })
+        .await;
+    if flagged {
+        return Err(HolderBusy);
+    }
+    result
+}
+
 #[cfg(test)]
 tokio::task_local! {
     static HOLDER_TICKET_REGISTERED: std::sync::Arc<tokio::sync::Notify>;
@@ -1615,6 +1640,17 @@ impl<'r> AdmissionRetryBudget<'r> {
             root: Some(root),
             _foreground: root.foreground_demand().ok(),
             waiter: std::sync::OnceLock::new(),
+        }
+    }
+
+    /// An initial read of a session (its admission or resume snapshot) that has no earlier
+    /// state to fall back on: the command budget, within the session's recovery window.
+    fn for_initial_read(root: &'r DurabilityRoot) -> Self {
+        Self {
+            deadline: crate::durability::holder_deadline().unwrap_or_else(|| {
+                tokio::time::Instant::now() + crate::durability::ROOT_RECOVERY_WINDOW
+            }),
+            ..Self::for_command(root)
         }
     }
 

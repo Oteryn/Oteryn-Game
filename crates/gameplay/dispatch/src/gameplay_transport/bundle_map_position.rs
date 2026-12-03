@@ -101,24 +101,30 @@ pub(super) async fn observe(
     let bundle = admission.bundle_map()?.overlay.base().digest();
     loop_move::map_pickup::reconcile_ground_origins(admission, scope, bundle).await?;
 
-    let retry = AdmissionRetryBudget::for_command(admission.root);
+    // Initial snapshots (admission, resume) are never deferred: they wait for the holder
+    // within the session's recovery window, then fail closed as an unserved map. Only a
+    // live poll that keeps its sent cursors may report "unchanged" and try again later.
+    let initial = view.awaiting_snapshot();
+    let retry = if initial {
+        AdmissionRetryBudget::for_initial_read(admission.root)
+    } else {
+        AdmissionRetryBudget::for_command(admission.root)
+    };
     loop {
-        let (update, holder_busy) = NO_HOLDER_WAIT
-            .scope(std::cell::Cell::new(false), async {
-                let update = observe_in_lane(admission, actor, view, items).await;
-                (update, NO_HOLDER_WAIT.with(std::cell::Cell::get))
-            })
-            .await;
-        if !holder_busy {
-            return update;
-        }
-        // The attempt has released the Channel lane. If the holder remains
-        // busy, leave the view cursors intact for the next map poll.
-        if !retry
-            .retries_unavailable(AdmissionRefusal::Unavailable)
-            .await
-        {
-            return Some(Ok(None));
+        let attempt =
+            without_holder_wait(async { Ok(observe_in_lane(admission, actor, view, items).await) })
+                .await;
+        match attempt {
+            Ok(update) => return update,
+            // The attempt has released the Channel lane; queue for the holder.
+            Err(HolderBusy) => {
+                if !retry
+                    .retries_unavailable(AdmissionRefusal::Unavailable)
+                    .await
+                {
+                    return if initial { None } else { Some(Ok(None)) };
+                }
+            }
         }
     }
 }
@@ -142,8 +148,10 @@ async fn observe_in_lane(
         )
     };
     // ITEM-LOOP-1: the dropped items, read after the runtime lock is released.
-    let ground =
-        loop_move::loop_ground_in_lane(admission, &permit, at.map.overlay.base(), index).await?;
+    // A busy holder also marks the enclosing attempt, which `observe` retries.
+    let ground = loop_move::loop_ground_in_lane(admission, &permit, at.map.overlay.base(), index)
+        .await
+        .ok()?;
     let training_statues = if view.training_statues_enabled() {
         admission
             .states

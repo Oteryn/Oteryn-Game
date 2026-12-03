@@ -71,7 +71,7 @@ fn snowbunny_progress_operation(
     })
 }
 
-use crate::foundation::MovementPositionSnapshot;
+use crate::foundation::{MovementLocalPosition, MovementPositionSnapshot};
 
 #[derive(Default)]
 pub(super) struct StepPublications {
@@ -110,11 +110,18 @@ struct PendingStepPublication {
     origin: Option<MovementPositionSnapshot>,
     translated: MovementPositionSnapshot,
     at: MovementPositionSnapshot,
-    direction: StepDirection,
+    kind: PublicationKind,
     now: u64,
     optional_pvp: Option<bool>,
     snow_origin: bool,
     phase: StepCallback,
+}
+
+#[derive(Clone, Copy)]
+enum PublicationKind {
+    Step(StepDirection),
+    /// A USE's departed-door close deferred by a busy holder; it has no later phase.
+    DepartedDoor(MovementLocalPosition),
 }
 
 #[derive(Clone, Copy, Eq, PartialEq)]
@@ -136,6 +143,15 @@ pub(super) enum StepCallback {
     Cyclopedia,
     Speed,
     Done,
+}
+
+/// Why a pending STEP publication was not drained. Its phase stays pending either way.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum StepDrainError {
+    /// A guarded phase met a busy holder; retry outside the lane through the FIFO.
+    HolderBusy(super::HolderBusy),
+    /// Another drain is active, or the step's owner state is unavailable.
+    Unavailable,
 }
 
 enum StepDrainResult {
@@ -206,7 +222,7 @@ impl StepPublication<'_> {
             origin: self.origin,
             translated,
             at: translated,
-            direction: self.direction,
+            kind: PublicationKind::Step(self.direction),
             now: self.now,
             optional_pvp: self.optional_pvp,
             snow_origin: self.snow_origin,
@@ -244,7 +260,6 @@ impl StepPublication<'_> {
     }
 }
 
-#[cfg(test)]
 impl StepPublications {
     pub(super) fn contains(&self, actor: ExactActorRef, session: GameSessionId) -> bool {
         self.pending.lock().is_ok_and(|pending| {
@@ -339,32 +354,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         follow: Option<(ExactActorRef, MovementPositionSnapshot)>,
         moved: &mut Option<(StepOutcome, Option<Duration>)>,
     ) -> (StepOutcome, Option<Duration>) {
-        {
-            let mut retry = None;
-            loop {
-                let finished = self.states.step_publications.drain_finished.notified();
-                match self.try_drain_step_publication(actor, session).await {
-                    Some(StepDrainResult::Complete(_)) => break,
-                    Some(StepDrainResult::DoorDrainActive) => {
-                        self.root.without_holder_reservation(finished).await;
-                        continue;
-                    }
-                    Some(StepDrainResult::HolderBusy) => {
-                        let budget = retry
-                            .get_or_insert_with(|| AdmissionRetryBudget::for_command(self.root));
-                        // The attempt released the drain, lane and Channel locks.
-                        if budget
-                            .retries_unavailable(AdmissionRefusal::Unavailable)
-                            .await
-                        {
-                            continue;
-                        }
-                    }
-                    None => {}
-                }
-                operator_event("event=step_rejected_pending_publication");
-                return (StepOutcome::rejected(), None);
-            }
+        if !self.settle_step_publications(actor, session).await {
+            operator_event("event=step_rejected_pending_publication");
+            return (StepOutcome::rejected(), None);
         }
         if !self.resume_dawnport_departure(actor, session).await {
             #[cfg(test)]
@@ -383,12 +375,26 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         use crate::movement::{CardinalStep, MovementError};
         // Drain the preceding spell turn and any pending boss publication
         // before preflight. The preflight may itself wait for a busy holder.
+        let mut lane_retry = None;
         loop {
-            let Some(permit) = self.spell_lane_permit().await else {
-                #[cfg(test)]
-                eprintln!("M25 movement preflight rejected at {}", line!());
-                operator_event("event=step_rejected_lane");
-                return (StepOutcome::rejected(), None);
+            let permit = match self.try_spell_lane_permit().await {
+                Ok(permit) => permit,
+                // A retained writer met a busy holder; its lane is released. Queue once
+                // through the FIFO, then fail closed at the command's window.
+                Err(crate::durability::DurabilityError::RootUnavailable)
+                    if lane_retry
+                        .get_or_insert_with(|| AdmissionRetryBudget::for_command(self.root))
+                        .retries_unavailable(AdmissionRefusal::Unavailable)
+                        .await =>
+                {
+                    continue;
+                }
+                Err(_) => {
+                    #[cfg(test)]
+                    eprintln!("M25 movement preflight rejected at {}", line!());
+                    operator_event("event=step_rejected_lane");
+                    return (StepOutcome::rejected(), None);
+                }
             };
             let publishing = self.source_boss_publishing(session);
             drop(permit);
@@ -898,7 +904,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         drop(turn);
         drop(budget);
-        if let Some(Some(at)) = self.drain_step_publication(actor, session).await {
+        // A busy or active drain leaves the publication pending for the next STEP's
+        // FIFO-queued drain; this committed STEP's outcome stands.
+        if let Ok(Some(at)) = self.drain_step_publication(actor, session).await {
             let runtime = self.runtime.lock().await;
             if runtime.read_actor_position(actor) == Ok(at)
                 && let Some((outcome, _)) = moved.as_mut()
@@ -912,16 +920,87 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         })
     }
 
+    /// Drain every pending publication of this actor. This is the one retry point for
+    /// its lane-held callbacks: a busy holder is retried here through the holder FIFO
+    /// with the lane released. `false` leaves the remainder pending for a later drain.
+    pub(super) async fn settle_step_publications(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+    ) -> bool {
+        let mut retry = None;
+        loop {
+            let finished = self.states.step_publications.drain_finished.notified();
+            match self.try_drain_step_publication(actor, session).await {
+                Some(StepDrainResult::Complete(_)) => {
+                    if !self.states.step_publications.contains(actor, session) {
+                        return true;
+                    }
+                }
+                Some(StepDrainResult::DoorDrainActive) => {
+                    self.root.without_holder_reservation(finished).await;
+                }
+                Some(StepDrainResult::HolderBusy) => {
+                    let budget =
+                        retry.get_or_insert_with(|| AdmissionRetryBudget::for_command(self.root));
+                    // The attempt released the drain, lane and Channel locks.
+                    if !budget
+                        .retries_unavailable(AdmissionRefusal::Unavailable)
+                        .await
+                    {
+                        return false;
+                    }
+                }
+                None => return false,
+            }
+        }
+    }
+
+    /// A USE committed a movement whose departed-door close met a busy holder. The close
+    /// is recorded under the movement's identity (its committed snapshot revision) and
+    /// drained by [`Self::settle_step_publications`]; the movement itself is never replayed.
+    pub(super) async fn defer_departed_door(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        origin: MovementLocalPosition,
+        committed: MovementPositionSnapshot,
+    ) {
+        let generation = self
+            .states
+            .spell_states
+            .lock()
+            .await
+            .cooldown_transport_generation(actor, session);
+        let step = PendingStepPublication {
+            actor,
+            session,
+            generation,
+            origin: None,
+            translated: committed,
+            at: committed,
+            kind: PublicationKind::DepartedDoor(origin),
+            now: self.owner_now().get(),
+            optional_pvp: None,
+            snow_origin: false,
+            phase: StepCallback::Door,
+        };
+        if let Ok(mut pending) = self.states.step_publications.pending.lock() {
+            pending.push(step);
+        }
+    }
+
     /// Drain only this actor's exact committed translation. Short owner turns
     /// publish each completed phase before another await can cancel the drain.
     pub(super) async fn drain_step_publication(
         &self,
         actor: ExactActorRef,
         session: GameSessionId,
-    ) -> Option<Option<MovementPositionSnapshot>> {
-        match self.try_drain_step_publication(actor, session).await? {
-            StepDrainResult::Complete(at) => Some(at),
-            StepDrainResult::HolderBusy | StepDrainResult::DoorDrainActive => None,
+    ) -> Result<Option<MovementPositionSnapshot>, StepDrainError> {
+        match self.try_drain_step_publication(actor, session).await {
+            Some(StepDrainResult::Complete(at)) => Ok(at),
+            Some(StepDrainResult::HolderBusy) => Err(StepDrainError::HolderBusy(super::HolderBusy)),
+            Some(StepDrainResult::DoorDrainActive) | None => Err(StepDrainError::Unavailable),
         }
     }
 
@@ -1031,7 +1110,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     StepCallback::Local | StepCallback::Done => return None,
                     StepCallback::RottenMovement => {
                         let permit = self.spell_lane_permit().await?;
-                        self.resolve_rotten_movement_callbacks(&permit).await;
+                        match self.resolve_rotten_movement_callbacks(&permit).await {
+                            // A callback with a known non-busy failure keeps its own
+                            // source cursor; the committed STEP continues as before.
+                            Ok(_) => {}
+                            // Keep this phase pending; the drain retries it through the FIFO.
+                            Err(super::HolderBusy) => {
+                                super::NO_HOLDER_WAIT.with(|blocked| blocked.set(true));
+                                return None;
+                            }
+                        }
                         StepCallback::SourceWorld
                     }
                     StepCallback::SourceWorld => {
@@ -1081,13 +1169,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     }
                     StepCallback::Door => {
                         let permit = self.spell_lane_permit().await?;
-                        if let Some(origin) = step.origin
+                        let departed = match step.kind {
+                            PublicationKind::Step(_) => step.origin.map(|at| at.position()),
+                            PublicationKind::DepartedDoor(origin) => Some(origin),
+                        };
+                        if let Some(origin) = departed
                             && self
                                 .close_departed_door(
                                     &permit,
                                     actor,
                                     session,
-                                    origin.position(),
+                                    origin,
                                     step.translated.revision(),
                                 )
                                 .await
@@ -1096,12 +1188,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             super::NO_HOLDER_WAIT.with(|blocked| blocked.set(true));
                             return None;
                         }
-                        StepCallback::Citizen
+                        match step.kind {
+                            PublicationKind::Step(_) => StepCallback::Citizen,
+                            PublicationKind::DepartedDoor(_) => StepCallback::Done,
+                        }
                     }
                     StepCallback::Citizen => {
-                        if let Some(origin) = step.origin {
+                        if let (Some(origin), PublicationKind::Step(direction)) =
+                            (step.origin, step.kind)
+                        {
                             step.at = self
-                                .citizen_step(actor, session, step.direction, origin, step.at)
+                                .citizen_step(actor, session, direction, origin, step.at)
                                 .await;
                         }
                         StepCallback::Soulpit

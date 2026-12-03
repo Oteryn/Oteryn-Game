@@ -349,10 +349,20 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                         let _ = super::super::NO_HOLDER_WAIT.try_with(|blocked| blocked.set(true));
                     }
                 })?;
-            if !self.resolve_primal_pod_steps(&permit).await
-                || !self.resolve_cloak_blood_steps(&permit).await
-                || !self.resolve_spite_steps(&permit).await
-            {
+            if !self.resolve_primal_pod_steps(&permit).await {
+                return Err(DurabilityError::Unavailable);
+            }
+            match self.resolve_cloak_blood_steps(&permit).await {
+                Ok(true) => {}
+                Ok(false) => return Err(DurabilityError::Unavailable),
+                // Busy is the holder class, never a terminal refusal: the caller
+                // releases the lane and queues (a guarded phase sees the flag too).
+                Err(super::super::HolderBusy) => {
+                    let _ = super::super::NO_HOLDER_WAIT.try_with(|blocked| blocked.set(true));
+                    return Err(DurabilityError::RootUnavailable);
+                }
+            }
+            if !self.resolve_spite_steps(&permit).await {
                 return Err(DurabilityError::Unavailable);
             }
             Ok(permit)

@@ -376,7 +376,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         session: GameSessionId,
         clock: impl FnOnce() -> oteryn_simulation_determinism::SemanticTimeMicros,
     ) -> Option<(u64, ActorVitals)> {
-        self.drain_step_publication(actor, session).await?;
+        match self.drain_step_publication(actor, session).await {
+            Ok(_) => {}
+            // Periodic ticks are opportunistic: the pending STEP keeps its phase and
+            // its own command retries it through the FIFO; this tick is skipped.
+            Err(
+                crate::gameplay_transport::paced_movement::StepDrainError::HolderBusy(_)
+                | crate::gameplay_transport::paced_movement::StepDrainError::Unavailable,
+            ) => return None,
+        }
         let cake_deadline = self.cake_regeneration_deadline();
         // Lock order (§1.2): the lane before any Channel guard.
         let permit = self.spell_lane_permit().await?;

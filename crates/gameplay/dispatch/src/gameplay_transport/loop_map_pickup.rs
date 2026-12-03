@@ -14,6 +14,9 @@ use crate::map::overlay::pickup::{self, MintResolution};
 tokio::task_local! {
     pub(in crate::gameplay_transport) static STEP_DOOR_ITEM_MOVED:
         std::cell::RefCell<Option<std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>>>;
+    /// Parks one map pickup between its committed MINT and the Ground reread.
+    pub(in crate::gameplay_transport) static AFTER_MAP_MINT:
+        std::cell::RefCell<Option<std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>>>;
 }
 
 pub(super) async fn move_map_item(
@@ -105,8 +108,10 @@ pub(super) async fn move_map_item(
         Ok(prepared) => prepared,
         Err(result) => return result,
     };
-    let Some(ground) = loop_ground_in_lane(admission, permit, base, index).await else {
-        return LoopMoveResult::Retry;
+    let ground = match loop_ground_in_lane(admission, permit, base, index).await {
+        Ok(ground) => ground,
+        Err(LaneGroundError::HolderBusy(super::super::HolderBusy)) => return LoopMoveResult::Busy,
+        Err(LaneGroundError::Unavailable) => return LoopMoveResult::Retry,
     };
     if let Some(node) = &nested {
         let mut ancestor = node.parent;
@@ -372,9 +377,18 @@ pub(super) async fn move_map_item(
             return mint_error(error);
         }
     };
+    #[cfg(test)]
+    if let Ok(Some(barrier)) = AFTER_MAP_MINT.try_with(std::cell::RefCell::take) {
+        barrier.0.notify_one();
+        barrier.1.notified().await;
+    }
     // The invalidated read proves this exact instance is still on its own tile, even on retry.
-    let Some(ground) = loop_ground_in_lane(admission, permit, base, index).await else {
-        return LoopMoveResult::Unknown;
+    // A busy holder after MINT is retried whole by the command: the same command id replays
+    // the committed MINT from its receipt and continues to the pickup, minting nothing new.
+    let ground = match loop_ground_in_lane(admission, permit, base, index).await {
+        Ok(ground) => ground,
+        Err(LaneGroundError::HolderBusy(super::super::HolderBusy)) => return LoopMoveResult::Busy,
+        Err(LaneGroundError::Unavailable) => return LoopMoveResult::Unknown,
     };
     if ground
         .ground_entry(&minted.item_instance_id)
@@ -435,6 +449,8 @@ pub(super) async fn move_map_item(
     match result {
         Ok(Ok(_)) => LoopMoveResult::Committed,
         Ok(Err(reason)) => refused(reason),
+        // The holder was never checked out, so the pickup wrote nothing; the command replays.
+        Err(crate::durability::DurabilityError::RootUnavailable) => LoopMoveResult::Busy,
         Err(_) => LoopMoveResult::Unknown,
     }
 }

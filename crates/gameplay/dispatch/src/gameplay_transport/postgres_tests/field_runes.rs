@@ -3206,8 +3206,7 @@ async fn drive_player_field(
             owner
                 .drain_step_publication(target, session)
                 .await
-                .flatten()
-                .is_some()
+                .is_ok_and(|at| at.is_some())
         );
         assert!(!owner.states.step_publications.contains(target, session));
         return Ok(());

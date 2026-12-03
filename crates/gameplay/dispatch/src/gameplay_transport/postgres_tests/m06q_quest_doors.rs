@@ -122,6 +122,19 @@ fn m06_holder_fifo_rope_climb_releases_lane_when_departed_door_holder_is_busy() 
 }
 
 #[test]
+fn m06_holder_fifo_rope_use_queues_whole_command_when_holder_is_busy() -> TestResult {
+    let Ok(_admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+        return Ok(());
+    };
+    closing_case(
+        false,
+        false,
+        DoorInterleave::DirectUse(DirectUse::RopeQueued),
+        false,
+    )
+}
+
+#[test]
 fn m06_holder_fifo_step_queues_from_rotten_movement_when_retained_trade_is_busy() -> TestResult {
     let Ok(_admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
         return Ok(());
@@ -151,6 +164,8 @@ fn m06_holder_fifo_step_keeps_turn_during_retained_trade_checkout() -> TestResul
 enum DirectUse {
     Door,
     Rope,
+    /// The holder is busy before the rope USE reads anything.
+    RopeQueued,
 }
 
 #[derive(Clone, Copy)]
@@ -397,7 +412,7 @@ fn scenario(
                         .find(|tile| tile.x == 5)
                         .ok_or("adjacent door tile")? = adjacent;
                 }
-                DirectUse::Rope => {
+                DirectUse::Rope | DirectUse::RopeQueued => {
                     let mut spot = data.manifest.palette.first().ok_or("ground")?.clone();
                     spot.key = "oteryn:terrain.tibia.i386".into();
                     spot.id = data
@@ -1316,8 +1331,10 @@ async fn direct_use_with_busy_door(
     doorway: crate::map::overlay::TilePos,
     direct: DirectUse,
 ) -> TestResult {
+    use crate::durability::DurabilityRoot;
     use crate::gameplay_transport::{
-        COMMAND_HOLDER_WINDOW, connection::UseCommand, item_craft,
+        COMMAND_HOLDER_WINDOW, HOLDER_TICKET_REGISTERED, connection::UseCommand, item_craft,
+        item_craft::rope::ROPE_TOOL_ENTERED,
         paced_movement::special_movement::DIRECT_DOOR_GROUND_BARRIER,
     };
     use oteryn_protocol_oteryn::world_object::{MapUseTarget, UseIntent, UseTarget};
@@ -1330,10 +1347,11 @@ async fn direct_use_with_busy_door(
         item_fence: Some(fence),
     };
     let tool = "oteryn:item.tibia.i3003";
-    if matches!(direct, DirectUse::Rope) {
+    if matches!(direct, DirectUse::Rope | DirectUse::RopeQueued) {
         super::item_look_fixtures::seed_main_backpack(harness, &[(tool, 1)]).await?;
     }
     let barrier = Arc::new((Notify::new(), Notify::new()));
+    let registered = Arc::new(Notify::new());
     let use_departure = DIRECT_DOOR_GROUND_BARRIER.scope(Arc::clone(&barrier), async {
         let index = owner
             .active_generation
@@ -1342,7 +1360,7 @@ async fn direct_use_with_busy_door(
             .ok_or("item index")?;
         let (target_tile, ordinal) = match direct {
             DirectUse::Door => (crate::map::overlay::TilePos { x: 5, ..doorway }, 1),
-            DirectUse::Rope => (doorway, 0),
+            DirectUse::Rope | DirectUse::RopeQueued => (doorway, 0),
         };
         let mut placement = map.base().digest().to_vec();
         placement.extend_from_slice(
@@ -1365,7 +1383,7 @@ async fn direct_use_with_busy_door(
                     )
                     .await
             }
-            DirectUse::Rope => item_craft::dispatch(
+            DirectUse::Rope | DirectUse::RopeQueued => item_craft::dispatch(
                 owner,
                 actor,
                 command,
@@ -1386,7 +1404,69 @@ async fn direct_use_with_busy_door(
         };
         Ok::<_, Box<dyn std::error::Error>>(outcome)
     });
+    // The queued variant busies the holder once the USE reaches the rope handler.
+    let entered = Arc::new((Notify::new(), Notify::new()));
+    let use_departure = ROPE_TOOL_ENTERED.scope(
+        std::cell::RefCell::new(
+            matches!(direct, DirectUse::RopeQueued).then(|| Arc::clone(&entered)),
+        ),
+        use_departure,
+    );
+    let use_departure = DurabilityRoot::with_holder_owner(
+        HOLDER_TICKET_REGISTERED.scope(Arc::clone(&registered), use_departure),
+    );
     tokio::pin!(use_departure);
+    if matches!(direct, DirectUse::RopeQueued) {
+        tokio::select! {
+            () = entered.0.notified() => {}
+            result = &mut use_departure => return Err(format!(
+                "USE ended before the rope handler: {:?}",
+                result.map(|outcome| outcome.disposition)
+            ).into()),
+        }
+        owner.states.loop_ground.invalidate();
+        let holder = tokio::time::timeout(
+            COMMAND_HOLDER_WINDOW,
+            owner.root.issue_ready_semantic_pass(),
+        )
+        .await??;
+        entered.1.notify_one();
+        // Busy is retried whole through the FIFO, never turned into a refusal.
+        tokio::select! {
+            biased;
+            result = &mut use_departure => return Err(format!(
+                "rope USE ended before queueing behind the holder: {:?}",
+                result.map(|outcome| outcome.disposition)
+            ).into()),
+            () = registered.notified() => {}
+        }
+        drop(
+            owner
+                .spell_lane
+                .try_acquire()
+                .ok_or("rope USE waited for the holder while holding the Channel lane")?,
+        );
+        barrier.1.notify_one();
+        holder.run(|_, _| Box::pin(async { Ok(()) })).await?;
+        let outcome = use_departure.await?;
+        assert_eq!(outcome.disposition, UseDisposition::Committed);
+        assert_eq!(
+            owner
+                .runtime
+                .lock()
+                .await
+                .read_actor_position(actor)
+                .map_err(debug)?
+                .position(),
+            MovementLocalPosition {
+                x: 6,
+                y: 1,
+                floor: 6
+            },
+        );
+        assert!(!map.enterable(doorway));
+        return Ok(());
+    }
     tokio::select! {
         () = barrier.0.notified() => {}
         result = &mut use_departure => return Err(format!(
@@ -1401,20 +1481,34 @@ async fn direct_use_with_busy_door(
     )
     .await??;
     barrier.1.notify_one();
-    use std::task::Poll;
-    let Poll::Ready(outcome) =
-        std::future::poll_fn(|cx| Poll::Ready(use_departure.as_mut().poll(cx))).await
-    else {
-        return Err(
-            "departed-door cleanup waited for the holder while holding the Channel lane".into(),
-        );
-    };
-    let outcome = outcome?;
-    let permit = owner
-        .spell_lane
-        .try_acquire()
-        .ok_or("USE retained the Channel lane")?;
-    drop(permit);
+    // The committed USE records the busy close under its movement and settles it
+    // after releasing the lane; it never drops the cleanup.
+    tokio::select! {
+        () = barrier.0.notified() => {}
+        result = &mut use_departure => return Err(format!(
+            "USE ended without settling its departed door: {:?}", result.map(|outcome| outcome.disposition)
+        ).into()),
+    }
+    barrier.1.notify_one();
+    tokio::select! {
+        biased;
+        result = &mut use_departure => return Err(format!(
+            "USE ended before its door close got a holder ticket: {:?}", result.map(|outcome| outcome.disposition)
+        ).into()),
+        () = registered.notified() => {}
+    }
+    drop(
+        owner
+            .spell_lane
+            .try_acquire()
+            .ok_or("departed-door settle waited for the holder while holding the Channel lane")?,
+    );
+    assert!(map.enterable(doorway));
+    assert!(owner.states.step_publications.contains(actor, fence.game_session_id));
+    // Release the queued retry's barrier before it reaches it.
+    barrier.1.notify_one();
+    holder.run(|_, _| Box::pin(async { Ok(()) })).await?;
+    let outcome = use_departure.await?;
     assert_eq!(outcome.disposition, UseDisposition::Committed);
     assert_eq!(
         owner
@@ -1430,7 +1524,7 @@ async fn direct_use_with_busy_door(
                 y: 0,
                 floor: 7
             },
-            DirectUse::Rope => MovementLocalPosition {
+            DirectUse::Rope | DirectUse::RopeQueued => MovementLocalPosition {
                 x: 6,
                 y: 1,
                 floor: 6
@@ -1438,10 +1532,10 @@ async fn direct_use_with_busy_door(
         },
     );
     assert!(
-        map.enterable(doorway),
-        "cleanup left the busy doorway intact"
+        !map.enterable(doorway),
+        "the committed USE left its departed door open"
     );
-    holder.run(|_, _| Box::pin(async { Ok(()) })).await?;
+    assert!(!owner.states.step_publications.contains(actor, fence.game_session_id));
     Ok(())
 }
 

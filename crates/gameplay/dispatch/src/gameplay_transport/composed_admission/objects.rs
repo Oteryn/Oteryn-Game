@@ -132,6 +132,26 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         map: &crate::map::boot::BundleMap,
         target: &oteryn_protocol_oteryn::world_object::WorldObjectTarget,
     ) -> UseOutcome {
+        let outcome = self
+            .use_bundle_door_in_lane(actor, command, map, target)
+            .await;
+        // The lane is released: a departed-door close deferred by a busy holder is
+        // retried here through the holder FIFO, keyed by the committed movement.
+        if outcome.disposition == oteryn_protocol_oteryn::world_object::UseDisposition::Committed {
+            let _ = self
+                .settle_step_publications(actor, command.game_session_id)
+                .await;
+        }
+        outcome
+    }
+
+    async fn use_bundle_door_in_lane(
+        &self,
+        actor: ExactActorRef,
+        command: UseCommand,
+        map: &crate::map::boot::BundleMap,
+        target: &oteryn_protocol_oteryn::world_object::WorldObjectTarget,
+    ) -> UseOutcome {
         use oteryn_protocol_oteryn::world_object::UseDisposition;
         let session = command.game_session_id;
         let key = target
@@ -328,7 +348,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             );
             self.states.chat.close_out_of_range(&runtime, session);
             drop((spell_states, runtime));
-            let _ = self
+            if self
                 .close_departed_door(
                     permit,
                     actor,
@@ -336,7 +356,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     expected.position(),
                     snapshot.revision(),
                 )
-                .await;
+                .await
+                .is_err()
+            {
+                // The movement stays committed; its close is settled after the lane.
+                self.defer_departed_door(actor, session, expected.position(), snapshot)
+                    .await;
+            }
             return outcome(UseDisposition::Committed);
         }
         map_door::use_door(

@@ -297,7 +297,10 @@ fn trial_scenario(unresolved_training: bool) -> TestResult {
                     result
                 })
                 .await;
-            assert!(publication.is_none());
+            assert_eq!(
+                publication.err(),
+                Some(crate::gameplay_transport::paced_movement::StepDrainError::Unavailable)
+            );
             assert_eq!(durable, "none");
             assert_eq!(receipts(&h).await?, 0);
             assert!(
@@ -308,8 +311,7 @@ fn trial_scenario(unresolved_training: bool) -> TestResult {
                 owner
                     .drain_step_publication(actor, session)
                     .await
-                    .flatten()
-                    .is_some()
+                    .is_ok_and(|at| at.is_some())
             );
             assert_eq!(receipts(&h).await?, 1);
             let runtime = owner.runtime.lock().await;

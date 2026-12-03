@@ -800,8 +800,6 @@ tokio::task_local! {
         std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>;
 }
 
-pub(in crate::gameplay_transport) struct DoorHolderBusy;
-
 impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
     /// M06-CLOSE: finish durable item moves before toggling the vacated door.
     /// The caller owns the lane. A staged STEP can retry after releasing it,
@@ -813,14 +811,14 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
         session: GameSessionId,
         origin: MovementLocalPosition,
         movement_revision: u64,
-    ) -> Result<(), DoorHolderBusy> {
+    ) -> Result<(), crate::gameplay_transport::HolderBusy> {
         use crate::gameplay_transport::NO_HOLDER_WAIT;
         NO_HOLDER_WAIT
             .scope(std::cell::Cell::new(false), async {
                 self.close_departed_door_once(permit, actor, session, origin, movement_revision)
                     .await;
                 if NO_HOLDER_WAIT.with(std::cell::Cell::get) {
-                    Err(DoorHolderBusy)
+                    Err(crate::gameplay_transport::HolderBusy)
                 } else {
                     Ok(())
                 }
@@ -915,7 +913,8 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
             barrier.0.notify_one();
             barrier.1.notified().await;
         }
-        let Some(ground) =
+        // A busy holder already flagged this guarded close.
+        let Ok(ground) =
             loop_move::loop_ground_in_lane(self, permit, map.overlay.base(), index).await
         else {
             return;

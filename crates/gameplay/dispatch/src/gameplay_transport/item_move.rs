@@ -78,7 +78,8 @@ pub struct LoopMove {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LoopMoveResult {
     Committed,
-    /// Temporary contention before any durable commit.
+    /// Temporary holder or lane contention. This attempt committed nothing that a replay of
+    /// the same command would repeat: a committed map MINT resumes from its receipt.
     Busy,
     /// Nothing was written.
     Refused(LoopMoveRefusal),
