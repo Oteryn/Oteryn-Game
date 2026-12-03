@@ -193,8 +193,17 @@ pub(in crate::play) fn item_source(
     definition: NonZeroU32,
     sub_type: Option<u32>,
 ) -> Option<oteryn_session::ItemEntry> {
-    carried_items(mailbox)
-        .into_iter()
+    matching_item(&carried_items(mailbox), definition, sub_type)
+}
+
+pub(super) fn matching_item(
+    items: &[oteryn_session::ItemEntry],
+    definition: NonZeroU32,
+    sub_type: Option<u32>,
+) -> Option<oteryn_session::ItemEntry> {
+    items
+        .iter()
+        .copied()
         .filter(|item| {
             item.item_definition_ref == definition
                 && sub_type.is_none_or(|value| item.sub_type == value)

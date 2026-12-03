@@ -148,7 +148,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             station: None,
             intent,
         };
-        let content = NativeItemWeights(native).with_wheel(self.premium_coordinator);
+        let content = NativeItemWeights(native).for_admission(self);
         match self
             .root
             .craft_item(
@@ -267,7 +267,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[allow(clippy::expect_used)]
 mod tests {
     use crate::durability::item_mint::TypedDefinitionRef;

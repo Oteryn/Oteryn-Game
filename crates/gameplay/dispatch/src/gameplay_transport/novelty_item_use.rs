@@ -1,8 +1,8 @@
 //! Ordinary USE -> the shared consume/transform receipt -> existing condition and chat owners.
-use super::ComposedFreshAdmission;
 use super::connection::{UseCommand, UseOutcome};
 use super::item_ref_admission::NativeItemWeights;
 use super::item_view::ItemKey;
+use super::{ComposedFreshAdmission, bundle_map_position, depot};
 use crate::durability::consume_transform::{
     ConsumeTransformFences, ConsumeTransformRequest, ConsumeTransformResult,
 };
@@ -188,7 +188,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             intent: encoded,
         };
         let permit = self.spell_lane_permit().await.ok_or(())?;
-        let content = NativeItemWeights(native).with_wheel(self.premium_coordinator);
+        let content = NativeItemWeights(native).for_admission(self);
         // The original bounded USE bytes identify history even when both item and view handle
         // have retired. No current inventory or target read may precede this probe.
         let replay = self
@@ -310,8 +310,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return self.use_channel_watch(&runtime, actor, command, fence, &intent);
         }
         // Reward containers retain the existing craft receipt owner and its route.
-        if !novelty_items::is_novelty(&item.definition.production_key) {
+        let Some(rule) = novelty_items::rule_for_key(&item.definition.production_key) else {
             return Ok(None);
+        };
+        if rule.kind == NoveltyKind::Dice {
+            let mut runtime = self.runtime.lock().await;
+            if bundle_map_position(&mut runtime, self.movement_cells(), actor)
+                .is_some_and(|at| depot::locker_within(at.map, at.at, 1).is_some())
+            {
+                return Ok(Some(outcome(UseDisposition::NotPossible)));
+            }
         }
         let plan = novelty_items::plan(
             native,

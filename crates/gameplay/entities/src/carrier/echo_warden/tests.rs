@@ -8,7 +8,7 @@ use super::*;
 use crate::carrier::runtime_actor_companion::{
     CompiledCreaturePolicies, CompiledCreaturePolicy, CreatureFlags,
 };
-use oteryn_gameplay_domain::domain::echo_warden::EchoOutcome;
+use oteryn_gameplay_domain::domain::echo_warden::{EchoOutcome, WARDEN_ADDS};
 
 type TestResult<T = ()> = Result<T, String>;
 fn debug(value: impl std::fmt::Debug) -> String {
@@ -197,7 +197,7 @@ fn activate(
         .map_err(debug)?;
     assert!(
         runtime
-            .activate_echo_portal(player, session, now + 30_000, 7)
+            .activate_echo_portal(player, session, now + 30_000, WARDEN_ADDS)
             .map_err(debug)?
     );
     runtime
@@ -217,7 +217,7 @@ fn current_portal_families_spawn_once_keep_base_health_and_expire() -> TestResul
         runtime
             .drive_echo_wardens(30_000, |_| true)
             .map_err(debug)?;
-        let plan = EchoRaidPlan::select(100, false, influenced, 7).map_err(debug)?;
+        let plan = EchoRaidPlan::select(100, false, influenced, WARDEN_ADDS).map_err(debug)?;
         assert_eq!(
             plan.outcome(),
             if influenced {
@@ -320,7 +320,7 @@ fn real_death_creates_one_delayed_portal_and_ttl_starts_on_actual_creation() -> 
 }
 
 #[test]
-fn committed_step_starts_one_warden_and_seven_staggered_minions_with_source_stats() -> TestResult {
+fn committed_step_starts_one_warden_and_four_staggered_minions_with_source_stats() -> TestResult {
     let (mut runtime, player, session) = fixture(20)?;
     let target = ordinary(&mut runtime, at(100, 100, 7))?;
     let input = death(&mut runtime, target, 0)?;
@@ -336,12 +336,12 @@ fn committed_step_starts_one_warden_and_seven_staggered_minions_with_source_stat
     assert_eq!(runtime.echo_portals(30_000).count(), 1);
     assert!(
         runtime
-            .activate_echo_portal(player, session, 30_000, 7)
+            .activate_echo_portal(player, session, 30_000, WARDEN_ADDS)
             .map_err(debug)?
     );
     assert!(
         !runtime
-            .activate_echo_portal(player, session, 30_000, 7)
+            .activate_echo_portal(player, session, 30_000, WARDEN_ADDS)
             .map_err(debug)?
     );
     runtime
@@ -356,12 +356,15 @@ fn committed_step_starts_one_warden_and_seven_staggered_minions_with_source_stat
         .drive_echo_wardens(30_399, |_| true)
         .map_err(debug)?;
     assert_eq!(runtime.echo_wardens.spawned.len(), 2);
-    for step in 1..=6 {
+    for step in 1..u64::from(WARDEN_ADDS) {
         runtime
             .drive_echo_wardens(30_000 + step * 400, |_| true)
             .map_err(debug)?;
     }
-    assert_eq!(runtime.echo_wardens.spawned.len(), 8);
+    assert_eq!(
+        runtime.echo_wardens.spawned.len(),
+        usize::from(WARDEN_ADDS) + 1
+    );
     let mut wardens = 0;
     for actor in runtime.echo_wardens.spawned.clone() {
         let snapshot = runtime.companion_snapshot(actor).map_err(debug)?;
@@ -385,7 +388,7 @@ fn committed_step_starts_one_warden_and_seven_staggered_minions_with_source_stat
                         snapshot.maximum_health,
                         runtime.echo_attack_percent(actor)
                     ),
-                    (151, 151, 100)
+                    (151, 151, 120)
                 );
             }
             None => return Err("untagged raid actor".into()),
@@ -582,6 +585,15 @@ fn natural_minion_and_forge_keep_source_order_rounding_and_fill_health_once() ->
         runtime.drive_forge_population(42_000_000).map_err(debug)?;
         let retained = runtime.companion_snapshot(natural).map_err(debug)?;
         assert_eq!((retained.health, retained.maximum_health), (50, expected));
+        let selected_at = if echo_first { 32_000_000 } else { 30_000_000 };
+        let expiry = selected_at + std::time::Duration::from_hours(1).as_micros() as u64;
+        runtime
+            .drive_spawn_respawns(expiry, |_, _| false)
+            .map_err(debug)?;
+        let expired = runtime.companion_snapshot(natural).map_err(debug)?;
+        assert_ne!(expired.forge, Some(ForgeCreature::Fiendish));
+        assert_eq!(runtime.echo_variant(natural), Some(EchoVariant::Minion));
+        assert_eq!((expired.health, expired.maximum_health), (151, 151));
     }
     Ok(())
 }
@@ -638,7 +650,7 @@ fn renamed_source_deaths_spawn_and_reward_base_species_and_enlist_same_name_vari
             );
             assert!(
                 runtime
-                    .activate_echo_portal(player, session, 30_000, 7)
+                    .activate_echo_portal(player, session, 30_000, WARDEN_ADDS)
                     .map_err(debug)?
             );
             runtime

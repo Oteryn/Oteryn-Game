@@ -1,0 +1,140 @@
+{
+  "schema": 1,
+  "callbacks": [
+    {
+      "key": "oteryn:quest-reward/frosty-bright-sleigh",
+      "quest": "oteryn:quest.frosty_percht_sleighs",
+      "npc": "oteryn:npc.frosty",
+      "keywords": [
+        "yes"
+      ],
+      "msg_contains": true,
+      "topic": 1,
+      "next_topic": 0,
+      "clear_topic_on_refusal": true,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/frosty/sleigh/bright",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i30192",
+          "count": 1
+        }
+      ],
+      "give": null,
+      "outfit": null,
+      "mount": "oteryn:content.mount.bright_percht_sleigh",
+      "achievement": "oteryn:achievement/no_horse_open_sleigh",
+      "reply": [
+        "Here you are."
+      ],
+      "failure_reply": [
+        "You do not have needed items!"
+      ],
+      "sources": [
+        "https://tibia.fandom.com/?curid=87319",
+        "https://tibia.fandom.com/?curid=87316",
+        "https://tibia.fandom.com/?curid=87315",
+        "https://tibia.fandom.com/?curid=87263",
+        "https://tibia.fandom.com/?curid=87276",
+        "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/frosty.lua#L46-L118",
+        "https://tibia.fandom.com/?curid=90517"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/frosty-cold-sleigh",
+      "quest": "oteryn:quest.frosty_percht_sleighs",
+      "npc": "oteryn:npc.frosty",
+      "keywords": [
+        "yes"
+      ],
+      "msg_contains": true,
+      "topic": 2,
+      "next_topic": 0,
+      "clear_topic_on_refusal": true,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/frosty/sleigh/cold",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i30192",
+          "count": 1
+        }
+      ],
+      "give": null,
+      "outfit": null,
+      "mount": "oteryn:content.mount.cold_percht_sleigh",
+      "achievement": "oteryn:achievement/no_horse_open_sleigh",
+      "reply": [
+        "Here you are."
+      ],
+      "failure_reply": [
+        "You do not have needed items!"
+      ],
+      "sources": [
+        "https://tibia.fandom.com/?curid=87318",
+        "https://tibia.fandom.com/?curid=87316",
+        "https://tibia.fandom.com/?curid=87315",
+        "https://tibia.fandom.com/?curid=87263",
+        "https://tibia.fandom.com/?curid=87276",
+        "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/frosty.lua#L46-L118",
+        "https://tibia.fandom.com/?curid=90517"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/frosty-dark-sleigh",
+      "quest": "oteryn:quest.frosty_percht_sleighs",
+      "npc": "oteryn:npc.frosty",
+      "keywords": [
+        "yes"
+      ],
+      "msg_contains": true,
+      "topic": 3,
+      "next_topic": 0,
+      "clear_topic_on_refusal": true,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/frosty/sleigh/dark",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i30192",
+          "count": 1
+        }
+      ],
+      "give": null,
+      "outfit": null,
+      "mount": "oteryn:content.mount.dark_percht_sleigh",
+      "achievement": "oteryn:achievement/no_horse_open_sleigh",
+      "reply": [
+        "Here you are."
+      ],
+      "failure_reply": [
+        "You do not have needed items!"
+      ],
+      "sources": [
+        "https://tibia.fandom.com/?curid=87317",
+        "https://tibia.fandom.com/?curid=87316",
+        "https://tibia.fandom.com/?curid=87315",
+        "https://tibia.fandom.com/?curid=87263",
+        "https://tibia.fandom.com/?curid=87276",
+        "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/frosty.lua#L46-L118",
+        "https://tibia.fandom.com/?curid=90517"
+      ]
+    }
+  ]
+}

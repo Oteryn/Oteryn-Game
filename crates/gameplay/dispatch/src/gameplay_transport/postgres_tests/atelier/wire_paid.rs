@@ -1,5 +1,6 @@
 //! Real command 424 -> the existing Atelier owner -> asset custody and receipt replay.
 use super::*;
+use super::super::antidup;
 use crate::gameplay_transport::capabilities::SelectedCapabilities;
 use crate::gameplay_transport::connection::{AdmittedSession, FirstEntryOutcome};
 use crate::gameplay_transport::spell_premium_coordinator::{
@@ -7,6 +8,11 @@ use crate::gameplay_transport::spell_premium_coordinator::{
 };
 use oteryn_protocol_oteryn::{atelier as wire, wheel as wheel_wire};
 use std::time::{Duration, Instant};
+
+const ATELIER_WRITE_LOCK: &str = "LOCK TABLE game_character_atelier_state IN SHARE MODE";
+
+#[path = "wire_paid/atelier_424.rs"]
+mod atelier_424;
 
 #[path = "wire_paid/audit.rs"]
 mod audit;
@@ -530,10 +536,20 @@ async fn scope_footprint(h: &Harness) -> TestResult<serde_json::Value> {
         .bind(id(41).as_slice()).fetch_one(&h.pool).await?)
 }
 
+#[test]
+fn value_command_guard() -> TestResult {
+    antidup::value_command_guard()
+}
+
 fn scenario(case: Case) -> TestResult {
+    scenario_with_cut(case, None)
+}
+
+fn scenario_with_cut(case: Case, interrupt_commit: Option<bool>) -> TestResult {
     run(async move |admin| {
         let h =
             Harness::create_with_admission_seed(admin, "atelier_paid_wire", true, false).await?;
+        let contender = antidup::prepare_session_contender(&h, interrupt_commit == Some(false)).await?;
         let admission_request = prepare_current_session(&h).await?;
         let seal = h.recovery.seal_current().map_err(debug)?;
         let authority = h
@@ -837,13 +853,40 @@ fn scenario(case: Case) -> TestResult {
                 "custody case must not be caused by ExAction exhaustion"
             );
         }
-        let reply_bytes = send_atelier(
+        let value_before = if interrupt_commit.is_some() {
+            Some(antidup::totals(&h.pool).await?)
+        } else {
+            None
+        };
+        if interrupt_commit == Some(true) {
+            antidup::interrupt(
+                &h.pool,
+                ATELIER_WRITE_LOCK,
+                send_atelier(&owner, &mut admitted, wire::COMMAND_TYPE_ATELIER_MUTATE, &payload),
+            )
+            .await?;
+            antidup::unchanged_after(
+                &h.pool,
+                value_before.as_ref().ok_or("pre-command totals")?,
+                reconnect(&h, &owner, admitted),
+            )
+            .await?;
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            return h.cleanup().await;
+        }
+        let mutation = send_atelier(
             &owner,
             &mut admitted,
             wire::COMMAND_TYPE_ATELIER_MUTATE,
             &payload,
-        )
-        .await?;
+        );
+        let reply_bytes = if let Some(request) = &contender {
+            antidup::with_competing_session(&h.pool, request, ATELIER_WRITE_LOCK, mutation).await?
+        } else {
+            mutation.await?
+        };
         let reply = wire::decode_reply(&reply_bytes).map_err(debug)?;
         if case.refuses() {
             assert!(reply.refused, "{case:?}");
@@ -1029,6 +1072,22 @@ fn scenario(case: Case) -> TestResult {
         );
         custody::assert_result(&h, case, bank_before).await?;
         outputs::assert_result(&h, case, bank_before).await?;
+        if interrupt_commit == Some(false) {
+            let value_after = antidup::totals(&h.pool).await?;
+            let value_before = value_before.as_ref().ok_or("pre-dismantle totals")?;
+            assert_ne!(value_after["items"], value_before["items"], "no durable fragments");
+            assert_ne!(value_after["atelier"], value_before["atelier"], "no durable gem debit");
+            for (owner, balance) in value_before.as_object().ok_or("value snapshot")? {
+                if !matches!(owner.as_str(), "items" | "atelier") {
+                    assert_eq!(&value_after[owner], balance, "dismantle changed {owner}");
+                }
+            }
+            antidup::unchanged_after(&h.pool, &value_after, reconnect(&h, &owner, admitted)).await?;
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            return h.cleanup().await;
+        }
         if matches!(case, Case::SplitDismantle) {
             // A historical split output must remain valid when the full Atelier
             // migration chain is reapplied, including its earlier one-output era.
@@ -1179,6 +1238,16 @@ fn scenario(case: Case) -> TestResult {
         drop(seal);
         h.cleanup().await
     })
+}
+
+async fn reconnect(
+    h: &Harness,
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+) -> TestResult {
+    let successor = antidup::relogin(h, admitted).await?;
+    owner.admit_wheel_session(successor).await;
+    Ok(())
 }
 
 async fn query_wheel(

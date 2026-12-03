@@ -3,37 +3,12 @@ use super::*;
 use crate::content::ReferenceItemField::Known;
 use oteryn_protocol_oteryn::market_details::{self as wire_details, Query, Reply, Ware};
 use std::collections::{BTreeMap, BTreeSet};
-pub(super) async fn project(
-    owner: &ComposedFreshAdmission<'_, '_, '_>,
-    fence: crate::durability::item_transfer::CurrentCharacterItemFence,
+pub(super) fn project(
     native: &crate::content::native_gameplay::NativeGameplayState,
-    town: Option<u16>,
     query: Query,
-    definition: Option<crate::durability::item_mint::TypedDefinitionRef>,
-    presentation: bool,
+    projection: crate::durability::market::Projection,
+    artwork_digest: Option<[u8; 32]>,
 ) -> Option<Vec<u8>> {
-    let key = match &query {
-        Query::Statistics { .. } | Query::Book { .. } => Some(definition?.production_key),
-        _ => None,
-    };
-    let projection = owner
-        .root
-        .market_projection(
-            owner.character,
-            owner.holder,
-            fence,
-            key,
-            town,
-            match &query {
-                Query::Book { page, .. } => Some(*page),
-                _ => None,
-            },
-        )
-        .await;
-    let projection = match projection {
-        Ok(value) => value,
-        Err(_) => return wire_details::encode_reply(&Reply::Refused { code: 9 }).ok(),
-    };
     let reply = match query {
         Query::Book { definition, page } => {
             let index = native.item_index()?;
@@ -81,14 +56,6 @@ pub(super) async fn project(
                 return wire_details::encode_reply(&Reply::Refused { code: 9 }).ok();
             }
             let index = native.item_index()?;
-            let artwork_digest = if presentation {
-                let generation = owner.active_generation?;
-                let runtime = owner.runtime.lock().await;
-                let digest = generation.identity().client_artifact_digest();
-                (runtime.content_pin().client_artifact_digest() == digest).then_some(digest)
-            } else {
-                None
-            };
             let profiles: BTreeMap<_, _> = native
                 .item_profiles()
                 .map(|p| {

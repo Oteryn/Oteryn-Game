@@ -608,10 +608,7 @@ async fn regional_quotes(
                         .ok_or("donor fare")?
                 };
                 (
-                    format!(
-                        "Do you seek a passage to {} for {fare} gold?",
-                        route.keyword
-                    ),
+                    format!("Do you seek a passage to {} for {fare} gold?", route.display_name()),
                     NpcConversationState::Confirming,
                 )
             };

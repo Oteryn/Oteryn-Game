@@ -260,6 +260,11 @@ include!("fresh_admission/replacement_claims.rs");
 
 include!("fresh_admission/reconnect_codec.rs");
 
+mod reconnect_proof_store;
+pub use reconnect_proof_store::{
+    FastReconnectAuthorityV1, FastReconnectRefusalV1, ReconnectProofDigestV1, ReconnectProofOwnerV1,
+};
+
 include!("fresh_admission/recovery_budget.rs");
 
 include!("fresh_admission/reconnect_commit.rs");

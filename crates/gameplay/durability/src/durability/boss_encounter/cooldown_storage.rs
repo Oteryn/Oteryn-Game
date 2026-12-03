@@ -139,7 +139,7 @@ pub(crate) struct BossCooldownAdmissionData {
     pub(crate) now: i64,
     pub(crate) reset_epoch: u64,
     pub(crate) cooldown_s: u64,
-    pub(crate) boosted: bool,
+    pub(crate) boosted_epoch: Option<u64>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -161,6 +161,9 @@ pub(crate) async fn set_boss_cooldowns_data(
         || keys.len() > 15
         || !reward_uuid(&facts.admission)
         || facts.cooldown_s > 30 * 24 * 60 * 60
+        || facts
+            .boosted_epoch
+            .is_some_and(|epoch| epoch > facts.reset_epoch)
     {
         return Err(BossRewardStateError::InvalidInput);
     }
@@ -188,7 +191,9 @@ pub(crate) async fn set_boss_cooldowns_data(
                 }
                 replayed += 1;
             } else if facts.now < old.available_at
-                && !(facts.boosted && old.reset_epoch < facts.reset_epoch)
+                && !facts
+                    .boosted_epoch
+                    .is_some_and(|epoch| old.reset_epoch < epoch)
             {
                 return Ok(BossCooldownChange::OnCooldown);
             }

@@ -1,7 +1,10 @@
 //! Borrowed native callbacks. No temporary owning PlayLink is constructed.
+#[cfg(any(bevy_shell, test))]
 use crate::combat_input::PlayCommand;
+#[cfg(any(bevy_shell, test))]
 use crate::play::mailbox::Mailbox;
 use oteryn_client_runtime::{cui3::item_forge::Operation, forge_preview as wire};
+#[cfg(any(bevy_shell, test))]
 use tokio::sync::mpsc::UnboundedSender;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[allow(
@@ -25,7 +28,8 @@ pub(in crate::play) enum Action {
     Retry,
     OpenBag(u64),
 }
-pub(in crate::play) fn occurrence() -> Option<[u8; 16]> {
+#[cfg(any(bevy_shell, test))]
+fn occurrence() -> Option<[u8; 16]> {
     let mut id = [0; 16];
     oteryn_platform_client::native_login::secure_random(&mut id).ok()?;
     let now = u64::try_from(
@@ -43,6 +47,7 @@ pub(in crate::play) fn occurrence() -> Option<[u8; 16]> {
     id[8] = 0x80 | (id[8] & 63);
     Some(id)
 }
+#[cfg(any(bevy_shell, test))]
 pub(in crate::play) fn activate(
     mailbox: &mut Mailbox,
     commands: &UnboundedSender<PlayCommand>,
@@ -204,36 +209,7 @@ pub(in crate::play) fn activate(
             panel.preview.quote = None;
         }
         Action::Refresh | Action::Next | Action::Quote => {
-            if !panel.preview.selected {
-                panel.preview.refresh = false;
-                panel.preview.feedback=Some("This server does not provide Forge preview metadata; legacy submission remains available".into());
-                return;
-            }
-            let selection = match action {
-                Action::Refresh => {
-                    panel.preview.invalidate();
-                    panel.preview.items.clear();
-                    panel.preview.page = None;
-                    wire::Selection::Browse { after: 0 }
-                }
-                Action::Next => {
-                    let Some(after) = panel.preview.page.as_ref().and_then(|page| page.next) else {
-                        return;
-                    };
-                    wire::Selection::Browse { after }
-                }
-                _ => {
-                    let Some(selection) = panel
-                        .selection()
-                        .filter(|selection| selection.canonical([0; 16]).is_some())
-                    else {
-                        panel.feedback = Some("Choose two different current items".into());
-                        return;
-                    };
-                    selection
-                }
-            };
-            if let Some(command) = oteryn_client_ui::item_forge::preview_request(panel, selection)
+            if let Some(command) = preview_command(panel, action)
                 && commands.send(PlayCommand::Feature(command)).is_err()
             {
                 panel.preview.pending = None;
@@ -271,4 +247,44 @@ pub(in crate::play) fn activate(
             }
         }
     }
+}
+
+pub(super) fn preview_command(
+    panel: &mut oteryn_client_ui::item_forge::ItemForgePanel,
+    action: Action,
+) -> Option<oteryn_client_runtime::raw_feature::FeatureCommand> {
+    if !panel.selected || panel.pending {
+        return None;
+    }
+    if !panel.preview.selected {
+        panel.preview.refresh = false;
+        panel.preview.feedback = Some(
+            "This server does not provide Forge preview metadata; legacy submission remains available".into(),
+        );
+        return None;
+    }
+    let selection = match action {
+        Action::Refresh => {
+            panel.preview.invalidate();
+            panel.preview.items.clear();
+            panel.preview.page = None;
+            wire::Selection::Browse { after: 0 }
+        }
+        Action::Next => {
+            let after = panel.preview.page.as_ref().and_then(|page| page.next)?;
+            wire::Selection::Browse { after }
+        }
+        Action::Quote => {
+            let Some(selection) = panel
+                .selection()
+                .filter(|selection| selection.canonical([0; 16]).is_some())
+            else {
+                panel.feedback = Some("Choose two different current items".into());
+                return None;
+            };
+            selection
+        }
+        _ => return None,
+    };
+    oteryn_client_ui::item_forge::preview_request(panel, selection)
 }

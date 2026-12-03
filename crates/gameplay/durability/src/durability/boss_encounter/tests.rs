@@ -936,7 +936,7 @@ async fn qualify_boss_cooldowns(fixture: &native_fixture::Harness) -> TestResult
         now: 1000,
         reset_epoch: 10,
         cooldown_s: 5,
-        boosted: false,
+        boosted_epoch: None,
     };
     let mut tx = fixture.pool.begin().await?;
     assert_eq!(
@@ -981,20 +981,21 @@ async fn qualify_boss_cooldowns(fixture: &native_fixture::Harness) -> TestResult
     ));
     tx.rollback().await?;
 
-    // Exact time boundary and prior-epoch boosted exception are distinct. Testing
-    // proposed booleans does not install a producer of current boosted/reset facts.
-    for (now, epoch, boosted, want) in [
-        (5999, 10, false, BossCooldownChange::OnCooldown),
-        (6000, 10, false, BossCooldownChange::Applied),
-        (2000, 10, true, BossCooldownChange::OnCooldown),
-        (2000, 11, false, BossCooldownChange::OnCooldown),
-        (2000, 11, true, BossCooldownChange::Applied),
+    // Compare the recorded cooldown epoch with the matching boost, not the current reset.
+    for (now, epoch, boosted_epoch, want) in [
+        (5999, 10, None, BossCooldownChange::OnCooldown),
+        (6000, 10, None, BossCooldownChange::Applied),
+        (2000, 10, Some(10), BossCooldownChange::OnCooldown),
+        (2000, 11, None, BossCooldownChange::OnCooldown),
+        (2000, 11, Some(11), BossCooldownChange::Applied),
+        (2000, 12, Some(11), BossCooldownChange::Applied),
+        (2000, 12, Some(10), BossCooldownChange::OnCooldown),
     ] {
         let mut tx = fixture.pool.begin().await?;
         let change = BossCooldownAdmissionData {
             now,
             reset_epoch: epoch,
-            boosted,
+            boosted_epoch,
             ..later
         };
         assert_eq!(
@@ -1009,7 +1010,7 @@ async fn qualify_boss_cooldowns(fixture: &native_fixture::Harness) -> TestResult
         let stale_epoch = BossCooldownAdmissionData {
             now: 6000,
             reset_epoch: 9,
-            boosted,
+            boosted_epoch: boosted.then_some(9),
             ..later
         };
         assert!(matches!(

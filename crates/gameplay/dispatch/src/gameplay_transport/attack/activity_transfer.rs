@@ -185,6 +185,6 @@ impl ChannelAttackStates {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "activity_transfer_tests.rs"]
 mod tests;

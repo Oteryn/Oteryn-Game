@@ -70,6 +70,38 @@ impl Sources {
     }
 }
 
+/// Automatic title and badge refresh accepts the current gameplay fence or the
+/// named House's independently fenced custody of the same session.
+pub(super) async fn assert_award_refresh_fence(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    fence: &CurrentCharacterItemFence,
+    node: &NodeIncarnationProof,
+) -> Result<bool, super::DurabilityError> {
+    if super::character_progression::assert_session_fence(tx, fence, node)
+        .await?
+        .is_ok()
+    {
+        return Ok(true);
+    }
+    if !matches!(fence.runtime_scope, crate::foundation::RuntimeScopeRefV1::Instance { .. }) {
+        return Ok(false);
+    }
+    let origin: Option<Vec<u8>> = sqlx::query_scalar(
+        "SELECT uuid_send(origin_channel_id) FROM game_durability_reconnect_sessions \
+         WHERE game_session_id=encode($1,'hex')::uuid AND runtime_scope_house_key IS NOT NULL",
+    )
+    .bind(fence.game_session_id.as_bytes().as_slice())
+    .fetch_optional(&mut **tx)
+    .await?
+    .flatten();
+    let Some(origin) = origin.and_then(|bytes| bytes.try_into().ok()) else {
+        return Ok(false);
+    };
+    Ok(super::house_hireling::fence::assert_house_custody_fence(tx, node, fence, origin)
+        .await?
+        .is_some())
+}
+
 /// Only the fenced quest transaction calls this after persisting the Eternity flag.
 pub(super) async fn grant_pensive_in_transaction(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
@@ -273,7 +305,7 @@ impl DurabilityRoot {
             let mut tx = begin_semantic_transaction(holder, deadline).await?;
             assert_recovery_fence(&mut tx, &recovery).await?;
             super::db::lock_admission_relations(&mut tx).await?;
-            if super::character_progression::assert_session_fence(&mut tx, &fence, &node).await?.is_err() {
+            if !assert_award_refresh_fence(&mut tx, &fence, &node).await? {
                 return Ok(Err(CharacterAuthorityError::Rejected));
             }
             let facts = read_title_facts(&mut tx, character, now_unix_ms, &sources, true).await?;

@@ -48,7 +48,7 @@ pub(super) fn expire(
     Ok(())
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod tests {
     use super::*;
     #[test]

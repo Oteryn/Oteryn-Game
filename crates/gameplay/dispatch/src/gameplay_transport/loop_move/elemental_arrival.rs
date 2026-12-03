@@ -348,7 +348,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             CommandId::new(command.command_id).ok()?,
         );
         let map = self.bundle_map()?;
-        let weights = NativeItemWeights(native).with_wheel(self.premium_coordinator);
+        let weights = NativeItemWeights(native).for_admission(self);
         let corpse = match self
             .root
             .item_loop_elemental_corpse(
@@ -550,7 +550,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod arrival_frame_tests {
     use super::*;
     use crate::durability::item_loop_move::LoopGroundItem;

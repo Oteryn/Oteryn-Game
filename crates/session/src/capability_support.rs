@@ -202,10 +202,44 @@ pub const CLIENT_SUPPORTED_CAPABILITIES: &[u32] = &[
     oteryn_protocol_oteryn::channel_switch::CAPABILITY_SOCIAL_CHANNEL_V1,
     // CORPSE48: domain 11 shows up to 48 corpse entries (requires 4).
     oteryn_protocol_oteryn::item_view::CAPABILITY_CORPSE_CONTAINER_48_V1,
+    oteryn_protocol_oteryn::house::CAPABILITY_HOUSE_GUILD_ACL_V1,
     // Party join and leave notices on domain 57 (576, requires 42 and 92).
     party::CAPABILITY_PARTY_MEMBERSHIP_NOTICES_V1,
+    quest_log::CAPABILITY_QUEST_MISSION_TRACKING_V1,
+    task_board::full::CAPABILITY_TASK_BOARD_DAILY_BOUNTY_V1,
+    daily_reward::CAPABILITY_DAILY_REWARD_ACCESS_V1,
+    oteryn_protocol_oteryn::imbuement_details::CAPABILITY_IMBUEMENT_AFFORDABILITY_V1,
+    highscores_catalogue::CAPABILITY_BATTLEYE,
+    death_protection::CAPABILITY_DEATH_AND_BLESSINGS_V1,
+    property_services::player_report::CAPABILITY_RULE_VIOLATION_V1,
+    oteryn_protocol_oteryn::store::browse::CAPABILITY_HOME_V1,
+    oteryn_protocol_oteryn::store::CAPABILITY_NAME_INPUT_V1,
+    oteryn_protocol_oteryn::npc_shop::CAPABILITY_NPC_SHOP_OPTIONS_V1,
+    player_trade::CAPABILITY_PLAYER_TRADE_ARTWORK_V1,
+    party::CAPABILITY_PARTY_REVOKE_V1,
+    world_object::CAPABILITY_POTION_UTTERANCE_V1,
+    world_object::CAPABILITY_GAMEPLAY_OCCURRENCES_V1,
+    death_protection::CAPABILITY_COMBAT_OCCURRENCES_V1,
+    oteryn_protocol_oteryn::item_inscription::CAPABILITY_ITEM_INSCRIPTION_ATTRIBUTION_V1,
+    analyser_party::CAPABILITY_ANALYSER_PARTY_INTERVAL_V1,
+    analyser_party::CAPABILITY_ANALYSER_PARTY_VALUATION_V1,
+    analyser_catalogue::CAPABILITY_ANALYSER_NPC_PRICES_V1,
+    oteryn_protocol_oteryn::zones_nologout::CAPABILITY_PLAYER_STATUS_V1,
+    cyclopedia_character::CAPABILITY_CYCLOPEDIA_MOVEMENT_SPEED_V1,
+    property_services::loop_training::CAPABILITY_OFFLINE_TRAINING_CHOICE_V1,
+    oteryn_protocol_oteryn::actor_spell::CAPABILITY_ACTOR_LIVE_STATE_V1,
+    oteryn_protocol_oteryn::container_tree::CAPABILITY_CONTAINER_PAGES_V1,
+    actor_spell_v2::CAPABILITY_ACTOR_SPELL_PARAMETERS_V2,
+    property_services::charm_progression::catalogue::quick_loot::CAPABILITY,
+    cyclopedia_character::gallery::owned::CAPABILITY,
+    account_achievements::CAPABILITY_ACHIEVEMENT_COMPLETION_FILTER_V1,
+    animus_mastery::CAPABILITY_ANIMUS_MASTERY_XP_V1,
+    oteryn_protocol_oteryn::house::CAPABILITY_HOUSE_AUCTION_ORDER_V1,
     oteryn_protocol_oteryn::presentation::CAPABILITY_ACTOR_COOLDOWN_DELTAS_V1,
     npc_service::CAPABILITY_NPC_PURCHASE_ATTRIBUTION_V1,
+    property_services::timed_item::CAPABILITY_TIMED_ITEM_REFUSAL_REVISION_V1,
+    oteryn_protocol_oteryn::forge_world_open::CAPABILITY_FORGE_WORLD_OPEN_V1,
+    death_protection::CAPABILITY_DEATH_OUTCOME_V1,
 ];
 
 /// Capabilities supported by the raw command/snapshot/delta routes, including opt-in
@@ -224,6 +258,7 @@ const CLIENT_GATED_CAPABILITIES: &[u32] = &[
     oteryn_protocol_oteryn::world_interaction::CAPABILITY_WORLD_INTERACTION_V1,
     CAPABILITY_CONTAINER_TREE_V1,
     quest_log::CAPABILITY_QUEST_LOG_V1,
+    quest_log::CAPABILITY_QUEST_MISSION_TRACKING_V1,
     CAPABILITY_ATTACK_V1,
     oteryn_protocol_oteryn::world_map::CAPABILITY_WORLD_MAP_VIEW_V1,
     oteryn_protocol_oteryn::world_clock::CAPABILITY_WORLD_LIGHT_V1,
@@ -277,6 +312,7 @@ const CLIENT_GATED_CAPABILITIES: &[u32] = &[
     oteryn_protocol_oteryn::container_tree::CAPABILITY_HOUSE_CONTAINER_CAPACITY_V2,
     oteryn_protocol_oteryn::daily_boost::CAPABILITY_DAILY_BOOST_V1,
     oteryn_protocol_oteryn::item_forge::CAPABILITY_ITEM_FORGE_V1,
+    oteryn_protocol_oteryn::forge_world_open::CAPABILITY_FORGE_WORLD_OPEN_V1,
     oteryn_protocol_oteryn::depot_search::CAPABILITY_DEPOT_SEARCH_V1,
     oteryn_protocol_oteryn::store::CAPABILITY_STORE_V1,
     hireling::CAPABILITY_HIRELING_V1,
@@ -287,6 +323,7 @@ const CLIENT_GATED_CAPABILITIES: &[u32] = &[
     oteryn_protocol_oteryn::weapon_proficiency::CAPABILITY_WEAPON_PROFICIENCY_V1,
     oteryn_protocol_oteryn::cyclopedia_tracker::CAPABILITY_CYCLOPEDIA_TRACKER_V1,
     oteryn_protocol_oteryn::cyclopedia_character::CAPABILITY_CYCLOPEDIA_CHARACTER_V1,
+    boss_rewards::CAPABILITY_BOSS_REWARDS_V1,
     oteryn_protocol_oteryn::boss_difficulty::CAPABILITY_BOSS_DIFFICULTY_V1,
     oteryn_protocol_oteryn::team_finder::CAPABILITY_TEAM_FINDER_LEADER_V1,
     boss_rewards::CAPABILITY_BOSS_REWARDS_V1,
@@ -329,13 +366,33 @@ const CLIENT_GATED_CAPABILITIES: &[u32] = &[
     // WU26 own sanction record, command 6240.
     oteryn_protocol_oteryn::sanction_record::CAPABILITY_SANCTION_RECORD_V1,
     highscores_catalogue::CAPABILITY,
+    highscores_catalogue::CAPABILITY_BATTLEYE,
     oteryn_protocol_oteryn::tutorial_vocation::CAPABILITY_TUTORIAL_VOCATION_V1,
     oteryn_protocol_oteryn::server_info::CAPABILITY_SERVER_INFO_V1,
     oteryn_protocol_oteryn::item_inscription::CAPABILITY_ITEM_INSCRIPTION_READ_V1,
+    oteryn_protocol_oteryn::item_inscription::CAPABILITY_ITEM_INSCRIPTION_ATTRIBUTION_V1,
     // chsw in-game Channel switch, commands 6247, 6248 and 6251.
     oteryn_protocol_oteryn::channel_switch::CAPABILITY_CHANNEL_SWITCH_V1,
     // chsw Channel on Party, VIP and Guild rows (513).
     oteryn_protocol_oteryn::channel_switch::CAPABILITY_SOCIAL_CHANNEL_V1,
+    animus_mastery::CAPABILITY_ANIMUS_MASTERY_XP_V1,
+    oteryn_protocol_oteryn::zones_nologout::CAPABILITY_PLAYER_STATUS_V1,
+    oteryn_protocol_oteryn::actor_spell::CAPABILITY_ACTOR_LIVE_STATE_V1,
+    analyser_party::CAPABILITY_ANALYSER_PARTY_INTERVAL_V1,
+    analyser_party::CAPABILITY_ANALYSER_PARTY_VALUATION_V1,
+    analyser_catalogue::CAPABILITY_ANALYSER_NPC_PRICES_V1,
+    oteryn_protocol_oteryn::store::browse::CAPABILITY_HOME_V1,
+    oteryn_protocol_oteryn::store::CAPABILITY_NAME_INPUT_V1,
+    property_services::player_report::CAPABILITY_RULE_VIOLATION_V1,
+    death_protection::CAPABILITY_DEATH_AND_BLESSINGS_V1,
+    death_protection::CAPABILITY_COMBAT_OCCURRENCES_V1,
+    oteryn_protocol_oteryn::imbuement_details::CAPABILITY_IMBUEMENT_AFFORDABILITY_V1,
+    daily_reward::CAPABILITY_DAILY_REWARD_ACCESS_V1,
+    task_board::full::CAPABILITY_TASK_BOARD_DAILY_BOUNTY_V1,
+    oteryn_protocol_oteryn::house::CAPABILITY_HOUSE_GUILD_ACL_V1,
+    oteryn_protocol_oteryn::house::CAPABILITY_HOUSE_AUCTION_ORDER_V1,
+    oteryn_protocol_oteryn::container_tree::CAPABILITY_CONTAINER_PAGES_V1,
+    property_services::loop_training::CAPABILITY_OFFLINE_TRAINING_CHOICE_V1,
 ];
 
 pub(super) fn gated_routes() -> impl Iterator<Item = (u32, &'static [u32], &'static [u32])> {
@@ -363,6 +420,9 @@ mod target_move_tests {
         assert!(gated_routes().any(|(id, commands, _)| id == 64 && commands.contains(&81)));
     }
 }
+
+#[cfg(test)]
+mod player_report_tests;
 
 #[cfg(test)]
 mod creature_push_tests {
@@ -422,88 +482,8 @@ mod hotkey_equip_tests {
 }
 
 #[cfg(test)]
-mod native_advertisement_tests {
-    use super::CLIENT_SUPPORTED_CAPABILITIES;
-    use oteryn_protocol_oteryn::{
-        ChannelId, CharacterId, ClientBootstrapValue, FoundationProtocolError, GameSessionId,
-        ServerAcceptedValue, WorldId, decode_wire_envelope, encode_client_bootstrap,
-        encode_server_accepted,
-    };
-
-    #[test]
-    fn native_advertisement_is_bootstrap_encodable_and_dependency_closed()
-    -> Result<(), FoundationProtocolError> {
-        assert!(
-            CLIENT_SUPPORTED_CAPABILITIES
-                .windows(2)
-                .all(|pair| pair[0] < pair[1]),
-            "native capabilities must be strictly ascending without duplicates"
-        );
-        let id = |last: u8| {
-            let mut bytes = [1; 16];
-            bytes[6] = 0x70;
-            bytes[8] = 0x80;
-            bytes[15] = last;
-            bytes
-        };
-        let bootstrap = encode_client_bootstrap(&ClientBootstrapValue {
-            schema_revision: 1,
-            character_id: CharacterId::decode(&id(1))?,
-            admission_material: b"native-advertisement-regression",
-            client_build_id: "native-advertisement-regression",
-            supported_capabilities: CLIENT_SUPPORTED_CAPABILITIES,
-        })?;
-        assert_eq!(
-            decode_wire_envelope(&bootstrap)?
-                .client_bootstrap()?
-                .supported_capabilities,
-            CLIENT_SUPPORTED_CAPABILITIES
-        );
-        // The real acceptance encoder additionally checks registration and every
-        // transitive registry prerequisite when the full advertisement is selected.
-        encode_server_accepted(&ServerAcceptedValue {
-            game_session_id: GameSessionId::decode(&id(2))?,
-            world_id: WorldId::decode(&id(3))?,
-            channel_id: ChannelId::decode(&id(4))?,
-            connection_generation: 1,
-            current_server_sequence: 0,
-            next_command_id: 1,
-            schema_revision: 1,
-            selected_capabilities: CLIENT_SUPPORTED_CAPABILITIES,
-        })?;
-        Ok(())
-    }
-
-    #[test]
-    fn srvcat_bootstrap_advertises_extensions_and_gates_world_queries()
-    -> Result<(), FoundationProtocolError> {
-        let mut id = [1u8; 16];
-        id[6] = 0x70;
-        id[8] = 0x80;
-        let bootstrap = encode_client_bootstrap(&ClientBootstrapValue {
-            schema_revision: 1,
-            character_id: CharacterId::decode(&id)?,
-            admission_material: b"srvcat-bootstrap-regression",
-            client_build_id: "srvcat-bootstrap-regression",
-            supported_capabilities: CLIENT_SUPPORTED_CAPABILITIES,
-        })?;
-        let envelope = decode_wire_envelope(&bootstrap)?;
-        let supported = envelope.client_bootstrap()?.supported_capabilities;
-        for capability in [505, 506, 507] {
-            assert!(
-                supported.contains(&capability),
-                "native bootstrap omitted {capability}"
-            );
-        }
-        assert_eq!(
-            super::gated_routes()
-                .find(|(capability, _, _)| *capability == 507)
-                .map(|(_, commands, _)| commands),
-            Some(&[6244, 6245][..])
-        );
-        Ok(())
-    }
-}
+#[path = "capability_support_native_advertisement_tests.rs"]
+mod native_advertisement_tests;
 
 #[cfg(test)]
 mod house_furniture_tests {

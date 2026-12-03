@@ -1542,7 +1542,7 @@ mod hunt_corpse_tests;
 
 #[cfg(test)]
 #[path = "full_e2ef7_logout_cleanup_tests.rs"]
-mod logout_cleanup_tests;
+pub(super) mod logout_cleanup_tests;
 
 // Continuation rows keep their own action sets and cleanup outside timed futures.
 use native::world_spatial_entities as spatial;

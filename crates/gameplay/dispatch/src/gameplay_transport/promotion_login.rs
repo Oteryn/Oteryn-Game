@@ -5,26 +5,30 @@ use super::*;
 mod house_transfer;
 
 impl ComposedFreshAdmission<'_, '_, '_> {
-    pub(super) async fn admit_promotion(&self, session: GameSessionId) {
-        let Ok(Some(fence)) = self.current_quest_fence(session).await else {
-            return;
-        };
-        let _slot = self.revision_sequencer.acquire(fence.character_id).await;
-        let item_fence = crate::durability::item_transfer::CurrentCharacterItemFence {
-            character_id: fence.character_id,
-            game_session_id: fence.game_session_id,
-            connection_generation: fence.connection_generation,
-            character_lease_generation: fence.character_lease_generation,
-            runtime_scope: fence.runtime_scope,
-            scope_ownership_generation: fence.scope_ownership_generation,
-        };
-        let Ok(promoted) = self
-            .root
-            .read_promotion_for_session(self.character, self.holder, item_fence)
+    pub(super) async fn admit_promotion(
+        &self,
+        session: GameSessionId,
+    ) -> Result<(), AdmissionRefusal> {
+        use crate::durability::DurabilityError;
+        use crate::durability::character_progression::CharacterProgressionError;
+        let budget = AdmissionRetryBudget::for_root(&session, self.root);
+        let promoted = budget
+            .retry_command_guard(async || {
+                let fence = self
+                    .current_quest_fence_durable(session)
+                    .await?
+                    .ok_or(DurabilityError::CommitRejected)?;
+                let _slot = self.revision_sequencer.acquire(fence.character_id).await;
+                self.root
+                    .read_promotion_for_session(self.character, self.holder, fence.item_fence())
+                    .await
+                    .map_err(|error| match error {
+                        CharacterProgressionError::Unavailable(error) => error,
+                        _ => DurabilityError::CommitRejected,
+                    })
+            })
             .await
-        else {
-            return;
-        };
+            .map_err(|_| AdmissionRefusal::Unavailable)?;
         let account = self
             .states
             .premium_sessions
@@ -37,13 +41,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
             _ => false,
         };
-        if let Ok(mut sessions) = self.states.premium_sessions.lock() {
-            sessions.2.insert(session, promoted);
-            sessions.1.insert(
-                session,
-                oteryn_gameplay_progression::promotion::login_projection(promoted, premium),
-            );
-        }
+        let mut sessions = self
+            .states
+            .premium_sessions
+            .lock()
+            .map_err(|_| AdmissionRefusal::Unavailable)?;
+        sessions.2.insert(session, promoted);
+        sessions.1.insert(
+            session,
+            oteryn_gameplay_progression::promotion::login_projection(promoted, premium),
+        );
+        Ok(())
     }
 }
 

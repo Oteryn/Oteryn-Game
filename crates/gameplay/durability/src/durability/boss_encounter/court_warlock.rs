@@ -2,14 +2,21 @@
 use super::super::character_authority::{ReconciledCharacterAuthority, assert_recovery_fence};
 use super::super::character_progression::{assert_item_only_fence, assert_runtime_scope_fence};
 use super::super::db::{
-    begin_semantic_transaction, commit_semantic_transaction, lock_admission_relations,
+    begin_semantic_transaction, bound_periodic_lock_wait, commit_semantic_transaction,
+    try_lock_admission_relations,
 };
 use super::super::item_transfer::CurrentCharacterItemFence;
 use super::super::runtime_scope_assignment::{NodeIncarnationProof, assignment_scope_key};
 use super::super::{DurabilityError, DurabilityRoot};
-use super::cooldown_storage::{self, BossCooldownAdmissionData, BossCooldownChange, BossRewardKey};
+use super::cooldown_storage::{
+    self, BossCooldownAdmissionData, BossCooldownChange, BossRewardKey, BossRewardStateError,
+};
 use oteryn_gameplay_quests::quest::world_callbacks::court_warlock as source;
 use sqlx::{Postgres, Transaction};
+use std::{future::Future, pin::Pin};
+
+pub type SourceBossCommit<'a> =
+    Pin<Box<dyn Future<Output = Result<(), DurabilityError>> + Send + 'a>>;
 
 #[derive(Clone, Copy)]
 pub enum SourceBossLever {
@@ -31,10 +38,17 @@ pub enum SourceBossAdmission {
 }
 
 impl SourceBossLever {
-    fn boss(self) -> &'static str {
+    pub(super) fn boss(self) -> &'static str {
         match self {
             Self::CourtWarlock => source::BOSS,
             Self::Arbaziloth => "oteryn:boss.arbaziloth",
+        }
+    }
+
+    pub(super) fn creature(self) -> &'static str {
+        match self {
+            Self::CourtWarlock => "oteryn:creature.court_warlock",
+            Self::Arbaziloth => "oteryn:creature.arbaziloth",
         }
     }
 
@@ -59,13 +73,47 @@ impl DurabilityRoot {
         reset_epoch: u64,
         operation: SourceBossAdmission,
     ) -> Result<bool, DurabilityError> {
+        self.source_boss_lever_admission_with(
+            authority,
+            node,
+            reservation,
+            reset_epoch,
+            operation,
+            &(),
+            |(), commit| commit,
+        )
+        .await
+        .map(|result| result.is_some())
+    }
+
+    /// Let the live owner revalidate and stage its encounter after the fenced
+    /// SQL checks, while the charge can still be rolled back.
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "durable admission fences and the live publication step are independently supplied"
+    )]
+    pub async fn source_boss_lever_admission_with<C: Sync, T: Send>(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        node: &NodeIncarnationProof,
+        reservation: SourceBossReservation,
+        reset_epoch: u64,
+        operation: SourceBossAdmission,
+        context: &C,
+        publish: impl for<'a> FnOnce(
+            &'a C,
+            SourceBossCommit<'a>,
+        ) -> Pin<
+            Box<dyn Future<Output = Result<T, DurabilityError>> + Send + 'a>,
+        > + Send,
+    ) -> Result<Option<T>, DurabilityError> {
         let SourceBossReservation {
             id: admission,
             lever,
             mut party,
         } = reservation;
         if !(1..=5).contains(&party.len()) || !cooldown_storage::reward_uuid(&admission) {
-            return Ok(false);
+            return Ok(None);
         }
         party.sort_by_key(|fence| *fence.character_id.as_bytes());
         let scope = party[0].runtime_scope;
@@ -77,18 +125,35 @@ impl DurabilityRoot {
                 fence.runtime_scope != scope || fence.scope_ownership_generation != generation
             })
         {
-            return Ok(false);
+            return Ok(None);
         }
         let recovery = authority
             .record_for(self)
             .map_err(|_| DurabilityError::Unavailable)?;
         let node = node.clone();
-        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
+        let mut context = context;
+        self.try_issue_semantic_pass()?.run_with_context(&mut context, move |holder, deadline, context| Box::pin(async move {
             let mut tx = begin_semantic_transaction(holder, deadline).await?;
+            bound_periodic_lock_wait(&mut tx).await?;
             assert_recovery_fence(&mut tx, &recovery).await?;
-            lock_admission_relations(&mut tx).await?;
+            let world = scope.world_id();
+            let epoch = reset_epoch.to_string();
+            // A daily draw can lock the reset pointer from another Channel.
+            // Keep the shared holder and admission locks available between retries.
+            let current: Option<bool> = if operation == SourceBossAdmission::Commit {
+                let current = sqlx::query_scalar(
+                    "SELECT reset_epoch=$2::text::numeric FROM game_world_reset_read_locked(encode($1,'hex')::uuid)",
+                ).bind(world.as_bytes().as_slice()).bind(&epoch).fetch_optional(&mut *tx).await?;
+                if current == Some(false) {
+                    return Ok(None);
+                }
+                current
+            } else {
+                None
+            };
+            try_lock_admission_relations(&mut tx).await?;
             if !assert_runtime_scope_fence(&mut tx, scope, generation, &node).await? {
-                return Ok(false);
+                return Ok(None);
             }
             for fence in &party {
                 if assert_item_only_fence(&mut tx, fence, &node).await?.is_err() {
@@ -96,7 +161,7 @@ impl DurabilityRoot {
                     return if operation == SourceBossAdmission::Reconcile {
                         Err(DurabilityError::CommitRejected)
                     } else {
-                        Ok(false)
+                        Ok(None)
                     };
                 }
             }
@@ -114,14 +179,13 @@ impl DurabilityRoot {
             .bind(admission.as_slice()).bind(scope_key.as_slice()).bind(generation.get().to_string())
             .bind(lever.boss()).bind(&party_bytes).fetch_optional(&mut *tx).await?;
             if operation == SourceBossAdmission::Reconcile {
-                return if exact == Some(true) {
-                    exact_cooldowns(&mut tx, &keys, &admission).await
-                } else {
-                    Ok(false)
-                };
+                if exact != Some(true) || !exact_cooldowns(&mut tx, &keys, &admission).await? {
+                    return Ok(None);
+                }
+                return publish(context, Box::pin(super::super::db::commit_semantic_read(tx, deadline))).await.map(Some);
             }
             if exact.is_some() {
-                return Ok(false);
+                return Ok(None);
             }
 
             for fence in &party {
@@ -132,7 +196,7 @@ impl DurabilityRoot {
                     ).bind(fence.character_id.as_bytes().as_slice()).bind(source::QUEST)
                         .bind(source::TRACK).fetch_optional(&mut *tx).await?;
                     if stage.is_none_or(|stage| stage < 11) {
-                        return Ok(false);
+                        return Ok(None);
                     }
                 }
                 let pending: bool = sqlx::query_scalar(
@@ -140,19 +204,28 @@ impl DurabilityRoot {
                                     WHERE character_id=encode($1,'hex')::uuid)",
                 ).bind(fence.character_id.as_bytes().as_slice()).fetch_one(&mut *tx).await?;
                 if pending {
-                    return Ok(false);
+                    return Ok(None);
                 }
             }
             cooldown_storage::lock_reward_roots(&mut tx, &keys).await
-                .map_err(|_| DurabilityError::InvalidStoredState)?;
+                .map_err(cooldown_error)?;
+            // Read the selection after acquiring the reset lock, which also serializes the first draw.
+            let boosted_epoch = if current == Some(true) {
+                crate::durability::activity_handoff::boss_room::cooldown::latest_boss_boost_epoch(
+                    &mut tx, world, lever.creature(),
+                ).await?.as_deref().map(str::parse).transpose()
+                    .map_err(|_| DurabilityError::InvalidStoredState)?
+            } else {
+                None
+            };
             let now: i64 = sqlx::query_scalar("SELECT floor(extract(epoch FROM clock_timestamp())*1000)::bigint")
                 .fetch_one(&mut *tx).await?;
             let change = cooldown_storage::set_boss_cooldowns_data(&mut tx, &keys, &BossCooldownAdmissionData {
-                admission, now, reset_epoch, cooldown_s: lever.cooldown_seconds(), boosted: false,
-            }).await.map_err(|_| DurabilityError::InvalidStoredState)?;
+                admission, now, reset_epoch, cooldown_s: lever.cooldown_seconds(), boosted_epoch,
+            }).await.map_err(cooldown_error)?;
             // A pre-migration decision has no new publication authority.
             if change != BossCooldownChange::Applied {
-                return Ok(false);
+                return Ok(None);
             }
             let inserted = sqlx::query(
                 "INSERT INTO game_source_boss_admissions(admission,scope_key,scope_generation,boss_key,party)
@@ -161,11 +234,20 @@ impl DurabilityRoot {
             ).bind(admission.as_slice()).bind(scope_key.as_slice()).bind(generation.get().to_string())
                 .bind(lever.boss()).bind(party_bytes).execute(&mut *tx).await?;
             if inserted.rows_affected() != 1 {
-                return Ok(false);
+                return Ok(None);
             }
-            commit_semantic_transaction(tx, deadline).await?;
-            Ok(true)
+            // The write is staged. COMMIT still has the semantic pass deadline
+            // and must keep its normal acknowledgement/reconciliation behavior.
+            sqlx::query("SET LOCAL lock_timeout = '0'").execute(&mut *tx).await?;
+            publish(context, Box::pin(commit_semantic_transaction(tx, deadline))).await.map(Some)
         })).await
+    }
+}
+
+fn cooldown_error(error: BossRewardStateError) -> DurabilityError {
+    match error {
+        BossRewardStateError::Unavailable(error) => error,
+        _ => DurabilityError::InvalidStoredState,
     }
 }
 
@@ -176,11 +258,11 @@ async fn exact_cooldowns(
 ) -> Result<bool, DurabilityError> {
     cooldown_storage::lock_reward_roots(tx, keys)
         .await
-        .map_err(|_| DurabilityError::InvalidStoredState)?;
+        .map_err(cooldown_error)?;
     for key in keys {
         if !cooldown_storage::read_boss_cooldown_data(tx, key)
             .await
-            .map_err(|_| DurabilityError::InvalidStoredState)?
+            .map_err(cooldown_error)?
             .is_some_and(|state| &state.admission == admission)
         {
             return Ok(false);

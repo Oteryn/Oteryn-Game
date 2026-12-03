@@ -257,7 +257,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     self.holder,
                     fence,
                     request,
-                    &NativeItemWeights(native),
+                    &NativeItemWeights(native).with_suspended_imbuements(self, None),
                 )
                 .await;
             slot.observe_endgame_progression();
@@ -285,7 +285,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod tests {
     use super::*;
 

@@ -121,7 +121,7 @@ async fn deliver(
     publish(owner, platform, operation_id, &intent, &receipt).await
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod tests {
     use super::*;
 

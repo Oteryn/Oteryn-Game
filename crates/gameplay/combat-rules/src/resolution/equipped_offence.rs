@@ -5,6 +5,9 @@
 pub const CRITICAL_ROLL_MIN: u64 = 1;
 pub const CRITICAL_ROLL_MAX: u64 = 10_000;
 
+/// Inclusive upper bound for a zero-based fatal hit draw.
+pub const FATAL_ROLL_MAX: i64 = 10_000;
+
 /// The worn equipment combat projection. Critical/leech skills use `[0, u16::MAX]`
 /// as `Player::getSkillLevel` returns them; the other attributes retain their own units.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -20,8 +23,9 @@ pub struct EquippedOffence {
     pub paralysis_deflection_percent: u8,
     /// EQMOD2: hundredths of a percent, before defence; extension hits never crit/leech.
     pub cleave: u64,
-    /// Canary item.cpp:571-583,607-619: installed weapon and boots tiers.
+    /// Forge tiers of the equipped weapon, helmet and boots.
     pub weapon_tier: u8,
+    pub helmet_tier: u8,
     pub boots_tier: u8,
     pub reflect_percent: u64,
     /// Physical reflection points; other elements receive only reflectpercentall.
@@ -100,26 +104,40 @@ impl EquippedOffence {
     }
 
     /// Pinned Canary config.lua.dist:195-209, combat.cpp:2674-2681,2752-2756.
-    /// Boots amplify the fatal chance, not critical chance or base damage. Roll 0..=10000.
+    /// Boots amplify the fatal chance, not critical chance or base damage. Roll 0..=9999.
     #[must_use]
     pub fn fatal(&self, damage: u32, roll: u64) -> u32 {
         if self.weapon_tier == 0 {
             return damage;
         }
         let weapon = u64::from(self.weapon_tier.min(10));
-        let boots = u64::from(self.boots_tier.min(10));
         let base = 5 * weapon * weapon + 40 * weapon + 5;
-        let amplification = if boots == 0 {
-            0
-        } else {
-            40 * boots * boots + 170 * boots + 40
-        };
-        if roll.saturating_mul(10_000) >= base * (10_000 + amplification) {
+        if roll.saturating_mul(10_000) >= base * (10_000 + self.tier_amplification_bps()) {
             return damage;
         }
         // The signed source uses round; magnitude is positive here.
         damage
             .saturating_add(u32::try_from((u64::from(damage) * 60 + 50) / 100).unwrap_or(u32::MAX))
+    }
+
+    /// Crystal player.cpp:10424-10443 adds Wheel thousandths of a percentage point
+    /// after amplifying the helmet chance with worn boots.
+    #[must_use]
+    pub fn helmet_momentum_succeeds(&self, roll: u64, wheel_momentum_milli: u64) -> bool {
+        let amplified =
+            helmet_momentum_bps(self.helmet_tier) * (10_000 + self.tier_amplification_bps());
+        self.helmet_tier != 0
+            && roll.saturating_mul(10_000)
+                < amplified.saturating_add(wheel_momentum_milli.saturating_mul(1_000))
+    }
+
+    fn tier_amplification_bps(&self) -> u64 {
+        let tier = u64::from(self.boots_tier.min(10));
+        if tier == 0 {
+            0
+        } else {
+            40 * tier * tier + 170 * tier + 40
+        }
     }
 
     /// Canary game.cpp:7962-7966: floor the percent of positive damage (ceil of
@@ -147,6 +165,18 @@ impl EquippedOffence {
                 .unwrap_or(0)
         };
         at(dx).saturating_add(if dx == dy { 0 } else { at(dy) })
+    }
+}
+
+/// Base helmet chance in hundredths of a percent. Crystal config.lua.dist:223-225
+/// matches the TibiaWiki Exaltation Forge table, including 4.05% at tier 2.
+#[must_use]
+pub fn helmet_momentum_bps(tier: u8) -> u64 {
+    let tier = u64::from(tier);
+    if tier == 0 {
+        0
+    } else {
+        5 * tier * tier + 190 * tier + 5
     }
 }
 
@@ -195,6 +225,54 @@ pub fn cleave_tiles(from: (i32, i32), target: (i32, i32)) -> Option<[(i32, i32);
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn helmet_momentum_roll_uses_the_tier_chance_and_worn_boots_amplification() {
+        let mut offence = EquippedOffence {
+            helmet_tier: 2,
+            ..EquippedOffence::default()
+        };
+        assert_eq!(helmet_momentum_bps(2), 405);
+        assert!(offence.helmet_momentum_succeeds(404, 0));
+        assert!(!offence.helmet_momentum_succeeds(405, 0));
+        offence.boots_tier = 1;
+        assert!(offence.helmet_momentum_succeeds(415, 0));
+        assert!(!offence.helmet_momentum_succeeds(416, 0));
+        offence.boots_tier = 2;
+        assert!(offence.helmet_momentum_succeeds(459, 330));
+        assert!(!offence.helmet_momentum_succeeds(460, 330));
+        offence.helmet_tier = 0;
+        assert!(!offence.helmet_momentum_succeeds(0, 0));
+        assert!(!offence.helmet_momentum_succeeds(0, 330));
+    }
+
+    #[test]
+    fn onslaught_roll_matches_donor_draw() {
+        let offence = EquippedOffence {
+            weapon_tier: 1,
+            ..EquippedOffence::default()
+        };
+        let rolls = 0..=FATAL_ROLL_MAX as u64;
+        let hits = rolls
+            .clone()
+            .filter(|&roll| offence.fatal(100, roll) == 160);
+        assert_eq!((hits.count(), rolls.count()), (50, 10_001));
+    }
+
+    #[test]
+    fn amplification_roll_matches_published_chance() {
+        let offence = EquippedOffence {
+            weapon_tier: 1,
+            boots_tier: 1,
+            ..EquippedOffence::default()
+        };
+        let rolls = 0..=FATAL_ROLL_MAX as u64;
+        let hits = rolls
+            .clone()
+            .filter(|&roll| offence.fatal(100, roll) == 160);
+        // 0.50% × 1.025 gives a strict cutoff of 51.25 on the zero-based roll.
+        assert_eq!((hits.count(), rolls.count()), (52, 10_001));
+    }
 
     #[test]
     fn eqmod2_reflection_flat_range_percent_floor_and_health_cap() {

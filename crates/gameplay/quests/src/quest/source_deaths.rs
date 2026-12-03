@@ -879,6 +879,17 @@ mod tests {
     use super::*;
 
     #[test]
+    fn renegade_orc_credit_depends_only_on_quest_door() {
+        let door = "oteryn:quest-progress/quest/u8_54/an_uneasy_alliance/quest_door";
+        let questline = "oteryn:quest-progress/quest/u8_54/an_uneasy_alliance/questline";
+        let transition = "oteryn:quest-transition/uneasy-alliance/renegade-orc-death";
+        let mut tracks = BTreeMap::from([(questline.into(), 2), (door.into(), 0)]);
+        assert!(active(&tracks).contains(&transition));
+        tracks.insert(door.into(), 1);
+        assert!(!active(&tracks).contains(&transition));
+    }
+
+    #[test]
     fn dark_trails_kill_credit_advances_stage() -> Result<(), String> {
         use crate::quest::dark_trails;
         let book = crate::quest::loader::load_embedded_quest_state("dark-trails-death-credit")
@@ -1100,17 +1111,6 @@ mod tests {
                 .is_some()
         );
         Ok(())
-    }
-
-    #[test]
-    fn renegade_orc_credit_depends_only_on_quest_door() {
-        let door = "oteryn:quest-progress/quest/u8_54/an_uneasy_alliance/quest_door";
-        let questline = "oteryn:quest-progress/quest/u8_54/an_uneasy_alliance/questline";
-        let transition = "oteryn:quest-transition/uneasy-alliance/renegade-orc-death";
-        let mut tracks = BTreeMap::from([(questline.into(), 2), (door.into(), 0)]);
-        assert!(active(&tracks).contains(&transition));
-        tracks.insert(door.into(), 1);
-        assert!(!active(&tracks).contains(&transition));
     }
 
     #[test]

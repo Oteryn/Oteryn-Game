@@ -628,6 +628,7 @@ fn slow_refresh_session(delay: std::time::Duration) -> TestResult {
                             admitted(false)?,
                             &authority,
                             IDLE_LIVENESS,
+                            None,
                         )
                         .await;
                         drop(server);
@@ -955,6 +956,7 @@ fn activity_noninitiator_serve_barrier_fences_two_already_queued_frames() -> Tes
                         source,
                         &authority,
                         IDLE_LIVENESS,
+                        None,
                     ));
                     let driving = async move {
                         let mut commits = 0;
@@ -1050,3 +1052,70 @@ fn activity_noninitiator_serve_barrier_fences_two_already_queued_frames() -> Tes
 
 #[path = "inbound/native_idle_cues_tests.rs"]
 mod native_idle_cues_tests;
+
+#[test]
+fn reconnect_acceptance_replay_closes_after_partial_frame_timeout() -> TestResult {
+    use super::super::fast_reconnect_exchange::{Confirmation, retain_acceptance};
+    use super::super::join_recovery::{JOIN_RECOVERY, JoinRecovery};
+    use tokio::io::AsyncReadExt;
+
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| -> TestResult {
+            tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()?
+                .block_on(JOIN_RECOVERY.scope(JoinRecovery::default(), async {
+                    tokio::time::pause();
+                    let authority = SlowOwner::default();
+                    let mut admitted = admitted(false)?;
+                    let actor = admitted.runtime_actor.ok_or("test actor")?;
+                    let (mut setup_stream, _setup_peer) = tokio::io::duplex(1 << 20);
+                    let mut session = setup::prepare(
+                        &mut setup_stream,
+                        &mut admitted,
+                        &authority,
+                        IDLE_LIVENESS,
+                        actor,
+                        observation(),
+                        integrity::Integrity::default(),
+                    )
+                    .await
+                    .map_err(|_| "test setup")?;
+                    let echo = oteryn_protocol_oteryn::recovery::encode_client_resume(
+                        &oteryn_protocol_oteryn::recovery::ClientResumeValue {
+                            game_session_id: admitted.game_session_id,
+                            reconnect_material: b"test successor",
+                            last_applied_server_sequence: 0,
+                            schema_revision: 1,
+                            client_build_id: "replay-fixture",
+                            supported_capabilities: &[],
+                        },
+                    )?;
+                    retain_acceptance(
+                        Confirmation {
+                            material: Vec::new(),
+                            digest: crate::gameplay_transport::game_reconnect_key::digest(&echo),
+                        },
+                        admitted,
+                        vec![1; 32],
+                    );
+                    let (mut server, mut peer) = tokio::io::duplex(2);
+                    let result = inbound::receive(
+                        &mut server,
+                        &authority,
+                        &mut session,
+                        Next::Frame(Ok(echo)),
+                    )
+                    .await;
+                    assert!(matches!(result, Err(ServeEnd::Disconnected)));
+                    drop(server);
+                    let mut partial = Vec::new();
+                    peer.read_to_end(&mut partial).await?;
+                    assert_eq!(partial, [0, 0], "only the first two length bytes fit");
+                    Ok(())
+                }))
+        })?
+        .join()
+        .map_err(|_| "replay timeout test thread panicked")?
+}

@@ -715,6 +715,34 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     },
                     request,
                     native,
+                    &super::item_ref_admission::NativeItemWeights(native)
+                        .with_suspended_imbuements(self, None),
+                    false,
+                )
+                .await
+                .map_err(|_| UseDisposition::Rejected)?;
+            let disposition =
+                result.map_or(UseDisposition::Rejected, |receipt| receipt.disposition);
+            self.record_crystal_outcome(command, disposition);
+            return Ok(disposition);
+        }
+        if let Some(mut request) = crystal_request {
+            request.source = source;
+            self.mark_use_receipt(
+                command,
+                Some(super::session_ingress::UseReceipt::CrystalPackage),
+            );
+            let result = self
+                .root
+                .unpack_crystal(
+                    ConsumeTransformFences {
+                        permit: &permit,
+                        recovery: self.character,
+                        node: self.holder,
+                        item: fence,
+                    },
+                    request,
+                    native,
                     &super::item_ref_admission::NativeItemWeights(native),
                     false,
                 )
@@ -1358,7 +1386,7 @@ fn fluid_map_target_in_range(ax: i32, ay: i32, af: i16, tx: i32, ty: i32, tf: i1
     af == tf && ax.abs_diff(tx) <= 1 && ay.abs_diff(ty) <= 1
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod fluid_map_tests {
     use super::*;
 
@@ -1762,11 +1790,11 @@ mod tests {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "item_use_crystal_parity_tests.rs"]
 mod crystal_parity_tests;
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "item_use_healing_parity_tests.rs"]
 mod healing_parity_tests;
 
@@ -1828,7 +1856,7 @@ impl ItemUseGates {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod action_bar_cooldown_tests {
     use super::*;
     #[test]

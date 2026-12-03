@@ -1075,14 +1075,66 @@ def admit_records(
     generated[manifest_path] = canonical(manifest)
 
 
+def taming_custody(root):
+    from taming_cosmetics import native_taming
+
+    actions = root / "tools/content-schema/native-gameplay/item-cosmetic-actions-native.json"
+    rules = native_taming(root, json.loads(actions.read_bytes()))
+    profiles = {
+        row["production_definition"]["production_key"]: row["admission"]
+        for row in json.loads((root / PROFILE).read_bytes())["records"]
+    }
+    objects = {
+        row["identity"]["key"]: row["client_projection"].get("value", {}).get("appearance_id")
+        for path in (root / "content/world/objects").glob("objects-*.json")
+        for row in json.loads(path.read_bytes())["records"]
+    }
+    placements = json.loads((root / "content/world/placements/index.json").read_bytes())
+    palette = {
+        row["source_item_id"]: row["key"]
+        for row in placements["palette"]
+        if not row.get("provisional")
+    }
+    by_source = {row["item_key"]: row for row in rules if row.get("target_item_key")}
+    for source_id, target_id in ((12305, 12319), (12801, 12800)):
+        key = f"oteryn:item.tibia.i{source_id}"
+        target = f"oteryn:item.tibia.i{target_id}"
+        admission = profiles[key]
+        rule = by_source[key]
+        if (
+            not admission["materializable"]
+            or admission["stack_class"] != "NonStackable"
+            or "CharacterInventory" not in admission["legal_destinations"]
+            or rule["target_item_key"] != target
+            or objects.get(f"oteryn:world-object.tibia.i{target_id}") != target_id
+            or palette.get(target_id) != target
+            or rule.get("required_items")
+            or not rule["break_item"]
+            or not 0 < rule["chance"] < 100
+            or not any(failure["action"] == 2 for failure in rule["failures"])
+        ):
+            raise ValueError(f"QENGINE_TAMING_ITEM_CUSTODY:{source_id}")
+    return json.dumps(rules, ensure_ascii=False, indent=2) + "\n"
+
+
 if __name__ == "__main__":
     import argparse
 
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--check", action="store_true")
-    parser.add_argument("--check-taming-custody", action="store_true")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--check", action="store_true")
+    mode.add_argument("--check-taming-custody", action="store_true")
+    mode.add_argument("--write-taming-custody", action="store_true")
     args = parser.parse_args()
+    if args.write_taming_custody:
+        expected = taming_custody(ROOT)
+        path = ROOT / "content/cosmetics/taming-native.json"
+        path.write_text(expected)
+        print("Verified 2 world-machine taming custody pairs")
+        raise SystemExit(0)
     if args.check_taming_custody:
+        if (ROOT / "content/cosmetics/taming-native.json").read_text() != taming_custody(ROOT):
+            raise SystemExit("QENGINE native taming rules are stale")
         records = capture_taming_custody(ROOT)
         profile_path, manifest_path = PROFILE, "content/spells.manifest.json"
         generated = {

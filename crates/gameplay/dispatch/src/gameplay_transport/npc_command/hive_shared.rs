@@ -2,36 +2,91 @@
 use super::super::{ComposedFreshAdmission, connection::UseCommand};
 use super::quest_dialogue::{self, Choice, Step};
 use super::*;
+use crate::durability::DurabilityError;
+use oteryn_gameplay_quests::quest::hive_access::BUY;
 use oteryn_gameplay_quests::quest::shared_world_progress::{BINDINGS, SharedAction};
+use oteryn_gameplay_world_change::{counter::CounterKind, owner::is_active};
+
+mod scent;
+
+pub(super) const NPC: &str = "oteryn:npc.orockle";
+
+pub(super) async fn scent_offer_open(
+    admission: &ComposedFreshAdmission<'_, '_, '_>,
+    actor: ExactActorRef,
+    command: UseCommand,
+    intent: &NpcTalkIntent,
+) -> Result<bool, DurabilityError> {
+    if !scent::offer_keyword(&intent.text.trim().to_ascii_lowercase()) {
+        return Ok(false);
+    }
+    {
+        let runtime = admission.runtime.lock().await;
+        if !admission
+            .states
+            .npc_conversations
+            .current_npc(
+                &admission.states.chat,
+                &runtime,
+                actor,
+                command.game_session_id,
+                intent,
+            )
+            .is_some_and(|context| context.2 == NPC)
+        {
+            return Ok(false);
+        }
+    }
+    // Advisory for the quote. The durable purchase checks the active stage again.
+    admission
+        .root
+        .world_changes(admission.world_id, admission.reset_epoch)
+        .await
+        .map(|day| {
+            day.is_some_and(|day| {
+                is_active(&day, CounterKind::HiveBorn.key())
+                    && day.counter_stages[CounterKind::HiveBorn.index()] >= 2
+            })
+        })
+}
+
 pub(super) fn prepare(
     admission: &ComposedFreshAdmission<'_, '_, '_>,
     actor: ExactActorRef,
     command: UseCommand,
     intent: &NpcTalkIntent,
     runtime: &ChannelRuntimeV1,
+    scent_open: Result<bool, DurabilityError>,
 ) -> Option<Step> {
+    let mut failure_reply = Vec::new();
+    let mut stage_unavailable = false;
     quest_dialogue::prepare(
         admission,
         actor,
         command,
         intent,
         runtime,
-        |context, _, _, tracks| {
-            if context.2 != "oteryn:npc.orockle" {
+        |context, topic, _, tracks| {
+            if context.2 != NPC {
                 return None;
             }
             let text = intent.text.trim().to_ascii_lowercase();
-            if matches!(
-                text.as_str(),
-                "pheromone" | "pheromones" | "pheronome" | "permit"
-            ) {
-                let enough = tracks
-                    .get(oteryn_gameplay_quests::quest::hive_access::FAVOUR)
-                    .copied()
-                    .unwrap_or(0)
-                    >= 50;
-                return Some(Choice {transition:enough.then(||oteryn_gameplay_quests::quest::hive_access::BUY.into()),next_topic:None,
-                    reply:vec![if enough {"For fifty Favour Points, your scent will let you pass the open Hive gates for seven days."} else {"Complete missions to earn fifty Favour Points before buying the seven-day scent."}.into()]});
+            match scent::select(&text, topic, tracks, scent_open) {
+                Ok(Some(choice)) => {
+                    if choice.transition.as_deref() == Some(BUY) {
+                        failure_reply.push("I can only treat your scent while the Hive is open and you have fifty Favour Points.".into());
+                    }
+                    return Some(choice);
+                }
+                Ok(None) => {}
+                Err(_) => {
+                    stage_unavailable = true;
+                    return Some(Choice {
+                        transition: None,
+                        next_topic: None,
+                        reply: vec!["I cannot check whether the Hive is open right now. Please try again.".into()],
+                    });
+                }
             }
             let labels = [
                 "antenna",
@@ -57,4 +112,11 @@ pub(super) fn prepare(
             Some(Choice{transition:completed.map(|binding|binding.key.into()),next_topic:None,reply:vec![if completed.is_some(){"Your completed mission has weakened the Hive."}else{"Complete one mission before reporting: blind eight antennae, disrupt seven blobs, collect eight dissolved chitin, stuff seven pores, kill nine Kollos, or destroy five monoliths."}.into()]})
         },
     )
+    .map(|step| {
+        if stage_unavailable {
+            step.with_refusal(true)
+        } else {
+            step.retire_offer_on_topic_exit(BUY).with_failure_reply(failure_reply, None)
+        }
+    })
 }

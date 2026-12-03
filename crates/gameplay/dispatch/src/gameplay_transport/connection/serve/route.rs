@@ -179,6 +179,6 @@ async fn training(
 
 include!(concat!(env!("OUT_DIR"), "/mechanic_routes.rs"));
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "registry_tests.rs"]
 mod registry_tests;

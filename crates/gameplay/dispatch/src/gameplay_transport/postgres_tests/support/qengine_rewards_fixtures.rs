@@ -1062,6 +1062,21 @@ pub(super) async fn exercise(
     name: &str,
 ) -> TestResult {
     // Keep each route's future state out of this shared dispatcher's inline state.
+    if matches!(
+        name,
+        "qengine-rewards-frosty-sleighs" | "qengine-rewards-frosty-sleighs-legacy-dialogue"
+    ) {
+        return Box::pin(super::s06_frosty_sleighs_fixtures::exercise(
+            owner,
+            admitted,
+            h,
+            name == "qengine-rewards-frosty-sleighs-legacy-dialogue",
+        ))
+        .await;
+    }
+    if name == "qengine-rewards-stampor" {
+        return Box::pin(super::s06_stampor_fixtures::exercise(owner, admitted, h)).await;
+    }
     if name == "qengine-rewards-cartography-held" {
         return Box::pin(super::qengine_level_stories_fixtures::cartography_held(
             owner, admitted, h,
@@ -1174,6 +1189,12 @@ pub(super) async fn exercise(
     }
     if name == "qengine-rewards-m37-peter" {
         return Box::pin(super::questpc8_npc_teleport_story_fixtures::exercise(
+            owner, admitted, h, authority,
+        ))
+        .await;
+    }
+    if name == super::questpc8_npc_teleport_story_fixtures::RAPANAIO {
+        return Box::pin(super::questpc8_npc_teleport_story_fixtures::exercise_rapanaio(
             owner, admitted, h, authority,
         ))
         .await;

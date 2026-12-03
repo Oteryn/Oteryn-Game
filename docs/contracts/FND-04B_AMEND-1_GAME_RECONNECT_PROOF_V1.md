@@ -165,3 +165,92 @@ The owner accepted decisions 1-4 as proposed and added decision 5:
 Implementation authority covers Game-side work only. Production authority stays
 `NONE` and needs a separate owner decision. Platform responsibilities are
 unchanged.
+
+## Owner decision (2026-12-01)
+
+> owner approval 2026-12-01: tags ServerAccepted.12 and ServerResumeAccepted.8 and the PREPARE/COMMIT mapping accepted
+
+This allocation supersedes the earlier illustrative tags. Optional
+`reconnect_material` uses field 12 in `ServerAccepted` and field 8 in
+`ServerResumeAccepted`. The existing `connection_trace` fields keep their
+allocations. The independent Codex review on the PR runs at high effort and
+explicitly covers the PREPARE/COMMIT wire mapping and candidate transport proof
+under FND-04B §§11 and 15.
+
+The fast path starts with a `ClientResume` carrying the current Game proof.
+After durable PREPARE, the server returns `ServerResumePrepared` (bootstrap
+envelope message 6440) on the same authenticated TLS transport. It carries the
+session, attempt reference, candidate generation, and inactive successor. The
+client echoes the successor in a second `ClientResume` on that transport to
+request COMMIT, with the same session and reconciliation inputs. A retry with
+the predecessor on that transport repeats the identical PREPARE response.
+A successor sent on a different transport can only start a new PREPARE after
+the earlier COMMIT has made it current and the session independently becomes
+reconnectable. COMMIT atomically switches the current proof and connection
+generation. `ServerResumeAccepted.8` echoes the committed successor.
+
+For Game-side qualification, each participating node reads a 32-byte Ed25519
+seed from the file named by `OTERYN_GAME_RECONNECT_SIGNING_KEY_FILE`.
+The key ID is base64url without padding of the SHA-256 digest of its public key.
+A node omits proof delivery when it has no local key matching the database's
+active fingerprint. The database starts with a single unprovisioned row in
+`public.game_reconnect_signing_key`. The operator provisions it with the
+configured key's public fingerprint before enabling proof delivery. Drain
+any node running a version that predates the database fence before relying
+on catalog rotation.
+
+The controller COMMIT transaction takes a `FOR SHARE` lock on that row and
+compares the active fingerprint with the key that verified the proof.
+PostgreSQL holds the lock until the transaction ends, even if the client loses
+the COMMIT response or closes the connection. The reconnect owner bounds
+COMMIT and connection close with the remaining database-pass deadline,
+retires the connection on an uncertain outcome, and reconciles from durable
+receipts. A fingerprint mismatch rejects the proof as 1119. Where the
+outcome remains uncertain, the wire refusal is 1124.
+
+For rotation, generate a fresh key and derive its fingerprint from its public
+key. With the migration owner's database privileges, update the existing
+singleton row in one transaction. Use the expected old fingerprint as a
+condition and commit only if exactly one row was updated. Use `NULL` as
+the expected value when provisioning, or the new value when disabling
+proofs. Bind the values as parameters.
+
+```sql
+BEGIN;
+SELECT active_fingerprint
+FROM public.game_reconnect_signing_key
+WHERE singleton
+FOR UPDATE;
+UPDATE public.game_reconnect_signing_key
+SET active_fingerprint = $2
+WHERE singleton AND active_fingerprint IS NOT DISTINCT FROM $1;
+COMMIT;
+```
+
+The update takes a row lock that conflicts with the controller transaction's
+shared lock. A committed catalog update revokes the former key across all nodes.
+After confirming the catalog commit, atomically replace each node's configured
+seed file. Nodes still on the former key omit proof delivery until they have
+the new one. Keep the row in place and use a fresh fingerprint on every
+rotation, including recovery from a failed rollout. The runtime role can
+compare and lock the row and has no catalog write privilege.
+
+The proof lifetime is 24 hours. The durable session keeps its SHA-256 proof
+digest, expiry, ChannelId, and proof generation.
+
+Logout, kick, death, and shutdown leave the stored proof to expire. The terminal
+session fence blocks reuse after logout or kick. Death retains the proof on an
+otherwise eligible session, and shutdown quiescence blocks new input.
+
+The winning TLS connection can repeat the exact successor echo and receive the
+original acceptance during the bounded reconciliation window. The server checks
+the controller fence again before replaying acceptance. The registered public
+refusals are `RECONNECT_PROOF_INVALID` (1119, authentication required),
+`RECONNECT_PREPARED_EXPIRED` (1120, temporarily unavailable),
+`RECONNECT_HEALTHY_BINDING_PRESENT` (1121, character already active),
+`RECONNECT_NOT_ELIGIBLE` (1122, session unavailable),
+`RECONNECT_PREPARED_STALE` (1123, session unavailable),
+`RECONNECT_RECONCILIATION_UNAVAILABLE` (1124, temporarily unavailable),
+`RECONNECT_GRACE_EXPIRED` (1125, session unavailable), and
+`RECONNECT_CAPABILITY_REQUIRED` (1117, client update required). Reauthenticated
+recovery retains `RECOVERY_CAPABILITY_REQUIRED` (1118).

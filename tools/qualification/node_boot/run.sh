@@ -335,6 +335,9 @@ readonly BASE PVP_BASE="$BASE/pvp"
 if [[ "$NODE_BOOT_SPELLS" == 1 || "$NODE_BOOT_WORLD" == 1 ]]; then
   NODE_GAMEPLAY_ENV=("OTERYN_NATIVE_GAMEPLAY_MANIFEST=$BASE/gameplay/$NODE_BOOT_SPELL_MANIFEST_REL")
 fi
+if [[ "$NODE_BOOT_WORLD" == 1 && "$NODE_BOOT_SPELLS" == 0 ]]; then
+  NODE_GAMEPLAY_ENV+=("OTERYN_QUALIFICATION_ARMOR_BLOCKS=1")
+fi
 node_log="$WORK/node.log"
 failed_node_log="$WORK/failed-node.log"
 WP5_PKI="$WORK/pki"
@@ -1024,6 +1027,7 @@ signal.signal(signal.SIGTERM, stop)
 events = {'serve_end', 'serve_command_end', 'command_guard_failed',
           'join_prepare_failed', 'listener_poll_slow', 'listener_connection_poll_slow',
           'pass_dropped', 'step_rejected_dawnport', 'step_rejected_source_map',
+          'step_rejected_source_boss_publication',
           'step_rejected_dead', 'step_rejected_lane', 'step_rejected_pvp_locks',
           'step_rejected_stale_position', 'step_rejected_pending_spell',
           'step_rejected_drome', 'step_rejected_movement', 'step_rejected_holder_busy',

@@ -120,8 +120,9 @@ pub(super) async fn read(
                     Ok(equipment) => equipment,
                     Err(error) => return Ok(Err(error)),
                 };
+                let movement = MovementEquipmentSnapshot::read(&mut tx, fence, equipment).await?;
                 super::super::db::commit_semantic_read(tx, deadline).await?;
-                Ok(Ok(MovementEquipmentSnapshot { fence, equipment }))
+                Ok(Ok(movement))
             })
         })
         .await?

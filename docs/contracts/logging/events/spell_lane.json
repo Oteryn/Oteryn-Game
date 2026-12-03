@@ -1,0 +1,17 @@
+{
+  "module": "spell_lane",
+  "owner": "crates",
+  "events": [
+    {
+      "event": "unresolved_spell_commit_kept",
+      "level": "error",
+      "span": false,
+      "fields": [
+        "writer",
+        "outcome"
+      ],
+      "codes": [],
+      "note": "Registered by #3679 when the logging scan stopped skipping production code after a test-only item. A spell commit whose outcome could not be resolved is kept under the spell-lane permit for the writer; outcome is the closed unresolved outcome."
+    }
+  ]
+}

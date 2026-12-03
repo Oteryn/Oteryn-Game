@@ -2175,6 +2175,7 @@ def _outputs(
     import native_item_consumer_facts
 
     native_item_consumer_facts.apply(root, items, loot_admissions)
+    item_detail_source_facts.apply_global_shield_defence(items, capture)
     # The complete source closure must fit native_gameplay's Item-profile input
     # bound. Only the final active serialization is compact;
     # record order/values are unchanged and donor captures stay readable.

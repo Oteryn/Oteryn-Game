@@ -750,7 +750,7 @@ def run_scope(before, after, records=(), *, expected_head="a" * 40, event_base="
     import urllib.request
 
     gate = (ROOT / ".github/workflows/merge-gate.yml").read_text(encoding="utf-8")
-    block = gate.split("  scope:\n", 1)[1].split("  lanes:\n", 1)[0]
+    block = gate.split("  scope:\n", 1)[1].split("      - name: Check out protected-base classifier and inputs\n", 1)[0]
     script = textwrap.dedent(block.split("python - <<'PY'\n", 1)[1].rsplit("          PY", 1)[0])
     pull_url = "https://api.github.com/repos/Oteryn/Oteryn-Game/pulls/42"
     compare_url = (
@@ -943,7 +943,7 @@ def test_scope_count_drift(module):
     """Mutable counts cannot block exact heads or authorize stale narrowed lanes."""
     import urllib.request
     gate = (ROOT / ".github/workflows/merge-gate.yml").read_text(encoding="utf-8")
-    block = gate.split("  scope:\n", 1)[1].split("  lanes:\n", 1)[0]
+    block = gate.split("  scope:\n", 1)[1].split("      - name: Check out protected-base classifier and inputs\n", 1)[0]
     script = textwrap.dedent(block.split("python - <<'PY'\n", 1)[1].rsplit("          PY", 1)[0])
     with tempfile.TemporaryDirectory() as directory:
         root = Path(directory)
@@ -1162,7 +1162,7 @@ def test_metadata_events():
     final = core.indented_yaml_mapping_block(gate, "game_gate", 2)
     aggregate_guard = f"    if: always() && ({main_guard})\n"
     assert aggregate_guard in aggregate and aggregate_guard in final
-    assert "    name: game-gate\n" in final and "    needs: [scope, lanes, rust_fast_build, validate]\n" in final
+    assert "    name: game-gate\n" in final and "    needs: [scope, rust_fast_build, validate]\n" in final
     assert '          test "$LEGACY_VALIDATE" = "success" &&\n' in final
     assert '            [[ "$RUST_FAST_BUILD" == success || "$RUST_FAST_BUILD" == skipped ]]\n' in final
 
@@ -1285,7 +1285,7 @@ def test_aggregate():
     gate = (ROOT / ".github/workflows/merge-gate.yml").read_text(encoding="utf-8")
     block = gate.split("  validate:\n", 1)[1].split("  game_gate:\n", 1)[0]
     script = textwrap.dedent(block.split("python - <<'PY'\n", 1)[1].rsplit("          PY", 1)[0])
-    mandatory = ("SCOPE", "LANES", "GOVERNANCE", "DEPENDENCY_REVIEW", "ROUTING_CONTRACT")
+    mandatory = ("SCOPE", "GOVERNANCE", "DEPENDENCY_REVIEW", "ROUTING_CONTRACT")
     fast_rust = ("RUST_POLICY", "RUST_FAST", "RUST_CLIPPY", "RUST_SUPPLY_CHAIN")
     env = dict.fromkeys(mandatory + fast_rust, "success")
     env.update(WORLD_BUNDLE="success", RUST_REQUIRED="true", WINDOWS_REQUIRED="true")

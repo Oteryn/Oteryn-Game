@@ -443,7 +443,7 @@ fn clear_kooldown_cooldowns(
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod tests {
     use super::clear_kooldown_cooldowns;
     use crate::spell::{Cooldowns, STAIRHOP_COOLDOWN_KEY};

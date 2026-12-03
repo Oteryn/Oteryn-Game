@@ -2,7 +2,7 @@
 use super::*;
 use oteryn_protocol_oteryn::boss_difficulty::{self as difficulty, Reply, Request};
 
-async fn action(
+pub(super) async fn action(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: &mut AdmittedSession,
     request: Request,
@@ -165,7 +165,8 @@ pub(super) async fn exercise(
     let payload =
         oteryn_protocol_oteryn::highscores::encode_highscores_query(query).map_err(debug)?;
     let (status, bytes) =
-        super::super::boss_difficulty_fixtures::exchange_kind(owner, admitted, id, &payload, 14).await?;
+        super::super::boss_difficulty_fixtures::exchange_kind(owner, admitted, id, &payload, 14)
+            .await?;
     assert_eq!(status, CommandStatus::Accepted);
     let result =
         oteryn_protocol_oteryn::highscores::decode_highscores_result(&bytes).map_err(debug)?;

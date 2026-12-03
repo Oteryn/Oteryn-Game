@@ -101,6 +101,9 @@ fn prey_native_capability_routes_tier_and_confirmed_pick_and_refuses_without_sel
         .map_err(|_| "Prey selection thread panicked")?
 }
 
+#[path = "session_tests_capabilities/forge_world_open_tests.rs"]
+mod forge_world_open_tests;
+
 #[path = "session_tests_capabilities/gated_routes.rs"]
 mod gated_route_tests;
 

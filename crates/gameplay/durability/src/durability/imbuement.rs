@@ -44,6 +44,34 @@ pub struct ImbuementCheckpoint {
     pub changes: Vec<ImbuementElapsed>,
 }
 
+/// The receipt is either confirmed or proven absent with stale predecessors
+/// under the same Character root lock.
+pub enum ImbuementCheckpointOutcome {
+    Committed,
+    StaleWorn(Vec<EquippedImbuement>),
+}
+
+pub(super) async fn write_checkpoint_in_transaction(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    fence: &super::item_transfer::CurrentCharacterItemFence,
+    transaction_id: [u8; 16],
+    changes: &[ImbuementElapsed],
+) -> Result<(), DurabilityError> {
+    if changes.is_empty() || changes.len() > 30 {
+        return Err(DurabilityError::InvalidStoredState);
+    }
+    let changes = serde_json::to_value(changes).map_err(|_| DurabilityError::InvalidStoredState)?;
+    sqlx::query("INSERT INTO game_item_imbuement_checkpoints(transaction_id,game_session_id,character_id,world_id,changes) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,encode($3,'hex')::uuid,encode($4,'hex')::uuid,$5)")
+        .bind(transaction_id.as_slice())
+        .bind(fence.game_session_id.as_bytes().as_slice())
+        .bind(fence.character_id.as_bytes().as_slice())
+        .bind(fence.runtime_scope.world_id().as_bytes().as_slice())
+        .bind(changes)
+        .execute(&mut **tx)
+        .await?;
+    Ok(())
+}
+
 fn decode_uuid(text: String) -> Result<[u8; 16], DurabilityError> {
     let hex = text.replace('-', "");
     let mut bytes = [0; 16];
@@ -89,7 +117,7 @@ fn stored<T: TryFrom<i64>>(value: i64) -> Result<T, DurabilityError> {
     T::try_from(value).map_err(|_| DurabilityError::InvalidStoredState)
 }
 
-async fn read_worn_in_transaction(
+pub(super) async fn read_worn_in_transaction(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     character: CharacterId,
     world: crate::foundation::WorldId,
@@ -205,8 +233,10 @@ impl DurabilityRoot {
         fence: CurrentCharacterGameplayFence,
         request: ImbuementCheckpoint,
     ) -> Result<(), DurabilityError> {
-        self.checkpoint_imbuements_in_scope(recovery, node, fence, request, None)
-            .await
+        match self.checkpoint_imbuements_in_scope(recovery, node, fence, request, None).await? {
+            ImbuementCheckpointOutcome::Committed => Ok(()),
+            ImbuementCheckpointOutcome::StaleWorn(_) => Err(DurabilityError::InvalidStoredState),
+        }
     }
 
     pub async fn checkpoint_imbuements_in_scope(
@@ -216,7 +246,7 @@ impl DurabilityRoot {
         fence: CurrentCharacterGameplayFence,
         request: ImbuementCheckpoint,
         house_origin: Option<[u8; 16]>,
-    ) -> Result<(), DurabilityError> {
+    ) -> Result<ImbuementCheckpointOutcome, DurabilityError> {
         if request.changes.is_empty() || request.changes.len() > 30 {
             return Err(DurabilityError::InvalidStoredState);
         }
@@ -238,21 +268,35 @@ impl DurabilityRoot {
             if !authorized {
                 return Err(DurabilityError::Unavailable);
             }
-            let changes = serde_json::to_value(&request.changes).map_err(|_| DurabilityError::InvalidStoredState)?;
             let existing: Option<(String, String, serde_json::Value)> = sqlx::query_as(
                 "SELECT game_session_id::text, character_id::text, changes FROM game_item_imbuement_checkpoints WHERE transaction_id=encode($1,'hex')::uuid"
             ).bind(request.transaction_id.as_slice()).fetch_optional(&mut **tx).await?;
             if let Some((session, character, original)) = existing {
+                let changes = serde_json::to_value(&request.changes).map_err(|_| DurabilityError::InvalidStoredState)?;
                 if session != uuid_text(fence.game_session_id.as_bytes()) || character != uuid_text(fence.character_id.as_bytes()) || original != changes {
                     return Err(DurabilityError::InvalidStoredState);
                 }
             } else {
-                sqlx::query("INSERT INTO game_item_imbuement_checkpoints(transaction_id,game_session_id,character_id,world_id,changes) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,encode($3,'hex')::uuid,encode($4,'hex')::uuid,$5)")
-                    .bind(request.transaction_id.as_slice()).bind(fence.game_session_id.as_bytes().as_slice())
-                    .bind(fence.character_id.as_bytes().as_slice()).bind(fence.runtime_scope.world_id().as_bytes().as_slice())
-                    .bind(changes).execute(&mut **tx).await?;
+                // A successful worn read outside this transaction can race a
+                // custody writer. Resolve the original receipt before checking
+                // the current predecessor, including its budget.
+                let worn = read_worn_in_transaction(
+                    &mut tx, fence.character_id, fence.runtime_scope.world_id(),
+                ).await?;
+                if !request.changes.iter().all(|change| worn.iter().any(|row| {
+                    row.remaining_ms == change.before_ms &&
+                        uuid_text(&row.item) == change.item &&
+                        uuid_text(&row.occurrence) == change.occurrence
+                })) {
+                    tx.commit(deadline).await?;
+                    return Ok(ImbuementCheckpointOutcome::StaleWorn(worn));
+                }
+                write_checkpoint_in_transaction(
+                    &mut tx, &fence.item_fence(), request.transaction_id, &request.changes,
+                ).await?;
             }
-            tx.commit(deadline).await
+            tx.commit(deadline).await?;
+            Ok(ImbuementCheckpointOutcome::Committed)
         })).await
     }
     /// `item` with its imbuement rows when it is a live direct entry of `character_id`'s

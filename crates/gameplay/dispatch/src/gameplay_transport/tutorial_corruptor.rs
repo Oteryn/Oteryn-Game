@@ -78,7 +78,7 @@ fn guaranteed_entry(item: LootDefinitionRef) -> LootTableEntry {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod tests {
     use super::*;
     use oteryn_gameplay_items::loot_plan::{LootPlanDeathKey, plan_creature_loot};

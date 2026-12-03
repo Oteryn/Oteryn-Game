@@ -44,6 +44,6 @@ pub(super) async fn page(
     Some(result)
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "coin_history_tests.rs"]
 mod tests;

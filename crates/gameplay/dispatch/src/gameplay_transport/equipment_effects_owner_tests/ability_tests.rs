@@ -1072,6 +1072,7 @@ fn equipment_effects_owner_pinned_production_speed_matches_all_raw_attributes() 
         env!("CARGO_MANIFEST_DIR"),
         "/../../../content/spells.manifest.json"
     )))?;
+    // The regenerated W18 rotation census binds the expanded provider and its SRX-1 base pin.
     for (field, pin) in [
         "item_profiles",
         "item_profile_updates",
@@ -1112,7 +1113,8 @@ fn equipment_effects_owner_pinned_production_speed_matches_all_raw_attributes() 
     // the unchanged per-row raw-ability and unknown-speed checks below still
     // reject loss, invention or accidental overwrite of any prior owner rule.
     for (path, expected_count) in [
-        ("house-decoration-profiles.json", 2126),
+        // W18 rotation adds 27 source rows with a qualified zero speed bonus.
+        ("house-decoration-profiles.json", 2153),
         ("seasonal-item-profiles.json", 55),
         ("qengine-reward-item-profiles.json", 360),
     ] {

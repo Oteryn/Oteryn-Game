@@ -359,6 +359,28 @@ pub(in crate::gameplay_transport) fn snow_at(
     })
 }
 
+fn has_swimming_ground(entries: &[(u64, EntryFacts)]) -> bool {
+    entries
+        .iter()
+        .any(|(_, entry)| SWIMMING_GROUND_IDS.contains(&entry.appearance_id))
+}
+
+pub(super) fn swimming_at(map: &BundleMap, position: MovementLocalPosition) -> bool {
+    tile_entries(map, position).is_some_and(|tile| has_swimming_ground(&tile.entries))
+}
+
+pub(in crate::gameplay_transport) fn ghost_swimming_blocked(
+    runtime: &ChannelRuntimeV1,
+    map: &BundleMap,
+    actor: ExactActorRef,
+    destination: MovementLocalPosition,
+) -> bool {
+    runtime
+        .actor_staff_visibility(actor)
+        .is_ok_and(|(ghost, _, _)| ghost)
+        && swimming_at(map, destination)
+}
+
 pub(in crate::gameplay_transport) fn swimming_selection() -> AppearanceSelection<String> {
     AppearanceSelection {
         outfit_key: "environment.swimming".to_owned(),
@@ -426,11 +448,9 @@ impl ChannelSpellStates {
             return false;
         }
         let origin_entries = origin.and_then(|at| tile_entries(map, at));
-        let from_swimming = origin_entries.as_ref().is_some_and(|tile| {
-            tile.entries
-                .iter()
-                .any(|(_, entry)| SWIMMING_GROUND_IDS.contains(&entry.appearance_id))
-        });
+        let from_swimming = origin_entries
+            .as_ref()
+            .is_some_and(|tile| has_swimming_ground(&tile.entries));
         let Some(TileEntries {
             protection_zone,
             entries: ids,
@@ -477,9 +497,7 @@ impl ChannelSpellStates {
                 changed |= transform(map, *key, transformed);
             }
         }
-        let to_swimming = ids
-            .iter()
-            .any(|(_, entry)| SWIMMING_GROUND_IDS.contains(&entry.appearance_id));
+        let to_swimming = has_swimming_ground(&ids);
         let mut next = current.clone();
         // Crystal movements_crate.lua's final source cell removes CONDITION_OUTFIT
         // unconditionally, revealing the selected base without changing other families.
@@ -778,25 +796,7 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
             {
                 return;
             }
-            let east = position.x.checked_add(1).map(|x| TilePos { x, ..position });
-            let east_enterable = east.is_some_and(|east| {
-                self.movement_cells()
-                    .index()
-                    .lookup(
-                        self.movement_cells().scope(),
-                        crate::content::LogicalCell {
-                            x: i32::from(east.x),
-                            y: i32::from(east.y),
-                            z: -i32::from(east.floor),
-                        },
-                    )
-                    .ok()
-                    == Some(crate::content::CollisionClass::Walkable)
-                    && !map.facts.doors().blocks(east)
-                    && !crate::gameplay_transport::map_door::doorway_occupied(
-                        &runtime, actor, at, east,
-                    )
-            });
+            let east_enterable = door_east_enterable(self, &runtime, map, actor, at, position);
             (
                 crate::gameplay_transport::item_ref_admission::pinned_index(
                     &runtime,
@@ -886,7 +886,8 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
             let fence = if item_moves.is_empty() {
                 None
             } else {
-                let Ok(Some(fence)) = self.current_quest_fence(session).await else {
+                let retry = crate::gameplay_transport::AdmissionRetryBudget::for_command(self.root);
+                let Ok(Some(fence)) = self.current_quest_fence_within(&retry, session).await else {
                     return;
                 };
                 Some(fence.item_fence())
@@ -924,7 +925,11 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
                     actor,
                     command,
                     item,
-                    loop_move::SourceItemOrigin::Door(position),
+                    loop_move::SourceItemOrigin::Door {
+                        tile: position,
+                        key,
+                        revision,
+                    },
                     to,
                 )
                 .await;
@@ -961,6 +966,34 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
             items.clear();
         }
     }
+}
+
+pub(in crate::gameplay_transport) fn door_east_enterable(
+    admission: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    runtime: &crate::foundation::ChannelRuntimeV1,
+    map: &crate::map::boot::BundleMap,
+    actor: ExactActorRef,
+    at: TilePos,
+    position: TilePos,
+) -> bool {
+    let east = position.x.checked_add(1).map(|x| TilePos { x, ..position });
+    east.is_some_and(|east| {
+        admission
+            .movement_cells()
+            .index()
+            .lookup(
+                admission.movement_cells().scope(),
+                crate::content::LogicalCell {
+                    x: i32::from(east.x),
+                    y: i32::from(east.y),
+                    z: -i32::from(east.floor),
+                },
+            )
+            .ok()
+            == Some(crate::content::CollisionClass::Walkable)
+            && !map.facts.doors().blocks(east)
+            && !crate::gameplay_transport::map_door::doorway_occupied(runtime, actor, at, east)
+    })
 }
 
 #[cfg(test)]

@@ -176,6 +176,13 @@ impl ActorConditionState {
         Ok(())
     }
 
+    pub(super) fn has_type(&self, kind: ConditionType) -> bool {
+        self.store
+            .instances()
+            .iter()
+            .any(|instance| instance.definition().condition_type() == kind)
+    }
+
     pub(super) fn remove_type_at(
         &mut self,
         kind: ConditionType,
