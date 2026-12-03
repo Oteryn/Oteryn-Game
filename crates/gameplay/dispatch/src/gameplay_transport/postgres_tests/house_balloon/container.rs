@@ -575,21 +575,37 @@ pub(super) async fn wire_move(
 ) -> TestResult {
     use crate::gameplay_transport::{connection::{serve_admitted, IDLE_LIVENESS}, tcp_tls::{read_frame, write_frame}};
     use oteryn_protocol_oteryn::{ClientCommandValue, CommandStatus, MessageType, decode_wire_envelope, decode_snapshot_chunk, encode_client_command, decode_command_result};
-    use oteryn_protocol_oteryn::{container_tree as tree, item_view as item, world_map as map};
+    use oteryn_protocol_oteryn::{container_tree as tree, item_view as item, world_map as map, world_spatial as movement};
     use crate::gameplay_transport::loop_move::{HOUSE_MOVE_COMMIT_FAULT, HouseMoveCommitFault};
     use tokio::io::AsyncWriteExt;
-    const OPEN: u64 = 1;
-    const MOVE: u64 = 2;
+    let first_command_id = admitted.continuity.next_command_id;
+    let open_id = first_command_id + u64::from(fault.is_some());
+    let move_id = open_id + 1;
     let actor = admitted.runtime_actor.ok_or("House container actor")?;
     let fence = admitted.item_fence.ok_or("House container fence")?;
-    assert_eq!(
-        owner.move_loop_item(
-            actor,
-            UseCommand { game_session_id: admitted.game_session_id, command_id: 90, item_fence: Some(fence) },
-            LoopMove { item: ItemKey::Instance(id(73)), count: None, target: LoopTarget::Container(ItemKey::Instance(id(71))), slot: None },
-        ).await,
-        LoopMoveResult::Committed,
-    );
+    let fill_cupboard = || async {
+        assert_eq!(
+            owner.move_loop_item(
+                actor,
+                UseCommand {
+                    game_session_id: admitted.game_session_id,
+                    command_id: 90,
+                    item_fence: Some(fence),
+                },
+                LoopMove {
+                    item: ItemKey::Instance(id(73)),
+                    count: None,
+                    target: LoopTarget::Container(ItemKey::Instance(id(71))),
+                    slot: None,
+                },
+            )
+            .await,
+            LoopMoveResult::Committed,
+        );
+    };
+    if fault.is_none() {
+        fill_cupboard().await;
+    }
     let move_sent = std::cell::Cell::new(None);
     let (mut server, mut client) = tokio::io::duplex(1 << 20);
     let server = async move {
@@ -637,7 +653,20 @@ pub(super) async fn wire_move(
         }
         let destination = destination.ok_or("House cupboard handle")?;
         let open = tree::encode_container_view_intent(&tree::ContainerViewIntent::Open { handle: destination, replace_view: None }).map_err(debug)?;
-        write_frame(&mut client, &send(OPEN, tree::COMMAND_TYPE_CONTAINER_VIEW_INTENT, &open)?).await?;
+        if fault.is_some() {
+            let step = movement::encode_step_intent(movement::StepDirection::East);
+            write_frame(
+                &mut client,
+                &send(first_command_id, movement::COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT, &step)?,
+            )
+            .await?;
+        } else {
+            write_frame(
+                &mut client,
+                &send(open_id, tree::COMMAND_TYPE_CONTAINER_VIEW_INTENT, &open)?,
+            )
+            .await?;
+        }
         let selection = item::ItemMoveSelection { equip_drop: true, container_tree: true, world_interaction: true, manual_sort: true };
         loop {
             let raw = match read_frame(&mut client).await {
@@ -659,7 +688,18 @@ pub(super) async fn wire_move(
             }
             let reply = decode_command_result(envelope.payload()).map_err(debug)?;
             assert_eq!(reply.status, CommandStatus::Accepted);
-            if reply.command_id == OPEN {
+            if fault.is_some() && reply.command_id == first_command_id {
+                assert_eq!(
+                    movement::decode_step_result(reply.payload).map_err(debug)?,
+                    movement::StepDisposition::Moved
+                );
+                fill_cupboard().await;
+                write_frame(
+                    &mut client,
+                    &send(open_id, tree::COMMAND_TYPE_CONTAINER_VIEW_INTENT, &open)?,
+                )
+                .await?;
+            } else if reply.command_id == open_id {
                 assert_eq!(
                     tree::decode_container_view_result(reply.payload).map_err(debug)?,
                     tree::ContainerViewOutcome::Opened
@@ -675,12 +715,12 @@ pub(super) async fn wire_move(
                 move_sent.set(Some(tokio::time::Instant::now()));
                 write_frame(
                     &mut client,
-                    &send(MOVE, item::COMMAND_TYPE_ITEM_MOVE_INTENT, &payload)?,
+                    &send(move_id, item::COMMAND_TYPE_ITEM_MOVE_INTENT, &payload)?,
                 )
                 .await?;
                 original_move = Some(payload);
             } else {
-                assert_eq!(reply.command_id, MOVE);
+                assert_eq!(reply.command_id, move_id);
                 assert!(fault.is_none(), "the interrupted Move must await recovery");
                 assert_eq!(item::decode_item_move_result_for(reply.payload, selection).map_err(debug)?, item::ItemMoveOutcome::Moved);
                 break;
@@ -713,12 +753,10 @@ pub(super) async fn wire_move(
         use super::super::item_mutation_receipt::resume_replay_move;
         use crate::foundation::{CommandId, CommandRef};
         use crate::gameplay_transport::connection::ControlLossResult;
-        let reference = CommandRef::new(
-            current.game_session_id,
-            CommandId::new(MOVE).map_err(debug)?,
-        );
+        let reference =
+            CommandRef::new(current.game_session_id, CommandId::new(move_id).map_err(debug)?);
         assert!(owner.quest_catalogue.is_some());
-        assert_eq!(current.continuity.next_command_id, MOVE);
+        assert_eq!(current.continuity.next_command_id, move_id);
         super::super::maintain_ready(owner.root).await?;
         assert_eq!(
             owner
@@ -736,6 +774,13 @@ pub(super) async fn wire_move(
                 .control_loss
                 .is_some()
         );
+        assert!(
+            owner
+                .read_house_resume(actor, current.game_session_id)
+                .await
+                .map_err(debug)?,
+            "the native resident must be on a valid House resume tile"
+        );
         let original_move = original_move.ok_or("original House Move payload")?;
         let (recovered, reply) = resume_replay_move(
             owner,
@@ -745,7 +790,7 @@ pub(super) async fn wire_move(
             last_applied_server_sequence,
         )
         .await?;
-        assert_eq!(recovered.continuity.next_command_id, MOVE + 1);
+        assert_eq!(recovered.continuity.next_command_id, move_id + 1);
         let expected = match fault {
             HouseMoveCommitFault::LostResponse => item::ItemMoveOutcome::Moved,
             HouseMoveCommitFault::Rollback => item::ItemMoveOutcome::Rejected,

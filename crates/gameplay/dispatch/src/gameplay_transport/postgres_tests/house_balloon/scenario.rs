@@ -108,6 +108,7 @@ pub(super) async fn scenario(h: &Harness, case: Case) -> TestResult {
     } else if matches!(
         case,
         Case::ResidentMount | Case::ResidentTick | Case::ResidentAppearanceRevoked
+            | Case::ContainerMove(Some(_))
     ) {
         super::super::house_wrap_fixtures::walkable_house_bundle(
             base.admitted.world_id,
@@ -545,7 +546,13 @@ pub(super) async fn scenario(h: &Harness, case: Case) -> TestResult {
     sqlx::query("SET LOCAL session_replication_role=replica")
         .execute(&mut *tx)
         .await?;
-    for at in [POSITION, actor_position] {
+    // Leave the interior tile east of the entry door open for the reconnecting resident.
+    let placed_position = if matches!(case, Case::ContainerMove(Some(_))) {
+        [POSITION[0] + 1, POSITION[1], POSITION[2]]
+    } else {
+        POSITION
+    };
+    for at in [POSITION, actor_position, placed_position] {
         let position: Vec<u8> = at.iter().flat_map(|v| v.to_be_bytes()).collect();
         sqlx::query("INSERT INTO game_house_tiles VALUES(encode($1,'hex')::uuid,$2,$3) ON CONFLICT DO NOTHING")
             .bind(id(42).as_slice()).bind(HOUSE).bind(position).execute(&mut *tx).await?;
@@ -564,7 +571,7 @@ pub(super) async fn scenario(h: &Harness, case: Case) -> TestResult {
             .bind(id(41).as_slice()).bind(id(71).as_slice()).bind(id(42).as_slice()).bind(id(74).as_slice()).execute(&mut *tx).await?;
     }
     if placed {
-        let position: Vec<u8> = POSITION.iter().flat_map(|v| v.to_be_bytes()).collect();
+        let position: Vec<u8> = placed_position.iter().flat_map(|v| v.to_be_bytes()).collect();
         sqlx::query("INSERT INTO game_item_house_interior_locations VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,$3,$4,1,encode($5,'hex')::uuid)")
             .bind(id(71).as_slice()).bind(id(42).as_slice()).bind(HOUSE).bind(&position).bind(id(74).as_slice()).execute(&mut *tx).await?;
         sqlx::query("INSERT INTO game_item_house_reclaim_provenance(item_instance_id,world_id,house_key,reclaim_subject_character_id,placement_transaction_id,provenance_revision) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,$3,encode($4,'hex')::uuid,encode($5,'hex')::uuid,1)")
