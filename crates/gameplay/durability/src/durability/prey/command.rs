@@ -66,19 +66,7 @@ impl DurabilityRoot {
     ) -> Result<CommitResult, Error> {
         let mut binding = mutation.binding()?;
         let slot_purchase = delivery.as_ref().and_then(|(_, purchase)| *purchase);
-        let delivery = delivery.map(|(delivery, _)| delivery);
-        if let Some(d) = &delivery {
-            if let Some(purchase) = slot_purchase {
-                binding.extend_from_slice(b"permanent-prey-slot:v1");
-                binding.extend_from_slice(&purchase);
-            } else {
-                binding.extend_from_slice(b"prey-list-expansion:v1");
-            }
-            binding.extend_from_slice(&d.account_id);
-            binding.extend_from_slice(&d.world_id);
-            binding.extend_from_slice(d.fulfilment_unit_id.as_bytes());
-        }
-        let binding = Sha256::digest(binding).to_vec();
+        let mut delivery = delivery.map(|(delivery, _)| delivery);
         let recovery = authority
             .record_for(self)
             .map_err(|_| Error::AuthorityRejected)?;
@@ -104,11 +92,40 @@ impl DurabilityRoot {
                     .bind(d.operation_id.as_slice()).execute(&mut **tx).await?;
             }
             let mut permanent = [false; 3];
-            for target in sqlx::query_scalar::<_, i16>("SELECT u.target FROM game_account_prey_unlocks u JOIN game_character_roots r ON r.character_id=u.claiming_character_id WHERE u.account_id=$1::text::uuid AND u.world_id=encode($2,'hex')::uuid AND u.account_id=r.account_id AND u.world_id=r.world_id AND u.unlock_kind='PREY_SLOT_PERMANENT' ORDER BY u.target LIMIT 2")
+            for target in sqlx::query_scalar::<_, i16>("SELECT u.target FROM game_account_prey_unlocks u WHERE u.account_id=$1::text::uuid AND u.world_id=encode($2,'hex')::uuid AND u.unlock_kind='PREY_SLOT_PERMANENT' ORDER BY u.target LIMIT 2")
                 .bind(&account).bind(world.as_bytes().as_slice()).fetch_all(&mut **tx).await? { permanent[target as usize - 1] = true; }
             let readonly = matches!(&mutation, PreyMutation::Command(Request::Query | Request::OfferedToday { .. }));
-            if !readonly && let Some(row) = sqlx::query("SELECT request_sha256,result FROM game_character_prey_receipts WHERE character_id=encode($1,'hex')::uuid AND occurrence=encode($2,'hex')::uuid")
-                .bind(character.as_slice()).bind(occurrence.as_slice()).fetch_optional(&mut **tx).await? {
+            let prior = if readonly { None } else {
+                sqlx::query("SELECT r.request_sha256,r.result,s.world_id AS store_world
+                    FROM game_character_prey_receipts r
+                    LEFT JOIN store_delivery_receipts s ON $3 AND s.operation_id=r.occurrence
+                        AND s.character_id=r.character_id AND s.entitlement_key=$4
+                    WHERE r.character_id=encode($1,'hex')::uuid AND r.occurrence=encode($2,'hex')::uuid")
+                    .bind(character.as_slice()).bind(occurrence.as_slice()).bind(delivery.is_some())
+                    .bind(if slot_purchase.is_some() { "permanent-prey-slot" } else { "prey-list-expansion" })
+                    .fetch_optional(&mut **tx).await?
+            };
+            if let Some(d) = &mut delivery {
+                // Transfers move the entitlement and session fence. The immutable receipt
+                // keeps the World that was hashed into the original delivery.
+                if let Some(row) = &prior {
+                    let Some(original_world) = row.try_get::<Option<sqlx::types::Uuid>, _>("store_world")? else {
+                        return Ok(Err(Error::ConflictingOccurrence));
+                    };
+                    d.world_id = *original_world.as_bytes();
+                }
+                if let Some(purchase) = slot_purchase {
+                    binding.extend_from_slice(b"permanent-prey-slot:v1");
+                    binding.extend_from_slice(&purchase);
+                } else {
+                    binding.extend_from_slice(b"prey-list-expansion:v1");
+                }
+                binding.extend_from_slice(&d.account_id);
+                binding.extend_from_slice(&d.world_id);
+                binding.extend_from_slice(d.fulfilment_unit_id.as_bytes());
+            }
+            let binding = Sha256::digest(binding).to_vec();
+            if let Some(row) = prior {
                 if row.try_get::<Vec<u8>, _>("request_sha256")? != binding { return Ok(Err(Error::ConflictingOccurrence)); }
                 let stored: Vec<u8> = row.try_get("result")?;
                 let reply = wire::decode_reply(&stored).or_else(|_| wire::decode_legacy_reply(&stored)).map_err(|_| DurabilityError::InvalidStoredState)?;

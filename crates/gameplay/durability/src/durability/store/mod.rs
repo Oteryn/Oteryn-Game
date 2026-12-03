@@ -2,6 +2,7 @@
 //!
 //! These journals are not a purchase or coin ledger. Platform owns both.
 mod blessing_delivery;
+mod character_services;
 mod charm_expansion;
 mod codec;
 mod cosmetic_tokens;
@@ -17,7 +18,8 @@ mod prey_purchase;
 mod purchase;
 mod purchase_history;
 mod storage;
-pub use blessing_delivery::StoreBlessingDelivery;
+pub use blessing_delivery::{StoreBlessingDelivery, TwistOfFateCheckout};
+pub use character_services::{CHARACTER_SEX_CHANGE_OFFER, StoreCharacterService, StoreCharacterServiceDelivery};
 pub use codec::{
     DeliveryIdentity, DeliveryPlan, DeliveryReceipt, PurchaseRequest, StoreValidationError,
 };

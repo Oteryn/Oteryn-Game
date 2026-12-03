@@ -135,6 +135,7 @@ fn scenario(offer: &str, browse: bool) -> TestResult {
             catalog_revision: revision,
             price,
             currency: "TIBIA_COIN".into(),
+            requested_name: None,
         };
         let ledger = Arc::new(Mutex::new(Ledger {
             balance: price * 2,

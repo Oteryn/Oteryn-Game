@@ -3,16 +3,15 @@
 use super::{ServerMessageInbox, StepDir};
 use crate::combat_input::{CombatCommand, CombatReport, PlayCommand};
 use oteryn_platform_client::native_login::PublicClass;
-use oteryn_session::{
-    ActorPosition, LogoutResult, SessionEvent, StepOutcome, WorldObjectOverlayEntry,
-    WorldSpatialEntity,
-};
+use oteryn_session::{LogoutResult, SessionEvent, StepOutcome, WorldSpatialEntity};
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender};
 
 mod activity_scope;
 mod diagonal;
+mod events;
+mod logout;
 mod own_identity;
 
 /// What the session task reports to the shell.
@@ -30,104 +29,6 @@ pub enum PlayEvent {
     LoggedOut,
     /// The session ended; return to login with this public class.
     Ended(PublicClass),
-}
-
-/// Pushed deltas coalesced to latest state, so an undrained shell holds a bounded amount.
-#[derive(Debug, Default, PartialEq, Eq)]
-pub struct Pushed {
-    /// A committed activity switch invalidates the source view's queued actions.
-    pub scope_changed: bool,
-    pub scope_session: Option<[u8; 16]>,
-    pub activity_scope: Option<oteryn_session::activity_scope::ActivityScopeSnapshot>,
-    pub served_channel: Option<Option<oteryn_client_runtime::channel_list::ServedChannel>>,
-    pub world_weather: Option<oteryn_session::world_weather::WorldWeather>,
-    pub personal_map_marks: Option<oteryn_client_ui::personal_map_marks::PersonalMapMarks>,
-    pub world_clock: Option<oteryn_session::world_clock::WorldClock>,
-    pub achievements: Vec<oteryn_client_ui::achievement_notices::AchievementEarned>,
-    pub sounds: Vec<super::SoundCue>,
-    pub visuals: Vec<oteryn_session::PresentationEventKind>,
-    pub notices: Box<oteryn_client_ui::tutorial_notices::NoticePanel>,
-    /// Latest complete live map window, reduced before publication.
-    pub map: Option<Box<oteryn_session::world_map::WorldMapViewSnapshot>>,
-    /// Transient domain-16 updates, reduced before publication to the shell.
-    pub quests: Vec<oteryn_client_runtime::quest_log::QuestUpdate>,
-    /// Transient domain-57 messages retained in order; they are never coalesced to one value.
-    pub server_messages: ServerMessageInbox,
-    /// The latest own-actor position pushed by domain 1.
-    pub own: Option<ActorPosition>,
-    /// The current own actor identity, replaced across activity handoffs.
-    pub own_identity: Option<[u8; 16]>,
-    /// The latest full list of the other visible entities, when it changed.
-    pub entities: Option<Vec<WorldSpatialEntity>>,
-    pub appearances: Option<Vec<oteryn_session::VisibleAppearance>>,
-    /// The latest domain-2 entry per placement, in first-pushed order of placement.
-    pub markers: Vec<WorldObjectOverlayEntry>,
-    pub markers_reset: bool,
-    pub motion_reset: bool,
-    pub chat_reset: bool,
-    pub chat_lines: Vec<oteryn_session::ChatLine>,
-    pub chat_rooms: Option<oteryn_session::ChatRoomSet>,
-    pub vip_presence: Option<oteryn_session::VipPresenceBatch>,
-    /// N006: the own character took a hit from an attacker while attacking a target.
-    pub own_hit_flash: bool,
-    /// The latest guild emblem list under capability 509.
-    pub guild_emblems: Option<Vec<oteryn_session::guild_emblem::GuildEmblem>>,
-}
-
-impl Pushed {
-    /// Folds `newer` over `self`: its position and entries win.
-    fn absorb(&mut self, newer: Self) {
-        if newer.activity_scope.is_some() {
-            *self = Self::default();
-        }
-        if newer.scope_changed {
-            self.personal_map_marks = None;
-        }
-        self.scope_changed |= newer.scope_changed;
-        self.scope_session = newer.scope_session.or(self.scope_session);
-        self.activity_scope = newer.activity_scope.or(self.activity_scope.take());
-        self.motion_reset |= newer.motion_reset;
-        super::feature_0023_presentation::protocol::absorb_visuals(
-            &mut self.visuals,
-            newer.visuals,
-        );
-        super::feature_0023_presentation::protocol::absorb_sounds(&mut self.sounds, newer.sounds);
-        for text in newer.notices.tutorial {
-            self.notices
-                .apply(oteryn_client_runtime::tutorial_notices::Notice::Tutorial(
-                    text,
-                ));
-        }
-        self.notices.save_minutes = newer.notices.save_minutes.or(self.notices.save_minutes);
-        self.served_channel = newer.served_channel.or(self.served_channel);
-        self.world_clock = newer.world_clock.or(self.world_clock);
-        self.world_weather = newer.world_weather.or(self.world_weather);
-        self.personal_map_marks = newer.personal_map_marks.or(self.personal_map_marks.take());
-        self.map = newer.map.or(self.map.take());
-        self.own = newer.own.or(self.own);
-        self.own_identity = newer.own_identity.or(self.own_identity);
-        self.entities = newer.entities.or(self.entities.take());
-        self.appearances = newer.appearances.or(self.appearances.take());
-        self.server_messages.append(newer.server_messages);
-        self.achievements.extend(newer.achievements);
-        if newer.chat_reset {
-            self.chat_lines.clear();
-            self.chat_reset = true;
-        }
-        self.chat_lines.extend(newer.chat_lines);
-        self.chat_rooms = newer.chat_rooms.or(self.chat_rooms);
-        self.vip_presence = newer.vip_presence.or(self.vip_presence.take());
-        self.own_hit_flash |= newer.own_hit_flash;
-        self.guild_emblems = newer.guild_emblems.or(self.guild_emblems.take());
-        if newer.markers_reset {
-            self.markers.clear();
-            self.markers_reset = true;
-        }
-        self.quests.extend(newer.quests);
-        for entry in newer.markers {
-            self.set_marker(entry);
-        }
-    }
 }
 
 /// Most distinct placements held while the shell is not draining; a later new placement is
@@ -212,6 +113,10 @@ pub(super) struct Mailbox {
     pub(super) discovery: oteryn_client_ui::quick_loot::Discovery,
     pub(super) properties: super::feature_0115_mail::protocol::Panels,
     pub(super) containers: oteryn_client_ui::container_tree::ContainerPanel,
+    #[cfg(any(bevy_shell, test))]
+    pub(super) multi_training_offered: bool,
+    #[cfg(bevy_shell)]
+    training_logout_batch: Vec<crate::character_selection::TrainingSelection>,
     pub(super) world_context: oteryn_client_ui::world_interaction::menu::State,
     pub(super) use_with_pending: bool,
     pub(super) inventory: oteryn_client_ui::inventory::InventoryPanel,
@@ -449,4 +354,5 @@ pub struct Outbox(pub(super) SharedMailbox);
 
 #[path = "mailbox/operations.rs"]
 mod operations;
+pub use events::Pushed;
 pub use operations::{PlayLink, play_channel};

@@ -10,6 +10,12 @@ impl Mailbox {
             self.channel_probe_refreshed = None;
         }
         self.logout_requested = None;
+        #[cfg(bevy_shell)]
+        self.training_logout_batch.clear();
+        #[cfg(any(bevy_shell, test))]
+        {
+            self.multi_training_offered = false;
+        }
         self.reset_wire_frame();
         self.chat.scope = self.chat.scope.wrapping_add(1);
         // Every queued command belonged to the source namespace, including panel queries.

@@ -47,32 +47,32 @@ fn node_capacity_queue_preserves_fifo_when_a_real_runtime_slot_is_freed() -> Tes
     let now = Instant::now();
     let mut queue = AdmissionWaitQueue::default();
     assert_eq!(
-        position(queue.reserve(&mut runtime, session(21)?, [1; 32], now)),
+        position(queue.reserve(&mut runtime, session(21)?, [1; 32], false, now)),
         Some(1)
     );
     assert_eq!(
-        position(queue.reserve(&mut runtime, session(22)?, [2; 32], now)),
+        position(queue.reserve(&mut runtime, session(22)?, [2; 32], false, now)),
         Some(2)
     );
     runtime
         .rollback_definitely_uncommitted(held1)
         .map_err(|error| format!("{error:?}"))?;
     assert_eq!(
-        position(queue.reserve(&mut runtime, session(22)?, [2; 32], now)),
+        position(queue.reserve(&mut runtime, session(22)?, [2; 32], false, now)),
         Some(2)
     );
     let first = queue
-        .reserve(&mut runtime, session(21)?, [1; 32], now)
+        .reserve(&mut runtime, session(21)?, [1; 32], false, now)
         .map_err(|error| format!("{error:?}"))?;
     assert_eq!(
-        position(queue.reserve(&mut runtime, session(22)?, [2; 32], now)),
+        position(queue.reserve(&mut runtime, session(22)?, [2; 32], false, now)),
         Some(1)
     );
     runtime
         .rollback_definitely_uncommitted(first)
         .map_err(|error| format!("{error:?}"))?;
     let second = queue
-        .reserve(&mut runtime, session(22)?, [2; 32], now)
+        .reserve(&mut runtime, session(22)?, [2; 32], false, now)
         .map_err(|error| format!("{error:?}"))?;
     runtime
         .rollback_definitely_uncommitted(second)
@@ -94,16 +94,16 @@ fn an_expired_head_does_not_block_a_live_waiter_or_another_channel() -> TestResu
     let mut queue = AdmissionWaitQueue::default();
     let now = Instant::now();
     assert_eq!(
-        position(queue.reserve(&mut runtime, session(21)?, [1; 32], now)),
+        position(queue.reserve(&mut runtime, session(21)?, [1; 32], false, now)),
         Some(1)
     );
     assert_eq!(
-        position(queue.reserve(&mut runtime, session(22)?, [2; 32], now)),
+        position(queue.reserve(&mut runtime, session(22)?, [2; 32], false, now)),
         Some(2)
     );
     let mut other = self::runtime(3)?;
     let separate = queue
-        .reserve(&mut other, session(31)?, [1; 32], now)
+        .reserve(&mut other, session(31)?, [1; 32], false, now)
         .map_err(|error| format!("{error:?}"))?;
     other
         .rollback_definitely_uncommitted(separate)
@@ -113,6 +113,7 @@ fn an_expired_head_does_not_block_a_live_waiter_or_another_channel() -> TestResu
             &mut runtime,
             session(22)?,
             [2; 32],
+            false,
             now + Duration::from_secs(4)
         )),
         Some(2)
@@ -125,6 +126,7 @@ fn an_expired_head_does_not_block_a_live_waiter_or_another_channel() -> TestResu
             &mut runtime,
             session(22)?,
             [2; 32],
+            false,
             now + Duration::from_secs(7),
         )
         .map_err(|error| format!("{error:?}"))?;
@@ -152,19 +154,19 @@ fn full_wait_list_is_bounded_and_existing_waiters_keep_their_positions() -> Test
         let mut key = [0; 32];
         key[..4].copy_from_slice(&index.to_le_bytes());
         assert_eq!(
-            position(queue.reserve(&mut runtime, session(21)?, key, now)),
+            position(queue.reserve(&mut runtime, session(21)?, key, false, now)),
             Some(index + 1)
         );
     }
     assert_eq!(queue.entries.len(), MAX_QUEUE_POSITION as usize);
     assert!(matches!(
-        queue.reserve(&mut runtime, session(22)?, [255; 32], now),
+        queue.reserve(&mut runtime, session(22)?, [255; 32], false, now),
         Err(AdmissionRefusal::Classified(
             crate::foundation::FoundationProtocolError::AdmissionCapacityExceeded
         ))
     ));
     assert_eq!(
-        position(queue.reserve(&mut runtime, session(21)?, [0; 32], now)),
+        position(queue.reserve(&mut runtime, session(21)?, [0; 32], false, now)),
         Some(1)
     );
     runtime
@@ -172,6 +174,90 @@ fn full_wait_list_is_bounded_and_existing_waiters_keep_their_positions() -> Test
         .map_err(|error| format!("{error:?}"))?;
     runtime
         .rollback_definitely_uncommitted(second)
+        .map_err(|error| format!("{error:?}"))?;
+    Ok(())
+}
+
+#[test]
+fn premium_waiters_overtake_free_waiters_and_keep_fifo_within_each_class() -> TestResult {
+    let mut runtime = runtime(2)?;
+    let held = runtime
+        .reserve_fresh_session(session(11)?)
+        .map_err(|error| format!("{error:?}"))?;
+    let other = runtime
+        .reserve_fresh_session(session(12)?)
+        .map_err(|error| format!("{error:?}"))?;
+    let mut queue = AdmissionWaitQueue::default();
+    let now = Instant::now();
+    for (key, premium, expected) in [
+        (1, false, 1),
+        (2, false, 2),
+        (3, true, 1),
+        (4, true, 2),
+        (1, false, 3),
+        (2, false, 4),
+    ] {
+        match queue.reserve(&mut runtime, session(20 + key)?, [key; 32], premium, now) {
+            Err(AdmissionRefusal::Queued(queue)) => {
+                assert_eq!(queue.position, expected);
+                assert_eq!(queue.retry_after_ms, 2_000);
+            }
+            outcome => return Err(format!("expected a queue refusal, got {outcome:?}").into()),
+        }
+    }
+    runtime
+        .rollback_definitely_uncommitted(held)
+        .map_err(|error| format!("{error:?}"))?;
+    for (key, premium) in [(3, true), (4, true), (1, false), (2, false)] {
+        if key != 2 {
+            assert!(
+                position(queue.reserve(&mut runtime, session(22)?, [2; 32], false, now)).is_some()
+            );
+        }
+        let admitted = queue
+            .reserve(&mut runtime, session(20 + key)?, [key; 32], premium, now)
+            .map_err(|error| format!("{error:?}"))?;
+        runtime
+            .rollback_definitely_uncommitted(admitted)
+            .map_err(|error| format!("{error:?}"))?;
+    }
+    runtime
+        .rollback_definitely_uncommitted(other)
+        .map_err(|error| format!("{error:?}"))?;
+    Ok(())
+}
+
+#[test]
+fn renewed_wait_lease_joins_the_end_of_its_new_class() -> TestResult {
+    let mut runtime = runtime(2)?;
+    let held = runtime
+        .reserve_fresh_session(session(11)?)
+        .map_err(|error| format!("{error:?}"))?;
+    let other = runtime
+        .reserve_fresh_session(session(12)?)
+        .map_err(|error| format!("{error:?}"))?;
+    let mut queue = AdmissionWaitQueue::default();
+    let now = Instant::now();
+    for (key, premium, expected) in [
+        (1, false, 1),
+        (2, true, 1),
+        (3, false, 3),
+        (1, true, 2),
+        (2, false, 3),
+        (1, true, 1),
+        (3, false, 2),
+    ] {
+        assert_eq!(
+            position(queue.reserve(&mut runtime, session(20 + key)?, [key; 32], premium, now)),
+            Some(expected),
+        );
+    }
+    assert_eq!(queue.entries.len(), 3);
+    runtime
+        .rollback_definitely_uncommitted(held)
+        .map_err(|error| format!("{error:?}"))?;
+    runtime
+        .rollback_definitely_uncommitted(other)
         .map_err(|error| format!("{error:?}"))?;
     Ok(())
 }

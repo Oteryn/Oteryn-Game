@@ -263,6 +263,8 @@ pub(super) fn encode(
                 || command.command_type
                     == oteryn_protocol_oteryn::depot_search::COMMAND_TYPE_DEPOT_SEARCH
                 || routing::store::is_committed_claim(command.command_type, *status, payload)
+                || routing::store::committed_character_service(command, *status, payload)
+                    .is_some()
                 || (*status == CommandStatus::Accepted
                     && routing::arena_match::is_committed_entry(command, payload)) =>
         {

@@ -118,6 +118,7 @@ fn scenario() -> TestResult {
                 .into(),
             price: 25,
             currency: "TIBIA_COIN".into(),
+            requested_name: None,
         })
         .map_err(debug)?;
         let result = exchange(

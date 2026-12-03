@@ -30,6 +30,19 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
     if decoded.is_ok() && let (Some(ledger), Some(reference)) = (ledger, reference) {
         ledger.remember_use_wire(reference, command.payload)?;
     }
+    if let Ok(UseIntent {
+        target: UseTarget::WorldObject(target),
+        use_with: None,
+        use_with_map_item: None,
+        use_with_position: None,
+    }) = &decoded
+        && admitted.continuity.selected_capabilities.contains(
+            oteryn_protocol_oteryn::world_object::CAPABILITY_MULTI_OFFLINE_TRAINING_V1,
+        )
+        && let Some(outcome) = authority.use_multi_training_statue(*admitted, target).await
+    {
+        return Some(Dispatch::Use(outcome));
+    }
     // A harvest can have sent its durable write before an opaque error or timeout.
     if let Ok(UseIntent {
         target: UseTarget::WorldObject(target),

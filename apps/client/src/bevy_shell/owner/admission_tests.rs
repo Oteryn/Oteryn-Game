@@ -198,6 +198,9 @@ fn authorize_refreshed_roster_refuses_missing_explicit_id_before_ticket() -> Tes
 fn authorize_post_logout(remove_explicit: bool) -> TestResult {
     use crate::character_selection::SelectionAction;
 
+    const ARI: &str = "01890a5d-ac96-774b-bcce-b302099a8058";
+    const CY: &str = "01890a5d-ac96-774b-bcce-b302099a8062";
+
     test_thread(move || {
         let stack = Stack::start_training()?;
         let mut owner = sign_in_with_explicit_character(&stack)?;
@@ -205,7 +208,20 @@ fn authorize_post_logout(remove_explicit: bool) -> TestResult {
         poll_authorize_until(&mut owner, |owner| owner.selection.pending().is_some())?;
         let picker = owner.selection.pending().ok_or("post-logout picker")?;
         assert_eq!(picker.preselect, EXPLICIT_CHARACTER);
-        assert_eq!(picker.rows.len(), 2);
+        let characters: Vec<_> = picker
+            .rows
+            .iter()
+            .map(|row| {
+                (
+                    row.character.character_id.as_str(),
+                    row.character.name.as_str(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            characters,
+            [(ARI, "Ari"), (EXPLICIT_CHARACTER, "Bo"), (CY, "Cy")]
+        );
         if remove_explicit {
             let request = picker.id;
             stack.set_training_roster(false);
@@ -213,8 +229,11 @@ fn authorize_post_logout(remove_explicit: bool) -> TestResult {
             poll_authorize_until(&mut owner, |owner| owner.selection.pending().is_some())?;
         }
         let picker = owner.selection.pending().ok_or("character picker")?;
-        assert_eq!(picker.rows.len(), if remove_explicit { 1 } else { 2 });
+        if remove_explicit {
+            assert_eq!(picker.rows.len(), 1);
+        }
         let ari = picker.rows.first().ok_or("Ari is missing")?;
+        assert_eq!(ari.character.character_id, ARI);
         assert_eq!(ari.character.name, "Ari");
         let different = SelectionAction::Play {
             character_id: ari.character.character_id.clone(),

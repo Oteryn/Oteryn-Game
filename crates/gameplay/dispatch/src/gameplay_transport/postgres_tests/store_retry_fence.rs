@@ -112,6 +112,7 @@ fn scenario() -> TestResult {
             catalog_revision: page.catalog_revision.clone(),
             price: offer.price,
             currency: "TIBIA_COIN".into(),
+            requested_name: None,
         };
         let command = |request: &wire::StorePurchaseRequest| -> TestResult<_> {
             Ok((185, wire::encode_purchase_request(request).map_err(debug)?))

@@ -85,6 +85,8 @@ impl DurabilityRoot {
                                 1 => WorldType::Optional,
                                 2 => WorldType::Open,
                                 3 => WorldType::Hardcore,
+                                4 => WorldType::RetroOpen,
+                                5 => WorldType::RetroHardcore,
                                 _ => return Err(DurabilityError::InvalidStoredState),
                             };
                             let status = if include_battleye {

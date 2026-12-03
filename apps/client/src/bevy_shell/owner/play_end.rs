@@ -19,11 +19,21 @@ impl HostOwner {
             PlayEnd::LoggedOut => "Logged out. Choose a character after signing in again.".into(),
             PlayEnd::Ended(class) => error_text(crate::GameplayEntryError::Rejected(class)),
         };
+        let batch = if matches!(end, PlayEnd::LoggedOut) {
+            self.play
+                .as_ref()
+                .map(|play| play.link.take_training_logout_batch())
+                .unwrap_or_default()
+        } else {
+            Vec::new()
+        };
         self.leave(&message);
         if matches!(end, PlayEnd::LoggedOut)
             && self.entry.as_mut().is_some_and(|entry| {
                 entry.set_session_options(self.settings.preferences.miscellaneous);
-                entry.is_entering() || entry.request_picker()
+                entry.is_entering()
+                    || (!batch.is_empty() && entry.start_statue_batch(batch))
+                    || entry.request_picker()
             })
         {
             self.phase = Phase::Entering;

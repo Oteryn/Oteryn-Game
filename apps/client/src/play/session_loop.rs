@@ -418,7 +418,7 @@ pub(in crate::play) async fn run_session_with_modal<T: Stepper>(
             Ok(PlayCommand::Logout) => match session.logout().await {
                 Ok(Some(LogoutResult::Accepted)) => {
                     // The server ended the session and closes the transport.
-                    outbox.logged_out();
+                    outbox.accepted_logout_request();
                     return;
                 }
                 Ok(refused) => {

@@ -42,7 +42,16 @@ impl HostOwner {
     }
 
     pub(in crate::bevy_shell) fn cancel_picker(&mut self, id: u64) {
-        self.queue_forget(ForgetAction::CancelPicker(id));
+        if self
+            .selection
+            .pending()
+            .is_some_and(|request| request.id == id && request.training_only())
+        {
+            self.selection
+                .respond(id, crate::character_selection::SelectionAction::Cancel);
+        } else {
+            self.queue_forget(ForgetAction::CancelPicker(id));
+        }
     }
 
     pub fn sign_out_device(&mut self) {
