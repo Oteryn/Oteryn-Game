@@ -125,29 +125,27 @@ pub(super) async fn exercise_drag(
         .map_err(debug)?
         .ok_or("item fence")?
         .item_fence();
-    assert_eq!(
-        crate::gameplay_transport::loop_move::move_loop_item(
-            owner,
-            actor,
-            UseCommand {
-                game_session_id: admitted.game_session_id,
-                command_id: 60001,
-                item_fence: Some(fence),
-            },
-            LoopMove {
-                slot: None,
-                item: ItemKey::Instance(before.item.item_instance_id),
-                count: None,
-                target: LoopTarget::Ground(WorldTilePosition {
-                    x: at.x,
-                    y: at.y,
-                    floor: at.floor.checked_neg().ok_or("map floor")?,
-                }),
-            },
-        )
-        .await,
-        LoopMoveResult::Committed,
-    );
+    drag_with_busy_corpse_publication(
+        owner,
+        h,
+        actor,
+        UseCommand {
+            game_session_id: admitted.game_session_id,
+            command_id: 60001,
+            item_fence: Some(fence),
+        },
+        LoopMove {
+            slot: None,
+            item: ItemKey::Instance(before.item.item_instance_id),
+            count: None,
+            target: LoopTarget::Ground(WorldTilePosition {
+                x: at.x,
+                y: at.y,
+                floor: at.floor.checked_neg().ok_or("map floor")?,
+            }),
+        },
+    )
+    .await?;
     let after = owner
         .runtime
         .lock()
@@ -463,5 +461,75 @@ pub(super) async fn exercise_drag(
         .into_committed();
     assert_eq!(retired.item_instance_id, item);
     assert_eq!(&retired.transaction_id, reserved.transaction_id());
+    Ok(())
+}
+
+async fn drag_with_busy_corpse_publication(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    h: &Harness,
+    actor: crate::foundation::ExactActorRef,
+    command: crate::gameplay_transport::connection::UseCommand,
+    request: crate::gameplay_transport::item_move::LoopMove,
+) -> TestResult {
+    use crate::durability::DurabilityRoot;
+    use crate::gameplay_transport::{
+        COMMAND_HOLDER_WINDOW, HOLDER_TICKET_REGISTERED,
+        item_move::LoopMoveResult,
+        loop_move::{BEFORE_FRESH_CORPSE_PUBLICATION, move_loop_item},
+    };
+    use std::sync::Arc;
+    use tokio::sync::Notify;
+
+    let barrier = Arc::new((Notify::new(), Notify::new()));
+    let registered = Arc::new(Notify::new());
+    let moving = DurabilityRoot::with_holder_owner(HOLDER_TICKET_REGISTERED.scope(
+        Arc::clone(&registered),
+        BEFORE_FRESH_CORPSE_PUBLICATION.scope(
+            Arc::clone(&barrier),
+            move_loop_item(owner, actor, command, request),
+        ),
+    ));
+    tokio::pin!(moving);
+    tokio::select! {
+        biased;
+        result = &mut moving => return Err(format!("corpse move ended before publication: {result:?}").into()),
+        () = barrier.0.notified() => {}
+    }
+    let holder = tokio::time::timeout(
+        COMMAND_HOLDER_WINDOW,
+        owner.root.issue_ready_semantic_pass(),
+    )
+    .await??;
+    let receipts = || {
+        sqlx::query_scalar::<_, i64>(
+            "SELECT count(*) FROM game_item_loop_move_receipts\n             WHERE game_session_id=$1 AND command_id=$2::text::numeric",
+        )
+        .bind(sqlx::types::Uuid::from_bytes(*command.game_session_id.as_bytes()))
+        .bind(command.command_id.to_string())
+        .fetch_one(&h.pool)
+    };
+    assert_eq!(
+        receipts().await?,
+        1,
+        "the move committed before publication"
+    );
+    barrier.1.notify_one();
+    tokio::select! {
+        biased;
+        result = &mut moving => return Err(format!("busy corpse publication ended the move: {result:?}").into()),
+        () = registered.notified() => {}
+    }
+    drop(
+        owner
+            .spell_lane
+            .try_acquire()
+            .ok_or("corpse publication queued while holding the Channel lane")?,
+    );
+    holder.run(|_, _| Box::pin(async { Ok(()) })).await?;
+    assert_eq!(
+        tokio::time::timeout(COMMAND_HOLDER_WINDOW, moving).await?,
+        LoopMoveResult::Committed,
+    );
+    assert_eq!(receipts().await?, 1, "only the projection was retried");
     Ok(())
 }

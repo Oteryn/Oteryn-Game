@@ -137,12 +137,21 @@ pub(super) fn publish(map: &BundleMap, prepared: &Prepared) -> bool {
 /// trees and composes none, so a later replay presents nothing. False is an unknown result.
 pub(super) async fn reconcile(
     admission: &ComposedFreshAdmission<'_, '_, '_>,
+    budget: &super::super::AdmissionRetryBudget<'_>,
     character: crate::domain::CharacterId,
     command: CommandRef,
 ) -> bool {
-    let Ok(offering) = admission
-        .root
-        .read_dreamer_ring_offering(admission.character, character, command)
+    #[cfg(test)]
+    if let Ok(barrier) = super::DREAMER_REPLAY_OFFERING_READ.try_with(Arc::clone) {
+        barrier.0.notify_one();
+        barrier.1.notified().await;
+    }
+    let Ok(offering) = budget
+        .retry_durability("dreamer_ring_offering_replay", || {
+            admission
+                .root
+                .read_dreamer_ring_offering(admission.character, character, command)
+        })
         .await
     else {
         return false;

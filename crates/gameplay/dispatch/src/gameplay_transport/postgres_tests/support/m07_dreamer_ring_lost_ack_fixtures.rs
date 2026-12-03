@@ -106,11 +106,47 @@ pub(super) async fn exercise(
         );
     }
     ready(owner).await?;
-    assert_eq!(
-        owner.committed_loop_move(actor, command).await,
-        Some(LoopMoveReplay::Moved),
-        "the resend replays the committed offering"
-    );
+    {
+        use crate::durability::DurabilityRoot;
+        use crate::gameplay_transport::loop_move::DREAMER_REPLAY_OFFERING_READ;
+        use crate::gameplay_transport::{COMMAND_HOLDER_WINDOW, HOLDER_TICKET_REGISTERED};
+        use std::sync::Arc;
+        use tokio::sync::Notify;
+
+        let offering_read = Arc::new((Notify::new(), Notify::new()));
+        let queued = Arc::new(Notify::new());
+        let replay = DurabilityRoot::with_holder_owner(HOLDER_TICKET_REGISTERED.scope(
+            Arc::clone(&queued),
+            DREAMER_REPLAY_OFFERING_READ.scope(
+                Arc::clone(&offering_read),
+                owner.committed_loop_move(actor, command),
+            ),
+        ));
+        tokio::pin!(replay);
+        tokio::select! {
+            result = &mut replay => return Err(format!("replay ended before reading the offering: {result:?}").into()),
+            () = offering_read.0.notified() => {}
+        }
+        let held = tokio::time::timeout(
+            COMMAND_HOLDER_WINDOW,
+            owner.root.issue_ready_semantic_pass(),
+        )
+        .await??;
+        offering_read.1.notify_one();
+        tokio::select! {
+            biased;
+            result = &mut replay => return Err(format!("replay ended before queueing for the offering: {result:?}").into()),
+            () = queued.notified() => {}
+        }
+        drop(
+            owner
+                .spell_lane
+                .try_acquire()
+                .ok_or("replay queued while holding the spell lane")?,
+        );
+        held.run(|_, _| Box::pin(async { Ok(()) })).await?;
+        assert_eq!(replay.await, Some(LoopMoveReplay::Moved));
+    }
     let cursor = {
         let map = owner.bundle_map().ok_or("map")?;
         for key in keys {
