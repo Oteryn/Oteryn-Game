@@ -28,6 +28,7 @@ pub(in crate::gameplay_transport) enum RotationReply {
 }
 
 pub(in crate::gameplay_transport) enum ItemMutationReceipt {
+    Move,
     ChannelRotation {
         map: bool,
         intent: Vec<u8>,

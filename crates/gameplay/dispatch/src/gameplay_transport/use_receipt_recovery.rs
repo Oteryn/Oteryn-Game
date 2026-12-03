@@ -78,9 +78,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         reference: CommandRef,
         fence: crate::durability::item_transfer::CurrentCharacterItemFence,
         receipt: &ItemMutationReceipt,
+        lost: &AdmittedSession,
     ) -> Option<()> {
         let ingress = &self.states.command_ingress;
         let (disposition, reply) = match receipt {
+            ItemMutationReceipt::Move => {
+                return self.recover_item_move(lost, reference, fence).await;
+            }
             ItemMutationReceipt::ChannelRotation { intent, reply, .. } => (
                 self.root
                     .read_channel_rotation_receipt(self.character, fence, reference, intent.clone())
@@ -135,7 +139,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     Some(DepotSearchRetrieval::NotFound) => ItemMoveOutcome::Stale,
                     None => ItemMoveOutcome::Rejected,
                 };
-                return ingress.complete_inbox_withdrawal(reference, outcome);
+                return ingress.complete_item_move(reference, outcome);
             }
         };
         ingress.complete_rotation(reference, disposition, reply)?;
@@ -148,6 +152,42 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             self.refresh_terrain_tools().await;
         }
         Some(())
+    }
+
+    async fn recover_item_move(
+        &self,
+        lost: &AdmittedSession,
+        reference: CommandRef,
+        fence: crate::durability::item_transfer::CurrentCharacterItemFence,
+    ) -> Option<()> {
+        let actor = lost.runtime_actor?;
+        let command = UseCommand {
+            game_session_id: reference.game_session_id(),
+            command_id: reference.command_id().get(),
+            item_fence: Some(fence),
+        };
+        let moved = self
+            .read_committed_item_move(actor, command)
+            .await
+            .ok()?
+            .is_some()
+            || matches!(
+                super::loop_move::committed_loop_move(self, command).await?,
+                super::item_move::LoopMoveReplay::Moved
+            );
+        if !moved {
+            // No confirmed move. Leave the reservation to the existing resume checks.
+            return Some(());
+        }
+        // Resume has not advanced either generation. The original owner and immutable
+        // move receipt still satisfy the ordinary durable collection fence.
+        if !super::quest_collections::after_move(self, actor, command).await {
+            return None;
+        }
+        self.states.command_ingress.complete_item_move(
+            reference,
+            oteryn_protocol_oteryn::item_view::ItemMoveOutcome::Moved,
+        )
     }
 
     pub(super) fn record_crystal_outcome(&self, command: UseCommand, disposition: UseDisposition) {
@@ -167,7 +207,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return Some(());
         }
         if let UseReceipt::ItemMutation(mutation) = &receipt {
-            return self.recover_item_mutation(reference, fence, mutation).await;
+            return self
+                .recover_item_mutation(reference, fence, mutation, lost)
+                .await;
         }
         let actor = lost.runtime_actor?;
         let intent =

@@ -2,12 +2,14 @@
 use super::fixture::{Harness, debug, id, run};
 use super::{Dependencies, TestResult, prepare_current_session};
 use crate::content::native_gameplay::test_support::activated_with_loot_tables;
-use crate::foundation::{ChannelContentPin, MovementLocalPosition, WorldId};
+use crate::foundation::{ChannelContentPin, WorldId};
 use crate::gameplay_transport::connection::{
     FirstEntryOutcome, FreshAdmissionAuthority, UseCommand,
 };
 use oteryn_gameplay_quests::quest::{
-    authored_bindings::Trigger, loader::load_embedded_quest_state, world_callbacks::Offering,
+    authored_bindings::Trigger,
+    loader::load_embedded_quest_state,
+    world_callbacks::{self, Offering, Position},
 };
 use std::sync::Arc;
 
@@ -30,24 +32,56 @@ fn r4_d07_swamp_fever_collection_is_scoped_to_ottokars_current_save() -> TestRes
                 .open_character_authority(&seal)
                 .await
                 .map_err(debug)?;
+            let placement =
+                super::npc_placement_fixtures::published(NPC)?.ok_or("Ottokar placement")?;
+            let cell = &placement["cell"];
+            let position = Position {
+                x: u16::try_from(cell["x"].as_u64().ok_or("placement x")?)?,
+                y: u16::try_from(cell["y"].as_u64().ok_or("placement y")?)?,
+                floor: -i8::try_from(cell["floor"].as_u64().ok_or("placement floor")?)?,
+            };
+            let start = Position {
+                x: position.x.checked_sub(1).ok_or("Ottokar approach x")?,
+                ..position
+            };
             let world = WorldId::decode(&id(42)).map_err(debug)?;
             let (controller, pin) = activated_with_loot_tables(world, None);
+            let room = crate::content::qualify_native_entry_room(world).map_err(debug)?;
+            let geometry = world_callbacks::load()?
+                .into_iter()
+                .find(|callback| callback.key.ends_with("behemoth"))
+                .ok_or("bundle geometry seed")?;
+            let bundle = super::quest_world_callbacks_fixtures::world(&geometry, start)?;
+            let cells = bundle
+                .movement_cells(room.movement_cells())
+                .map_err(debug)?;
             let channel_pin = ChannelContentPin::from_activation(
                 world,
                 pin.activation_sequence(),
                 pin.identity().server_artifact_digest(),
                 pin.identity().client_artifact_digest(),
                 pin.frame_binding().digest(),
-                pin.qualified_room().map_revision_digest(),
-                (2, 0, 7),
+                bundle.map_revision_digest(),
+                (
+                    i32::from(start.x),
+                    i32::from(start.y),
+                    -i16::from(start.floor),
+                ),
             );
             let deps = Dependencies::with_content(
                 channel_pin,
-                crate::content::qualify_native_entry_room(world).map_err(debug)?,
+                room,
                 crate::spell::cast::v1_spell_book().map_err(debug)?,
             )?;
             let mut owner = deps.owner(&h, &authority);
             owner.active_generation = controller.active();
+            owner.movement_cells = (&cells).into();
+            owner
+                .runtime
+                .lock()
+                .await
+                .initialize_first_entry_position(deps.actor)
+                .map_err(debug)?;
             let mut admitted = deps.admitted;
             admitted.first_entry = FirstEntryOutcome::Positioned;
             let loaded = load_embedded_quest_state("content-1").map_err(debug)?;
@@ -86,27 +120,6 @@ fn r4_d07_swamp_fever_collection_is_scoped_to_ottokars_current_save() -> TestRes
                 .execute(&h.pool)
                 .await?;
 
-            let placement =
-                super::npc_placement_fixtures::published(NPC)?.ok_or("Ottokar placement")?;
-            let cell = &placement["cell"];
-            let position = oteryn_gameplay_quests::quest::world_callbacks::Position {
-                x: u16::try_from(cell["x"].as_u64().ok_or("placement x")?)?,
-                y: u16::try_from(cell["y"].as_u64().ok_or("placement y")?)?,
-                floor: -i8::try_from(cell["floor"].as_u64().ok_or("placement floor")?)?,
-            };
-            owner
-                .runtime
-                .lock()
-                .await
-                .initialize_pinned_test_position(
-                    deps.actor,
-                    MovementLocalPosition {
-                        x: i32::from(position.x) - 1,
-                        y: i32::from(position.y),
-                        floor: i16::from(position.floor),
-                    },
-                )
-                .map_err(debug)?;
             owner.admit_quest_session(&admitted).await;
             let [ottokar] = super::classic_quests_fixtures::install_positions(
                 &owner,

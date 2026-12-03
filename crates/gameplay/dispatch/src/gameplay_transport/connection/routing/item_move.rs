@@ -25,6 +25,12 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
             crate::foundation::CommandId::new(command.command_id).ok()?,
         );
         ledger.remember_use_wire(reference, command.payload)?;
+        ledger.set_use_receipt(
+            reference,
+            Some(transport::session_ingress::UseReceipt::ItemMutation(
+                std::sync::Arc::new(transport::session_ingress::ItemMutationReceipt::Move),
+            )),
+        );
     }
     Some({
         // ITEM-MOVE-1 (WIRE-0 §5): replay first, then an entry of the open corpse into the
