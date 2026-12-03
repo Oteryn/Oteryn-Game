@@ -426,6 +426,12 @@ where
                 Box::pin(hold_refused(stream, admitted, policy)).await
             };
         };
+        // A fresh join keeps foreground preference across its baseline and snapshot passes, inside
+        // the same deadline. It ends with the join so the live session never throttles background
+        // owners.
+        let join_foreground = join_deadline
+            .is_some()
+            .then(|| authority.join_foreground_demand());
         record_join_progress("baseline", admitted.first_entry);
         let Some(baseline) = join_stage(join_deadline, authority.observe(actor)).await else {
             return join_unavailable(stream, admitted, generation).await;
@@ -453,6 +459,7 @@ where
             Some(deadline) => crate::durability::with_holder_deadline(deadline, setup).await,
             None => setup.await,
         };
+        drop(join_foreground);
         let mut session = match prepared {
             Ok(session) => session,
             Err(end) => return end.finish(admitted),

@@ -25,6 +25,15 @@ pub struct DepotObservation {
 /// The owning fresh-admission authority. Production composes the real owners;
 /// nothing on the transport side can mark a connection admitted.
 pub trait FreshAdmissionAuthority {
+    /// Keep one foreground preference across admission and the complete initial snapshot.
+    /// Injected authorities without a durability root need no preference guard.
+    fn join_foreground_demand(
+        &self,
+    ) -> Result<Option<crate::durability::ForegroundDemand>, crate::durability::DurabilityError>
+    {
+        Ok(None)
+    }
+
     /// Returns only the proof durably bound to this admitted controller.
     fn reconnect_controller_current(
         &self,

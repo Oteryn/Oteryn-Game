@@ -47,7 +47,7 @@ fn busy_holder_join_shared_deadline_postgres() -> TestResult {
                         let h =
                             Harness::create_with_admission_seed(admin.clone(), tag, true, false)
                                 .await?;
-                        let result = exercise(&h, expire, false, false, None).await;
+                        let result = exercise(&h, expire, false, false, None, false).await;
                         h.cleanup().await?;
                         result?;
                     }
@@ -61,6 +61,28 @@ fn busy_holder_join_shared_deadline_postgres() -> TestResult {
 }
 
 #[test]
+fn fresh_join_snapshot_keeps_foreground_priority_across_scheduled_owner_passes_postgres(
+) -> TestResult {
+    let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+        return Ok(());
+    };
+    super::kill_reward_e2e_fixtures::scenario_thread::run("join-foreground-priority", move || {
+        crate::bestiary_postgres_harness::runtime()?.block_on(async move {
+            let h = Harness::create_with_admission_seed(
+                admin,
+                "join_foreground_priority",
+                true,
+                false,
+            )
+            .await?;
+            let result = exercise(&h, false, false, false, None, true).await;
+            h.cleanup().await?;
+            result
+        })
+    })
+}
+
+#[test]
 fn busy_holder_fresh_commit_without_ack_retains_exact_reservation_postgres() -> TestResult {
     let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
         return Ok(());
@@ -68,7 +90,7 @@ fn busy_holder_fresh_commit_without_ack_retains_exact_reservation_postgres() -> 
     super::kill_reward_e2e_fixtures::scenario_thread::run("fresh-commit-without-ack", move || {
         crate::bestiary_postgres_harness::runtime()?.block_on(async move {
             let h = Harness::create_with_admission_seed(admin, "fresh_commit_no_ack", true, false).await?;
-            let result = exercise(&h, true, true, false, None).await;
+            let result = exercise(&h, true, true, false, None, false).await;
             h.cleanup().await?;
             result
         })
@@ -83,7 +105,7 @@ fn fresh_join_keeps_promotion_when_optional_stage_times_out_postgres() -> TestRe
     super::kill_reward_e2e_fixtures::scenario_thread::run("join-promotion", move || {
         crate::bestiary_postgres_harness::runtime()?.block_on(async move {
             let h = Harness::create_with_admission_seed(admin, "join_promotion", true, false).await?;
-            let result = exercise(&h, false, false, true, None).await;
+            let result = exercise(&h, false, false, true, None, false).await;
             h.cleanup().await?;
             result
         })
@@ -98,7 +120,7 @@ fn fresh_join_publishes_vip_online_when_title_refresh_times_out_postgres() -> Te
     super::kill_reward_e2e_fixtures::scenario_thread::run("join-vip-presence", move || {
         crate::bestiary_postgres_harness::runtime()?.block_on(async move {
             let h = Harness::create_with_admission_seed(admin, "join_vip_presence", true, false).await?;
-            let result = exercise(&h, false, false, false, Some(LoginRefreshCase::TitleTimeout)).await;
+            let result = exercise(&h, false, false, false, Some(LoginRefreshCase::TitleTimeout), false).await;
             h.cleanup().await?;
             result
         })
@@ -113,7 +135,7 @@ fn fresh_join_retries_when_only_the_badge_refresh_fails_postgres() -> TestResult
     super::kill_reward_e2e_fixtures::scenario_thread::run("join-badge-retry", move || {
         crate::bestiary_postgres_harness::runtime()?.block_on(async move {
             let h = Harness::create_with_admission_seed(admin, "join_badge_retry", true, false).await?;
-            let result = exercise(&h, false, false, false, Some(LoginRefreshCase::BadgeFailure)).await;
+            let result = exercise(&h, false, false, false, Some(LoginRefreshCase::BadgeFailure), false).await;
             h.cleanup().await?;
             result
         })
@@ -261,6 +283,7 @@ async fn exercise(
     ambiguous: bool,
     promoted: bool,
     refresh: Option<LoginRefreshCase>,
+    scheduled_retake: bool,
 ) -> TestResult {
     let source = super::house_transfer_fixtures::RecoverySource::start(h).await?;
     let now = i64::try_from(
@@ -343,7 +366,12 @@ async fn exercise(
     let release = Notify::new();
     let (mut server, mut client) = tokio::io::duplex(1 << 20);
     let deadline = tokio::time::Instant::now() + ROOT_RECOVERY_WINDOW;
+    let initially_held = scheduled_retake.then(|| h.root.try_acquire_ready()).transpose()?;
     let connect = JOIN_RECOVERY.scope(JoinRecovery::default(), async {
+        let _join_foreground = scheduled_retake
+            .then(|| owner.join_foreground_demand())
+            .transpose()?
+            .flatten();
         let joining = admit_frame_by(&mut server, &frame, &owner, &Identifiers, deadline);
         let outcome = if ambiguous {
             FRESH_COMMIT_ACK_BARRIER.scope(barrier.clone(), joining).await
@@ -390,6 +418,37 @@ async fn exercise(
         Ok::<_, Box<dyn std::error::Error>>((end, recovery))
     });
     let holding = async {
+        if let Some(mut held) = initially_held {
+            let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
+            let attempts = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+            let background = tokio::spawn({
+                let root = h.root.clone();
+                let stop = Arc::clone(&stop);
+                let attempts = Arc::clone(&attempts);
+                async move {
+                    while !stop.load(std::sync::atomic::Ordering::Acquire) {
+                        attempts.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                        if let Ok(pass) = root.try_issue_background_semantic_pass() {
+                            pass.run(|_, _| Box::pin(async { Ok(()) })).await?;
+                        }
+                        tokio::task::yield_now().await;
+                    }
+                    Ok::<_, crate::durability::DurabilityError>(())
+                }
+            });
+            assert_eq!(
+                held.return_to_pool_observed_until(Instant::now() + DB_PASS_DEADLINE)
+                    .await,
+                sqlx::pool::PoolConnectionReturnDisposition::ReturnedToIdle,
+            );
+            barrier.0.notified().await;
+            barrier.1.notify_one();
+            release.notified().await;
+            stop.store(true, std::sync::atomic::Ordering::Release);
+            background.await??;
+            assert!(attempts.load(std::sync::atomic::Ordering::Relaxed) > 0);
+            return Ok::<_, Box<dyn std::error::Error>>(());
+        }
         barrier.0.notified().await;
         let mut held = h.root.try_acquire_ready()?;
         barrier.1.notify_one();

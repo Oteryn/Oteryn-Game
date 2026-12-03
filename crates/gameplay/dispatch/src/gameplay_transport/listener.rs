@@ -323,6 +323,11 @@ where
     let join_deadline = admit_started + crate::durability::ROOT_RECOVERY_WINDOW;
     // Keep the admission and serving state out of the listener's recovery scope.
     let join = Box::pin(async {
+        // Admission holds one bounded foreground preference over scheduled owners; the join
+        // snapshot takes its own in `serve_admitted_by`. Neither outlives the join, so a live
+        // session never keeps background owners throttled. If arbitration state is unavailable,
+        // admission's own demand still refuses through the fenced 1051 path.
+        let join_foreground = authority.join_foreground_demand();
         let admitted = match trace {
             Some(trace) => {
                 connection::with_connection_trace(
@@ -348,6 +353,7 @@ where
                 .await
             }
         };
+        drop(join_foreground);
         drop(unit);
         match &admitted {
             Err(end) => operator_event_with_trace(

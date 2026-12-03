@@ -7,6 +7,13 @@ use crate::gameplay_transport::item_view::ItemKey;
 use crate::gameplay_transport::*;
 
 impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
+    fn join_foreground_demand(
+        &self,
+    ) -> Result<Option<crate::durability::ForegroundDemand>, crate::durability::DurabilityError>
+    {
+        self.root.foreground_demand().map(Some)
+    }
+
     async fn repair_pending_spells(&self, admitted: AdmittedSession) -> bool {
         let Some(_permit) = self.states.input_gate.enter().await else {
             return false;
