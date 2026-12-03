@@ -742,6 +742,11 @@ async fn purchase_retained_or_new(
     // Resolve its reserved binding before applying today's catalogue to fresh requests.
     let prey_product = prey_retry::product(&request.offer_key);
     if let Some(product) = prey_product {
+        // A replay passes the same request validation as a first purchase: Hireling
+        // customization is inapplicable to a Prey offer (store-v1.md, field 6).
+        if customization.is_some() {
+            return None;
+        }
         if let prey_retry::Resume::Completed(result) =
             prey_retry::resume(owner, &platform, admitted, request, product).await?
         {

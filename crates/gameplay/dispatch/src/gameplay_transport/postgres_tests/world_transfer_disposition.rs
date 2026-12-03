@@ -582,6 +582,7 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
         Case::PreyReplay => {
             let (platform, ledger, payload, accepted, price) =
                 prey.ok_or("source Prey purchase")?;
+            refuse_customized(h, &authority, fence, transport, &platform, &payload).await?;
             let replay = buy_prey(h, &authority, fence, transport, &platform, &payload).await?;
             assert_eq!(replay, accepted);
             let receipt_worlds: Vec<String> = sqlx::query_scalar(
@@ -667,12 +668,14 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
             let (platform, ledger, original, accepted, price) =
                 prey.ok_or("source Permanent Prey Slot purchase")?;
             // The original request replays its retained answer through the Store command.
+            refuse_customized(h, &authority, fence, transport, &platform, &original).await?;
             let replayed = buy_prey(h, &authority, fence, transport, &platform, &original).await?;
             assert_eq!(replayed, accepted, "original request from the destination");
             // The linked replacement ID resumes from its original's retained state.
             let mut request = wire::decode_purchase_request(&original).map_err(debug)?;
             request.purchase_request_id = id(231);
             let replacement = wire::encode_purchase_request(&request).map_err(debug)?;
+            refuse_customized(h, &authority, fence, transport, &platform, &replacement).await?;
             let replayed = buy_prey(h, &authority, fence, transport, &platform, &replacement).await?;
             assert_eq!(replayed, accepted, "linked replacement ID from the destination");
             // An unlinked lookup finds nothing to resume in the destination World.
@@ -707,6 +710,7 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
         Case::CharmReplay => {
             let (platform, ledger, payload, accepted, price) =
                 prey.ok_or("source Charm expansion purchase")?;
+            refuse_customized(h, &authority, fence, transport, &platform, &payload).await?;
             let replayed = buy_prey(h, &authority, fence, transport, &platform, &payload).await?;
             assert_eq!(replayed, accepted, "Charm expansion from the destination");
             let stored: (i64, i64, Option<String>, Option<String>) = sqlx::query_as(
@@ -1015,6 +1019,34 @@ async fn buy_prey(
         .into());
     }
     wire::decode_purchase_result(&bytes).map_err(debug)
+}
+
+/// Store V1 rejects inapplicable Hireling customization on a replay as on a first request,
+/// before any retained answer; the following replay proves nothing changed.
+async fn refuse_customized(
+    h: &Harness,
+    authority: &ReconciledCharacterAuthority<'_, '_>,
+    fence: CurrentCharacterGameplayFence,
+    transport: AuthenticatedTransportRefV1,
+    platform: &StorePlatform,
+    payload: &[u8],
+) -> TestResult {
+    let request = wire::decode_purchase_request(payload).map_err(debug)?;
+    let customization = wire::StoreHirelingCustomization {
+        hireling_id: None,
+        name: Some("Lumi".into()),
+        sex: Some(1),
+    };
+    let customized =
+        wire::encode_hireling_purchase_request(&request, &customization).map_err(debug)?;
+    let refused = store_command(h, authority, fence, transport, platform, &customized).await?;
+    assert_eq!(
+        refused,
+        (CommandStatus::Rejected, Vec::new()),
+        "customized replay of {}",
+        request.offer_key
+    );
+    Ok(())
 }
 
 fn slot_quote() -> TestResult<(String, u64)> {
