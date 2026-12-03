@@ -462,7 +462,8 @@ fn no_demand_maintenance_is_a_noop_and_never_connects() -> Result<(), Box<dyn st
 }
 
 #[test]
-fn budgeted_pass_never_outlives_its_outer_budget() -> Result<(), Box<dyn std::error::Error>> {
+fn explicit_pass_budget_bounds_the_pass_and_expired_budget_refuses_start()
+-> Result<(), Box<dyn std::error::Error>> {
     let now = TokioInstant::now();
     let pass = DB_PASS_DEADLINE;
     assert_eq!(

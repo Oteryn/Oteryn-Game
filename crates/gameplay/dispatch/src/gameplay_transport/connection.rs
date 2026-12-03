@@ -1895,7 +1895,8 @@ tokio::task_local! {
 }
 
 /// Reserve the greater part of the remaining shared budget for required
-/// admission work. A ready optional observation still gets an immediate poll.
+/// admission work. Unlike required stages, this best-effort enrichment keeps
+/// its own small total cap. A ready optional observation still gets an immediate poll.
 pub(super) async fn join_optional_stage<T>(stage: impl Future<Output = T>) -> Option<T> {
     let Some(deadline) = crate::durability::holder_deadline() else {
         return Some(stage.await);
@@ -1905,9 +1906,19 @@ pub(super) async fn join_optional_stage<T>(stage: impl Future<Output = T>) -> Op
         (deadline.saturating_duration_since(now) / 8).min(std::time::Duration::from_millis(200));
     #[cfg(test)]
     if STALL_OPTIONAL_JOIN_STAGE.try_with(|()| ()).is_ok() {
-        return join_stage(Some(now + allowance), std::future::pending()).await;
+        return tokio::time::timeout_at(
+            now + allowance,
+            crate::durability::with_holder_deadline(now + allowance, std::future::pending::<T>()),
+        )
+        .await
+        .ok();
     }
-    join_stage(Some(now + allowance), stage).await
+    tokio::time::timeout_at(
+        now + allowance,
+        crate::durability::with_holder_deadline(now + allowance, stage),
+    )
+    .await
+    .ok()
 }
 
 pub(super) async fn join_stage<T>(
@@ -1918,12 +1929,7 @@ pub(super) async fn join_stage<T>(
         if tokio::time::Instant::now() >= deadline {
             return None;
         }
-        tokio::time::timeout_at(
-            deadline,
-            crate::durability::with_holder_deadline(deadline, stage),
-        )
-        .await
-        .ok()
+        Some(crate::durability::with_holder_deadline(deadline, stage).await)
     } else {
         Some(stage.await)
     }

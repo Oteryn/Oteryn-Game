@@ -116,7 +116,7 @@ fn note_holder_contention(contended: bool) {
     });
 }
 
-/// Limit every holder operation of this owner to its remaining budget.
+/// Limit holder waits of this owner to its remaining budget.
 pub async fn with_holder_deadline<F: Future>(deadline: TokioInstant, future: F) -> F::Output {
     HOLDER_DEADLINE
         .scope(Some(holder_deadline().map_or(deadline, |outer| outer.min(deadline))), future)
@@ -2180,9 +2180,9 @@ impl DurabilityRoot {
         })
     }
 
-    /// [`Self::try_issue_semantic_pass`] for work owed to an outer operation
-    /// budget: the pass deadline is the earlier of the ordinary one and
-    /// `deadline`, and an already expired budget issues nothing.
+    /// [`Self::try_issue_semantic_pass`] for work owed to an explicit operation
+    /// budget. The holder deadline gates issuance but does not shorten a pass
+    /// after it starts.
     #[track_caller]
     pub fn try_issue_semantic_pass_by(
         &self,
@@ -2198,8 +2198,7 @@ impl DurabilityRoot {
     ) -> Result<IssuedSemanticPass, DurabilityError> {
         let issued = Instant::now();
         let now = TokioInstant::now();
-        let deadline = holder_deadline().map_or(deadline, |outer| outer.min(deadline));
-        if deadline <= now {
+        if deadline <= now || holder_deadline().is_some_and(|holder| holder <= now) {
             return Err(DurabilityError::RootPassDeadlineExceeded);
         }
         let holder = self.try_acquire_ready_at(caller)?;
@@ -2212,15 +2211,15 @@ impl DurabilityRoot {
     }
     fn semantic_deadline(&self) -> Result<TokioInstant, DurabilityError> {
         let now = TokioInstant::now();
-        let deadline = holder_deadline().map_or(now + self.pass_deadline(), |budget| {
-            bounded_pass_deadline(now, self.pass_deadline(), budget)
-        });
-        (now < deadline).then_some(deadline).ok_or(DurabilityError::RootUnavailable)
+        if holder_deadline().is_some_and(|deadline| deadline <= now) {
+            return Err(DurabilityError::RootUnavailable);
+        }
+        Ok(now + self.pass_deadline())
     }
 
 }
 
-/// The earlier of the ordinary pass deadline from `now` and an outer `budget`.
+/// The earlier of the ordinary pass deadline from `now` and an explicit pass budget.
 fn bounded_pass_deadline(now: TokioInstant, pass: Duration, budget: TokioInstant) -> TokioInstant {
     (now + pass).min(budget)
 }

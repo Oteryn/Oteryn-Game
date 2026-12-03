@@ -56,13 +56,7 @@ where
         &mut snapshot_started,
     );
     let result = match deadline {
-        Some(deadline) => match tokio::time::timeout_at(deadline, setup).await {
-            Ok(result) => result,
-            Err(_) => Err(JoinFailure::Unprepared(
-                ServeEnd::Disconnected,
-                "holder_deadline",
-            )),
-        },
+        Some(deadline) => crate::durability::with_holder_deadline(deadline, setup).await,
         None => setup.await,
     };
     match result {

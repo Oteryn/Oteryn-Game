@@ -22,11 +22,9 @@ impl FreshAdmissionStore {
             && let Some(root) = root
         {
             let now = tokio::time::Instant::now();
-            let deadline = super::db::holder_deadline()
-                .map_or(now + super::db::DB_PASS_DEADLINE, |outer| {
-                    outer.min(now + super::db::DB_PASS_DEADLINE)
-                });
-            if deadline <= now {
+            // The join deadline gates the start; a started commit keeps its own pass deadline.
+            let deadline = now + super::db::DB_PASS_DEADLINE;
+            if super::db::holder_deadline().is_some_and(|outer| outer <= now) {
                 return Err(DurabilityError::RootPassDeadlineExceeded);
             }
             let mut holder = root.try_acquire_ready()?;

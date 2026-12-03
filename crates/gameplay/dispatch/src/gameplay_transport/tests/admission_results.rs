@@ -40,6 +40,35 @@ fn fresh_admission_retries_only_transient_noncommits() {
     });
 }
 
+#[test]
+fn productive_join_stage_outlives_wait_deadline() {
+    run_paused(async {
+        let deadline = tokio::time::Instant::now() + Duration::from_millis(100);
+        let joined = connection::join_stage(Some(deadline), async {
+            tokio::time::sleep(Duration::from_millis(200)).await;
+            "joined"
+        })
+        .await;
+        assert_eq!(joined, Some("joined"));
+    });
+}
+
+#[test]
+fn unavailable_wait_past_join_deadline_is_refused() {
+    run_paused(async {
+        let session = GameSessionId::decode(&uuid_v7(0x40)).expect("session");
+        let deadline = tokio::time::Instant::now() + Duration::from_millis(100);
+        let retried = crate::durability::with_holder_deadline(deadline, async {
+            let mut budget = AdmissionRetryBudget::new(&session);
+            budget.deadline = deadline;
+            budget.retries_unavailable(AdmissionRefusal::Unavailable).await
+        })
+        .await;
+        assert!(!retried);
+        assert!(tokio::time::Instant::now() >= deadline);
+    });
+}
+
 /// One admission step against a holder that background passes keep busy for `busy_for`:
 /// it succeeds once the holder is free, and otherwise asks the attempt's budget.
 async fn admit_against_busy_holder(busy_for: Duration) -> Result<Duration, AdmissionRefusal> {
