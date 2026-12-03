@@ -1,6 +1,8 @@
 """Global Item admission lowering and existing-owner guards."""
 
 import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 from lower_global_item_admissions import apply_admissions, qualify
@@ -118,9 +120,13 @@ class GlobalAdmissionTests(unittest.TestCase):
             {282: 80},
             {},
         )
-        with patch("lower_global_item_admissions.sources", return_value=source):
-            self.assertEqual(apply_admissions(iter([self.definition]), None), (1, {}))
-            self.assertEqual(apply_admissions([self.definition], None), (0, {}))
+        with (
+            TemporaryDirectory() as directory,
+            patch("lower_global_item_admissions.sources", return_value=source),
+        ):
+            root = Path(directory)
+            self.assertEqual(apply_admissions(iter([self.definition]), root), (1, {}))
+            self.assertEqual(apply_admissions([self.definition], root), (0, {}))
 
 
 if __name__ == "__main__":

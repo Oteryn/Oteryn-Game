@@ -3708,6 +3708,57 @@ mod tests {
         ));
     }
     #[test]
+    fn itemcap_loader_admits_every_qualified_portable_profile() -> Result<(), ContentError> {
+        use super::super::{ReferenceItemField as F, ReferenceItemType};
+        let manifest = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../../content/spells.manifest.json");
+        let mut supplied = input();
+        supplied.item_profiles = NativeGameplayInput::from_manifest(&manifest)?.item_profiles;
+        let baseline = qualify_native_entry_room(test_source(1).unwrap().world_id).unwrap();
+        let artifact = compile_native_gameplay(baseline.compiled(), &supplied)?;
+        let state = decode(&artifact.server_artifact)?.state;
+        let item_bytes = supplied.item_profiles.as_ref().unwrap().bytes.len();
+        eprintln!(
+            "ITEMCAP composed Item section: {item_bytes} bytes; test envelope: {} bytes",
+            artifact.server_artifact.len()
+        );
+        let report: Value = serde_json::from_slice(include_bytes!(
+            "../../../../../docs/agents/evidence/ITEMCAP-2026-12-03-outcomes.json"
+        ))
+        .unwrap();
+        let admitted: Vec<_> = report["outcomes"]
+            .as_object()
+            .unwrap()
+            .iter()
+            .filter_map(|(key, outcome)| (outcome == "admitted").then_some(key))
+            .collect();
+        assert_eq!(admitted.len(), 1_245);
+        assert_eq!(state.item_profiles().count(), 10_818 + admitted.len());
+        for key in admitted {
+            let policy = state.item_policy(key, "definition-r1").unwrap();
+            let record = policy.record();
+            assert!(record.admission.materializable, "{key}");
+            assert!(
+                record
+                    .admission
+                    .legal_destinations
+                    .contains(&NativeItemDestination::CharacterInventory),
+                "{key}"
+            );
+            assert!(
+                matches!(&record.semantics.classification, F::Known(value)
+                if matches!(value.item_type, F::NotApplicable | F::Known(ReferenceItemType::Container))),
+                "{key}"
+            );
+            assert!(
+                matches!(record.semantics.temporal, F::NotApplicable | F::Known(_)),
+                "{key}"
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
     fn itemcap_loader_enforces_the_full_cohort_record_boundary() -> Result<(), ContentError> {
         // Staging's 10,818 identities plus the 1,821 separately counted candidates.
         const CONTRACT_RECORDS: usize = 12_639;
