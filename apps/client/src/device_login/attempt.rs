@@ -254,15 +254,10 @@ impl DeviceAttempt {
         }
         self.state.key = None;
         self.state.remembered = false;
-        let readback = self.vault.read().map_err(|_| storage_error());
-        #[cfg(target_os = "linux")]
-        if readback.is_err() {
-            // Revoke the known in-process credentials even if the persistent
-            // item cannot be inspected. Keep the durable intent for the latter.
-            let _ = self.revoke_pending(client).await;
-            let _ = self.journal.replay(client, &[]).await;
-        }
-        let stored = readback?
+        let stored = self
+            .vault
+            .read()
+            .map_err(|_| storage_error())?
             .filter(|bytes| bytes.len() <= 1024)
             .and_then(|bytes| serde_json::from_slice::<DeviceSession>(&bytes).ok());
         #[cfg(target_os = "linux")]
@@ -280,17 +275,11 @@ impl DeviceAttempt {
             #[cfg(not(target_os = "linux"))]
             staged?;
             #[cfg(target_os = "linux")]
-            let deferred = match self.journal.stage_sign_out(&self.state.pending) {
-                Ok(deferred) => deferred,
-                Err(error) => {
-                    let _ = self.revoke_pending(client).await;
-                    return Err(error);
-                }
-            };
+            let deferred = self.journal.stage_sign_out(&self.state.pending)?;
             #[cfg(not(target_os = "linux"))]
             let local = self.clear_vault();
             #[cfg(target_os = "linux")]
-            let local = self.clear_remembered_vault();
+            self.clear_remembered_vault()?;
             #[cfg(not(target_os = "linux"))]
             local?;
             self.state.pending.clear();
@@ -298,17 +287,14 @@ impl DeviceAttempt {
             if deferred {
                 // Credentials already have durable journal entries. Recovery
                 // can replay them after the retired clear releases its lock.
-                return local.map(|()| false);
+                return Ok(false);
             }
             #[cfg(not(target_os = "linux"))]
             let remote = self.journal.replay(client, &[]).await;
             #[cfg(target_os = "linux")]
-            let remote = {
-                let remote = match family {
-                    Some(family) => self.journal.replay_sign_out(client, &family).await,
-                    None => self.journal.replay(client, &[]).await,
-                };
-                local.and(remote)
+            let remote = match family {
+                Some(family) => self.journal.replay_sign_out(client, &family).await,
+                None => self.journal.replay(client, &[]).await,
             };
             remote.map(|()| true)
         } else {
@@ -351,11 +337,9 @@ impl DeviceAttempt {
         let mut index = 0;
         let mut result = Ok(());
         while let Some(credential) = self.state.pending.get(index) {
-            match client
-                .revoke_device(credential, CancellationToken::new())
-                .await
-            {
+            match self.journal.revoke_queued(client, credential).await {
                 Ok(()) => {
+                    #[cfg(not(target_os = "linux"))]
                     if self.remembered {
                         self.journal.discard(credential)?;
                     }

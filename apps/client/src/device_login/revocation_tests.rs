@@ -1,4 +1,6 @@
 #[cfg(target_os = "linux")]
+mod journal_recovery;
+#[cfg(target_os = "linux")]
 mod sign_out;
 
 use super::test_server::*;
@@ -350,7 +352,12 @@ fn ticket_rotation_cleanup(cleanup: Cleanup) -> TestResult {
                 Some(format!("{} {}", predecessor.expose(), previous.family_id).into_bytes())
             );
             assert_eq!(
-                vault::Vault::read(successor_item.as_ref()).map_err(std::io::Error::other)?,
+                vault::Vault::read(
+                    revocations
+                        .entry(&std::fs::read_to_string(&successor_marker)?)
+                        .as_ref()
+                )
+                .map_err(std::io::Error::other)?,
                 Some(successor.expose().as_bytes().to_vec())
             );
             server.finish().await?;
