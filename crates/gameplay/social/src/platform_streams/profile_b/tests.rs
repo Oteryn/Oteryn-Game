@@ -451,6 +451,7 @@ fn profile_b_transport_failure_statuses_and_backoff() -> TestResult {
 #[test]
 fn profile_b_config_default_off_strict_flags_and_products() -> TestResult {
     use crate::premium::client::ClientConfigError;
+    use std::os::unix::fs::PermissionsExt;
     use transport::*;
     assert!(Clients::from_lookup(|_| None)?.is_none());
     for flag in [AUTHORITY_ENABLED_VAR, CHANGES_ENABLED_VAR] {
@@ -494,6 +495,9 @@ fn profile_b_config_default_off_strict_flags_and_products() -> TestResult {
         &second,
         "-----BEGIN CERTIFICATE-----\nYg==\n-----END CERTIFICATE-----\n",
     )?;
+    for path in [&first, &second] {
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))?;
+    }
     for other in [
         CHANGES_IDENTITY_VAR,
         crate::platform_streams::enforcement::transport::RESULTS_IDENTITY_VAR,
