@@ -243,6 +243,7 @@ pub const CLIENT_SUPPORTED_CAPABILITIES: &[u32] = &[
     death_protection::CAPABILITY_DEATH_OUTCOME_V1,
     world_object::CAPABILITY_MULTI_OFFLINE_TRAINING_V1,
     property_services::guild_war::CAPABILITY_GUILD_WAR_ESCROW_V1,
+    actor_spell::CAPABILITY_SPELL_SELF_ORIGIN_V1,
 ];
 
 /// Capabilities supported by the raw command/snapshot/delta routes, including opt-in

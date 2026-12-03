@@ -1600,7 +1600,7 @@ fn delta(d: Direction) -> (i32, i32) {
 fn source_intent(intent: &SpellCastIntent) -> Value {
     json!({"index":intent.spell.get(),
     "target":match intent.target {SpellTarget::None=>json!(["none"]),
-        SpellTarget::AttackTarget=>json!(["attack"]),SpellTarget::Position(p)=>json!(["position",p.x,p.y,p.floor])},
+        SpellTarget::AttackTarget=>json!(["attack"]),SpellTarget::SelfOrigin=>json!(["self_origin"]),SpellTarget::Position(p)=>json!(["position",p.x,p.y,p.floor])},
     "aim":intent.aim_at_target})
 }
 

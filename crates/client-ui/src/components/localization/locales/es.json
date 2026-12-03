@@ -1,4 +1,5 @@
 {
+ "Center on my tile": "Centrar en mi casilla",
  "Update the Oteryn Linux package at {manual_download_url}, then sign in again.": "Actualiza el paquete de Oteryn para Linux en {manual_download_url} y vuelve a iniciar sesión.",
  "Update the Oteryn Linux package, then sign in again.": "Actualiza el paquete de Oteryn para Linux y vuelve a iniciar sesión.",
  "Secure credential storage is unavailable. You will stay signed in only while Oteryn is running.": "El almacenamiento seguro de credenciales no está disponible. Solo mantendrás la sesión iniciada mientras Oteryn esté abierto.",
