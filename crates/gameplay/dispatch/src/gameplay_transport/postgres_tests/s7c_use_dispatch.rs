@@ -854,7 +854,8 @@ impl FreshAdmissionAuthority for WireOwner<'_, '_, '_, '_> {
         if !matches!(self.case, Case::OrdinaryUse) {
             return None;
         }
-        let mut holder = self.owner.root.try_acquire_ready().ok()?;
+        let mut holder = crate::gameplay_transport::fixture_checkout(self.owner.root.checkout_ready())
+            .expect("fixture holder for item-target contention");
         let mut observe = std::pin::pin!(self.owner.observe_item_target(actor, target));
         // Poll the first read while the only holder is checked out. Release it
         // before awaiting the retry so the test doesn't rely on a guessed delay.
@@ -1009,7 +1010,7 @@ impl FreshAdmissionAuthority for WireOwner<'_, '_, '_, '_> {
             }
             Case::OrdinaryUse => return using.await,
         };
-        let mut holder = self.owner.root.try_acquire_ready().expect("fixture holder");
+        let mut holder = crate::gameplay_transport::fixture_checkout(self.owner.root.checkout_ready()).expect("fixture holder");
         assert!(!self.owner.root.is_ready());
         let releasing = async {
             tokio::time::sleep(holding).await;

@@ -268,90 +268,98 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
             )
         };
         let mut context = (self, permit, plan, room, native, Arc::clone(&pending));
-        self.root
-            .try_issue_semantic_pass()
-            .map_err(|_| ())?
-            .run_with_context(&mut context, move |holder, deadline, context| {
-                Box::pin(async move {
-                    use crate::durability::spell_item_transaction::{
-                        assert_spell_item_scope_in_transaction, begin_spell_owner_transaction,
-                    };
-                    let (admission, permit, plan, room, native, pending) = context;
-                    let mut tx = begin_spell_owner_transaction(holder, deadline).await?;
-                    let authority = assert_spell_item_scope_in_transaction(
-                        &mut tx,
-                        permit,
-                        admission.root,
-                        admission.character,
-                        admission.holder,
-                        scope,
-                        generation,
-                    )
-                    .await
-                    .map_err(|_| crate::durability::DurabilityError::Unavailable)?;
-                    #[cfg(test)]
-                    if let Ok(Some((holder_ready, row_locked))) =
-                        NORMAL_MAP_READ_GATE.try_with(|gate| gate.borrow_mut().take())
-                    {
-                        // This transaction already owns the holder and has proved its scope.
-                        holder_ready
-                            .send(())
-                            .map_err(|_| crate::durability::DurabilityError::Unavailable)?;
-                        row_locked
-                            .await
-                            .map_err(|_| crate::durability::DurabilityError::Unavailable)?;
-                    }
-                    #[cfg(test)]
-                    NORMAL_MAP_READ_EPOCH.fetch_add(1, Ordering::Relaxed);
-                    let read = plan
-                        .read(&mut tx, &authority)
-                        .await
-                        .ok_or(crate::durability::DurabilityError::Unavailable)?;
-                    {
-                        let mut runtime = admission.runtime.lock().await;
-                        let mut states = admission
-                            .states
-                            .spell_states
-                            .try_lock()
-                            .map_err(|_| crate::durability::DurabilityError::Unavailable)?;
-                        let objects = admission
-                            .door
-                            .try_lock()
-                            .map_err(|_| crate::durability::DurabilityError::Unavailable)?;
-                        if !pending.batch().current_for(&runtime)
-                            || !states
-                                .primal_callbacks
-                                .normal
-                                .as_ref()
-                                .is_some_and(|current| Arc::ptr_eq(current, pending))
-                            || admission
-                                .states
-                                .attack
-                                .try_lock()
-                                .map_err(|_| crate::durability::DurabilityError::Unavailable)?
-                                .kills()
-                                .core_head()
-                                .map_err(|_| crate::durability::DurabilityError::Unavailable)?
-                                .is_some()
-                        {
-                            return Err(crate::durability::DurabilityError::Unavailable);
-                        }
-                        let view = read
-                            .into_current_view(&runtime, room, &objects, native)
-                            .ok_or(crate::durability::DurabilityError::Unavailable)?;
-                        if !pending.source_known() {
-                            publish_source(&mut runtime, &mut states, room, native, &view, pending)
-                                .map_err(|_| crate::durability::DurabilityError::Unavailable)?;
-                        }
-                    }
-                    tx.rollback()
+        (match self.root.checkout_semantic_pass().checkout_outcome() {
+            crate::durability::CheckoutOutcome::Acquired(pass) => Ok(pass),
+            crate::durability::CheckoutOutcome::Busy(busy) => {
+                crate::gameplay_transport::flag_busy(busy);
+                Err(())
+            }
+            crate::durability::CheckoutOutcome::Failed(error) => {
+                crate::gameplay_transport::report_checkout_failure(&error);
+                Err(())
+            }
+        })?
+        .run_with_context(&mut context, move |holder, deadline, context| {
+            Box::pin(async move {
+                use crate::durability::spell_item_transaction::{
+                    assert_spell_item_scope_in_transaction, begin_spell_owner_transaction,
+                };
+                let (admission, permit, plan, room, native, pending) = context;
+                let mut tx = begin_spell_owner_transaction(holder, deadline).await?;
+                let authority = assert_spell_item_scope_in_transaction(
+                    &mut tx,
+                    permit,
+                    admission.root,
+                    admission.character,
+                    admission.holder,
+                    scope,
+                    generation,
+                )
+                .await
+                .map_err(|_| crate::durability::DurabilityError::Unavailable)?;
+                #[cfg(test)]
+                if let Ok(Some((holder_ready, row_locked))) =
+                    NORMAL_MAP_READ_GATE.try_with(|gate| gate.borrow_mut().take())
+                {
+                    // This transaction already owns the holder and has proved its scope.
+                    holder_ready
+                        .send(())
+                        .map_err(|_| crate::durability::DurabilityError::Unavailable)?;
+                    row_locked
                         .await
                         .map_err(|_| crate::durability::DurabilityError::Unavailable)?;
-                    Ok(())
-                })
+                }
+                #[cfg(test)]
+                NORMAL_MAP_READ_EPOCH.fetch_add(1, Ordering::Relaxed);
+                let read = plan
+                    .read(&mut tx, &authority)
+                    .await
+                    .ok_or(crate::durability::DurabilityError::Unavailable)?;
+                {
+                    let mut runtime = admission.runtime.lock().await;
+                    let mut states = admission
+                        .states
+                        .spell_states
+                        .try_lock()
+                        .map_err(|_| crate::durability::DurabilityError::Unavailable)?;
+                    let objects = admission
+                        .door
+                        .try_lock()
+                        .map_err(|_| crate::durability::DurabilityError::Unavailable)?;
+                    if !pending.batch().current_for(&runtime)
+                        || !states
+                            .primal_callbacks
+                            .normal
+                            .as_ref()
+                            .is_some_and(|current| Arc::ptr_eq(current, pending))
+                        || admission
+                            .states
+                            .attack
+                            .try_lock()
+                            .map_err(|_| crate::durability::DurabilityError::Unavailable)?
+                            .kills()
+                            .core_head()
+                            .map_err(|_| crate::durability::DurabilityError::Unavailable)?
+                            .is_some()
+                    {
+                        return Err(crate::durability::DurabilityError::Unavailable);
+                    }
+                    let view = read
+                        .into_current_view(&runtime, room, &objects, native)
+                        .ok_or(crate::durability::DurabilityError::Unavailable)?;
+                    if !pending.source_known() {
+                        publish_source(&mut runtime, &mut states, room, native, &view, pending)
+                            .map_err(|_| crate::durability::DurabilityError::Unavailable)?;
+                    }
+                }
+                tx.rollback()
+                    .await
+                    .map_err(|_| crate::durability::DurabilityError::Unavailable)?;
+                Ok(())
             })
-            .await
-            .map_err(|_| ())?;
+        })
+        .await
+        .map_err(|_| ())?;
         self.finish_primal_normal_deadlines(permit, &pending).await
     }
     async fn finish_primal_normal_deadlines(

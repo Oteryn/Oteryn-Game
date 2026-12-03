@@ -331,7 +331,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             generation,
             now,
         );
-        self.root.try_issue_semantic_pass().map_err(|_| ())?
+        (match self.root.checkout_semantic_pass().checkout_outcome() { crate::durability::CheckoutOutcome::Acquired(pass) => Ok(pass), crate::durability::CheckoutOutcome::Busy(busy) => { crate::gameplay_transport::flag_busy(busy); Err(()) }, crate::durability::CheckoutOutcome::Failed(error) => { crate::gameplay_transport::report_checkout_failure(&error); Err(()) }, })?
             .run_with_context(&mut context, |holder, deadline, context| {
                 Box::pin(async move {
                     let (owner, permit, map_plan, names, notice, profile, step, timer, room, native, scope, generation, now) = context;

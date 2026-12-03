@@ -660,7 +660,15 @@ async fn read_owned_activity_cast(
     };
     crate::gameplay_transport::AdmissionRetryBudget::for_command(owner.root)
         .retry_unavailable(async || {
-            let pass = owner.root.try_issue_semantic_pass().map_err(|_| AdmissionRefusal::Unavailable)?;
+            let pass = match owner.root.checkout_semantic_pass().checkout_outcome() {
+                crate::durability::CheckoutOutcome::Acquired(pass) => pass,
+                crate::durability::CheckoutOutcome::Busy(_) => {
+                    return Err(AdmissionRefusal::Unavailable);
+                }
+                crate::durability::CheckoutOutcome::Failed(error) => {
+                    return Ok(Err(AccessFactsError::Durability(error)));
+                }
+            };
             let mut context = owner;
             let result = pass.run_with_context(&mut context, |holder, deadline, owner| Box::pin(async move {
                 let mut tx = crate::durability::spell_item_transaction::begin_spell_owner_transaction(holder, deadline).await?;

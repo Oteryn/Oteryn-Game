@@ -38,7 +38,7 @@ fn revocation_generation_cause_replay_and_terminal_reconnect_postgres() -> TestR
                     prepare_current_session(&h).await?;
                     let fixed_now:i64=sqlx::query_scalar("SELECT floor(extract(epoch FROM clock_timestamp()))::bigint").fetch_one(&h.pool).await?;
                     let _clock=super::preadmission_fixtures::FrozenAdmissionClock::install(&h,fixed_now).await?;
-                    let mut connection=h.root.try_acquire_ready()?;
+                    let mut connection=crate::gameplay_transport::fixture_checkout(h.root.checkout_ready())?;
                     sqlx::query("SET ROLE oteryn_game_runtime").execute(&mut *connection).await?;
                     let returned=connection.return_to_pool_observed_until(std::time::Instant::now()+std::time::Duration::from_secs(5)).await;
                     assert!(matches!(returned,sqlx::pool::PoolConnectionReturnDisposition::ReturnedToIdle));

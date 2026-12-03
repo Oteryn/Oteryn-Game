@@ -570,7 +570,7 @@ async fn close(
     // Control evidence is prepared through its real API, then the Game runtime
     // processes CloseAccount. No root lifecycle value is fabricated.
     {
-        let mut c = h.root.try_acquire_ready()?;
+        let mut c = crate::gameplay_transport::fixture_checkout(h.root.checkout_ready())?;
         sqlx::query("SET ROLE NONE").execute(&mut *c).await?;
         let returned = c
             .return_to_pool_observed_until(Instant::now() + Duration::from_secs(5))

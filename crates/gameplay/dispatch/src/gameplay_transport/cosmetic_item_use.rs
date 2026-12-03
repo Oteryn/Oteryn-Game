@@ -496,6 +496,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             *handle,
                         )
                         .await
+                        .map_err(oteryn_protocol_oteryn::item_look::ItemLookRefusal::from)
                     } else {
                         super::item_look::observe_map_look(self, actor, key).await
                     };

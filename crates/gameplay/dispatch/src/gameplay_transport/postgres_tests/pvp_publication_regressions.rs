@@ -31,6 +31,7 @@ use oteryn_simulation_determinism::{
 enum Case {
     WarSpell,
     FieldRuse,
+    FieldDrownRuse,
 }
 
 impl Case {
@@ -38,6 +39,7 @@ impl Case {
         match self {
             Self::WarSpell => "live_war_spell",
             Self::FieldRuse => "field_ruse_charge",
+            Self::FieldDrownRuse => "field_drown_ruse",
         }
     }
 }
@@ -50,6 +52,11 @@ fn war_spell_publishes_both_pz_locks_during_retaliation() -> TestResult {
 #[test]
 fn ruse_dodge_keeps_field_protection_charge() -> TestResult {
     large_stack(|| scenario(Case::FieldRuse))
+}
+
+#[test]
+fn ruse_dodges_underwater_tick_with_player_field_active() -> TestResult {
+    large_stack(|| scenario(Case::FieldDrownRuse))
 }
 
 fn scenario(case: Case) -> TestResult {
@@ -215,20 +222,21 @@ fn scenario(case: Case) -> TestResult {
                     "both actors must be PZ-locked before a durable refresh"
                 );
             }
-            Case::FieldRuse => {
+            Case::FieldRuse | Case::FieldDrownRuse => {
                 seed_ring(&h, native).await?;
-                let (now, before) = seed_field_pulse(&owner, actor, target).await?;
+                let underwater = case == Case::FieldDrownRuse;
+                let (now, before) = seed_field_pulse(&owner, actor, target, underwater).await?;
                 let (_, vitals) = owner
                     .tick_spell_periodic_at(target.0, target.1, now)
                     .await
                     .ok_or("periodic PvP field did not commit")?;
-                let damage: i32 = sqlx::query_scalar(
+                let damage: Option<i32> = sqlx::query_scalar(
                     "SELECT damage FROM game_character_pvp_harm WHERE octet_length(field_occurrence)=32"
-                ).fetch_one(&h.pool).await?;
+                ).fetch_optional(&h.pool).await?;
                 assert_eq!(
                     (vitals.health, damage),
-                    (before, 0),
-                    "Ruse dodged the field pulse"
+                    (before, if underwater { None } else { Some(0) }),
+                    "Ruse dodged the due tick without treating drowning as PvP"
                 );
                 assert_eq!(
                     charges(&h).await?,
@@ -370,9 +378,21 @@ async fn seed_field_pulse(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     (source, source_session): Player,
     (target, target_session): Player,
+    underwater: bool,
 ) -> TestResult<(SemanticTimeMicros, u32)> {
     let runtime = owner.runtime.lock().await;
     let mut states = owner.states.spell_states.lock().await;
+    let applied = owner.owner_now().get().div_ceil(1000) * 1000;
+    if underwater {
+        assert!(states.stage_underwater_step(
+            &runtime,
+            target,
+            target_session,
+            applied,
+            false,
+            true
+        ));
+    }
     let state = states
         .get_mut(&runtime, target, target_session)
         .ok_or("defender")?;
@@ -399,12 +419,11 @@ async fn seed_field_pulse(
             total_min: 40,
             total_max: 40,
             per_tick: 40,
-            interval_ms: 1000,
+            interval_ms: if underwater { 5000 } else { 1000 },
             delayed: true,
         },
     )
     .ok_or("fire field condition")?;
-    let applied = owner.owner_now().get().div_ceil(1000) * 1000;
     let mut next = installed.clone();
     next.apply_with_lineage(
         &definition,
@@ -427,7 +446,7 @@ async fn seed_field_pulse(
     state
         .apply_batch_conditions(&installed, &next)
         .map_err(debug)?;
-    let due = applied + 1_000_000;
+    let due = applied + if underwater { 4_000_000 } else { 1_000_000 };
     let dodge = (due..due + 1000)
         .find(|now| {
             let facts = oteryn_gameplay_foundation::foundation::condition::TickFacts {
@@ -442,7 +461,9 @@ async fn seed_field_pulse(
             )
             .is_ok_and(|cycle| {
                 cycle.is_some_and(|cycle| {
-                    !cycle.combat_ticks.is_empty()
+                    cycle.combat_ticks.iter().any(|tick| {
+                        crate::gameplay_transport::paced_movement::underwater_drown::is_environment_drown(&tick.provenance) == underwater
+                    })
                         && crate::spell::actor_conditions::ruse_dodges(
                             &runtime,
                             target,

@@ -94,7 +94,7 @@ where
         // SPEED-1: the buffered step is due; its frame runs now, before any frame held
         // behind it.
         Next::StepDue => match session.buffered.take() {
-            Some(step) => (step.frame, false, tokio::time::Instant::now()),
+            Some(step) => (step.frame, false, step.received_at),
             None => return Ok(None),
         },
         Next::Held(frame, behind_step, received_at) => (frame, behind_step, received_at),
@@ -157,7 +157,7 @@ where
             }
             return Ok(None);
         }
-        Next::Frame(Ok(frame)) if session.buffered.is_some() => {
+        Next::Frame(Ok(frame)) if let Some(buffered) = &session.buffered => {
             // SPEED-1: read while a step waits in the buffer. A liveness ack is not a command
             // and is answered at once; anything else waits for the buffered step's result.
             let ack = matches!(
@@ -168,7 +168,7 @@ where
             if !ack {
                 session
                     .held
-                    .push_back((frame, true, tokio::time::Instant::now()));
+                    .push_back((frame, buffered.paced, tokio::time::Instant::now()));
                 return Ok(None);
             }
             match decode_wire_envelope(&frame)

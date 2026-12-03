@@ -176,61 +176,74 @@ where
                 break;
             }
         }
-        let Some(step_input) = authority
-            .enter_input(session.admitted.game_session_id)
+        let deadline = crate::gameplay_transport::operation_deadline(
+            crate::gameplay_transport::COMMAND_HOLDER_WINDOW,
+        );
+        let Some((disposition, moved, current)) =
+            crate::gameplay_transport::within_operation(deadline, async {
+                let Some(step_input) = authority
+                    .enter_input(session.admitted.game_session_id)
+                    .await
+                else {
+                    record_actor_step(
+                        &mut session.pacer,
+                        authority,
+                        session.actor,
+                        &session.step_holder,
+                        None,
+                    )
+                    .await;
+                    return Ok(None);
+                };
+                let (outcome, duration, current) = tokio::time::timeout(
+                    Duration::from_secs(10),
+                    authority.item_walk_step(
+                        session.actor,
+                        session.admitted.game_session_id,
+                        queue.expected,
+                        direction,
+                        None,
+                    ),
+                )
+                .await
+                .map_err(|_| ServeEnd::Disconnected)?;
+                record_actor_step(
+                    &mut session.pacer,
+                    authority,
+                    session.actor,
+                    &session.step_holder,
+                    duration,
+                )
+                .await;
+                drop(step_input);
+                let moved = outcome.disposition == StepDisposition::Moved;
+                if moved {
+                    authority
+                        .committed_paced_movement(session.admitted, outcome.moved_to)
+                        .await;
+                }
+                if moved
+                    && authority
+                        .pending_activity_switch(session.admitted)
+                        .await
+                        .map_err(|_| ServeEnd::Disconnected)?
+                        .is_some()
+                {
+                    // Native source STEP already handed off this Player. The queued USE
+                    // did not execute; send its cancellation before the source barrier.
+                    return Ok(None);
+                }
+                let disposition = outcome.disposition;
+                effects::step(stream, authority, session, outcome).await?;
+                Ok::<_, ServeEnd>(Some((disposition, moved, current)))
+            })
             .await
+            .map_err(|_| ServeEnd::Disconnected)??
         else {
-            record_actor_step(
-                &mut session.pacer,
-                authority,
-                session.actor,
-                &session.step_holder,
-                None,
-            )
-            .await;
             return Ok(WalkOutcome::Cancelled);
         };
-        let (outcome, duration, current) = tokio::time::timeout(
-            Duration::from_secs(10),
-            authority.item_walk_step(
-                session.actor,
-                session.admitted.game_session_id,
-                queue.expected,
-                direction,
-                None,
-            ),
-        )
-        .await
-        .map_err(|_| ServeEnd::Disconnected)?;
-        record_actor_step(
-            &mut session.pacer,
-            authority,
-            session.actor,
-            &session.step_holder,
-            duration,
-        )
-        .await;
-        drop(step_input);
-        let moved = outcome.disposition == StepDisposition::Moved;
-        if moved {
-            authority
-                .committed_paced_movement(session.admitted, outcome.moved_to)
-                .await;
-        }
-        if moved
-            && authority
-                .pending_activity_switch(session.admitted)
-                .await
-                .map_err(|_| ServeEnd::Disconnected)?
-                .is_some()
-        {
-            // Native source STEP already handed off this Player. The queued USE
-            // did not execute; send its cancellation before the source barrier.
-            return Ok(WalkOutcome::Cancelled);
-        }
-        effects::step(stream, authority, session, outcome).await?;
         let Some(current) = current.filter(|_| moved) else {
-            return Ok(if outcome.disposition == StepDisposition::Blocked {
+            return Ok(if disposition == StepDisposition::Blocked {
                 WalkOutcome::NoPath
             } else {
                 WalkOutcome::Cancelled

@@ -27,6 +27,8 @@ use crate::gameplay_transport::connection::{
 
 use crate::gameplay_transport::item_fence_of;
 
+use oteryn_gameplay_combat_rules::resolution::MeleeSkill;
+
 use oteryn_protocol_oteryn::world_spatial_entities::EntityRef;
 
 use oteryn_protocol_oteryn::{CommandStatus, actor_spell, attack, decode_command_result};
@@ -711,6 +713,31 @@ pub(super) fn scenario(mode: i16) -> TestResult {
             )
             .await
             .map_err(debug)?;
+        let build = if mode == GEARED_OPEN {
+            let mut skills = druid.skills();
+            skills[MeleeSkill::Sword.index()] = (40, 0);
+            let trained =
+                DurableBuildState::new(druid.vocation(), druid.magic(), skills).map_err(debug)?;
+            h.root
+                .commit_character_build(
+                    &authority,
+                    &h.node,
+                    current_fence(&owner, session).await?,
+                    BuildChangeRequest {
+                        occurrence: BuildOccurrence::from_bytes(id(92)).map_err(debug)?,
+                        cause: BuildCause::Training,
+                        before: druid,
+                        after: trained.clone(),
+                        pruned_stance: None,
+                    },
+                    formula,
+                )
+                .await
+                .map_err(debug)?;
+            trained
+        } else {
+            druid
+        };
         h.root
             .commit_character_experience(
                 &authority,
@@ -759,11 +786,11 @@ pub(super) fn scenario(mode: i16) -> TestResult {
                     )
                     .is_some()
             );
-            assert!(states.load_owned_build(&runtime, actor, session, &druid));
+            assert!(states.load_owned_build(&runtime, actor, session, &build));
             states
                 .get_mut(&runtime, actor, session)
                 .ok_or("caster")?
-                .enable_owned_training(&druid, formula)
+                .enable_owned_training(&build, formula)
                 .map_err(debug)?;
         }
         let target = observer::initialize(&deps, &owner).await?;

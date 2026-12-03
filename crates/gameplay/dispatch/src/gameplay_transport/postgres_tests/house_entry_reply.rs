@@ -121,7 +121,7 @@ async fn exercise(h: &Harness, entrant: Entrant) -> TestResult {
             );
             // Hold the real publication store unavailable through the first entry attempt.
             h.root.await_ready().await?;
-            Some(h.root.try_issue_semantic_pass()?)
+            Some(crate::gameplay_transport::fixture_checkout(h.root.checkout_semantic_pass())?)
         } else {
             None
         };

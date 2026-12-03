@@ -279,7 +279,7 @@ fn scenario() -> TestResult {
         );
         let contend = async {
             entered.notified().await;
-            let held = h.root.try_issue_semantic_pass().map_err(debug)?;
+            let held = crate::gameplay_transport::fixture_checkout(h.root.checkout_semantic_pass()).map_err(debug)?;
             proceed.notify_one();
             // The biased join polls the reread with the holder still checked out.
             tokio::task::yield_now().await;

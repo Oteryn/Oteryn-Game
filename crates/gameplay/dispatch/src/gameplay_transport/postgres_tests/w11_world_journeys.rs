@@ -327,6 +327,7 @@ async fn journey(admin: String, case: Journey) -> TestResult {
             open_greed(&view, &admitted, clock, &mut next_combat_id).await?;
         }
         let lethal_key = if kind == Room::GoshnarsMegalomania {
+            step_off_megalomania_beam_axes(&view, &admitted).await?;
             open_megalomania(&view, &admitted, &mut next_combat_id).await?;
             GREEN
         } else {
@@ -637,6 +638,74 @@ async fn drive_greed_until(
     .map_err(|_| "Greed's vulnerability phase did not advance")?
 }
 
+async fn step_off_megalomania_beam_axes(
+    view: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &AdmittedSession,
+) -> TestResult {
+    use oteryn_protocol_oteryn::world_spatial::StepDisposition;
+
+    let player = admitted
+        .runtime_actor
+        .ok_or("Megalomania Instance player")?;
+    let session = admitted.game_session_id;
+    // This south-west floor is off both beam axes of the pinned Purple spawn.
+    let target = MovementLocalPosition {
+        x: 33706,
+        y: 31640,
+        floor: 14,
+    };
+    let route = {
+        let runtime = view.runtime.lock().await;
+        let start = runtime
+            .read_actor_position(player)
+            .map_err(debug)?
+            .position();
+        assert_eq!(start.floor, target.floor);
+        let occupied = runtime
+            .visible_entities()
+            .creatures
+            .into_iter()
+            .map(|c| runtime.read_actor_position(c.actor).map(|p| p.position()))
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(debug)?;
+        super::srx3_primal_terminal::source_route(
+            view.effective_movement_cells(),
+            start,
+            target,
+            &occupied,
+            false,
+        )?
+    };
+    assert!(
+        !route.is_empty(),
+        "Megalomania requires real Instance movement"
+    );
+    let mut pause = None;
+    for direction in route {
+        if let Some(duration) = pause {
+            tokio::time::sleep(duration).await;
+        }
+        let (step, duration) = view
+            .ordinary_paced_step(player, session, direction, None, None)
+            .await;
+        assert_eq!(
+            step.disposition,
+            StepDisposition::Moved,
+            "Megalomania sidestep"
+        );
+        pause = duration;
+    }
+    let runtime = view.runtime.lock().await;
+    assert_eq!(
+        runtime
+            .read_actor_position(player)
+            .map_err(debug)?
+            .position(),
+        target
+    );
+    Ok(())
+}
+
 async fn open_megalomania(
     view: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: &AdmittedSession,
@@ -901,7 +970,7 @@ async fn settle_phase_death(
         // The uncredited writer releases this exact pin after its terminal ACK.
         while view.runtime.lock().await.corpse_projection_pinned(actor) {
             view.root.await_ready().await?;
-            let permit = view.try_spell_lane_permit().await?;
+            let permit = view.queued_spell_lane().await?;
             assert!(view.drain_uncredited_source_corpse(&permit).await);
             tokio::task::yield_now().await;
         }

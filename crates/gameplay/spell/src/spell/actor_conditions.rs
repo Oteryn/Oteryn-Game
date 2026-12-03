@@ -812,6 +812,23 @@ pub fn ruse_dodges(
     occurrence: &[u8],
     ordinal: u64,
 ) -> bool {
+    ruse_dodges_at(
+        runtime.content_pin().server_artifact_digest(),
+        actor,
+        state,
+        occurrence,
+        ordinal,
+    )
+}
+
+/// Ruse check against a content digest captured from the live Channel owner.
+pub fn ruse_dodges_at(
+    content_digest: [u8; 32],
+    actor: crate::foundation::ExactActorRef,
+    state: &PlayerSpellState,
+    occurrence: &[u8],
+    ordinal: u64,
+) -> bool {
     use sha2::{Digest, Sha256};
     let gear = state.equipped_offence();
     if gear.armor_tier == 0 {
@@ -823,7 +840,7 @@ pub fn ruse_dodges(
         .finalize();
     let mut id = [0; 16];
     id.copy_from_slice(&hash[..16]);
-    let root = GameplayDecisionRoot::from_bytes(runtime.content_pin().server_artifact_digest());
+    let root = GameplayDecisionRoot::from_bytes(content_digest);
     oteryn_simulation_determinism::deterministic_decision_u64(
         &root,
         DecisionOccurrenceId::from_bytes(id),
@@ -872,6 +889,31 @@ pub fn stage_typed_hit_after_ruse(
     SpellCastDisposition,
 > {
     if dodged {
+        return stage_typed_hit_after_ruse_with_shielding(state, magnitude, kind, now, true, 0);
+    }
+    let bonus = state
+        .wheel_battle_instinct(runtime, actor, now)
+        .ok_or(SpellCastDisposition::Rejected)?;
+    stage_typed_hit_with_shielding(state, magnitude, kind, now, bonus.shielding)
+}
+
+/// Stage a resolved Ruse outcome with shielding captured from the live actor owner.
+pub fn stage_typed_hit_after_ruse_with_shielding(
+    state: &PlayerSpellState,
+    magnitude: u32,
+    kind: crate::player_lethal::PlayerHitKind,
+    now: u64,
+    dodged: bool,
+    shielding: u32,
+) -> Result<
+    (
+        PlayerSpellState,
+        crate::ability::creature_bite::FlooredDamage,
+        u32,
+    ),
+    SpellCastDisposition,
+> {
+    if dodged {
         if !state.conditions.accepts_time(now)
             || state.health == 0
             || state.health > state.facts.max_health
@@ -885,11 +927,27 @@ pub fn stage_typed_hit_after_ruse(
             0,
         ));
     }
-    let bonus = state
-        .wheel_battle_instinct(runtime, actor, now)
-        .ok_or(SpellCastDisposition::Rejected)?;
+    stage_typed_hit_with_shielding(state, magnitude, kind, now, shielding)
+}
+
+/// Apply the numerical hit pipeline using shielding captured from the live
+/// actor owner and revalidated before publication.
+pub fn stage_typed_hit_with_shielding(
+    state: &PlayerSpellState,
+    magnitude: u32,
+    kind: crate::player_lethal::PlayerHitKind,
+    now: u64,
+    shielding: u32,
+) -> Result<
+    (
+        PlayerSpellState,
+        crate::ability::creature_bite::FlooredDamage,
+        u32,
+    ),
+    SpellCastDisposition,
+> {
     let magnitude = state
-        .after_player_block(magnitude, kind, bonus.shielding, now)
+        .after_player_block(magnitude, kind, shielding, now)
         .ok_or(SpellCastDisposition::Rejected)?;
     stage_hit_with_gate(
         state,

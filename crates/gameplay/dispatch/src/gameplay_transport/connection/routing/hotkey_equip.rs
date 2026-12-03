@@ -70,7 +70,9 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
     if outcome == ItemMoveOutcome::Moved {
         match item_move::moved(authority, actor, command, view).await {
             ItemMoveStep::Result(_, updated) => deltas.extend(updated),
-            ItemMoveStep::Refused(_, _) | ItemMoveStep::Retry | ItemMoveStep::Disconnect => return None,
+            ItemMoveStep::HolderBusy(busy) => return Some(Dispatch::Retry(busy)),
+            ItemMoveStep::Retry => return Some(Dispatch::Retry(crate::gameplay_transport::HolderBusy)),
+            ItemMoveStep::Refused(_, _) | ItemMoveStep::Disconnect => return None,
         }
         deltas.extend(
             refresh::refresh(authority, actor, admitted.item_fence, views, view)

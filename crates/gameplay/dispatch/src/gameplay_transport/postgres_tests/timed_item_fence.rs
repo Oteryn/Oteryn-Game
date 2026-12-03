@@ -53,7 +53,7 @@ fn timed_item_fence_read_refuses_busy_holder_and_disconnects_terminal_session() 
                 .map_err(debug)?;
                 let item = Some(ItemKey::Instance(id(70)));
 
-                let held = harness.root.try_issue_semantic_pass()?;
+                let held = crate::gameplay_transport::fixture_checkout(harness.root.checkout_semantic_pass())?;
                 assert!(owner.current_quest_fence(session).await.is_err());
                 let reply = owner
                     .timed_item_command(dependencies.actor, command, &intent, item)

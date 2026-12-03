@@ -35,25 +35,32 @@ pub(in crate::gameplay_transport::appearance_change) async fn read_state(
         }
     };
     match result {
-        Err(AppearanceWriteError::Unavailable(crate::durability::DurabilityError::Database(
-            crate::durability::SqlxFailureClass::RetryableStatement,
-        ))) if matches!(fence.runtime_scope, RuntimeScopeRefV1::Instance { .. }) => {
-            Err(super::ReadFailure::HouseAccessBusy)
-        }
         Ok(state) => Ok(Some(state)),
-        Err(
-            AppearanceWriteError::Unavailable(error)
-            | AppearanceWriteError::Fence(
-                crate::durability::character_progression::CharacterProgressionError::Unavailable(
-                    error,
-                ),
-            ),
-        ) => Err(super::ReadFailure::Durable(error)),
-        Err(AppearanceWriteError::Fence(
-            crate::durability::character_progression::CharacterProgressionError::RespawnPending,
-        )) => Err(super::ReadFailure::RespawnPending),
-        Err(_) => Ok(None),
+        Err(error) => classify_read_error(error).map_or(Ok(None), Err),
     }
+}
+
+pub(super) fn classify_read_error(error: AppearanceWriteError) -> Option<super::ReadFailure> {
+    Some(match error {
+        AppearanceWriteError::HouseAccessChanged => {
+            #[cfg(test)]
+            let _ = super::APPEARANCE_HOUSE_READ_BUSY.try_with(|busy| busy.notify_one());
+            super::ReadFailure::Changed {
+                current_revision: None,
+            }
+        }
+        AppearanceWriteError::ProjectionChanged { current_revision } => {
+            super::ReadFailure::Changed { current_revision }
+        }
+        AppearanceWriteError::Unavailable(error)
+        | AppearanceWriteError::Fence(
+            crate::durability::character_progression::CharacterProgressionError::Unavailable(error),
+        ) => super::ReadFailure::Durable(error),
+        AppearanceWriteError::Fence(
+            crate::durability::character_progression::CharacterProgressionError::RespawnPending,
+        ) => super::ReadFailure::RespawnPending,
+        _ => return None,
+    })
 }
 
 pub(in crate::gameplay_transport::appearance_change) fn current_runtime_for_read(

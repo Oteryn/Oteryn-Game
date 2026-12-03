@@ -82,20 +82,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         fences.try_into().map_err(|_| ResultCode::Rejected.into())
     }
 
-    pub(super) async fn trade_pair(
+    pub(super) fn capture_trade_pair(
         &self,
-        permit: &SpellLanePermit,
         runtime: &ChannelRuntimeV1,
+        states: &crate::gameplay_transport::actor_spell::ChannelSpellStates,
         lives: &[Live; 2],
-        command: CommandRef,
-    ) -> Result<(), CheckError> {
+    ) -> Result<[crate::foundation::MovementPositionSnapshot; 2], CheckError> {
         if lives
             .iter()
             .any(|live| self.source_boss_publishing(live.admitted.game_session_id))
         {
             return Err(ResultCode::PartnerBusy.into());
         }
-        let states = self.states.spell_states.lock().await;
         for live in lives {
             let facts = runtime
                 .player_control_facts(live.actor, live.admitted.game_session_id)
@@ -107,7 +105,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 return Err(ResultCode::Stale.into());
             }
         }
-        drop(states);
         let binding = runtime.binding();
         if !binding.matches_committed_assignment(
             binding.world_id(),
@@ -123,11 +120,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         runtime.owner_fence().map_err(|_| ResultCode::Rejected)?;
         let positions = lives
             .each_ref()
-            .map(|l| runtime.read_actor_position(l.actor).map(|p| p.position()));
+            .map(|l| runtime.read_actor_position(l.actor));
         let [Ok(a), Ok(b)] = positions else {
             return Err(ResultCode::Stale.into());
         };
-        if a.floor != b.floor || a.x.abs_diff(b.x).max(a.y.abs_diff(b.y)) > 2 {
+        let [from, to] = [a.position(), b.position()];
+        if from.floor != to.floor || from.x.abs_diff(to.x).max(from.y.abs_diff(to.y)) > 2 {
             return Err(ResultCode::TooFar.into());
         }
         if lives[0].actor == lives[1].actor
@@ -190,6 +188,21 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 return Err(ResultCode::Rejected.into());
             }
         }
+        Ok([a, b])
+    }
+
+    pub(super) async fn trade_pair(
+        &self,
+        permit: &SpellLanePermit,
+        runtime: &ChannelRuntimeV1,
+        lives: &[Live; 2],
+        command: CommandRef,
+    ) -> Result<(), CheckError> {
+        let [a, b] = {
+            let states = self.states.spell_states.lock().await;
+            self.capture_trade_pair(runtime, &states, lives)?
+                .map(|position| position.position())
+        };
         let fences = self.trade_fences(lives).await?;
         for fence in fences {
             if fence.runtime_scope != runtime.binding().runtime_scope()
@@ -206,9 +219,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .ok_or(ResultCode::Rejected)?;
         let objects = self.door.lock().await;
         let mut context = (self, permit, runtime, &*objects, room);
-        let sight = self
-            .root
-            .try_issue_semantic_pass()
+        let sight = (match self.root.checkout_semantic_pass().checkout_outcome() { crate::durability::CheckoutOutcome::Acquired(pass) => Ok(pass), crate::durability::CheckoutOutcome::Busy(busy) => { crate::gameplay_transport::flag_busy(busy); Err(crate::durability::DurabilityError::RootUnavailable) }, crate::durability::CheckoutOutcome::Failed(error) => Err(error), })
             .map_err(CheckError::from)?
             .run_with_context(&mut context, move |holder, deadline, ctx| {
                 Box::pin(async move {

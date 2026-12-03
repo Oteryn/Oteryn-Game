@@ -49,7 +49,7 @@ use crate::durability::runtime_scope_assignment::{
     AssignmentError, AssignmentState, BootstrapSecret, LaunchBinding, NodeIncarnationProof,
     RegistrationError, RuntimeScopeAssignment,
 };
-use crate::durability::{DurabilityError, DurabilityRoot};
+use crate::durability::{CheckoutOutcome, DurabilityError, DurabilityRoot};
 use crate::foundation::admission_authority_publication::{
     AdmissionAuthorityGuardKeyV1, AdmissionAuthorityGuardStateV1,
     AdmissionAuthorityOwningPublisherV1, AdmissionAuthorityPublicationChangeV1,
@@ -1219,6 +1219,7 @@ pub enum ResyncError {
     FenceUnwritten {
         epoch: u64,
     },
+    HolderBusy(crate::durability::HolderBusy),
     Durability(crate::durability::DurabilityError),
 }
 
@@ -1236,6 +1237,7 @@ impl std::fmt::Display for ResyncError {
                     "epoch {epoch} committed; epoch fence not written"
                 )
             }
+            Self::HolderBusy(_) => formatter.write_str("resync holder busy; retry the operation"),
             Self::Durability(error) => write!(formatter, "{error}"),
         }
     }
@@ -1315,9 +1317,12 @@ async fn resync_projection(
     } else {
         None
     };
-    let outcome = root
-        .try_issue_semantic_pass()
-        .map_err(ResyncError::Durability)?
+    let pass = match root.checkout_semantic_pass().checkout_outcome() {
+        CheckoutOutcome::Acquired(pass) => pass,
+        CheckoutOutcome::Busy(busy) => return Err(ResyncError::HolderBusy(busy)),
+        CheckoutOutcome::Failed(error) => return Err(ResyncError::Durability(error)),
+    };
+    let outcome = pass
         .run(move |holder, deadline| {
             Box::pin(async move {
                 let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
@@ -1380,28 +1385,43 @@ const PRIVILEGES: &str = "SELECT has_table_privilege('game_character_roots', 'SE
      AND has_table_privilege('game_character_account_projection_outbox', 'DELETE')";
 
 /// Whether the node's database role can read Character ownership and
-/// acknowledge the outbox, or `None` when no holder or database answer was
-/// available (a busy or re-establishing holder is not a refusal).
-pub async fn store_readable(root: &DurabilityRoot) -> Option<bool> {
-    let pass = root.try_issue_semantic_pass().ok()?;
-    pass.run(|holder, _| {
-        Box::pin(async move {
-            Ok(sqlx::query_scalar::<_, bool>(PRIVILEGES)
-                .fetch_one(&mut **holder)
-                .await?)
+/// acknowledge the outbox. A busy holder is not a privilege refusal.
+pub async fn store_readable(root: &DurabilityRoot) -> CheckoutOutcome<bool> {
+    probe_privileges(root, PRIVILEGES).await
+}
+
+async fn probe_privileges(root: &DurabilityRoot, query: &'static str) -> CheckoutOutcome<bool> {
+    let pass = match root.checkout_semantic_pass().checkout_outcome() {
+        CheckoutOutcome::Acquired(pass) => pass,
+        CheckoutOutcome::Busy(busy) => return CheckoutOutcome::Busy(busy),
+        CheckoutOutcome::Failed(error) => return CheckoutOutcome::Failed(error),
+    };
+    match pass
+        .run(move |holder, _| {
+            Box::pin(async move {
+                Ok(sqlx::query_scalar::<_, bool>(query)
+                    .fetch_one(&mut **holder)
+                    .await?)
+            })
         })
-    })
-    .await
-    .ok()
+        .await
+    {
+        Ok(readable) => CheckoutOutcome::Acquired(readable),
+        Err(error) => CheckoutOutcome::Failed(error),
+    }
 }
 
 /// Repeat `probe` with bounded backoff while it has no answer; only a
 /// definite answer ends the wait.
-async fn await_answer(mut probe: impl AsyncFnMut() -> Option<bool>) -> bool {
+async fn await_answer(mut probe: impl AsyncFnMut() -> CheckoutOutcome<bool>) -> bool {
     let mut attempt = 0;
     loop {
-        if let Some(readable) = probe().await {
-            return readable;
+        match probe().await {
+            CheckoutOutcome::Acquired(readable) => return readable,
+            CheckoutOutcome::Busy(_) => {}
+            CheckoutOutcome::Failed(error) => event(&format!(
+                "event=projection_privilege_probe_failed error={error}"
+            )),
         }
         backoff(&mut attempt).await;
     }
@@ -1469,18 +1489,9 @@ const PUBLIC_PRIVILEGES: &str = "SELECT has_table_privilege('game_public_world_d
      AND has_table_privilege('game_public_world_online', 'UPDATE')";
 
 /// Whether the node's database role can read the public sources and
-/// acknowledge the public outboxes; `None` while no answer was available.
-pub async fn public_store_readable(root: &DurabilityRoot) -> Option<bool> {
-    let pass = root.try_issue_semantic_pass().ok()?;
-    pass.run(|holder, _| {
-        Box::pin(async move {
-            Ok(sqlx::query_scalar::<_, bool>(PUBLIC_PRIVILEGES)
-                .fetch_one(&mut **holder)
-                .await?)
-        })
-    })
-    .await
-    .ok()
+/// acknowledge the public outboxes. A busy holder is not a privilege refusal.
+pub async fn public_store_readable(root: &DurabilityRoot) -> CheckoutOutcome<bool> {
+    probe_privileges(root, PUBLIC_PRIVILEGES).await
 }
 
 /// The public-projection publisher until `stop`, under the reconciled
@@ -4816,7 +4827,7 @@ source_authority = "OTERYN_GAME_JOURNAL"
                     let readiness = Readiness {root: &h.root, proof: &h.node, scope: scope()?, generation: 1, config: &config};
                     h.pool.execute("REVOKE EXECUTE ON FUNCTION game_runtime_attest_readiness(BYTEA,UUID,NUMERIC,BYTEA) FROM oteryn_game_runtime").await?;
                     h.root.await_ready().await?;
-                    let allowed = h.root.try_issue_semantic_pass()?.run(|holder, _| Box::pin(async move {
+                    let allowed = (match h.root.checkout_semantic_pass().checkout_outcome() { oteryn_gameplay_durability::durability::CheckoutOutcome::Acquired(value) => Ok(value), oteryn_gameplay_durability::durability::CheckoutOutcome::Busy(_) => Err(oteryn_gameplay_durability::durability::DurabilityError::RootUnavailable), oteryn_gameplay_durability::durability::CheckoutOutcome::Failed(error) => Err(error), })?.run(|holder, _| Box::pin(async move {
                         sqlx::query("SET ROLE oteryn_game_runtime").execute(&mut **holder).await?;
                         let allowed: bool = sqlx::query_scalar("SELECT has_function_privilege(current_user,'game_runtime_attest_readiness(bytea,uuid,numeric,bytea)','EXECUTE')").fetch_one(&mut **holder).await?;
                         Ok(allowed)
@@ -4978,18 +4989,31 @@ source_authority = "OTERYN_GAME_JOURNAL"
             // No idle holder at startup: no answer, which is not a privilege refusal.
             let root = DurabilityRoot::connect_test_runtime("postgres://node@127.0.0.1:1/game")
                 .expect("lazy root");
-            assert_eq!(store_readable(&root).await, None);
-            let mut answers = [None, None, Some(true)].into_iter();
+            assert!(matches!(
+                store_readable(&root).await,
+                CheckoutOutcome::Busy(_)
+            ));
+            let busy = || CheckoutOutcome::Busy(crate::durability::HolderBusy);
+            let mut answers = [
+                busy(),
+                CheckoutOutcome::Failed(DurabilityError::RootTaskFailed),
+                CheckoutOutcome::Acquired(true),
+            ]
+            .into_iter();
             let mut calls = 0;
             let readable = await_answer(async || {
                 calls += 1;
-                answers.next().flatten()
+                answers
+                    .next()
+                    .expect("probe must stop on a definite answer")
             })
             .await;
             assert!(readable);
             assert_eq!(calls, 3);
-            let mut refused = [None, Some(false)].into_iter();
-            assert!(!await_answer(async || refused.next().flatten()).await);
+            let mut refused = [busy(), CheckoutOutcome::Acquired(false)].into_iter();
+            assert!(
+                !await_answer(async || refused.next().expect("probe must stop on a refusal")).await
+            );
         });
     }
 
@@ -6057,7 +6081,7 @@ assignment_epoch = 1
                 let stop = std::sync::Arc::clone(&stop);
                 async move {
                     while !stop.load(std::sync::atomic::Ordering::Acquire) {
-                        if let Ok(pass) = root.try_issue_semantic_pass() {
+                        if let CheckoutOutcome::Acquired(pass) = root.checkout_semantic_pass().checkout_outcome() {
                             let _ = pass
                                 .run(|_holder, _deadline| {
                                     Box::pin(async {
@@ -6079,7 +6103,7 @@ assignment_epoch = 1
                 boot_step_retryable,
                 root_busy,
                 || async {
-                    root.try_issue_semantic_pass()?
+                    (match root.checkout_semantic_pass().checkout_outcome() { oteryn_gameplay_durability::durability::CheckoutOutcome::Acquired(value) => Ok(value), oteryn_gameplay_durability::durability::CheckoutOutcome::Busy(_) => Err(oteryn_gameplay_durability::durability::DurabilityError::RootUnavailable), oteryn_gameplay_durability::durability::CheckoutOutcome::Failed(error) => Err(error), })?
                         .run(|_holder, _deadline| Box::pin(async { Ok(()) }))
                         .await
                 },

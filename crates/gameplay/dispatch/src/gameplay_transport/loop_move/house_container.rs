@@ -4,8 +4,8 @@ use super::super::ComposedFreshAdmission;
 use super::super::container_view::ContainerObservation;
 use super::super::item_ref_admission::{definition_ref, generation_item_facts, pinned_index};
 use super::super::item_view::{ItemKey, ViewItem};
-use crate::durability::consume_transform::HouseActionContext;
 use crate::durability::item_transfer::CurrentCharacterItemFence;
+use crate::durability::{CheckoutOutcome, consume_transform::HouseActionContext};
 use crate::foundation::{ExactActorRef, RuntimeScopeRefV1};
 use oteryn_protocol_oteryn::container_tree::MAX_CONTAINER_VIEW_ENTRIES;
 use std::num::NonZeroU32;
@@ -205,8 +205,9 @@ pub(super) async fn move_item(
             // Capability 510: the placed entry takes the requested slot in the same transaction.
             request.slot,
         )
-        .await;
-    if matches!(result, Ok(Ok(_))) {
+        .await
+        .checkout_outcome();
+    if matches!(result, CheckoutOutcome::Acquired(Ok(_))) {
         admission
             .states
             .attack
@@ -215,8 +216,12 @@ pub(super) async fn move_item(
             .forget_weapon(actor, command.game_session_id);
     }
     match result {
-        Ok(Ok(_)) => LoopMoveResult::Committed,
-        Ok(Err(error)) => refused(error),
-        Err(_) => LoopMoveResult::Unknown,
+        CheckoutOutcome::Acquired(Ok(_)) => LoopMoveResult::Committed,
+        CheckoutOutcome::Acquired(Err(error)) => refused(error),
+        CheckoutOutcome::Busy(busy) => LoopMoveResult::HolderBusy(busy),
+        CheckoutOutcome::Failed(error) => {
+            crate::gameplay_transport::report_checkout_failure(&error);
+            LoopMoveResult::Unknown
+        }
     }
 }

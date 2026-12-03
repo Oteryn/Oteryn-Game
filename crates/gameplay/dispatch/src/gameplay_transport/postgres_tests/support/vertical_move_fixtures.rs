@@ -1,5 +1,5 @@
-use crate::gameplay_transport::connection::FreshAdmissionAuthority;
 use super::death_ml_loss_composed_fixtures::{current_fence, production_generation_with_source};
+use crate::gameplay_transport::connection::FreshAdmissionAuthority;
 
 use super::fixture::{Harness, debug, id};
 
@@ -46,23 +46,54 @@ pub(super) enum RopeUse {
     PullCreature,
     PullCreatureFromSouth,
     PullPlayer,
+    /// The pulled player stood in an open doorway whose close meets a busy holder.
+    PullPlayerFromDoor,
+    /// [`Self::PullPlayerFromDoor`] whose pulled player loses control while the close
+    /// waits for the holder: the close waits for that character session's resume.
+    PullPlayerFromDoorLost,
     PullGhost,
     CoveredObject,
     CoveredHandle,
     GroundHandle,
     GroundHandleExplicit,
     Jam,
+    /// The jam's durable commit meets a busy holder.
+    JamBusy,
+    /// The target is no rope spot: the rope owner declines and the terrain owner's jam
+    /// meets a busy holder.
+    TerrainJamBusy,
     DistantObject,
     DistantHandle,
 }
 
 impl RopeUse {
     fn climbs(self) -> bool {
-        matches!(self, Self::Climb | Self::CoveredObject | Self::CoveredHandle) || self.ground_handle()
+        matches!(
+            self,
+            Self::Climb | Self::CoveredObject | Self::CoveredHandle
+        ) || self.ground_handle()
     }
 
     fn pulls(self) -> bool {
-        matches!(self, Self::Pull | Self::PullInterrupted | Self::PullFromFullLanding | Self::PullCreature | Self::PullCreatureFromSouth | Self::PullPlayer | Self::PullGhost)
+        matches!(
+            self,
+            Self::Pull
+                | Self::PullInterrupted
+                | Self::PullFromFullLanding
+                | Self::PullCreature
+                | Self::PullCreatureFromSouth
+                | Self::PullPlayer
+                | Self::PullPlayerFromDoor
+                | Self::PullPlayerFromDoorLost
+                | Self::PullGhost
+        )
+    }
+
+    fn pulls_from_door(self) -> bool {
+        matches!(
+            self,
+            Self::PullPlayerFromDoor | Self::PullPlayerFromDoorLost
+        )
     }
 
     fn ground_handle(self) -> bool {
@@ -91,7 +122,12 @@ pub(super) async fn agent_rope(
     run(admin, 3, true, Some((tool, appearance, action))).await
 }
 
-async fn run(admin: String, case: u8, use_bundle: bool, tool: Option<(&str, u32, RopeUse)>) -> TestResult {
+async fn run(
+    admin: String,
+    case: u8,
+    use_bundle: bool,
+    tool: Option<(&str, u32, RopeUse)>,
+) -> TestResult {
     let h =
         Harness::create_with_admission_seed(admin, &format!("vertical_move_{case}"), false, false)
             .await?;
@@ -116,18 +152,37 @@ async fn run(admin: String, case: u8, use_bundle: bool, tool: Option<(&str, u32,
         use crate::map::spell_tiles::tests::vertical_movement;
         let channel = crate::foundation::ChannelId::decode(&id(43)).expect("fixture channel");
         match tool {
-            Some((_, _, action)) if action.pulls() => {
-                vertical_movement::world_with_rope_hole(world, channel, action == RopeUse::PullGhost)
+            Some((_, _, action)) if action.pulls_from_door() => {
+                let bundle = vertical_movement::world_with_gated_rope_hole(world, channel);
+                let gate = oteryn_world_bundle::bundle::placement_key(-8, 11, 10, 1)
+                    .expect("pulled player doorway placement");
+                assert!(matches!(
+                    bundle.facts().doors().toggle(gate, 0, false, 20, true),
+                    Some(crate::map::door::DoorUse::Toggled { open: true, .. })
+                ));
+                bundle
             }
+            Some((_, _, action)) if action.pulls() => vertical_movement::world_with_rope_hole(
+                world,
+                channel,
+                action == RopeUse::PullGhost,
+            ),
             Some((_, appearance, action)) => {
                 let bundle = vertical_movement::world_with_rope_spot(
-                    world, channel, appearance, action.is_distant(), action.covered(), action.ground_handle(),
+                    world,
+                    channel,
+                    appearance,
+                    action.is_distant(),
+                    action.covered(),
+                    action.ground_handle(),
                 );
                 if action.ground_handle() {
                     let gate = oteryn_world_bundle::bundle::placement_key(-8, 10, 10, 1)
                         .expect("rope doorway placement");
-                    assert!(matches!(bundle.facts().doors().toggle(gate, 0, false, 20, true),
-                        Some(crate::map::door::DoorUse::Toggled { open: true, .. })));
+                    assert!(matches!(
+                        bundle.facts().doors().toggle(gate, 0, false, 20, true),
+                        Some(crate::map::door::DoorUse::Toggled { open: true, .. })
+                    ));
                 }
                 bundle
             }
@@ -153,7 +208,9 @@ async fn run(admin: String, case: u8, use_bundle: bool, tool: Option<(&str, u32,
     let room = bundle_room.as_ref().unwrap_or(pin.qualified_room());
     let start = if use_bundle {
         match case {
-            _ if tool.is_some_and(|(_, _, action)| action == RopeUse::PullCreatureFromSouth) => at(11, 11, 7),
+            _ if tool.is_some_and(|(_, _, action)| action == RopeUse::PullCreatureFromSouth) => {
+                at(11, 11, 7)
+            }
             _ if tool.is_some_and(|(_, _, action)| action.pulls()) => at(10, 10, 7),
             0 => at(10, 10, 6),
             1 => at(10, 9, 5),
@@ -324,29 +381,62 @@ async fn run(admin: String, case: u8, use_bundle: bool, tool: Option<(&str, u32,
         let distant = action.is_distant();
         let repetitions = if action == RopeUse::Jam { 10 } else { 1 };
         let mut entries = vec![(tool, 1); repetitions];
-        if action.ground_handle() || pull {
+        // The doorway variant keeps the pulled player's doorway free of items.
+        let ground_coin = action.ground_handle() || (pull && !action.pulls_from_door());
+        if ground_coin {
             entries.push(("oteryn:item.tibia.i3031", if pull { 7 } else { 1 }));
         }
         super::item_look_fixtures::seed_main_backpack(&h, &entries).await?;
-        if action.ground_handle() || pull {
+        if ground_coin {
             use crate::gameplay_transport::item_move::{LoopMove, LoopMoveResult, LoopTarget};
             let fence = current_fence(&owner, session).await?.item_fence();
-            let backpack = h.root.read_character_backpack(&authority, fence.character_id)
-                .await?.ok_or("rope backpack")?;
-            let coin = backpack.entries.iter().find(|entry| entry.item.definition.production_key.ends_with(".i3031"))
-                .ok_or("ground target coin")?.item.item_instance_id;
+            let backpack = h
+                .root
+                .read_character_backpack(&authority, fence.character_id)
+                .await?
+                .ok_or("rope backpack")?;
+            let coin = backpack
+                .entries
+                .iter()
+                .find(|entry| entry.item.definition.production_key.ends_with(".i3031"))
+                .ok_or("ground target coin")?
+                .item
+                .item_instance_id;
             if pull {
                 let mut runtime = deps.runtime.lock().await;
-                position_fixture_actor(&mut runtime, room.movement_cells(), actor, session, at(11, 10, 8))?;
+                position_fixture_actor(
+                    &mut runtime,
+                    room.movement_cells(),
+                    actor,
+                    session,
+                    at(11, 10, 8),
+                )?;
             }
-            assert_eq!(owner.move_loop_item(
-                actor,
-                UseCommand { game_session_id: session, command_id: 10_001, item_fence: Some(fence) },
-                LoopMove { item: ItemKey::Instance(coin), count: None,
-                    target: LoopTarget::Ground(oteryn_protocol_oteryn::item_view::WorldTilePosition {
-                        x: if pull { 11 } else { 10 }, y: 10, floor: -8,
-                    }), slot: None },
-            ).await, LoopMoveResult::Committed);
+            assert_eq!(
+                owner
+                    .move_loop_item(
+                        actor,
+                        UseCommand {
+                            game_session_id: session,
+                            command_id: 10_001,
+                            item_fence: Some(fence)
+                        },
+                        LoopMove {
+                            item: ItemKey::Instance(coin),
+                            count: None,
+                            target: LoopTarget::Ground(
+                                oteryn_protocol_oteryn::item_view::WorldTilePosition {
+                                    x: if pull { 11 } else { 10 },
+                                    y: 10,
+                                    floor: -8,
+                                }
+                            ),
+                            slot: None
+                        },
+                    )
+                    .await,
+                LoopMoveResult::Committed
+            );
             if pull {
                 let mut runtime = deps.runtime.lock().await;
                 position_fixture_actor(&mut runtime, room.movement_cells(), actor, session, start)?;
@@ -357,48 +447,78 @@ async fn run(admin: String, case: u8, use_bundle: bool, tool: Option<(&str, u32,
 
             let fence = current_fence(&owner, session).await?.item_fence();
             let offering = Offering {
-                position: Position { x: 11, y: 11, floor: -7 },
+                position: Position {
+                    x: 11,
+                    y: 11,
+                    floor: -7,
+                },
                 item: "oteryn:item.tibia.i3264".into(),
                 count: 1,
             };
-            let limit = u64::try_from(crate::durability::ground_cell_limit::GROUND_CELL_ROOT_LIMIT)?;
+            let limit =
+                u64::try_from(crate::durability::ground_cell_limit::GROUND_CELL_ROOT_LIMIT)?;
             for n in 0..limit {
-                super::quest_world_callbacks_fixtures::offering(&owner, fence, &offering, 2_000 + n).await?;
+                super::quest_world_callbacks_fixtures::offering(
+                    &owner,
+                    fence,
+                    &offering,
+                    2_000 + n,
+                )
+                .await?;
             }
             i64::try_from(limit)?
         } else {
             0
         };
-        let creature = if matches!(action, RopeUse::PullCreature | RopeUse::PullCreatureFromSouth) {
+        let creature = if matches!(
+            action,
+            RopeUse::PullCreature | RopeUse::PullCreatureFromSouth
+        ) {
             use oteryn_gameplay_entities::content_adapters::NativeGameplayRuntimeExt;
             let mut runtime = deps.runtime.lock().await;
-            native.install_companion_policies(&mut runtime).map_err(debug)?;
-            Some(runtime
-                .commit_quest_creature_spawn(&[("canary:creature/rat", 20, at(11, 10, 8))])
-                .map_err(debug)?
-                .into_iter()
-                .next()
-                .ok_or("rat beneath hole")?)
+            native
+                .install_companion_policies(&mut runtime)
+                .map_err(debug)?;
+            Some(
+                runtime
+                    .commit_quest_creature_spawn(&[("canary:creature/rat", 20, at(11, 10, 8))])
+                    .map_err(debug)?
+                    .into_iter()
+                    .next()
+                    .ok_or("rat beneath hole")?,
+            )
         } else {
             None
         };
         let peer_origin = at(11, 10, 8);
-        let peer = if matches!(action, RopeUse::PullPlayer | RopeUse::PullGhost) {
+        let peer = if matches!(action, RopeUse::PullPlayer | RopeUse::PullGhost)
+            || action.pulls_from_door()
+        {
             let session = crate::foundation::GameSessionId::decode(&id(73)).map_err(debug)?;
             let mut runtime = deps.runtime.lock().await;
             let reservation = runtime.reserve_fresh_session(session).map_err(debug)?;
             let peer = runtime.commit_fresh_session(reservation).map_err(debug)?;
-            runtime.initialize_pinned_test_position(peer, peer_origin).map_err(debug)?;
-            owner.states.spell_states.lock().await.initialize(
-                &runtime,
-                peer,
-                session,
-                crate::gameplay_transport::actor_spell::tests::FACTS,
-                (0, 0),
-                owner.owner_now(),
-            ).ok_or("pulled player")?;
+            runtime
+                .initialize_pinned_test_position(peer, peer_origin)
+                .map_err(debug)?;
+            owner
+                .states
+                .spell_states
+                .lock()
+                .await
+                .initialize(
+                    &runtime,
+                    peer,
+                    session,
+                    crate::gameplay_transport::actor_spell::tests::FACTS,
+                    (0, 0),
+                    owner.owner_now(),
+                )
+                .ok_or("pulled player")?;
             if action == RopeUse::PullGhost {
-                runtime.set_staff_visibility(peer, session, true, false).map_err(debug)?;
+                runtime
+                    .set_staff_visibility(peer, session, true, false)
+                    .map_err(debug)?;
             }
             Some((peer, session))
         } else {
@@ -409,9 +529,20 @@ async fn run(admin: String, case: u8, use_bundle: bool, tool: Option<(&str, u32,
             .definition_ref("Item", tool, "definition-r1")
             .ok_or("tool reference")?;
         let digest = bundle.base().digest();
-        let target_x = if distant { 12 } else if pull { 11 } else { 10 };
-        let spot = oteryn_world_bundle::bundle::placement_key(if pull { -7 } else { -8 }, target_x, 10, u8::from(action.covered()))
-            .ok_or("rope spot placement")?;
+        let target_x = if distant {
+            12
+        } else if pull {
+            11
+        } else {
+            10
+        };
+        let spot = oteryn_world_bundle::bundle::placement_key(
+            if pull { -7 } else { -8 },
+            target_x,
+            10,
+            u8::from(action.covered()),
+        )
+        .ok_or("rope spot placement")?;
         let mut view = SessionItemView::resume(Default::default()).with_map_view();
         let map_target = if matches!(action, RopeUse::DistantHandle | RopeUse::CoveredHandle) {
             use crate::gameplay_transport::world_map::{MapUpdate, SessionMapView};
@@ -419,7 +550,10 @@ async fn run(admin: String, case: u8, use_bundle: bool, tool: Option<(&str, u32,
 
             let mut map_view = SessionMapView::default();
             let update = crate::gameplay_transport::bundle_map_position::observe(
-                &owner, actor, &mut map_view, &mut view,
+                &owner,
+                actor,
+                &mut map_view,
+                &mut view,
             )
             .await
             .ok_or("bundle map view")?
@@ -428,24 +562,43 @@ async fn run(admin: String, case: u8, use_bundle: bool, tool: Option<(&str, u32,
                 return Err("initial bundle map snapshot".into());
             };
             let map = decode_world_map_snapshot(&snapshot.payload).map_err(debug)?;
-            let handle = map.tiles.iter()
-                .find(|tile| tile.position.x == i32::from(target_x) && tile.position.y == 10 && tile.position.floor == 8)
-                .and_then(|tile| tile.items.iter().filter(|item| item.appearance_id == 3031).find_map(|item| match item.origin {
-                    MapOrigin::Handle(handle) => Some(handle),
-                    _ => None,
-                }))
+            let handle = map
+                .tiles
+                .iter()
+                .find(|tile| {
+                    tile.position.x == i32::from(target_x)
+                        && tile.position.y == 10
+                        && tile.position.floor == 8
+                })
+                .and_then(|tile| {
+                    tile.items
+                        .iter()
+                        .filter(|item| item.appearance_id == 3031)
+                        .find_map(|item| match item.origin {
+                            MapOrigin::Handle(handle) => Some(handle),
+                            _ => None,
+                        })
+                })
                 .ok_or("visible covering item handle")?;
             MapUseTarget::Item(handle)
         } else {
             let mut placement = digest.to_vec();
             placement.extend_from_slice(&spot.to_be_bytes());
-            MapUseTarget::Object(WorldObjectTarget { placement, expected_revision: 0 })
+            MapUseTarget::Object(WorldObjectTarget {
+                placement,
+                expected_revision: 0,
+            })
         };
         if pull {
             let map = owner.bundle_map().ok_or("active rope hole map")?;
             let facts = map.facts.pinned();
-            let ground = crate::gameplay_transport::loop_move::loop_ground(&owner, map.overlay.base(), Some(index))
-                .await.ok_or("rope hole Ground view")?;
+            let ground = crate::gameplay_transport::loop_move::loop_ground(
+                &owner,
+                map.overlay.base(),
+                Some(index),
+            )
+            .await
+            .ok_or("rope hole Ground view")?;
             let source = crate::gameplay_transport::world_map::MapViewSource {
                 overlay: ground.overlay(),
                 facts: &facts,
@@ -455,14 +608,29 @@ async fn run(admin: String, case: u8, use_bundle: bool, tool: Option<(&str, u32,
             let MapUseTarget::Object(object) = &map_target else {
                 return Err("rope hole fixture must select an exact object".into());
             };
-            let target = crate::gameplay_transport::world_map::resolve_map_target(&source, object, |_| None::<()>)
+            let target =
+                crate::gameplay_transport::world_map::resolve_map_target(&source, object, |_| {
+                    None::<()>
+                })
                 .map_err(debug)?;
             assert_eq!(target.placement_key, spot);
-            assert_eq!(ground.ground_entry(&id(72)).map(|(pos, _)| (pos.x, pos.y, pos.floor)), Some((11, 10, -8)));
+            assert_eq!(
+                ground
+                    .ground_entry(&id(72))
+                    .map(|(pos, _)| (pos.x, pos.y, pos.floor)),
+                ground_coin.then_some((11, 10, -8)),
+            );
         }
-        let explicit_inventory = if action == RopeUse::Jam || (pull && tool == "oteryn:item.tibia.i3003") {
+        let explicit_inventory = if matches!(
+            action,
+            RopeUse::Jam | RopeUse::JamBusy | RopeUse::TerrainJamBusy
+        ) || (pull && tool == "oteryn:item.tibia.i3003")
+        {
             let character = current_fence(&owner, session).await?.character_id;
-            let backpack = h.root.read_character_backpack(&authority, character).await?;
+            let backpack = h
+                .root
+                .read_character_backpack(&authority, character)
+                .await?;
             let items = inventory_from_backpack(backpack.as_ref(), |definition| {
                 index.definition_ref(
                     &definition.family,
@@ -476,13 +644,18 @@ async fn run(admin: String, case: u8, use_bundle: bool, tool: Option<(&str, u32,
         } else {
             None
         };
-        let current = crate::durability::fresh_admission::FreshAdmissionStore::from_root(h.root.clone())
-            .current_session_at(session).await?.0;
+        let current =
+            crate::durability::fresh_admission::FreshAdmissionStore::from_root(h.root.clone())
+                .current_session_at(session)
+                .await?
+                .0;
         let mut previous_command = 0;
         for offset in 0..repetitions {
             let item = id(71 + u8::try_from(offset)?);
             let source = if let Some(inventory) = &explicit_inventory {
-                let handle = inventory.entries.iter()
+                let handle = inventory
+                    .entries
+                    .iter()
                     .find(|entry| view.resolve(entry.handle) == Some(ItemKey::Instance(item)))
                     .ok_or("Secret Agent inventory handle")?
                     .handle;
@@ -492,9 +665,8 @@ async fn run(admin: String, case: u8, use_bundle: bool, tool: Option<(&str, u32,
             };
             let command_id = (previous_command + 1..=previous_command + 10_000)
                 .find(|&command_id| {
-                    oteryn_gameplay_items::secret_agent::jams(
-                        *session.as_bytes(), command_id, item,
-                    ) == !(action.climbs() || pull)
+                    oteryn_gameplay_items::secret_agent::jams(*session.as_bytes(), command_id, item)
+                        == !(action.climbs() || pull)
                 })
                 .ok_or("Secret Agent test roll")?;
             previous_command = command_id;
@@ -524,7 +696,8 @@ async fn run(admin: String, case: u8, use_bundle: bool, tool: Option<(&str, u32,
                     (action == RopeUse::GroundHandleExplicit).then_some(definition),
                     0,
                     Some((10, 10, 8, 3031)),
-                ).await?;
+                )
+                .await?;
                 assert_eq!(disposition, UseDisposition::Committed, "{tool}");
                 continue;
             }
@@ -552,13 +725,37 @@ async fn run(admin: String, case: u8, use_bundle: bool, tool: Option<(&str, u32,
                         Ok(())
                     },
                 ).await?
+            } else if action.pulls_from_door() {
+                let barrier = std::sync::Arc::new((tokio::sync::Notify::new(), tokio::sync::Notify::new()));
+                let operation = crate::gameplay_transport::paced_movement::special_movement::DIRECT_DOOR_GROUND_BARRIER
+                    .scope(std::sync::Arc::clone(&barrier), operation);
+                let lost = (action == RopeUse::PullPlayerFromDoorLost).then_some(peer).flatten();
+                // The settle of the pulled player's close stops once more before queueing.
+                queue_behind_busy_holder_then(&owner, &barrier, operation, 1, async || {
+                    // The pulled player's connection drops while its close waits.
+                    if let Some((peer, peer_session)) = lost {
+                        deps.runtime.lock().await.record_control_loss(
+                            peer,
+                            peer_session,
+                            oteryn_gameplay_entities::ControlLossMark { epoch: 1, grace_deadline: i64::MAX },
+                        ).map_err(debug)?;
+                    }
+                    Ok(())
+                }).await?
+            } else if matches!(action, RopeUse::JamBusy | RopeUse::TerrainJamBusy) {
+                let barrier = std::sync::Arc::new((tokio::sync::Notify::new(), tokio::sync::Notify::new()));
+                let operation = crate::gameplay_transport::item_craft::terrain::AGENT_JAM_BARRIER
+                    .scope(std::sync::Arc::clone(&barrier), operation);
+                queue_behind_busy_holder(&owner, &barrier, operation, 0).await?
             } else {
                 operation.await
             }.ok_or("rope dispatch")?;
             if action == RopeUse::PullInterrupted {
                 assert_eq!(outcome.disposition, UseDisposition::NotPossible);
-                let moves: i64 = sqlx::query_scalar("SELECT count(*) FROM game_item_loop_move_receipts")
-                    .fetch_one(&h.pool).await?;
+                let moves: i64 =
+                    sqlx::query_scalar("SELECT count(*) FROM game_item_loop_move_receipts")
+                        .fetch_one(&h.pool)
+                        .await?;
                 assert_eq!(moves, 1, "only the fixture's initial drop may commit");
                 break;
             }
@@ -572,56 +769,140 @@ async fn run(admin: String, case: u8, use_bundle: bool, tool: Option<(&str, u32,
                 "{tool}"
             );
         }
-        let expected = if action.climbs() { at(10, 11, 7) } else { start };
-        assert_eq!(deps.runtime.lock().await.read_actor_position(actor).map_err(debug)?.position(),
-                   expected, "{tool}");
+        let expected = if action.climbs() {
+            at(10, 11, 7)
+        } else {
+            start
+        };
+        assert_eq!(
+            deps.runtime
+                .lock()
+                .await
+                .read_actor_position(actor)
+                .map_err(debug)?
+                .position(),
+            expected,
+            "{tool}"
+        );
         if action.ground_handle() {
             let gate = oteryn_world_bundle::bundle::placement_key(-8, 10, 10, 1)
                 .ok_or("rope doorway placement")?;
-            assert_eq!(bundle.facts().doors().revision(gate), 2, "climbing closes the vacated gate");
+            assert_eq!(
+                bundle.facts().doors().revision(gate),
+                2,
+                "climbing closes the vacated gate"
+            );
             let moved: Vec<Vec<u8>> = sqlx::query_scalar(
                 "SELECT spatial_position FROM game_item_ground_locations WHERE item_instance_id=encode($1,'hex')::uuid",
             ).bind(id(72).as_slice()).fetch_all(&h.pool).await?;
             assert_eq!(moved.len(), 1);
-            let cell = crate::durability::spell_items_abi::decode_ground_cell(&moved[0]).map_err(debug)?;
+            let cell =
+                crate::durability::spell_items_abi::decode_ground_cell(&moved[0]).map_err(debug)?;
             assert_eq!((cell.x, cell.y, cell.z), (11, 10, -8));
-            let moves: i64 = sqlx::query_scalar("SELECT count(*) FROM game_item_loop_move_receipts")
-                .fetch_one(&h.pool).await?;
+            let moves: i64 =
+                sqlx::query_scalar("SELECT count(*) FROM game_item_loop_move_receipts")
+                    .fetch_one(&h.pool)
+                    .await?;
             assert_eq!(moves, 2, "one initial drop and one doorway relocation");
         }
         if let Some(creature) = creature {
             let runtime = deps.runtime.lock().await;
             assert_eq!(
-                runtime.read_actor_position(creature).map_err(debug)?.position(),
-                if action == RopeUse::PullCreatureFromSouth { at(10, 10, 7) } else { at(11, 11, 7) },
+                runtime
+                    .read_actor_position(creature)
+                    .map_err(debug)?
+                    .position(),
+                if action == RopeUse::PullCreatureFromSouth {
+                    at(10, 10, 7)
+                } else {
+                    at(11, 11, 7)
+                },
             );
         }
         if let Some((peer, session)) = peer {
             use oteryn_gameplay_spell_rules::cast::{STAIRHOP_COOLDOWN_KEY, STAIRHOP_MICROS};
             let runtime = deps.runtime.lock().await;
             let states = owner.states.spell_states.lock().await;
-            let state = states.get(&runtime, peer, session).ok_or("rope target player state")?;
+            let state = states
+                .get(&runtime, peer, session)
+                .ok_or("rope target player state")?;
             let expected = if action == RopeUse::PullGhost {
                 peer_origin
             } else {
                 at(11, 11, 7)
             };
-            assert_eq!(runtime.read_actor_position(peer).map_err(debug)?.position(), expected);
+            assert_eq!(
+                runtime.read_actor_position(peer).map_err(debug)?.position(),
+                expected
+            );
             if action == RopeUse::PullGhost {
                 assert!(bundle.facts().movement_effects_since(0).is_empty());
-                assert!(state.owned_conditions().outfit_at(owner.owner_now().get()).is_none());
+                assert!(
+                    state
+                        .owned_conditions()
+                        .outfit_at(owner.owner_now().get())
+                        .is_none()
+                );
                 assert!(!state.cooldowns.groups.contains_key(STAIRHOP_COOLDOWN_KEY));
             } else {
-                let until = state.cooldowns.groups.get(STAIRHOP_COOLDOWN_KEY).ok_or("missing stair-hop cooldown")?;
+                let until = state
+                    .cooldowns
+                    .groups
+                    .get(STAIRHOP_COOLDOWN_KEY)
+                    .ok_or("missing stair-hop cooldown")?;
                 let now = owner.owner_now();
                 assert!(now < *until && *until <= now.checked_add(STAIRHOP_MICROS).map_err(debug)?);
             }
         }
-        if pull && action != RopeUse::PullInterrupted {
+        if action == RopeUse::PullPlayerFromDoorLost {
+            let (peer, peer_session) = peer.ok_or("pulled player")?;
+            let gate = oteryn_world_bundle::bundle::placement_key(-8, 11, 10, 1)
+                .ok_or("pulled player doorway placement")?;
+            // The rope user settled; the lost session's close stays pending for it.
+            assert_eq!(
+                bundle.facts().doors().revision(gate),
+                1,
+                "a lost session's close waits"
+            );
+            assert!(owner.states.step_publications.contains(peer, peer_session));
+            let predecessor = owner
+                .states
+                .spell_states
+                .lock()
+                .await
+                .cooldown_transport_generation(peer, peer_session);
+            let mut resumed = admitted;
+            resumed.game_session_id = peer_session;
+            resumed.runtime_actor = Some(peer);
+            resumed.continuity.connection_generation = predecessor + 1;
+            owner
+                .restore_committed_resume(
+                    resumed,
+                    crate::foundation::ControlLossEpochRefV1::new(1).map_err(debug)?,
+                    false,
+                    predecessor,
+                )
+                .await
+                .map_err(debug)?;
+            assert!(owner.settle_step_publications(peer, peer_session).await);
+        }
+        if action.pulls_from_door() {
+            let (peer, peer_session) = peer.ok_or("pulled player")?;
+            let gate = oteryn_world_bundle::bundle::placement_key(-8, 11, 10, 1)
+                .ok_or("pulled player doorway placement")?;
+            assert_eq!(
+                bundle.facts().doors().revision(gate),
+                2,
+                "the pull closes the vacated doorway"
+            );
+            assert!(!owner.states.step_publications.contains(peer, peer_session));
+        }
+        if ground_coin && pull && action != RopeUse::PullInterrupted {
             let (position, quantity): (Vec<u8>, i64) = sqlx::query_as(
                 "SELECT g.spatial_position, i.quantity FROM game_item_ground_locations g JOIN game_item_instances i USING(item_instance_id) WHERE i.item_instance_id=encode($1,'hex')::uuid",
             ).bind(id(72).as_slice()).fetch_one(&h.pool).await?;
-            let cell = crate::durability::spell_items_abi::decode_ground_cell(&position).map_err(debug)?;
+            let cell =
+                crate::durability::spell_items_abi::decode_ground_cell(&position).map_err(debug)?;
             let has_actor_target = creature.is_some() || peer.is_some();
             let expected = if has_actor_target {
                 (11, 10, -8)
@@ -632,18 +913,26 @@ async fn run(admin: String, case: u8, use_bundle: bool, tool: Option<(&str, u32,
             };
             assert_eq!((cell.x, cell.y, cell.z), expected, "{tool}");
             assert_eq!(quantity, 7, "{tool}");
-            let moves: i64 = sqlx::query_scalar("SELECT count(*) FROM game_item_loop_move_receipts")
-                .fetch_one(&h.pool).await?;
+            let moves: i64 =
+                sqlx::query_scalar("SELECT count(*) FROM game_item_loop_move_receipts")
+                    .fetch_one(&h.pool)
+                    .await?;
             assert_eq!(moves, filled + if has_actor_target { 1 } else { 2 });
         }
         let schedules: Vec<(String, i64)> = sqlx::query_as(
             "SELECT definition_production_key, duration_millis FROM game_spell_item_temporal_schedules WHERE target_production_key=$1",
         )
         .bind(tool).fetch_all(&h.pool).await?;
-        if action == RopeUse::Jam {
+        if matches!(
+            action,
+            RopeUse::Jam | RopeUse::JamBusy | RopeUse::TerrainJamBusy
+        ) {
             use oteryn_protocol_oteryn::chat::ChatLine;
             let id: u32 = tool.rsplit(".i").next().ok_or("tool id")?.parse()?;
-            assert_eq!(schedules, vec![(format!("oteryn:item.tibia.i{}", id + 1), 60_000); repetitions]);
+            assert_eq!(
+                schedules,
+                vec![(format!("oteryn:item.tibia.i{}", id + 1), 60_000); repetitions]
+            );
             let progress: Option<i64> = sqlx::query_scalar(
                 "SELECT progress FROM game_character_achievement_progress WHERE achievement_key='oteryn:achievement/bad_timing'",
             ).fetch_optional(&h.pool).await?;
@@ -655,7 +944,8 @@ async fn run(admin: String, case: u8, use_bundle: bool, tool: Option<(&str, u32,
                 (progress, granted, feedback.iter().filter(|line|
                     matches!(line, ChatLine::Private { text, .. } if text == "Oh no! Your tool is jammed and can't be used for a minute.")
                 ).count()),
-                (Some(i64::try_from(repetitions)?), true, repetitions),
+                // Bad Timing is granted at its tenth jam.
+                (Some(i64::try_from(repetitions)?), repetitions >= 10, repetitions),
             );
         } else {
             assert!(schedules.is_empty());
@@ -896,8 +1186,93 @@ fn position_fixture_actor(
     let open = std::collections::BTreeSet::new();
     let before = runtime.read_actor_position(actor).map_err(debug)?;
     let proof = crate::map::floor::prepare_quest_callback_teleport(
-        runtime, cells, actor, session, before, destination, false, &open,
-    ).map_err(debug)?;
+        runtime,
+        cells,
+        actor,
+        session,
+        before,
+        destination,
+        false,
+        &open,
+    )
+    .map_err(debug)?;
     runtime.commit_source_step(proof).map_err(debug)?;
     Ok(())
+}
+
+/// Busies the holder at the first `barrier` stop of `operation`, requires the command to
+/// queue for a holder ticket (after `stops` further barrier stops) rather than end, then
+/// releases the holder and finishes the command.
+async fn queue_behind_busy_holder<T: std::fmt::Debug>(
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    barrier: &std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>,
+    operation: impl std::future::Future<Output = Option<T>>,
+    stops: usize,
+) -> TestResult<Option<T>> {
+    queue_behind_busy_holder_then(owner, barrier, operation, stops, async || Ok(())).await
+}
+
+pub(super) async fn queue_movement_policy<T: std::fmt::Debug>(
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    operation: impl std::future::Future<Output = TestResult<T>>,
+) -> TestResult<T> {
+    use crate::gameplay_transport::paced_movement::special_movement::SPECIAL_MOVEMENT_POLICY_CHECKOUT;
+    use std::sync::Arc;
+    use tokio::sync::Notify;
+
+    let barrier = Arc::new((Notify::new(), Notify::new()));
+    let operation = SPECIAL_MOVEMENT_POLICY_CHECKOUT.scope(Arc::clone(&barrier), async {
+        Some(operation.await)
+    });
+    queue_behind_busy_holder_then(owner, &barrier, operation, 0, async || {
+        assert!(owner.spell_lane.try_acquire().is_some());
+        Ok(())
+    })
+    .await?
+    .ok_or("movement command returned no result")?
+}
+
+/// [`queue_behind_busy_holder`] that runs `queued` once the command holds its FIFO
+/// ticket, before the holder is returned.
+pub(super) async fn queue_behind_busy_holder_then<T: std::fmt::Debug>(
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    barrier: &std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>,
+    operation: impl std::future::Future<Output = Option<T>>,
+    stops: usize,
+    queued: impl AsyncFnOnce() -> TestResult,
+) -> TestResult<Option<T>> {
+    use crate::durability::DurabilityRoot;
+    use crate::gameplay_transport::{COMMAND_HOLDER_WINDOW, HOLDER_TICKET_REGISTERED};
+    let registered = std::sync::Arc::new(tokio::sync::Notify::new());
+    let mut operation = Box::pin(DurabilityRoot::with_holder_owner(
+        HOLDER_TICKET_REGISTERED.scope(std::sync::Arc::clone(&registered), operation),
+    ));
+    tokio::select! {
+        () = barrier.0.notified() => {}
+        outcome = &mut operation => return Err(format!("command ended before its holder stop: {outcome:?}").into()),
+    }
+    owner.states.loop_ground.invalidate();
+    let holder = tokio::time::timeout(
+        COMMAND_HOLDER_WINDOW,
+        owner.root.issue_ready_semantic_pass(),
+    )
+    .await??;
+    barrier.1.notify_one();
+    for _ in 0..stops {
+        tokio::select! {
+            () = barrier.0.notified() => {}
+            outcome = &mut operation => return Err(format!("command ended without retrying its busy write: {outcome:?}").into()),
+        }
+        barrier.1.notify_one();
+    }
+    tokio::select! {
+        biased;
+        outcome = &mut operation => return Err(format!("command ended before queueing behind the holder: {outcome:?}").into()),
+        () = registered.notified() => {}
+    }
+    queued().await?;
+    // The retry after the holder passes its stop once more.
+    barrier.1.notify_one();
+    holder.run(|_, _| Box::pin(async { Ok(()) })).await?;
+    Ok(operation.await)
 }

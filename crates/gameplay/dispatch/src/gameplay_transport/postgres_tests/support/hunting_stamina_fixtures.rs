@@ -72,7 +72,7 @@ async fn save_with_busy_readback(
             "readback must not acknowledge a different occurrence or either changed value",
         );
     }
-    let held = owner.root.try_issue_semantic_pass()?;
+    let held = crate::gameplay_transport::fixture_checkout(owner.root.checkout_semantic_pass())?;
     pause.1.notify_one();
     let polled = std::future::poll_fn(|cx| {
         std::task::Poll::Ready(std::future::Future::poll(saving.as_mut(), cx))

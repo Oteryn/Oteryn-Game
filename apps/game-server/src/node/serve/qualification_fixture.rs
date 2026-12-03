@@ -560,20 +560,20 @@ async fn acquire_spawn_holder(
         }
         let (acquired, contended) =
             oteryn_gameplay_durability::durability::with_holder_contention(async {
-                root.try_acquire_ready()
+                root.checkout_ready().checkout_outcome()
             })
             .await;
         match acquired {
-            Ok(holder) => return Ok(holder),
-            Err(DurabilityError::RootUnavailable) if contended => {
+            crate::durability::CheckoutOutcome::Acquired(holder) => return Ok(holder),
+            crate::durability::CheckoutOutcome::Busy(_) if contended => {
                 owner = Some(
                     root.holder_owner_description()
                         .unwrap_or_else(|| "holder returned during checkout retry".into()),
                 );
             }
-            Err(DurabilityError::RootUnavailable) => {}
+            crate::durability::CheckoutOutcome::Busy(_) => {}
 
-            Err(error) => return Err(fence(error)),
+            crate::durability::CheckoutOutcome::Failed(error) => return Err(fence(error)),
         }
         // Hold priority and a FIFO turn only while retrying the checkout.
         if waiting.is_none() {
@@ -1429,7 +1429,13 @@ mod tests {
         let root = &harness.root;
         let authority = root.open_character_authority(&seal).await.map_err(debug)?;
         assert!(root.maintain_ready_once().await?);
-        let mut busy = root.try_acquire_ready()?;
+        let mut busy = (match root.checkout_ready().checkout_outcome() {
+            oteryn_gameplay_durability::durability::CheckoutOutcome::Acquired(value) => Ok(value),
+            oteryn_gameplay_durability::durability::CheckoutOutcome::Busy(_) => {
+                Err(oteryn_gameplay_durability::durability::DurabilityError::RootUnavailable)
+            }
+            oteryn_gameplay_durability::durability::CheckoutOutcome::Failed(error) => Err(error),
+        })?;
         assert!(!root.has_ready_demand());
         let request = format!(
             "spawn {} canary:creature/rat\n",
@@ -1459,8 +1465,10 @@ mod tests {
             PoolConnectionReturnDisposition::ReturnedToIdle
         );
         // Try the later owner before polling spawn again so the race has a fixed order.
-        let competing = DurabilityRoot::with_holder_owner(async { root.try_acquire_ready() }).await;
-        if !matches!(competing, Err(DurabilityError::RootUnavailable)) {
+        let competing =
+            DurabilityRoot::with_holder_owner(async { root.checkout_ready().checkout_outcome() })
+                .await;
+        if !matches!(competing, crate::durability::CheckoutOutcome::Busy(_)) {
             return Err("the later owner took the returned holder before the waiting spawn".into());
         }
 

@@ -393,6 +393,14 @@
       "note": "The optional Premium snapshot client could not be prepared."
     },
     {
+      "event": "projection_privilege_probe_failed",
+      "level": "info",
+      "span": false,
+      "fields": [],
+      "codes": [],
+      "note": "The publisher privilege probe could not obtain a definitive answer. Detail contains a durability failure classification. The node retains the existing retry backoff."
+    },
+    {
       "event": "public_projections",
       "level": "info",
       "span": false,

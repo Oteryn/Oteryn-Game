@@ -1,4 +1,4 @@
-//! A paced original discarded before dispatch has a known local refusal, not an unknown effect.
+//! A buffered STEP discarded before its movement commit has a known local refusal.
 use super::*;
 use oteryn_protocol_oteryn::refusal_detail::{RefusalDetail, append_refusal_detail};
 use oteryn_protocol_oteryn::world_spatial::{
@@ -7,7 +7,7 @@ use oteryn_protocol_oteryn::world_spatial::{
 };
 
 impl SessionCommandStream {
-    /// Called only after the movement owner returned Wait, before the original frame is buffered.
+    /// Mark an original STEP buffered for pacing or a checkout refused before movement.
     pub(in crate::gameplay_transport) fn buffer_step(
         &mut self,
         command: oteryn_protocol_oteryn::ClientCommandView<'_>,

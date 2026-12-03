@@ -90,7 +90,7 @@ fn contended_cadence(block_transition: bool) -> TestResult {
                     .map_err(debug)?;
                 let deps = Dependencies::new()?;
                 let admission = deps.owner(&h, &authority);
-                let held = h.root.try_issue_semantic_pass()?;
+                let held = crate::gameplay_transport::fixture_checkout(h.root.checkout_semantic_pass())?;
                 let stop = CancellationToken::new();
                 let mut cadence = std::pin::pin!(admission.run_soulpits(&stop));
                 tokio::time::pause();

@@ -26,6 +26,58 @@ where
     S: AsyncRead + AsyncWrite + Unpin,
     A: FreshAdmissionAuthority,
 {
+    let budget = decode_wire_envelope(&input.frame)
+        .ok()
+        .and_then(|envelope| envelope.client_command(session.generation).ok())
+        .and_then(|command| match command.command_type {
+            COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT
+            | oteryn_protocol_oteryn::logout::COMMAND_TYPE_LOGOUT_INTENT => {
+                Some(crate::durability::ROOT_RECOVERY_WINDOW)
+            }
+            oteryn_protocol_oteryn::inspection::COMMAND_TYPE_INSPECTION => {
+                Some(crate::gameplay_transport::COMMAND_HOLDER_WINDOW)
+            }
+            _ => None,
+        });
+    if let Some(budget) = budget {
+        let deadline = input.received_at + budget;
+        return crate::gameplay_transport::within_operation(
+            deadline,
+            Box::pin(execute_inner(stream, authority, session, input)),
+        )
+        .await
+        .map_err(|_| ServeEnd::Disconnected)?;
+    }
+    Box::pin(execute_inner(stream, authority, session, input)).await
+}
+
+// Construct the generated route off the command poll frame and pass only
+// its pointer through the task-local holder retry scope.
+#[inline(never)]
+fn start_route<'a, S, A>(
+    stream: &'a mut S,
+    authority: &'a A,
+    session: &'a mut ServeState,
+    command: oteryn_protocol_oteryn::ClientCommandView<'a>,
+    outcome: &'a mut CommandOutcome,
+) -> std::pin::Pin<Box<impl Future<Output = Result<Dispatch, ServeEnd>> + 'a>>
+where
+    S: AsyncRead + AsyncWrite + Unpin,
+    A: FreshAdmissionAuthority,
+{
+    Box::pin(route::execute(stream, authority, session, command, outcome))
+}
+
+async fn execute_inner<S, A>(
+    stream: &mut S,
+    authority: &A,
+    session: &mut ServeState,
+    input: inbound::Input,
+) -> Result<(), ServeEnd>
+where
+    S: AsyncRead + AsyncWrite + Unpin,
+    A: FreshAdmissionAuthority,
+{
     let inbound::Input {
         frame,
         arrived_while_buffered,
@@ -354,14 +406,30 @@ where
                         .gameplay_idle
                         .activity(activity_at);
                 }
-                session.buffered = Some(BufferedStep { frame, due });
+                session.buffered = Some(BufferedStep {
+                    frame,
+                    due,
+                    received_at,
+                    paced: true,
+                });
                 authority.observe_gameplay_idle(session.admitted);
                 return Ok(());
             }
             route::StepAction::Dispatch(dispatch) => dispatch,
         }
     } else {
-        route::execute(stream, authority, session, command, &mut outcome).await?
+        match crate::gameplay_transport::detect_parked_command(start_route(
+            stream,
+            authority,
+            session,
+            command,
+            &mut outcome,
+        ))
+        .await
+        {
+            Ok(dispatch) => dispatch?,
+            Err(busy) => Dispatch::Retry(busy),
+        }
     };
     if let Dispatch::Training(result) = &dispatch
         && matches!(result.disposition, 1 | 2)
@@ -400,18 +468,40 @@ where
                 }
                 // Exactly one retry of the original CommandId and bytes. Source identity,
                 // custody, reach, capacity and fences are read by the existing route.
-                dispatch = Box::pin(route::execute(
+                dispatch = match crate::gameplay_transport::detect_parked_command(start_route(
                     stream,
                     authority,
                     session,
                     command,
                     &mut outcome,
                 ))
-                .await?;
+                .await
+                {
+                    Ok(dispatch) => dispatch?,
+                    Err(busy) => Dispatch::Retry(busy),
+                };
             }
             autowalk::WalkOutcome::Arrived | autowalk::WalkOutcome::Cancelled => {}
             autowalk::WalkOutcome::NoPath => no_path = true,
         }
+    }
+    if let Dispatch::Retry(crate::gameplay_transport::HolderBusy) = dispatch {
+        if command.command_type == COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT {
+            // These movement retries precede the step commit. If the transport
+            // closes before redispatch, recovery can retain the step's refusal.
+            session
+                .commands
+                .buffer_step(command)
+                .ok_or(ServeEnd::Disconnected)?;
+        }
+        let received_at = tokio::time::Instant::now();
+        session.buffered = Some(BufferedStep {
+            frame,
+            due: received_at + crate::gameplay_transport::HOLDER_RETRY_FLOOR,
+            received_at,
+            paced: false,
+        });
+        return Ok(());
     }
     check_pending_use_receipt(authority, session.admitted.game_session_id, command)?;
     if before_use.is_some()

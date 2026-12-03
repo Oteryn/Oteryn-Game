@@ -1938,7 +1938,7 @@ impl DurabilityRoot {
     }
 
     /// The composed equipment owner supplies its clock after the writer has fenced custody.
-    pub async fn commit_equipment_intent<C: EquipmentMoveContent>(
+    async fn commit_equipment_intent<C: EquipmentMoveContent>(
         &self,
         recovery: &ReconciledCharacterAuthority<'_, '_>,
         node: &NodeIncarnationProof,
@@ -1950,19 +1950,61 @@ impl DurabilityRoot {
         std::result::Result<EquipmentReceipt, EquipmentMoveRefusal>,
         DurabilityError,
     > {
+        use super::CheckoutOutcome;
+        match self
+            .checkout_equipment_intent(
+                recovery,
+                node,
+                fence,
+                (command, house_origin),
+                content,
+                (intent, imbuement_debits),
+            )
+            .await
+            .checkout_outcome()
+        {
+            CheckoutOutcome::Acquired(result) => Ok(result),
+            CheckoutOutcome::Busy(_) => Err(DurabilityError::RootUnavailable),
+            CheckoutOutcome::Failed(error) => Err(error),
+        }
+    }
+
+    pub async fn checkout_equipment_intent<C: EquipmentMoveContent>(
+        &self,
+        recovery: &ReconciledCharacterAuthority<'_, '_>,
+        node: &NodeIncarnationProof,
+        fence: &CurrentCharacterItemFence,
+        (command, house_origin): (CommandRef, Option<[u8; 16]>),
+        content: &C,
+        (intent, imbuement_debits): (EquipmentIntent, Option<&EquipmentImbuementDebits<'_>>),
+    ) -> super::CheckoutResult<std::result::Result<EquipmentReceipt, EquipmentMoveRefusal>> {
+        use super::{CheckoutOutcome, CheckoutResult};
         if matches!(&intent, EquipmentIntent::Hotkey { upgrade_tier: Some(tier), .. }
             if *tier > crate::domain::forge::ItemTier::MAX)
         {
-            return Ok(Err(EquipmentMoveRefusal::Rejected));
+            return CheckoutResult::from_outcome(CheckoutOutcome::Acquired(Err(
+                EquipmentMoveRefusal::Rejected,
+            )));
         }
-        let record = recovery
-            .record_for(self)
-            .map_err(|_| DurabilityError::Unavailable)?;
+        let Ok(record) = recovery.record_for(self) else {
+            return CheckoutResult::from_outcome(CheckoutOutcome::Failed(
+                DurabilityError::Unavailable,
+            ));
+        };
         let node = node.clone();
         let fence = *fence;
         let digest = content.source_digest();
         let mut context = (content, imbuement_debits);
-        self.try_issue_semantic_pass()?
+        let pass = match self.checkout_semantic_pass().checkout_outcome() {
+            CheckoutOutcome::Acquired(pass) => pass,
+            CheckoutOutcome::Busy(busy) => {
+                return CheckoutResult::from_outcome(CheckoutOutcome::Busy(busy));
+            }
+            CheckoutOutcome::Failed(error) => {
+                return CheckoutResult::from_outcome(CheckoutOutcome::Failed(error));
+            }
+        };
+        let result = pass
             .run_with_context(&mut context, move |holder, deadline, context| {
                 Box::pin(async move {
                     let (content, imbuement_debits) = *context;
@@ -2059,21 +2101,28 @@ impl DurabilityRoot {
                     }
                 })
             })
-            .await
+            .await;
+        CheckoutResult::classify(result)
     }
 
     /// EQUIP-WIRE-1 replay first: the equipment receipt of `command`, read by its CommandRef
     /// alone, so a move that committed before a reconnect answers `MOVED`.
-    pub async fn read_equipment_move_receipt(
+    pub async fn checkout_equipment_move_receipt(
         &self,
         recovery: &ReconciledCharacterAuthority<'_, '_>,
         character_id: crate::domain::CharacterId,
         command: CommandRef,
-    ) -> std::result::Result<EquipmentMoveReplay, DurabilityError> {
-        let record = recovery
-            .record_for(self)
-            .map_err(|_| DurabilityError::Unavailable)?;
-        self.try_issue_semantic_pass()?
+    ) -> super::CheckoutResult<EquipmentMoveReplay> {
+        use super::{CheckoutOutcome, CheckoutResult};
+        let Ok(record) = recovery.record_for(self) else {
+            return CheckoutResult::from_outcome(CheckoutOutcome::Failed(DurabilityError::Unavailable));
+        };
+        let pass = match self.checkout_semantic_pass().checkout_outcome() {
+            CheckoutOutcome::Acquired(pass) => pass,
+            CheckoutOutcome::Busy(busy) => return CheckoutResult::from_outcome(CheckoutOutcome::Busy(busy)),
+            CheckoutOutcome::Failed(error) => return CheckoutResult::from_outcome(CheckoutOutcome::Failed(error)),
+        };
+        let result = pass
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = super::db::begin_semantic_transaction(holder, deadline).await?;
@@ -2103,7 +2152,11 @@ impl DurabilityRoot {
                     Ok(replay)
                 })
             })
-            .await
+            .await;
+        CheckoutResult::from_outcome(match result {
+            Ok(replay) => CheckoutOutcome::Acquired(replay),
+            Err(error) => CheckoutOutcome::Failed(error),
+        })
     }
 }
 

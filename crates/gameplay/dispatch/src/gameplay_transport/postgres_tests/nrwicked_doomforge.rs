@@ -805,7 +805,7 @@ async fn two_player_encounter(
             assert!(crate::gameplay_transport::loop_move::loop_ground(owner, map.overlay.base(), index)
                 .await.is_some(), "warm Ground projection before forcing write contention");
             let held = if slot.is_none() {
-                Some(h.root.try_issue_semantic_pass()?)
+                Some(crate::gameplay_transport::fixture_checkout(h.root.checkout_semantic_pass())?)
             } else {
                 None
             };

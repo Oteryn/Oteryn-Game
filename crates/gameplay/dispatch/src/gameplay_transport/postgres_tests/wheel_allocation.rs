@@ -337,7 +337,7 @@ fn scenario(transition: Option<WheelExtensionCase>, combat: Option<WheelCombatCa
         // A session without an allocation must not compete with death reconciliation for
         // the root's single holder. No durable read may even request a replacement holder.
         h.root.maintain_ready_once().await?;
-        let pass = h.root.try_issue_semantic_pass()?;
+        let pass = crate::gameplay_transport::fixture_checkout(h.root.checkout_semantic_pass())?;
         assert!(!h.root.has_ready_demand());
         assert!(owner.refresh_wheel_vitals(deps.actor, session).await);
         assert!(

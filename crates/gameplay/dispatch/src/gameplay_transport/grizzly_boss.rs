@@ -220,9 +220,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return false;
         }
         let mut slot = self.revision_sequencer.acquire(fence.character_id).await;
-        let optional_pvp = self
+        let optional_pvp = match self
             .special_movement_policy(permit, pending.actor, pending.session)
-            .await;
+            .await
+        {
+            Ok(policy) => policy,
+            Err(busy) => {
+                super::flag_busy(busy);
+                return false;
+            }
+        };
         let mut runtime = self.runtime.lock().await;
         let mut states = self.states.spell_states.lock().await;
         if runtime.read_actor_position(pending.actor) != Ok(pending.entered)
