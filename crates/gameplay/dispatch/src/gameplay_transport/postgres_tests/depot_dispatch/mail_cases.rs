@@ -428,10 +428,8 @@ async fn recover_mailbox_post(
                         }
                         tile.items
                             .iter()
-                            .any(|entry| {
-                                entry.definition == mailbox
-                                    && matches!(entry.origin, map::MapOrigin::Handle(_))
-                            })
+                            // Command 9 addresses the tile. The mailbox is a static map item.
+                            .any(|entry| entry.definition == mailbox)
                             .then_some(WorldTilePosition {
                                 x: position.x,
                                 y: position.y,
