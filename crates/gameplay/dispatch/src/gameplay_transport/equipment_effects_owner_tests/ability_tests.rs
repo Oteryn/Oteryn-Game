@@ -1292,6 +1292,53 @@ fn equipment_effects_owner_pinned_production_speed_matches_all_raw_attributes() 
                     ReferenceItemField::Known(_)
                 ));
                 assert!(record.admission.materializable);
+            } else if matches!(
+                record.production_definition.production_key.as_str(),
+                // The base retains this extra-slot pattern until the custody fix holds it.
+                "oteryn:item.tibia.i9098"
+                    | "oteryn:item.tibia.i23223"
+                    | "oteryn:item.tibia.i23224"
+                    | "oteryn:item.tibia.i23225"
+                    | "oteryn:item.tibia.i23226"
+                    | "oteryn:item.tibia.i23227"
+                    | "oteryn:item.tibia.i23228"
+                    | "oteryn:item.tibia.i23229"
+                    | "oteryn:item.tibia.i23230"
+                    | "oteryn:item.tibia.i23231"
+                    | "oteryn:item.tibia.i23232"
+                    | "oteryn:item.tibia.i23263"
+                    | "oteryn:item.tibia.i23267"
+                    | "oteryn:item.tibia.i23271"
+                    | "oteryn:item.tibia.i23275"
+                    | "oteryn:item.tibia.i23279"
+                    | "oteryn:item.tibia.i23283"
+                    | "oteryn:item.tibia.i23287"
+                    | "oteryn:item.tibia.i23291"
+                    | "oteryn:item.tibia.i23295"
+                    | "oteryn:item.tibia.i23299"
+                    | "oteryn:item.tibia.i23303"
+                    | "oteryn:item.tibia.i23307"
+                    | "oteryn:item.tibia.i23311"
+                    | "oteryn:item.tibia.i23315"
+                    | "oteryn:item.tibia.i23319"
+                    | "oteryn:item.tibia.i23323"
+                    | "oteryn:item.tibia.i23327"
+                    | "oteryn:item.tibia.i23331"
+                    | "oteryn:item.tibia.i23335"
+                    | "oteryn:item.tibia.i23339"
+            ) {
+                // ITEMCAP retains these equipment patterns with no qualified speed.
+                assert!(matches!(
+                    record.semantics.equipment,
+                    ReferenceItemField::Known(_)
+                ));
+                assert!(record.admission.materializable);
+                assert_eq!(
+                    sum,
+                    Some(0),
+                    "{}",
+                    record.production_definition.production_key
+                );
             } else {
                 assert!(!matches!(
                     record.semantics.equipment,
@@ -1309,6 +1356,13 @@ fn equipment_effects_owner_pinned_production_speed_matches_all_raw_attributes() 
         );
     }
 
+    let itemcap: serde_json::Value = serde_json::from_str(include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../../docs/agents/evidence/ITEMCAP-2026-12-03-outcomes.json"
+    )))?;
+    let itemcap_outcomes = itemcap["outcomes"]
+        .as_object()
+        .ok_or("ITEMCAP per-Item outcomes")?;
     assert_eq!(
         unknown_speed,
         [
@@ -1398,6 +1452,13 @@ fn equipment_effects_owner_pinned_production_speed_matches_all_raw_attributes() 
         )
         // The three jammed Secret Agent forms have a timer but no equipment speed.
         .chain([9595, 9597, 9599].map(|id| format!("oteryn:item.tibia.i{id}")))
+        // ITEMCAP portable admissions carry no qualified speed.
+        .chain(
+            itemcap_outcomes
+                .iter()
+                .filter(|(_, outcome)| outcome.as_str() == Some("admitted"))
+                .map(|(key, _)| key.clone()),
+        )
         // BEGIN GENERATED KNOWN SPEED EXCLUSIONS
         .filter(|key| ![
             "oteryn:item.tibia.i173",
