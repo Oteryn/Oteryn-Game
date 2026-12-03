@@ -688,7 +688,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Some(scope) = self.terrain_scope() else {
             return;
         };
-        let Some(permit) = self.spell_lane_permit().await else {
+        let Some(permit) = self.queued_spell_lane_permit().await else {
             return;
         };
         let fence = {

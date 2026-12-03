@@ -248,7 +248,13 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
     ) -> Option<bool> {
         self.bundle_map()?;
         use crate::durability::{DurabilityError, spell_item_transaction as item_tx};
-        let fence = self.current_quest_fence(session).await.ok()??.item_fence();
+        // Detached preflight holds no lane: a busy holder queues on the holder FIFO.
+        let budget = crate::gameplay_transport::AdmissionRetryBudget::for_command(self.root);
+        let fence = budget
+            .retry_command_guard(async || self.current_quest_fence_durable(session).await)
+            .await
+            .ok()??
+            .item_fence();
         {
             let runtime = self.runtime.lock().await;
             runtime.player_control_facts(actor, session).ok()?;
@@ -258,7 +264,19 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
                 return None;
             }
         }
-        let pass = self.root.try_issue_semantic_pass().ok()?;
+        let pass = loop {
+            match self.root.try_issue_semantic_pass() {
+                Ok(pass) => break pass,
+                Err(error)
+                    if crate::gameplay_transport::checkout_outcome(&error).is_some()
+                        && budget
+                            .retries_unavailable(
+                                crate::gameplay_transport::AdmissionRefusal::Unavailable,
+                            )
+                            .await => {}
+                Err(_) => return None,
+            }
+        };
         let mut context = self;
         pass.run_with_context(&mut context, move |holder, deadline, owner| {
             Box::pin(async move {
@@ -304,9 +322,17 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
             runtime.player_control_facts(actor, session).ok()?;
             runtime.content_pin().server_artifact_digest()
         };
-        let fence = self.current_quest_fence(session).await.ok()??;
+        let fence = self
+            .current_quest_fence_durable(session)
+            .await
+            .map_err(crate::gameplay_transport::flag_checkout)
+            .ok()??;
         let command = CommandRef::new(session, CommandId::new(self.owner_now().get().max(1)).ok()?);
-        let pass = self.root.try_issue_semantic_pass().ok()?;
+        let pass = self
+            .root
+            .try_issue_semantic_pass()
+            .map_err(crate::gameplay_transport::flag_checkout)
+            .ok()?;
         let mut context = self;
         pass.run_with_context(&mut context, move |holder, deadline, owner| {
             Box::pin(async move {
@@ -354,7 +380,13 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
             let runtime = self.runtime.lock().await;
             runtime.content_pin().server_artifact_digest()
         };
-        let Some(fence) = self.current_quest_fence(session).await.ok().flatten() else {
+        let Some(fence) = self
+            .current_quest_fence_durable(session)
+            .await
+            .map_err(crate::gameplay_transport::flag_checkout)
+            .ok()
+            .flatten()
+        else {
             return false;
         };
         let Ok(command_id) = CommandId::new(self.owner_now().get().max(1)) else {
@@ -362,7 +394,11 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
         };
         let command = CommandRef::new(session, command_id);
         let character_id = fence.character_id;
-        let Ok(pass) = self.root.try_issue_semantic_pass() else {
+        let Ok(pass) = self
+            .root
+            .try_issue_semantic_pass()
+            .map_err(crate::gameplay_transport::flag_checkout)
+        else {
             return false;
         };
         let mut context = self;

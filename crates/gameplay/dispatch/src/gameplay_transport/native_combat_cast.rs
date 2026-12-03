@@ -324,6 +324,29 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
         Box::pin(async move { self.try_spell_lane_permit().await.ok() })
     }
 
+    /// The lane permit for a caller that holds nothing yet: a checked-out
+    /// holder ([`super::checkout_outcome`]) queues on the holder FIFO instead
+    /// of reading as an absent lane. Under a lane-held attempt the queue
+    /// flags it busy instead.
+    pub(in crate::gameplay_transport) async fn queued_spell_lane_permit(
+        &self,
+    ) -> Option<SpellLanePermit> {
+        let budget = crate::gameplay_transport::AdmissionRetryBudget::for_command(self.root);
+        loop {
+            match self.try_spell_lane_permit().await {
+                Ok(permit) => return Some(permit),
+                Err(error)
+                    if crate::gameplay_transport::checkout_outcome(&error).is_some()
+                        && budget
+                            .retries_unavailable(
+                                crate::gameplay_transport::AdmissionRefusal::Unavailable,
+                            )
+                            .await => {}
+                Err(_) => return None,
+            }
+        }
+    }
+
     pub(in crate::gameplay_transport) fn try_spell_lane_permit(
         &self,
     ) -> std::pin::Pin<

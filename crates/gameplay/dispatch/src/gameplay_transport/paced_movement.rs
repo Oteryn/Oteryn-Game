@@ -1197,7 +1197,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 let phase = match step.phase {
                     StepCallback::Local | StepCallback::Done => return None,
                     StepCallback::RottenMovement => {
-                        let permit = self.spell_lane_permit().await?;
+                        let permit = self
+                            .try_spell_lane_permit()
+                            .await
+                            .map_err(super::flag_checkout)
+                            .ok()?;
                         match self.resolve_rotten_movement_callbacks(&permit).await {
                             // A callback with a known non-busy failure keeps its own
                             // source cursor; the committed STEP continues as before.
@@ -1223,7 +1227,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         StepCallback::Primal
                     }
                     StepCallback::Primal => {
-                        let permit = self.spell_lane_permit().await?;
+                        let permit = self
+                            .try_spell_lane_permit()
+                            .await
+                            .map_err(super::flag_checkout)
+                            .ok()?;
                         super::primal_callbacks::step_in(
                             self, &permit, actor, session, step.at, step.now,
                         )
@@ -1231,7 +1239,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         StepCallback::Rotten
                     }
                     StepCallback::Rotten => {
-                        let permit = self.spell_lane_permit().await?;
+                        let permit = self
+                            .try_spell_lane_permit()
+                            .await
+                            .map_err(super::flag_checkout)
+                            .ok()?;
                         super::rotten_blood_callbacks::step_in(
                             self, &permit, actor, session, step.at, step.now,
                         )
@@ -1243,7 +1255,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         StepCallback::Snow
                     }
                     StepCallback::Snow => {
-                        let permit = self.spell_lane_permit().await?;
+                        let permit = self
+                            .try_spell_lane_permit()
+                            .await
+                            .map_err(super::flag_checkout)
+                            .ok()?;
                         if let Some(event) = snowbunny_progress_operation(
                             step.snow_origin,
                             actor.placement_identity(),
@@ -1256,7 +1272,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         StepCallback::Door
                     }
                     StepCallback::Door => {
-                        let permit = self.spell_lane_permit().await?;
+                        let permit = self
+                            .try_spell_lane_permit()
+                            .await
+                            .map_err(super::flag_checkout)
+                            .ok()?;
                         if let Some(doorway) = step.doorway
                             && self
                                 .close_departed_door(
@@ -1288,7 +1308,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         StepCallback::Soulpit
                     }
                     StepCallback::Soulpit => {
-                        let permit = self.spell_lane_permit().await?;
+                        let permit = self
+                            .try_spell_lane_permit()
+                            .await
+                            .map_err(super::flag_checkout)
+                            .ok()?;
                         if step.origin.is_some() {
                             step.at = self
                                 .soulpit_lobby_step(&permit, actor, session, step.at)
@@ -1297,7 +1321,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         StepCallback::Quest
                     }
                     StepCallback::Quest => {
-                        let permit = self.spell_lane_permit().await?;
+                        let permit = self
+                            .try_spell_lane_permit()
+                            .await
+                            .map_err(super::flag_checkout)
+                            .ok()?;
                         if let Some(origin) = step.origin {
                             step.at = self
                                 .step_quest_callback(&permit, actor, session, origin, step.at)
@@ -1306,7 +1334,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         StepCallback::Grizzly
                     }
                     StepCallback::Grizzly => {
-                        let permit = self.spell_lane_permit().await?;
+                        let permit = self
+                            .try_spell_lane_permit()
+                            .await
+                            .map_err(super::flag_checkout)
+                            .ok()?;
                         if let Some(origin) = step.origin {
                             step.at = self
                                 .step_grizzly_boss(&permit, actor, session, origin, step.at)
@@ -1321,7 +1353,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         StepCallback::Cake
                     }
                     StepCallback::Cake => {
-                        let permit = self.spell_lane_permit().await?;
+                        let permit = self
+                            .try_spell_lane_permit()
+                            .await
+                            .map_err(super::flag_checkout)
+                            .ok()?;
                         if step.origin.is_some() {
                             self.cake_errand_step(&permit, actor, session, step.at)
                                 .await;

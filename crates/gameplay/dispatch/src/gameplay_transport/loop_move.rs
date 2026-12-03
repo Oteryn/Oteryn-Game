@@ -1080,7 +1080,7 @@ pub(super) async fn committed_loop_move(
         return None;
     }
     if let Some(item) = corpse {
-        let _permit = admission.spell_lane_permit().await?;
+        let _permit = admission.queued_spell_lane_permit().await?;
         publish_current_corpse_custody(admission, fence, item).await?;
     }
     Some(replay)
@@ -1227,7 +1227,11 @@ async fn move_loop_item_attempt(
     let refused = LoopMoveResult::Refused;
     // Lock order (SPELL-LOCK-2 §1.2): the lane before any Channel guard; the move is a key-33
     // writer. `None` is retryable with no side effect while the lane is fenced.
-    let Some(permit) = admission.spell_lane_permit().await else {
+    let Ok(permit) = admission
+        .try_spell_lane_permit()
+        .await
+        .map_err(|error| super::checkout_outcome(&error))
+    else {
         return LoopMoveResult::Busy;
     };
     if admission.source_boss_publishing(command.game_session_id) {
@@ -1411,7 +1415,11 @@ async fn move_loop_item_attempt(
             })
     });
     let mut permit = if pickup.is_some() || matches!(request.target, LoopTarget::Ground(_)) {
-        let Some(permit) = admission.spell_lane_permit().await else {
+        let Ok(permit) = admission
+            .try_spell_lane_permit()
+            .await
+            .map_err(|error| super::checkout_outcome(&error))
+        else {
             return LoopMoveResult::Busy;
         };
         let (runtime, states) = ground_teleport::move_guards(admission).await;
@@ -2257,7 +2265,7 @@ async fn observe_container_with_house_capacity_inner(
         ),
         _ => None,
     } {
-        let _permit = admission.spell_lane_permit().await?;
+        let _permit = admission.queued_spell_lane_permit().await?;
         return super::inbox_container::observe(admission, actor, fence?, requested).await;
     }
     if matches!(target, ItemKey::BrowseField { .. }) {
@@ -2299,7 +2307,11 @@ async fn observe_loop_container(
 ) -> Option<ContainerObservation> {
     // Retain the Channel lane across current position and durable custody reads.
     // The resulting view is historical data, never permission for a later write.
-    let permit = admission.spell_lane_permit().await?;
+    let permit = admission
+        .try_spell_lane_permit()
+        .await
+        .map_err(super::flag_checkout)
+        .ok()?;
     if admission
         .runtime
         .lock()

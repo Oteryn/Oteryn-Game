@@ -104,7 +104,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 true,
             )
             .await
-            .map_err(|_| ())?
+            .map_err(|error| busy(&error))?
         {
             return Ok(Some(self.finish_skinning(permit, fence, result).await));
         }
@@ -261,8 +261,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 false,
             )
             .await
-            .map_err(|_| ())?
-            .ok_or(())?;
+            .map_err(|error| busy(&error))?
+            .ok_or(JamRouteError::Failed)?;
         Ok(Some(self.finish_skinning(permit, fence, result).await))
     }
 

@@ -224,7 +224,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return disposition(UseDisposition::Rejected);
         };
         self.mark_use_receipt(command, Some(super::session_ingress::UseReceipt::Craft));
-        let permit = self.spell_lane_permit().await?;
+        let permit = self.queued_spell_lane_permit().await?;
         let Ok(encoded) = oteryn_protocol_oteryn::world_object::encode_item_use_intent(&intent)
         else {
             return disposition(UseDisposition::Rejected);
