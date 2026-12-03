@@ -35,7 +35,8 @@ impl Server {
         delayed_ticket: bool,
         mut blocked_ack: Option<tokio::sync::oneshot::Receiver<()>>,
     ) -> Result<Self, Box<dyn std::error::Error>> {
-        let certificate = rcgen::generate_simple_self_signed(vec!["localhost".into()])?;
+        // Keep the request-arrival watchdog independent of DNS and its worker pool.
+        let certificate = rcgen::generate_simple_self_signed(vec!["127.0.0.1".into()])?;
         let root = certificate.cert.der().clone();
         let tls = rustls::ServerConfig::builder_with_provider(Arc::new(
             rustls::crypto::aws_lc_rs::default_provider(),
@@ -48,10 +49,7 @@ impl Server {
                 .into(),
         )?;
         let listener = TcpListener::bind("127.0.0.1:0").await?;
-        let config = PlatformClientConfig::new(&format!(
-            "https://localhost:{}",
-            listener.local_addr()?.port()
-        ))?;
+        let config = PlatformClientConfig::new(&format!("https://{}", listener.local_addr()?))?;
         let client = NativeLoginClient::new(&config, &config, CLIENT)?
             .with_additional_tls_root(root.as_ref())?;
         let requests = Arc::new(std::sync::Mutex::new(Vec::new()));

@@ -6,6 +6,8 @@ use std::{path::Path, sync::Mutex};
 
 type ResolveVault = dyn Fn(&str) -> Arc<dyn vault::Vault> + Send + Sync;
 const PREFIX: &str = "revoke-credential-";
+#[cfg(target_os = "linux")]
+const SIGN_OUT_SLOT: &str = "sign-out-";
 
 #[derive(Default)]
 struct ProcessCredential {
@@ -115,6 +117,7 @@ impl Journal {
         Ok(())
     }
 
+    #[cfg(any(not(target_os = "linux"), test))]
     pub(super) fn stage(&self, credential: &DeviceCredential) -> Result<(), NativeLoginError> {
         self.publish(credential, credential.expose().as_bytes(), false)
             .map(|_| ())
@@ -129,6 +132,23 @@ impl Journal {
             self.discard_family(&session.family_id, Some(credential));
         }
         Ok(())
+    }
+
+    /// Returns whether replay was handed off to the next recovery pass.
+    #[cfg(target_os = "linux")]
+    pub(super) fn stage_sign_out(
+        &self,
+        credentials: &[DeviceCredential],
+    ) -> Result<bool, NativeLoginError> {
+        let Some(folder) = &self.folder else {
+            return Ok(false);
+        };
+        let (_publication, deferred) = sign_out_lock(folder)?;
+        for credential in credentials {
+            let reference = sign_out_reference(credential, deferred);
+            self.publish_reference(folder, &reference, credential.expose().as_bytes(), false)?;
+        }
+        Ok(deferred)
     }
 
     fn stage_process(
@@ -153,11 +173,33 @@ impl Journal {
         let Some(folder) = &self.folder else {
             return Ok(false);
         };
-        let reference = credential_reference(credential.expose());
+        #[cfg(target_os = "linux")]
+        let (_publication, reference) = if process_only {
+            let (lock, deferred) = sign_out_lock(folder)?;
+            (lock, sign_out_reference(credential, deferred))
+        } else {
+            (
+                publication_lock(folder)?,
+                credential_reference(credential.expose()),
+            )
+        };
+        #[cfg(not(target_os = "linux"))]
+        let (_publication, reference) = (
+            publication_lock(folder)?,
+            credential_reference(credential.expose()),
+        );
+        self.publish_reference(folder, &reference, bytes, process_only)
+    }
+
+    fn publish_reference(
+        &self,
+        folder: &Path,
+        reference: &str,
+        bytes: &[u8],
+        process_only: bool,
+    ) -> Result<bool, NativeLoginError> {
         let marker = folder.join(format!("{PREFIX}{reference}"));
-        let _publication = crate::atomic_file::try_lock(&folder.join("revocations"))
-            .map_err(|_| storage_error())?;
-        let vault = (self.resolve)(&reference);
+        let vault = (self.resolve)(reference);
         if process_only {
             if !vault.write_process(bytes).map_err(|_| storage_error())? {
                 return Ok(false);
@@ -276,7 +318,10 @@ impl Journal {
         reference: &str,
         #[cfg(target_os = "linux")] ending_family: Option<&str>,
     ) -> Result<(), NativeLoginError> {
-        if reference.len() != 64 || !reference.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        let digest = reference;
+        #[cfg(target_os = "linux")]
+        let digest = reference.strip_prefix(SIGN_OUT_SLOT).unwrap_or(digest);
+        if digest.len() != 64 || !digest.bytes().all(|byte| byte.is_ascii_hexdigit()) {
             return Err(storage_error());
         }
         #[cfg(not(target_os = "linux"))]
@@ -302,7 +347,7 @@ impl Journal {
             .split_once(' ')
             .map_or((raw, None), |(raw, family)| (raw, Some(family)));
         let credential = DeviceCredential::parse(raw)?;
-        if credential_reference(credential.expose()) != reference {
+        if credential_reference(credential.expose()) != digest {
             return Err(storage_error());
         }
         #[cfg(target_os = "linux")]
@@ -317,7 +362,7 @@ impl Journal {
         client
             .revoke_device(&credential, CancellationToken::new())
             .await?;
-        self.discard(&credential)
+        self.discard_reference(reference, false)
     }
 
     #[cfg(target_os = "linux")]
@@ -420,8 +465,15 @@ impl Journal {
             return Ok(());
         };
         let marker = folder.join(format!("{PREFIX}{reference}"));
+        let lock_name = "revocations";
+        #[cfg(target_os = "linux")]
+        let lock_name = if reference.starts_with(SIGN_OUT_SLOT) {
+            "revocations-sign-out"
+        } else {
+            lock_name
+        };
         let _publication =
-            crate::atomic_file::lock(&folder.join("revocations")).map_err(|_| storage_error())?;
+            crate::atomic_file::lock(&folder.join(lock_name)).map_err(|_| storage_error())?;
         let marked = marker.try_exists().map_err(|_| storage_error())?;
         // A surviving marker must go through the vault check on replay.
         if marked == clear_only_unmarked {
@@ -438,6 +490,35 @@ impl Journal {
 
     pub(super) fn has_folder(&self) -> bool {
         self.folder.is_some()
+    }
+}
+
+fn publication_lock(folder: &Path) -> Result<std::fs::File, NativeLoginError> {
+    crate::atomic_file::try_lock(&folder.join("revocations")).map_err(|_| storage_error())
+}
+
+#[cfg(target_os = "linux")]
+fn sign_out_lock(folder: &Path) -> Result<(std::fs::File, bool), NativeLoginError> {
+    match crate::atomic_file::try_lock(&folder.join("revocations")) {
+        Ok(lock) => Ok((lock, false)),
+        Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+            // A retired-item clear can outlive begin's deadline. Publish in
+            // a separate keyring slot so that clear cannot erase this intent.
+            let lock = crate::atomic_file::try_lock(&folder.join("revocations-sign-out"))
+                .map_err(|_| storage_error())?;
+            Ok((lock, true))
+        }
+        Err(_) => Err(storage_error()),
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn sign_out_reference(credential: &DeviceCredential, deferred: bool) -> String {
+    let digest = credential_reference(credential.expose());
+    if deferred {
+        format!("{SIGN_OUT_SLOT}{digest}")
+    } else {
+        digest
     }
 }
 
