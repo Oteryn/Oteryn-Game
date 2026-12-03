@@ -1,6 +1,8 @@
 """Selected fixed Otherworld expedition and native learning reward."""
 import hashlib
 import json
+
+from quest_native_witness import source_shard_digest
 QUEST='oteryn:quest.heart_of_destruction_quest'
 TRACK='oteryn:quest-progress/questpc7/heart/programme'
 PASSAGES='oteryn:quest-progress/questpc7/heart/passages'
@@ -18,7 +20,7 @@ def build(root,inputs,pin):
     index,definition=next((i,r['definition']) for i,r in enumerate(json.loads(raw)['records']) if r['definition']['identity']['key']==QUEST)
     recipe=definition['oteryn_recipe']['payload']['recipe']
     if [(s['kind'],s['count']) for s in recipe['stages']] != [('explore',1),('use',1)]+[('kill',1)]*6+[('talk',1),('complete',1)]:raise ValueError('QUESTPC7_HEART_RECIPE_DRIFT')
-    canonical=f'canonical:{path}:1#/records/{index}/definition:sha256:{hashlib.sha256(raw).hexdigest()}'
+    canonical=f'canonical:{path}:1#/records/{index}/definition:sha256:{source_shard_digest(raw)}'
     def sources(p):
         region=f'content/world/placements/region-z{-p[2]:02}-x{p[0]//256}-y{p[1]//256}.b3'
         return [canonical,region+':1:sha256:'+hashlib.sha256((root/region).read_bytes()).hexdigest(),

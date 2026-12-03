@@ -674,7 +674,7 @@ mod main_native_contract {
         // Pale Worm, Unwelcome) and Liquid Black kill flags (Jaul, Obujos, Tanjis).
         // S06 adds one track each for Stampor, Rift Runner, and Frosty's Bright
         // Percht Sleigh, Cold Percht Sleigh, and Dark Percht Sleigh.
-        assert_eq!(before.tracks.len(), 2_429);
+        assert_eq!(before.tracks.len(), 2_430);
         for (name, max) in [("rank", 6), ("door", 1)] {
             let key = format!("oteryn:quest-progress/quest/u8_2/vampire_hunter_quest/{name}");
             assert_eq!(
@@ -795,4 +795,40 @@ mod main_native_contract {
         assert!(rejected.is_err_and(|error| error.contains("recipe digest differs")));
         Ok(())
     }
+}
+
+#[test]
+fn authored_binding_document_budget_fails_closed() {
+    let empty_document = r#"{"schema":1,"quests":[]}"#;
+    let documents = vec![empty_document; MAX_BINDING_DOCUMENTS + 1];
+    assert_eq!(
+        Bindings::parse_documents(&documents),
+        Err("authored binding document set exceeds limits".into())
+    );
+}
+
+#[test]
+fn authored_binding_quest_budget_fails_closed() -> Result<(), String> {
+    let mut bindings = binding()?;
+    let quest = bindings.quests.first().ok_or("expected a fixture quest")?;
+    bindings.quests = vec![quest.clone(); super::super::MAX_BOUND_QUESTS + 1];
+    assert_eq!(
+        bindings.validate(),
+        Err("authored binding bounds/schema".into())
+    );
+    Ok(())
+}
+
+#[test]
+fn authored_binding_stage_budget_fails_closed() -> Result<(), String> {
+    let mut bindings = binding()?;
+    let mut quest = bindings.quests.pop().ok_or("expected a fixture quest")?;
+    let stage = quest.stages.first().ok_or("expected a fixture stage")?;
+    quest.stages = vec![stage.clone(); 128];
+    bindings.quests = vec![quest; super::super::MAX_BOUND_STAGES / 128 + 1];
+    assert_eq!(
+        bindings.validate(),
+        Err("authored binding bounds/schema".into())
+    );
+    Ok(())
 }

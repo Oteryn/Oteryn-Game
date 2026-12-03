@@ -796,9 +796,7 @@ async fn allow_location(
     let permit = owner.spell_lane_permit().await.ok_or("spell lane")?;
     let command = CommandRef::new(session, CommandId::new(1).map_err(debug)?);
     let mut context = (owner, permit);
-    owner
-        .root
-        .try_issue_semantic_pass()?
+    crate::gameplay_transport::fixture_checkout(owner.root.checkout_semantic_pass())?
         .run_with_context(&mut context, move |holder, deadline, (owner, permit)| {
             Box::pin(async move {
                 let mut tx = items::begin_spell_owner_transaction(holder, deadline).await?;

@@ -66,6 +66,7 @@ pub fn configure(root: &Path, out: &Path) -> Result<(), Box<dyn Error>> {
         // The reward USE proof pins qready1_reward_claims.rs. Keep its callers
         // in the same shard so that the proof-bearing source stays intact.
         // The Skull of Ratha coverage case also calls the shared M35 scenario.
+        // Train 4 C01 calls the same fixture through its Pits of Inferno case.
         if matches!(
             module,
             "mod bear_room_beggar_battle_axe;"
@@ -73,7 +74,8 @@ pub fn configure(root: &Path, out: &Path) -> Result<(), Box<dyn Error>> {
                 | "mod qa_global_reward_corrections;"
                 | "mod qc_chests;"
                 | "mod qready1_reward_claims;"
-        ) {
+        ) || module.starts_with("mod r4_c01_")
+        {
             reward_claim_group.push((path_line, module));
             reward_claim_bytes += bytes;
         } else {

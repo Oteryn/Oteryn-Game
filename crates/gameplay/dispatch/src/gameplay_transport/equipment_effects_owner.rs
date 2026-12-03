@@ -1,5 +1,6 @@
 //! EQUIP-0 §3–§4: derive only from the equipment owner and the Channel's pinned content.
 
+use super::super::timed_item_clock::ClockCheckpointError;
 use super::super::timed_item_content;
 use crate::content::native_gameplay::NativeGameplayState;
 use crate::content::{ReferenceEquipmentSlot, ReferenceItemField};
@@ -852,6 +853,7 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
         self.equipment_effects_from_snapshot(session, equipment, fence, native, None)
             .await
             .map(Some)
+            .map_err(|error| self.observe_clock_refusal(error))
     }
 
     pub(in crate::gameplay_transport) async fn read_house_admission_effects(
@@ -862,6 +864,7 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
     ) -> Result<Option<AdmissionEffects>, ()> {
         self.read_house_equipment_effects(actor, session, fence, false)
             .await
+            .map_err(|error| self.observe_clock_refusal(error))
     }
 
     pub(in crate::gameplay_transport) async fn read_house_equipment_effects(
@@ -870,25 +873,16 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
         session: crate::foundation::GameSessionId,
         fence: crate::durability::item_transfer::CurrentCharacterItemFence,
         clock: bool,
-    ) -> Result<Option<AdmissionEffects>, ()> {
+    ) -> Result<Option<AdmissionEffects>, ClockCheckpointError> {
         let Some(native) = self.active_generation.and_then(|a| a.native_gameplay()) else {
             return Ok(None);
         };
         let current = self
-            .current_quest_fence(session)
-            .await
-            .map_err(|_| ())?
+            .current_quest_fence_durable(session)
+            .await?
             .filter(|current| current.item_fence() == fence)
-            .ok_or(())?;
-        let equipment = if clock {
-            crate::gameplay_transport::equipment_move::read_house_clock_equipment(
-                self, actor, session, fence,
-            )
-            .await
-        } else {
-            super::read_fenced_house_equipment(self, actor, session, fence).await
-        }
-        .ok_or(())?;
+            .ok_or_else(|| ClockCheckpointError::rejected("house effects fence"))?;
+        let equipment = super::read_house_equipment_for(self, actor, session, fence, clock).await?;
         self.equipment_effects_from_snapshot(
             session,
             equipment,
@@ -913,14 +907,16 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
         ) {
             return Err(());
         }
-        self.read_fenced_equipment_effects(expected).await
+        self.read_fenced_equipment_effects(expected)
+            .await
+            .map_err(|error| self.observe_clock_refusal(error))
     }
 
     /// The authoritative clock can refresh effects during reconnect grace.
     pub(in crate::gameplay_transport) async fn read_fenced_equipment_effects(
         &self,
         expected: crate::durability::item_transfer::CurrentCharacterItemFence,
-    ) -> Result<Option<AdmissionEffects>, ()> {
+    ) -> Result<Option<AdmissionEffects>, ClockCheckpointError> {
         let Some(native) = self
             .active_generation
             .and_then(|active| active.native_gameplay())
@@ -932,26 +928,28 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
             .retry_durability("equipment_effects_fence", || {
                 self.current_quest_fence_durable(expected.game_session_id)
             })
-            .await
-            .map_err(|_| ())?
-            .ok_or(())?;
+            .await?
+            .ok_or_else(|| ClockCheckpointError::rejected("equipment effects fence"))?;
         if fence.item_fence() != expected {
-            return Err(());
+            return Err(ClockCheckpointError::rejected(
+                "equipment effects fence changed",
+            ));
         }
         {
             let runtime = self.runtime.lock().await;
-            runtime.owner_fence().map_err(|_| ())?;
+            runtime
+                .owner_fence()
+                .map_err(|_| ClockCheckpointError::rejected("equipment effects owner"))?;
             if runtime.binding().runtime_scope() != expected.runtime_scope
                 || runtime.binding().scope_generation() != expected.scope_ownership_generation
                 || runtime.content_pin().server_artifact_digest() != native.source_digest()
             {
-                return Err(());
+                return Err(ClockCheckpointError::rejected("equipment effects scope"));
             }
         }
-        let equipment =
-            super::read_equipment_within(self, &retry, &expected, native.source_digest())
-                .await
-                .ok_or(())?;
+        let equipment = self
+            .read_clock_channel_equipment(expected, native.source_digest())
+            .await?;
         self.equipment_effects_from_snapshot(
             expected.game_session_id,
             equipment,
@@ -970,7 +968,7 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
         fence: crate::durability::character_progression::CurrentCharacterGameplayFence,
         native: &NativeGameplayState,
         house_origin: Option<[u8; 16]>,
-    ) -> Result<AdmissionEffects, ()> {
+    ) -> Result<AdmissionEffects, ClockCheckpointError> {
         self.load_proficiency_equipment(session, &equipment).await?;
         let imbuements = match house_origin {
             Some(origin) => {
@@ -983,9 +981,18 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                     .read_worn_imbuements(self.character, self.holder, fence)
                     .await
             }
-        }
-        .map_err(|_| ())?;
+        }?;
         self.project_equipment_effects(session, equipment, native, imbuements)
+            .map_err(|()| ClockCheckpointError::rejected("equipment effects projection"))
+    }
+
+    fn observe_clock_refusal(&self, error: ClockCheckpointError) {
+        use crate::durability::CheckoutOutcome;
+        match ClockCheckpointError::classify::<()>(Err(error)) {
+            CheckoutOutcome::Busy(busy) => super::super::flag_busy(busy),
+            CheckoutOutcome::Failed(error) => error.report(),
+            CheckoutOutcome::Acquired(()) => {}
+        }
     }
 
     pub(in crate::gameplay_transport) fn project_equipment_effects(

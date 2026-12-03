@@ -163,6 +163,16 @@ impl<S: SessionStream> Session<S> {
         aim_at_target: bool,
     ) -> Result<CastOutcome, SessionError> {
         self.ensure_usable()?;
+        if target == SpellTarget::SelfOrigin {
+            if !self.is_selected(actor_spell::CAPABILITY_SPELL_SELF_ORIGIN_V1) {
+                return Err(SessionError::CapabilityNotSelected {
+                    capability: actor_spell::CAPABILITY_SPELL_SELF_ORIGIN_V1,
+                });
+            }
+            if aim_at_target {
+                return Err(actor_spell::ActorSpellError::Malformed.into());
+            }
+        }
         let payload = actor_spell::encode_spell_cast_intent(&SpellCastIntent {
             spell,
             target,

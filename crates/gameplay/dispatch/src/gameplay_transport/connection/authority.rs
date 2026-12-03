@@ -109,6 +109,10 @@ pub trait FreshAdmissionAuthority {
         async { false }
     }
 
+    fn item_move_holder_root(&self) -> Option<&crate::durability::DurabilityRoot> {
+        None
+    }
+
     #[cfg(test)]
     fn test_durability_root(&self) -> Option<&crate::durability::DurabilityRoot> {
         None

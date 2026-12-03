@@ -380,14 +380,16 @@ async fn scenario(
     let outcomes = owner
         .apply_raid_wave(&wave, &selected, bundle_digest)
         .await
-        .map_err(|_| "physical raid wave")?;
+        .map_err(|_| "physical raid wave")?
+        .ok_or("physical raid wave parked")?;
     assert_eq!(outcomes.len(), expected);
     assert!(outcomes.iter().all(|outcome| outcome.placed));
     assert_eq!(
         owner
             .apply_raid_wave(&wave, &selected, bundle_digest)
             .await
-            .map_err(|_| "physical raid replay")?,
+            .map_err(|_| "physical raid replay")?
+            .ok_or("physical raid replay parked")?,
         outcomes
     );
     let statuses = {

@@ -2,6 +2,8 @@
 import hashlib
 import json
 
+from quest_native_witness import source_shard_digest
+
 
 def build(root):
     path='content/world/spawns/spawns-10000-11999.json';raw=(root/path).read_bytes()
@@ -20,5 +22,5 @@ def build(root):
     return [dict(key='oteryn:quest-death/questpc7-goblin-stalkers',quest=definition['identity']['key'],
         creature='oteryn:creature.marsh_stalker',stage=track+'programme',stage_value=0,counter=track+'stalkers',required=5,
         minimum=dict(x=33010,y=32100,floor=-7),maximum=dict(x=33074,y=32164,floor=-7),
-        sources=[f'{path}:1:sha256:{digest}',f'canonical:{canonical}:1#/records/{index}/definition:sha256:{hashlib.sha256(quest_raw).hexdigest()}',
+        sources=[f'{path}:1:sha256:{digest}',f'canonical:{canonical}:1#/records/{index}/definition:sha256:{source_shard_digest(quest_raw)}',
                  'https://www.tibiawiki.com.br/index.php?title=Task:Rafzan&oldid=401277'])]

@@ -1,3 +1,22 @@
+#[test]
+fn holder_fifo_contract_tests_typed_checkout_distinguishes_busy_and_failure() {
+    use crate::durability::{CheckoutOutcome, CheckoutResult, DurabilityError, HolderBusy};
+
+    assert!(matches!(
+        CheckoutResult::classify(Ok(7)).checkout_outcome(),
+        CheckoutOutcome::Acquired(7)
+    ));
+    assert!(matches!(
+        CheckoutResult::<()>::classify(Err(DurabilityError::RootUnavailable)).checkout_outcome(),
+        CheckoutOutcome::Busy(HolderBusy)
+    ));
+    assert!(matches!(
+        CheckoutResult::<()>::classify(Err(DurabilityError::RootPassDeadlineExceeded))
+            .checkout_outcome(),
+        CheckoutOutcome::Failed(DurabilityError::RootPassDeadlineExceeded)
+    ));
+}
+
 #[cfg(test)]
 mod account_achievement_linkage {
     use super::DurabilityRoot;

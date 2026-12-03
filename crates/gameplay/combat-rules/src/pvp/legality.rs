@@ -104,12 +104,23 @@ pub fn check_pvp_legality(
     target: &PvpTarget,
     relation: &PvpRelation,
 ) -> Result<(), PvpRefusal> {
+    check_pvp_legality_with_protection_level(world, actor, target, relation, PVP_MIN_LEVEL)
+}
+
+/// Apply the published World protection level for field harm.
+pub fn check_pvp_legality_with_protection_level(
+    world: WorldPvpType,
+    actor: &PvpActor,
+    target: &PvpTarget,
+    relation: &PvpRelation,
+    protection_level: u32,
+) -> Result<(), PvpRefusal> {
     // 1. World type: Hardcore allows, Open follows the rules, Optional only in a war.
     if world == WorldPvpType::Optional && !relation.war_between {
         return Err(PvpRefusal::WorldType);
     }
     // 2. Level.
-    if actor.level < PVP_MIN_LEVEL || target.level < PVP_MIN_LEVEL {
+    if actor.level < protection_level || target.level < protection_level {
         return Err(PvpRefusal::Level);
     }
     // 3. Protection zone.

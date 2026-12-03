@@ -31,6 +31,7 @@ import taming_cosmetics
 import token_exchanges
 import wizard_cosmetics
 from jsonschema import Draft202012Validator
+from quest_native_witness import source_shard_digest
 
 ROOT = Path(__file__).resolve().parents[3]
 PIN = "9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d"
@@ -3300,7 +3301,7 @@ def build():
     base = "oteryn:outfit.golden"
     golden_sources = [
         f"crystal:{PIN}:{GOLDEN_NPC_SOURCE}:131-200:sha256:{sha(inputs[GOLDEN_NPC_SOURCE])}",
-        f"canonical:{path}:1#/records/{index}/definition:sha256:{sha(raw)}",
+        f"canonical:{path}:1#/records/{index}/definition:sha256:{source_shard_digest(raw)}",
     ]
     for bit, (suffix, topic, word) in enumerate(
         [

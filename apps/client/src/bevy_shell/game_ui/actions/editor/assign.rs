@@ -144,14 +144,16 @@ pub(super) fn apply(
     };
     let link = &play.link;
     let saved = match action {
-        Edit::AimTarget | Edit::AimFacing | Edit::AimCursor => link.bar_gesture(BarGesture::Aim {
-            slot,
-            aim: match action {
-                Edit::AimTarget => crate::play::SpellAim::Target,
-                Edit::AimFacing => crate::play::SpellAim::Facing,
-                _ => crate::play::SpellAim::Cursor,
-            },
-        }),
+        Edit::AimTarget | Edit::AimFacing | Edit::AimCursor | Edit::AimSelfOrigin => link
+            .bar_gesture(BarGesture::Aim {
+                slot,
+                aim: match action {
+                    Edit::AimTarget => crate::play::SpellAim::Target,
+                    Edit::AimFacing => crate::play::SpellAim::Facing,
+                    Edit::AimSelfOrigin => crate::play::SpellAim::SelfOrigin,
+                    _ => crate::play::SpellAim::Cursor,
+                },
+            }),
         Edit::Key => {
             owner.settings.sync_bar_actions(link);
             let mut prefs = owner.settings.preferences.clone();

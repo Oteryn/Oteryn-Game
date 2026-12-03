@@ -50,7 +50,7 @@ fn s17c_observer_postgres_busy_join_renew_and_ban_wait_without_retrying_storage(
                         Some(id) if step == 1 => Operation::Renew(id, admission(state, [2; 16], [3; 16], 1)),
                         Some(id) => Operation::Ban(facts, state.revision, id),
                     };
-                    let held = h.root.try_issue_semantic_pass()?;
+                    let held = crate::gameplay_transport::fixture_checkout(h.root.checkout_semantic_pass())?;
                     let mut exchange = std::pin::pin!(apply_durable(
                         &mut owner, &h.root, &h.node, &Access, &accounts, op, now()?, 0,
                     ));
@@ -157,7 +157,7 @@ fn nbcast_busy_observer_retry_preserves_consent_lease_postgres() -> TestResult {
                     let before: i64 = sqlx::query_scalar(
                         "SELECT expires_at_ms FROM game_cast_consent_workers LIMIT 1",
                     ).fetch_one(&h.pool).await?;
-                    let held = h.root.try_issue_semantic_pass()?;
+                    let held = crate::gameplay_transport::fixture_checkout(h.root.checkout_semantic_pass())?;
                     // Keep storage unavailable through the command's entire retry
                     // budget. Release on its reply so the worker can renew consent;
                     // an uninterrupted outage longer than the lease must fail closed.

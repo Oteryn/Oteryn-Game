@@ -99,75 +99,80 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let mut context = (
             self, &*runtime, &*states, &*attack, entry, &plan, recipients,
         );
-        self.root
-            .try_issue_semantic_pass()?
-            .run_with_context(&mut context, move |holder, deadline, context| {
-                Box::pin(async move {
-                    let (owner, runtime, states, _attack, entry, previous, recipients) = context;
-                    let binding = runtime.binding();
-                    let mut tx = item_tx::begin_spell_owner_transaction(holder, deadline).await?;
-                    let scope = item_tx::assert_spell_item_scope_in_transaction(
-                        &mut tx,
-                        permit,
-                        owner.root,
-                        owner.character,
-                        owner.holder,
-                        binding.runtime_scope(),
-                        binding.scope_generation().get(),
+        (match self.root.checkout_semantic_pass().checkout_outcome() {
+            crate::durability::CheckoutOutcome::Acquired(pass) => Ok(pass),
+            crate::durability::CheckoutOutcome::Busy(busy) => {
+                crate::gameplay_transport::flag_busy(busy);
+                Err(crate::durability::DurabilityError::RootUnavailable)
+            }
+            crate::durability::CheckoutOutcome::Failed(error) => Err(error),
+        })?
+        .run_with_context(&mut context, move |holder, deadline, context| {
+            Box::pin(async move {
+                let (owner, runtime, states, _attack, entry, previous, recipients) = context;
+                let binding = runtime.binding();
+                let mut tx = item_tx::begin_spell_owner_transaction(holder, deadline).await?;
+                let scope = item_tx::assert_spell_item_scope_in_transaction(
+                    &mut tx,
+                    permit,
+                    owner.root,
+                    owner.character,
+                    owner.holder,
+                    binding.runtime_scope(),
+                    binding.scope_generation().get(),
+                )
+                .await
+                .map_err(|_| DurabilityError::Unavailable)?;
+                let current = plan_shared_xp_in_transaction(
+                    &mut tx, owner.root, &scope, runtime, states, entry,
+                )
+                .await
+                .map_err(|_| DurabilityError::Unavailable)?;
+                let identity = |member: &super::party_xp::XpParticipant| {
+                    (
+                        member.character,
+                        member.session,
+                        member.shared,
+                        member.party_id,
+                        member.party_revision,
                     )
-                    .await
-                    .map_err(|_| DurabilityError::Unavailable)?;
-                    let current = plan_shared_xp_in_transaction(
-                        &mut tx, owner.root, &scope, runtime, states, entry,
-                    )
-                    .await
-                    .map_err(|_| DurabilityError::Unavailable)?;
-                    let identity = |member: &super::party_xp::XpParticipant| {
-                        (
-                            member.character,
-                            member.session,
-                            member.shared,
-                            member.party_id,
-                            member.party_revision,
-                        )
-                    };
-                    if current
+                };
+                if current
+                    .members
+                    .iter()
+                    .map(identity)
+                    .ne(previous.members.iter().map(identity))
+                {
+                    return Err(DurabilityError::Unavailable);
+                }
+                for recipient in recipients.iter() {
+                    let Some(member) = current
                         .members
                         .iter()
-                        .map(identity)
-                        .ne(previous.members.iter().map(identity))
+                        .find(|member| member.character == recipient.fence.character_id)
+                    else {
+                        return Err(DurabilityError::Unavailable);
+                    };
+                    if !runtime
+                        .bound_attacker_lease(member.actor, member.session)
+                        .is_ok_and(|lease| {
+                            lease.character_id().as_bytes()
+                                == recipient.fence.character_id.as_bytes()
+                                && lease.generation() == recipient.fence.character_lease_generation
+                        })
                     {
                         return Err(DurabilityError::Unavailable);
                     }
-                    for recipient in recipients.iter() {
-                        let Some(member) = current
-                            .members
-                            .iter()
-                            .find(|member| member.character == recipient.fence.character_id)
-                        else {
-                            return Err(DurabilityError::Unavailable);
-                        };
-                        if !runtime
-                            .bound_attacker_lease(member.actor, member.session)
-                            .is_ok_and(|lease| {
-                                lease.character_id().as_bytes()
-                                    == recipient.fence.character_id.as_bytes()
-                                    && lease.generation()
-                                        == recipient.fence.character_lease_generation
-                            })
-                        {
-                            return Err(DurabilityError::Unavailable);
-                        }
-                    }
-                    // Freeze while the World party rows and current actor proofs are still
-                    // held. A later join/leave cannot add or remove an original recipient.
-                    let _ = entry.task_board_recipients.set(recipients.clone());
-                    tx.rollback().await?;
-                    Ok(())
-                })
+                }
+                // Freeze while the World party rows and current actor proofs are still
+                // held. A later join/leave cannot add or remove an original recipient.
+                let _ = entry.task_board_recipients.set(recipients.clone());
+                tx.rollback().await?;
+                Ok(())
             })
-            .await
-            .map_err(Into::into)
+        })
+        .await
+        .map_err(Into::into)
     }
 
     async fn discover_party_xp(
@@ -191,39 +196,45 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let states = self.states.spell_states.lock().await;
         let attack = self.states.attack.lock().await;
         let mut ctx = (self, &*runtime, &*states, &*attack, entry);
-        self.root
-            .try_issue_semantic_pass()?
-            .run_with_context(&mut ctx, move |holder, deadline, ctx| {
-                Box::pin(async move {
-                    let (owner, runtime, states, _attack, entry) = ctx;
-                    let b = runtime.binding();
-                    let mut tx = item_tx::begin_spell_owner_transaction(holder, deadline).await?;
-                    let scope = item_tx::assert_spell_item_scope_in_transaction(
-                        &mut tx,
-                        permit,
-                        owner.root,
-                        owner.character,
-                        owner.holder,
-                        b.runtime_scope(),
-                        b.scope_generation().get(),
-                    )
-                    .await
-                    .map_err(|_| DurabilityError::Unavailable)?;
-                    let plan = match plan_shared_xp_in_transaction(
-                        &mut tx, owner.root, &scope, runtime, states, entry,
-                    )
-                    .await
-                    {
-                        Ok(plan) => Ok(plan),
-                        Err(item_tx::SpellItemError::Rejected(_)) => Err(()),
-                        Err(_) => return Err(DurabilityError::Unavailable),
-                    };
-                    tx.rollback().await?;
-                    Ok(plan)
-                })
+        (match self.root.checkout_semantic_pass().checkout_outcome() {
+            crate::durability::CheckoutOutcome::Acquired(pass) => Ok(pass),
+            crate::durability::CheckoutOutcome::Busy(busy) => {
+                crate::gameplay_transport::flag_busy(busy);
+                Err(crate::durability::DurabilityError::RootUnavailable)
+            }
+            crate::durability::CheckoutOutcome::Failed(error) => Err(error),
+        })?
+        .run_with_context(&mut ctx, move |holder, deadline, ctx| {
+            Box::pin(async move {
+                let (owner, runtime, states, _attack, entry) = ctx;
+                let b = runtime.binding();
+                let mut tx = item_tx::begin_spell_owner_transaction(holder, deadline).await?;
+                let scope = item_tx::assert_spell_item_scope_in_transaction(
+                    &mut tx,
+                    permit,
+                    owner.root,
+                    owner.character,
+                    owner.holder,
+                    b.runtime_scope(),
+                    b.scope_generation().get(),
+                )
+                .await
+                .map_err(|_| DurabilityError::Unavailable)?;
+                let plan = match plan_shared_xp_in_transaction(
+                    &mut tx, owner.root, &scope, runtime, states, entry,
+                )
+                .await
+                {
+                    Ok(plan) => Ok(plan),
+                    Err(item_tx::SpellItemError::Rejected(_)) => Err(()),
+                    Err(_) => return Err(DurabilityError::Unavailable),
+                };
+                tx.rollback().await?;
+                Ok(plan)
             })
-            .await
-            .map_err(Into::into)
+        })
+        .await
+        .map_err(Into::into)
     }
 
     async fn current_boss_objective_fence(
@@ -416,9 +427,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             &plan,
             &quest_fences,
         );
-        let result = self
-            .root
-            .try_issue_semantic_pass()?
+        let result = (match self.root.checkout_semantic_pass().checkout_outcome() { crate::durability::CheckoutOutcome::Acquired(pass) => Ok(pass), crate::durability::CheckoutOutcome::Busy(busy) => { crate::gameplay_transport::flag_busy(busy); Err(crate::durability::DurabilityError::RootUnavailable) }, crate::durability::CheckoutOutcome::Failed(error) => Err(error), })?
             .run_with_context(&mut ctx, move |holder, deadline, ctx| {
                 Box::pin(async move {
                     let (owner, runtime, states, _attack, entry, members, previous, quest_fences) = ctx;
@@ -849,76 +858,81 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         let attack = self.states.attack.lock().await;
         let mut context = (self, &*runtime, &*attack, entry, &fences);
-        let result = self
-            .root
-            .try_issue_semantic_pass()?
-            .run_with_context(&mut context, move |holder, deadline, context| {
-                Box::pin(async move {
-                    let (owner, runtime, attack, entry, fences) = context;
-                    let binding = runtime.binding();
-                    let mut tx = item_tx::begin_spell_owner_transaction(holder, deadline).await?;
-                    let _scope = item_tx::assert_spell_item_scope_in_transaction(
-                        &mut tx,
-                        permit,
-                        owner.root,
-                        owner.character,
-                        owner.holder,
-                        binding.runtime_scope(),
-                        binding.scope_generation().get(),
-                    )
-                    .await
-                    .map_err(|_| DurabilityError::Unavailable)?;
-                    let plan = entry.boss_reward_plan.get();
-                    if plan.is_none() && !entry.has_boss_achievement_work() {
-                        return Err(DurabilityError::InvalidStoredState);
-                    }
-                    if let Some(plan) = plan
-                        && !owner
-                            .root
-                            .settle_boss_death_atomic(
-                                &mut tx,
-                                owner.character,
-                                owner.holder,
-                                entry.facts.death.runtime_scope(),
-                                entry.facts.death.scope_ownership_generation(),
-                                plan.clone(),
-                            )
-                            .await?
+        let result = (match self.root.checkout_semantic_pass().checkout_outcome() {
+            crate::durability::CheckoutOutcome::Acquired(pass) => Ok(pass),
+            crate::durability::CheckoutOutcome::Busy(busy) => {
+                crate::gameplay_transport::flag_busy(busy);
+                Err(crate::durability::DurabilityError::RootUnavailable)
+            }
+            crate::durability::CheckoutOutcome::Failed(error) => Err(error),
+        })?
+        .run_with_context(&mut context, move |holder, deadline, context| {
+            Box::pin(async move {
+                let (owner, runtime, attack, entry, fences) = context;
+                let binding = runtime.binding();
+                let mut tx = item_tx::begin_spell_owner_transaction(holder, deadline).await?;
+                let _scope = item_tx::assert_spell_item_scope_in_transaction(
+                    &mut tx,
+                    permit,
+                    owner.root,
+                    owner.character,
+                    owner.holder,
+                    binding.runtime_scope(),
+                    binding.scope_generation().get(),
+                )
+                .await
+                .map_err(|_| DurabilityError::Unavailable)?;
+                let plan = entry.boss_reward_plan.get();
+                if plan.is_none() && !entry.has_boss_achievement_work() {
+                    return Err(DurabilityError::InvalidStoredState);
+                }
+                if let Some(plan) = plan
+                    && !owner
+                        .root
+                        .settle_boss_death_atomic(
+                            &mut tx,
+                            owner.character,
+                            owner.holder,
+                            entry.facts.death.runtime_scope(),
+                            entry.facts.death.scope_ownership_generation(),
+                            plan.clone(),
+                        )
+                        .await?
+                {
+                    return Err(DurabilityError::Unavailable);
+                }
+                let objectives =
+                    if oteryn_gameplay_quests::quest::source_deaths::overlord(&entry.creature)
+                        .is_some()
+                        || super::quest_kill_objectives::has_grave_boss_credit(entry)
                     {
-                        return Err(DurabilityError::Unavailable);
-                    }
-                    let objectives =
-                        if oteryn_gameplay_quests::quest::source_deaths::overlord(&entry.creature)
-                            .is_some()
-                            || super::quest_kill_objectives::has_grave_boss_credit(entry)
-                        {
-                            super::quest_kill_objectives::apply_in_transaction(
-                                &mut tx,
-                                owner.holder,
-                                entry,
-                                &[],
-                                fences,
-                                owner.quest_catalogue.as_deref(),
-                            )
-                            .await
-                            .map_err(|error| {
-                                super::operator_event(&format!(
-                                    "boss_quest_settle_deferred reason={error:?}"
-                                ));
-                                DurabilityError::Unavailable
-                            })?
-                        } else {
-                            Vec::new()
-                        };
-                    entry
-                        .retain_boss_achievements(&mut tx, skips_corpse)
-                        .await?;
-                    party_kill_xp::commit_party_kill_transaction(tx, deadline).await?;
-                    super::quest_kill_objectives::publish(attack.kills(), &objectives);
-                    Ok(())
-                })
+                        super::quest_kill_objectives::apply_in_transaction(
+                            &mut tx,
+                            owner.holder,
+                            entry,
+                            &[],
+                            fences,
+                            owner.quest_catalogue.as_deref(),
+                        )
+                        .await
+                        .map_err(|error| {
+                            super::operator_event(&format!(
+                                "boss_quest_settle_deferred reason={error:?}"
+                            ));
+                            DurabilityError::Unavailable
+                        })?
+                    } else {
+                        Vec::new()
+                    };
+                entry
+                    .retain_boss_achievements(&mut tx, skips_corpse)
+                    .await?;
+                party_kill_xp::commit_party_kill_transaction(tx, deadline).await?;
+                super::quest_kill_objectives::publish(attack.kills(), &objectives);
+                Ok(())
             })
-            .await;
+        })
+        .await;
         drop(attack);
         drop(runtime);
         drop(slots);

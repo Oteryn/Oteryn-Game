@@ -59,6 +59,22 @@ fn attack_target_origin(
         .map_err(|_| SpellCastDisposition::Rejected)
 }
 
+pub(in crate::gameplay_transport) fn permits_self_origin(spell: &SpellDefinition) -> bool {
+    matches!(spell.carrier, crate::spell::Carrier::Instant { .. })
+        && spell.authored.as_ref().is_some_and(|profile| {
+            let targeting = &profile.header.targeting;
+            targeting.allow_on_self && targeting.cast_at_position == Some(true)
+        })
+        && matches!(
+            spell.key.as_str(),
+            "candidate:spell/death_echo"
+                | "candidate:spell/divine_barrage"
+                | "candidate:spell/divine_grenade"
+                | "candidate:spell/ethereal_barrage"
+                | "candidate:spell/thousand_fist_blows"
+        )
+}
+
 fn held_target_profile(spell: &SpellDefinition) -> bool {
     matches!(spell.carrier, crate::spell::Carrier::Instant { .. })
         && spell.authored.as_ref().is_some_and(|profile| {
@@ -534,7 +550,11 @@ fn lower(
         let area = has_area.then(|| geometry.iter().copied().map(plan_position).collect());
         let targets = rules::TargetSelection {
             area: area.as_ref(),
-            target: operational.target.as_ref().map(|t| t.creature),
+            target: operational
+                .target
+                .as_ref()
+                .filter(|_| intent.target != SpellTarget::SelfOrigin)
+                .map(|t| t.creature),
             caster: world.caster.id,
             self_target: spell.self_target,
             target_or_direction: spell.target_or_direction,

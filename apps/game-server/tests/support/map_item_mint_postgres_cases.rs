@@ -9,7 +9,6 @@ use crate::durability::item_weight_lookup::TEST_WEIGHTS;
 
 use crate::character_recovery_fence::CharacterRecoveryStore;
 use crate::domain::CharacterId;
-use crate::durability::DurabilityRoot;
 use crate::durability::admission_authority_guards::GuardPublicationDisposition;
 use crate::durability::character_authority::ReconciledCharacterAuthority;
 use crate::durability::item_mint::{
@@ -29,6 +28,7 @@ use crate::durability::runtime_scope_assignment::{
     LaunchBinding, NodeIncarnationProof, OperationKey, RuntimeScopeAssignmentWriter,
 };
 use crate::durability::spell_owner_commit::SpellLanePermit;
+use crate::durability::{CheckoutOutcome, DurabilityRoot};
 use crate::foundation::admission_authority_publication::{
     AdmissionAuthorityGuardKeyV1, AdmissionAuthorityGuardStateV1,
     AdmissionAuthorityOwningPublisherV1, AdmissionAuthorityPublicationChangeV1,
@@ -1017,22 +1017,23 @@ fn map_item_mint_takes_an_entry_into_ground_then_transfers_it_once_per_channel_a
         assert_eq!(retried, first);
         assert!(!reaches((302, 200, FLOOR), &retried));
         assert!(reaches((299, 199, FLOOR), &retried));
-        assert_eq!(
+        assert!(matches!(
             harness
                 .root
-                .reconcile_map_item_mint(&authority, &mut replay)
+                .checkout_map_item_mint_receipt(&authority, &mut replay)
                 .await
-                .map_err(debug)?,
-            Some(first.clone())
-        );
+                .checkout_outcome(),
+            CheckoutOutcome::Acquired(Some(receipt)) if receipt == first
+        ));
         // DUR03-RL-08: the third unit is the last; the fourth is rejected.
         assert_eq!(replay.work_units_used(), 3);
         assert!(matches!(
             harness
                 .root
-                .reconcile_map_item_mint(&authority, &mut replay)
-                .await,
-            Err(MapItemMintError::CapacityExceeded)
+                .checkout_map_item_mint_receipt(&authority, &mut replay)
+                .await
+                .checkout_outcome(),
+            CheckoutOutcome::Failed(MapItemMintError::CapacityExceeded)
         ));
         // Same command, different intent: integrity conflict.
         assert!(matches!(
@@ -1349,13 +1350,15 @@ fn map_item_mint_every_fence_operator_rejects_at_freeze_and_at_commit() -> TestR
                 label,
             )?;
             assert_eq!(harness.footprint().await?, before, "{label}");
-            assert_eq!(
-                harness
-                    .root
-                    .reconcile_map_item_mint(&authority, &mut candidate)
-                    .await
-                    .map_err(debug)?,
-                None,
+            assert!(
+                matches!(
+                    harness
+                        .root
+                        .checkout_map_item_mint_receipt(&authority, &mut candidate)
+                        .await
+                        .checkout_outcome(),
+                    CheckoutOutcome::Acquired(None)
+                ),
                 "{label}"
             );
         }

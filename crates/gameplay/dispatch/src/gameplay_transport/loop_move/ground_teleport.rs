@@ -5,6 +5,7 @@ use crate::content::{LogicalCell, NativeEntryMovementCells};
 use crate::durability::item_loop_move::{GroundMoveCommitCheck, LoopMoveReceipt};
 use crate::durability::spell_owner_commit::SpellLanePermit;
 use crate::map::boot::BundleCollisionIndexExt;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 pub(super) fn drop_position(
     base: &WorldBase,
@@ -102,6 +103,7 @@ pub(super) struct GroundDropProof<'a> {
     pub entry: WorldTilePosition,
     pub hops: Option<&'a [WorldTilePosition]>,
     pub script: Option<SourceItemOrigin>,
+    pub control_lost: Option<&'a AtomicBool>,
     pub corpse_source: Option<((i32, i32, i16), &'a LoopGroundOverlay)>,
     pub bundle: [u8; 32],
     pub frame: [u8; 32],
@@ -114,15 +116,28 @@ impl GroundDropProof<'_> {
     ) -> std::pin::Pin<Box<dyn std::future::Future<Output = bool> + Send + 'a>> {
         Box::pin(async move {
             let session = self.fence.game_session_id;
+            #[cfg(test)]
+            if matches!(self.script, Some(SourceItemOrigin::Door { .. }))
+                && let Ok(barrier) = DOOR_RELOCATION_PROOF.try_with(std::sync::Arc::clone)
+            {
+                barrier.0.notify_one();
+                barrier.1.notified().await;
+            }
             let (mut runtime, states) = move_guards(admission).await;
+            let control = runtime.player_control_facts(self.actor, session);
+            if control
+                .as_ref()
+                .is_ok_and(|facts| facts.control_loss.is_some())
+                && let Some(lost) = self.control_lost
+            {
+                lost.store(true, Ordering::Relaxed);
+            }
             if runtime.owner_fence().is_err()
                 || runtime.binding().runtime_scope() != self.fence.runtime_scope
                 || runtime.binding().scope_generation() != self.fence.scope_ownership_generation
                 || runtime.content_pin().frame_binding_digest() != self.frame
                 || runtime.house_actor_state(self.actor, session).is_ok()
-                || !runtime
-                    .player_control_facts(self.actor, session)
-                    .is_ok_and(|facts| facts.control_loss.is_none())
+                || !control.is_ok_and(|facts| facts.control_loss.is_none())
                 || !states.spell_idle(&runtime, self.actor, session)
                 || native_for_move(
                     &runtime,

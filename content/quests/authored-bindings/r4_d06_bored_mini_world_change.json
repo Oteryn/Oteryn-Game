@@ -1,0 +1,54 @@
+{
+  "schema": 1,
+  "quests": [
+    {
+      "quest": "oteryn:quest.bored_mini_world_change",
+      "recipe_sha256": "265c21b42e204366714f9e873f511d1780cb837b3b186b44a9e6aa2b115cf687",
+      "sources": [
+        "content/quests/definitions/quests-00100-00199.json#/records/17/definition",
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/wyda.lua:69-74"
+      ],
+      "tracks": [
+        {
+          "key": "oteryn:quest-progress/chosen-source/bored_mini_world_change/s1",
+          "initial": 0,
+          "minimum": 0,
+          "maximum": 1
+        }
+      ],
+      "stages": [
+        {
+          "key": "s1",
+          "completes": false,
+          "trigger": {
+            "kind": "npc_dialogue",
+            "callback": {
+              "key": "oteryn:quest-reward/r4-d06-bored-wyda-mission",
+              "quest": "oteryn:quest.bored_mini_world_change",
+              "npc": "oteryn:npc.wyda",
+              "keywords": ["mission", "quest"],
+              "topic": 0,
+              "next_topic": 0,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/chosen-source/bored_mini_world_change/s1",
+                  "minimum": 0,
+                  "maximum": 0,
+                  "set": 1
+                }
+              ],
+              "take": [],
+              "give": null,
+              "outfit": null,
+              "achievement": null,
+              "reply": ["If you’re looking for something to do, bring me a Blood Herb."],
+              "sources": [
+                "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/wyda.lua:69-74"
+              ]
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

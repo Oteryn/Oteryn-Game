@@ -111,7 +111,12 @@ impl State {
                     items.as_mut(),
                 )
                 .await
-                .ok_or(ServeEnd::Disconnected)?;
+                .map_err(|error| {
+                    operator_event(&format!(
+                        "event=house_join_appearance_refused outcome={error:?}"
+                    ));
+                    ServeEnd::Disconnected
+                })?;
             spatial_revision = spatial_revision
                 .checked_add(1)
                 .ok_or(ServeEnd::Disconnected)?;

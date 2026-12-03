@@ -1,4 +1,5 @@
 {
+ "Center on my tile": "Wyśrodkuj na moim polu",
  "Update the Oteryn Linux package at {manual_download_url}, then sign in again.": "Zaktualizuj pakiet Oteryn dla Linuksa z {manual_download_url}, a następnie zaloguj się ponownie.",
  "Update the Oteryn Linux package, then sign in again.": "Zaktualizuj pakiet Oteryn dla Linuksa, a następnie zaloguj się ponownie.",
  "Secure credential storage is unavailable. You will stay signed in only while Oteryn is running.": "Bezpieczny magazyn danych logowania jest niedostępny. Sesja logowania potrwa tylko do zamknięcia Oteryn.",

@@ -20,8 +20,9 @@ use oteryn_gameplay_quests::quest::{rotten_blood as rotten, world_callbacks::Pos
 use oteryn_protocol_oteryn::{CommandStatus, boss_encounter as wire};
 use std::time::Duration;
 
+const MALICE: (Room, &str) = (Room::GoshnarsMalice, "oteryn:creature.goshnar_s_malice");
 const SOUL_WAR: &[(Room, &str)] = &[
-    (Room::GoshnarsMalice, "oteryn:creature.goshnar_s_malice"),
+    MALICE,
     (Room::GoshnarsGreed, "oteryn:creature.goshnar_s_greed"),
     (Room::GoshnarsSpite, "oteryn:creature.goshnar_s_spite"),
     (Room::GoshnarsCruelty, "oteryn:creature.goshnar_s_cruelty"),
@@ -47,7 +48,7 @@ fn w11_world_soul_war_levers_victories_and_one_chest_postgres() -> TestResult {
         return Ok(());
     };
     super::kill_reward_e2e_fixtures::scenario_thread::run_async(async move |_| {
-        journey(admin, SOUL_WAR, true).await
+        journey(admin, Journey::SoulWar).await
     })
 }
 
@@ -57,7 +58,17 @@ fn w11_world_rotten_blood_paid_access_levers_and_one_outfit_postgres() -> TestRe
         return Ok(());
     };
     super::kill_reward_e2e_fixtures::scenario_thread::run_async(async move |_| {
-        journey(admin, ROTTEN_BLOOD, false).await
+        journey(admin, Journey::RottenBlood).await
+    })
+}
+
+#[test]
+fn w11_world_malice_soul_cage_and_return_postgres() -> TestResult {
+    let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+        return Ok(());
+    };
+    super::kill_reward_e2e_fixtures::scenario_thread::run_async(async move |_| {
+        journey(admin, Journey::Malice).await
     })
 }
 
@@ -90,9 +101,22 @@ fn lever(key: &str) -> TestResult<Position> {
     })
 }
 
-async fn journey(admin: String, chain: &[(Room, &str)], soul_war: bool) -> TestResult {
+enum Journey {
+    SoulWar,
+    RottenBlood,
+    Malice,
+}
+
+async fn journey(admin: String, case: Journey) -> TestResult {
     reset();
-    let &(_, final_key) = chain.last().ok_or("endgame final")?;
+    let (chain, soul_war, name) = match case {
+        Journey::SoulWar => (SOUL_WAR, true, "w11_world_soul"),
+        Journey::RottenBlood => (ROTTEN_BLOOD, false, "w11_world_rotten"),
+        Journey::Malice => (std::slice::from_ref(&MALICE), true, "w11_world_malice"),
+    };
+    let full_chain = !matches!(case, Journey::Malice);
+    let source_chain = if soul_war { SOUL_WAR } else { ROTTEN_BLOOD };
+    let &(_, final_key) = source_chain.last().ok_or("endgame final")?;
     let start = lever(final_key)?;
     let (scene, world, entry_pin) =
         super::srx3_soul_war_world_fixture_fixtures::source_world_with_bundle(
@@ -125,11 +149,6 @@ async fn journey(admin: String, chain: &[(Room, &str)], soul_war: bool) -> TestR
         rooms.push((kind, room));
     }
 
-    let name = if soul_war {
-        "w11_world_soul"
-    } else {
-        "w11_world_rotten"
-    };
     let h = Harness::create_with_admission_seed(admin, name, false, false).await?;
     let evidence = super::house_transfer_fixtures::RecoverySource::start(&h).await?;
     super::house_transfer_fixtures::prepare_owned_session(&h).await?;
@@ -217,13 +236,15 @@ async fn journey(admin: String, chain: &[(Room, &str)], soul_war: bool) -> TestR
         super::activity_runtime_fixtures::allocate_ready_instance(&h, 218 + u8::try_from(index)?)
             .await?;
     }
-    let (_, refused, barrier) =
-        super::boss_activity_fixtures::exchange(&owner, &mut admitted, final_key, false).await?;
-    assert_eq!(
-        refused,
-        wire::BossActivityReply::Refused(wire::BossActivityRefusal::AuthorityRejected)
-    );
-    assert!(barrier.is_none());
+    if full_chain {
+        let (_, refused, barrier) =
+            super::boss_activity_fixtures::exchange(&owner, &mut admitted, final_key, false).await?;
+        assert_eq!(
+            refused,
+            wire::BossActivityReply::Refused(wire::BossActivityRefusal::AuthorityRejected)
+        );
+        assert!(barrier.is_none());
+    }
 
     // Each Soul War target gets a new combat command, including across rooms.
     let mut next_combat_id = 32101;
@@ -297,6 +318,10 @@ async fn journey(admin: String, chain: &[(Room, &str)], soul_war: bool) -> TestR
             // including Bakragore's fenced essence snapshot.
             super::srx3_activity_source_fixture::drive_native_cycle(&view).await?;
         }
+        let malice_clock = (kind == Room::GoshnarsMalice).then(|| NativeOwnerClock::new(&view));
+        if let Some(clock) = &malice_clock {
+            assert_malice_cage_cycle(&view, key, clock).await?;
+        }
         let greed_clock = (kind == Room::GoshnarsGreed).then(|| NativeOwnerClock::new(&view));
         if let Some(clock) = &greed_clock {
             open_greed(&view, &admitted, clock, &mut next_combat_id).await?;
@@ -344,15 +369,16 @@ async fn journey(admin: String, chain: &[(Room, &str)], soul_war: bool) -> TestR
             &owner,
             &mut admitted,
             soul_war,
-            index + 1 == chain.len(),
+            full_chain && index + 1 == chain.len(),
             u8::try_from(index + 1)?,
         )
         .await?;
     }
 
-    if soul_war {
+    if matches!(case, Journey::SoulWar) {
         claim_soul_reward(&h, &mut owner, &mut admitted).await?;
-    } else {
+    }
+    if matches!(case, Journey::RottenBlood) {
         let outfit = "oteryn:appearance-grant/quest/rotten-blood/decaying-defender-base";
         let rows: (i64, i64) = sqlx::query_as(
             "SELECT (SELECT count(*) FROM game_account_appearance_unlocks WHERE unlock_key=$1),
@@ -458,6 +484,66 @@ async fn await_creature(
     })
     .await
     .map_err(|_| format!("native actor did not appear: {key}"))?
+}
+
+async fn assert_malice_cage_cycle(
+    view: &ComposedFreshAdmission<'_, '_, '_>,
+    key: &str,
+    clock: &NativeOwnerClock<'_>,
+) -> TestResult {
+    use super::srx3_native_source_cast_fixtures::settle_monster_melee_at;
+    const CAGE: &str = "oteryn:creature.soul_cage";
+
+    let now = view.owner_now().get();
+    settle_monster_melee_at(view, now).await?;
+    let boss = live_creature(view, key).await.ok_or("published Malice")?;
+    let due = async || {
+        view.states
+            .spell_states
+            .lock()
+            .await
+            .soul_war_callbacks
+            .malice
+            .as_ref()
+            .and_then(|malice| malice.next_due_ms())
+            .and_then(|millis| millis.checked_mul(1_000))
+            .ok_or("published Malice Cage deadline")
+    };
+    let spawn = due().await?;
+    let before_spawn = spawn.checked_sub(1).ok_or("before Cage deadline")?;
+    assert!(
+        before_spawn >= now,
+        "newly entered Malice must schedule a future Cage"
+    );
+    clock.set(before_spawn);
+    settle_monster_melee_at(view, before_spawn).await?;
+    assert!(live_creature(view, CAGE).await.is_none());
+
+    clock.set(spawn);
+    settle_monster_melee_at(view, spawn).await?;
+    let cage = live_creature(view, CAGE)
+        .await
+        .ok_or("published Soul Cage")?;
+    assert_eq!(cage.runtime_scope(), boss.runtime_scope());
+    let reflection = async || {
+        view.runtime
+            .lock()
+            .await
+            .soul_war_reflection(boss, "death")
+            .map_err(debug)
+    };
+    assert_eq!(reflection().await?, 0);
+    let remove = due().await?;
+    assert_eq!(remove.checked_sub(spawn), Some(40_000_000));
+
+    clock.set(remove);
+    settle_monster_melee_at(view, remove).await?;
+    assert!(live_creature(view, CAGE).await.is_none());
+    assert_eq!(reflection().await?, 10);
+    settle_monster_melee_at(view, remove).await?;
+    assert_eq!(reflection().await?, 10);
+    eprintln!("W11_WORLD_SOUL_MALICE_CAGE_CYCLE_CHECKED");
+    Ok(())
 }
 
 async fn open_greed(
@@ -815,7 +901,7 @@ async fn settle_phase_death(
         // The uncredited writer releases this exact pin after its terminal ACK.
         while view.runtime.lock().await.corpse_projection_pinned(actor) {
             view.root.await_ready().await?;
-            let permit = view.try_spell_lane_permit().await?;
+            let permit = view.queued_spell_lane().await?;
             assert!(view.drain_uncredited_source_corpse(&permit).await);
             tokio::task::yield_now().await;
         }

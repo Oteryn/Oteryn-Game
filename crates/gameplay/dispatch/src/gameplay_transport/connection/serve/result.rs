@@ -53,6 +53,7 @@ pub(super) fn encode(
     session.integrity.observe(dispatch);
     inventory_capacity::reread_after_command(session, command.command_type, dispatch);
     let (status, result_payload) = match dispatch {
+        Dispatch::Retry(_) => unreachable!("parked commands have no terminal result"),
         Dispatch::ServerModal(
             crate::gameplay_transport::server_modal::ServerModalOutcome::Reply(payload)
             | crate::gameplay_transport::server_modal::ServerModalOutcome::LoggedOut(payload),

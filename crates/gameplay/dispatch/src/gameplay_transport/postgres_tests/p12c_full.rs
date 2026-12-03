@@ -281,7 +281,7 @@ fn vip_unavailable(supported: &'static [u32], holder_bytes: &'static [u8]) -> Te
         );
         let kind = vip::COMMAND_TYPE_VIP_LIST;
         let request = [8, 2, 16, 1]; // Remove entry 1.
-        let held = h.root.try_issue_semantic_pass()?;
+        let held = crate::gameplay_transport::fixture_checkout(h.root.checkout_semantic_pass())?;
         let busy = owner
             .vip_command(admitted, 1, kind, &request)
             .await

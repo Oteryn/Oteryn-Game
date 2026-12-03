@@ -15,7 +15,7 @@ impl DurabilityRoot {
     /// None delegates unrelated inputs to the ordinary move. The bool authorizes
     /// source presentation only for a fresh committed offering, never replay; a lost
     /// acknowledgement is published by the dispatch replay through
-    /// [`DurabilityRoot::read_dreamer_ring_offering`].
+    /// [`DurabilityRoot::checkout_dreamer_ring_offering`].
     #[allow(clippy::too_many_arguments, reason = "the existing drop owner retains its full fence and source map proof")]
     pub async fn commit_item_loop_dreamer_ring<C: ItemLoopContent>(
         &self,
@@ -96,17 +96,28 @@ impl DurabilityRoot {
 
     /// The durable target of the offering committed by one command, if any. Dispatch
     /// republishes it after a lost acknowledgement; a published source no longer matches it.
-    pub async fn read_dreamer_ring_offering(
+    pub async fn checkout_dreamer_ring_offering(
         &self,
         recovery: &ReconciledCharacterAuthority<'_, '_>,
         character_id: CharacterId,
         command: CommandRef,
-    ) -> Result<Option<DreamerRingTarget>, DurabilityError> {
-        let record = recovery
-            .record_for(self)
-            .map_err(|_| DurabilityError::Unavailable)?;
-        self.try_issue_semantic_pass()?
-            .run(move |holder, deadline| {
+    ) -> crate::durability::CheckoutResult<Option<DreamerRingTarget>> {
+        use crate::durability::{CheckoutOutcome, CheckoutResult};
+        let Ok(record) = recovery.record_for(self) else {
+            return CheckoutResult::from_outcome(CheckoutOutcome::Failed(
+                DurabilityError::Unavailable,
+            ));
+        };
+        let pass = match self.checkout_semantic_pass().checkout_outcome() {
+            CheckoutOutcome::Acquired(pass) => pass,
+            CheckoutOutcome::Busy(busy) => {
+                return CheckoutResult::from_outcome(CheckoutOutcome::Busy(busy));
+            }
+            CheckoutOutcome::Failed(error) => {
+                return CheckoutResult::from_outcome(CheckoutOutcome::Failed(error));
+            }
+        };
+        CheckoutResult::classify(pass.run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx =
                         crate::durability::db::begin_semantic_transaction(holder, deadline).await?;
@@ -146,6 +157,6 @@ impl DurabilityRoot {
                     Ok(target)
                 })
             })
-            .await
+            .await)
     }
 }

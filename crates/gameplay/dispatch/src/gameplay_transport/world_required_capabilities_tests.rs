@@ -501,9 +501,17 @@ fn invalid_weather_documents_leave_capability_26_unoffered_and_a_required_26_ref
         assert!(!session.selected().contains(WEATHER));
         assert!(session.selected().contains(6));
     }
-    // Native spell parameters and entity names have no source on this scope.
+    // This scope cannot offer features that require native World gameplay.
     let offers = offered_for_scope_with(true, None, true);
-    assert!(!offers.iter().any(|row| row.id == 608));
+    const SELF_ORIGIN: u32 = oteryn_protocol_oteryn::actor_spell::CAPABILITY_SPELL_SELF_ORIGIN_V1;
+    assert!(
+        super::super::capabilities::BUNDLE_WORLD_UNTIMED_OFFERED_CAPABILITIES
+            .iter()
+            .any(|row| row.id == SELF_ORIGIN)
+    );
+    for native_only in [608, SELF_ORIGIN] {
+        assert!(!offers.iter().any(|row| row.id == native_only));
+    }
     assert_eq!(
         offered_for_scope_with(true, None, true),
         without_native_offers(

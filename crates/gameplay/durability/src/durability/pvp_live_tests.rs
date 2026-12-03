@@ -35,6 +35,7 @@ async fn target(tx: &mut Transaction<'_, Postgres>) -> TestResult {
 fn facts() -> LivePvpFacts {
     LivePvpFacts {
         world: WorldPvpType::Open,
+        protection_level: 8,
         relation: PvpRelation {
             war_between: false,
             same_party_or_guild: Some(false),

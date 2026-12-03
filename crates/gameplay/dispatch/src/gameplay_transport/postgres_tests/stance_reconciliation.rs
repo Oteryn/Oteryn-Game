@@ -157,7 +157,7 @@ fn scenario(case: Case) -> TestResult {
 
             // A genuine busy holder makes the first post-commit read fail.
             // The cast must return with the original pending intent and no payment.
-            let held = owner.root.try_issue_semantic_pass()?;
+            let held = crate::gameplay_transport::fixture_checkout(owner.root.checkout_semantic_pass())?;
             pause.1.notify_one();
             let result = tokio::time::timeout(Duration::from_secs(20), &mut cast).await?;
             assert_eq!(result.disposition, SpellCastDisposition::Rejected);

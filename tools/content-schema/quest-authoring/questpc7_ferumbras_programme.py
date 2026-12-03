@@ -3,6 +3,8 @@ import hashlib
 import json
 import tarfile
 
+from quest_native_witness import source_shard_digest
+
 QUEST='oteryn:quest.ferumbras_ascension_quest'
 TRACK='oteryn:quest-progress/questpc7/ferumbras/programme'
 PORTALS='oteryn:quest-progress/questpc7/ferumbras/passages'
@@ -32,7 +34,7 @@ def build(root):
     recipe=definition['oteryn_recipe']['payload']['recipe']
     if [(s['kind'],s['count']) for s in recipe['stages']] != [('explore',1),('collect',10),('use',1)]+[('kill',1)]*8+[('complete',1)]:
         raise ValueError('QUESTPC7_FERUMBRAS_RECIPE_DRIFT')
-    canonical=f'canonical:{path}:1#/records/{index}/definition:sha256:{hashlib.sha256(raw).hexdigest()}'
+    canonical=f'canonical:{path}:1#/records/{index}/definition:sha256:{source_shard_digest(raw)}'
     donor={}
     with tarfile.open(root/'tools/content-schema/quest-authoring/samples/donor-source/corpus.tar.gz') as corpus:
         manifest=json.load(corpus.extractfile('corpus-manifest.json'))

@@ -411,11 +411,7 @@ pub(super) fn scenario(case: Case) -> TestResult {
                 retained_request = Some(prepared.request.clone());
             }
             state
-                .retain_training_checkpoint(RetainedTrainingCheckpoint {
-                    fence: stale,
-                    prepared,
-                    formula_digest: formula.digest(),
-                })
+                .retain_training_checkpoint(RetainedTrainingCheckpoint::new(stale, prepared, formula.digest()))
                 .map_err(debug)?;
         }
         if let Some(request) = retained_request {

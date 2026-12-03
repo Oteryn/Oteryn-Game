@@ -1631,8 +1631,8 @@ fn wp3_process_root_is_singleton_ready_only_and_detached_task_safe()
     assert!(!root.is_ready());
     assert!(root.has_ready_demand());
     assert!(matches!(
-        root.try_acquire_ready(),
-        Err(DurabilityError::RootUnavailable)
+        root.checkout_ready().checkout_outcome(),
+        oteryn_gameplay_durability::durability::CheckoutOutcome::Busy(_)
     ));
 
     let (started_tx, started_rx) = mpsc::channel();
@@ -1753,7 +1753,17 @@ fn wp3_shared_root_deadline_retires_and_rearms_on_configured_postgres()
                 assert!(root.is_ready());
                 assert!(!root.has_ready_demand());
 
-                let issued = root.try_issue_semantic_pass()?;
+                let issued = (match root.checkout_semantic_pass().checkout_outcome() {
+                    oteryn_gameplay_durability::durability::CheckoutOutcome::Acquired(value) => {
+                        Ok(value)
+                    }
+                    oteryn_gameplay_durability::durability::CheckoutOutcome::Busy(_) => Err(
+                        oteryn_gameplay_durability::durability::DurabilityError::RootUnavailable,
+                    ),
+                    oteryn_gameplay_durability::durability::CheckoutOutcome::Failed(error) => {
+                        Err(error)
+                    }
+                })?;
                 let result = issued
                     .run(|_holder, _deadline| {
                         Box::pin(async move {
@@ -1800,8 +1810,7 @@ fn wp3_commit_outcome_unknown_retires_holder_and_preserves_success_path()
                 let root = DurabilityRoot::connect_test_runtime(&url)?;
                 assert!(root.maintain_ready_once().await?);
 
-                let ambiguous: Result<(), DurabilityError> = root
-                    .try_issue_semantic_pass()?
+                let ambiguous: Result<(), DurabilityError> = (match root.checkout_semantic_pass().checkout_outcome() { oteryn_gameplay_durability::durability::CheckoutOutcome::Acquired(value) => Ok(value), oteryn_gameplay_durability::durability::CheckoutOutcome::Busy(_) => Err(oteryn_gameplay_durability::durability::DurabilityError::RootUnavailable), oteryn_gameplay_durability::durability::CheckoutOutcome::Failed(error) => Err(error), })?
                     .run(|holder, _deadline| {
                         Box::pin(async move {
                             sqlx::query(
@@ -1822,8 +1831,7 @@ fn wp3_commit_outcome_unknown_retires_holder_and_preserves_success_path()
                 assert!(root.has_ready_demand());
                 assert!(root.maintain_ready_once().await?);
 
-                let marker: Option<String> = root
-                    .try_issue_semantic_pass()?
+                let marker: Option<String> = (match root.checkout_semantic_pass().checkout_outcome() { oteryn_gameplay_durability::durability::CheckoutOutcome::Acquired(value) => Ok(value), oteryn_gameplay_durability::durability::CheckoutOutcome::Busy(_) => Err(oteryn_gameplay_durability::durability::DurabilityError::RootUnavailable), oteryn_gameplay_durability::durability::CheckoutOutcome::Failed(error) => Err(error), })?
                     .run(|holder, _deadline| {
                         Box::pin(async move {
                             sqlx::query_scalar(

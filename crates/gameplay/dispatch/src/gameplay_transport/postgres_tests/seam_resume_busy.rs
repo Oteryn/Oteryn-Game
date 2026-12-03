@@ -70,7 +70,7 @@ fn seam_resume_busy_loss_read_preserves_progress_postgres() -> TestResult {
                         () = finished.notified() => break,
                         () = barrier.0.notified() => {}
                     }
-                    let held = h.root.try_issue_semantic_pass()?;
+                    let held = crate::gameplay_transport::fixture_checkout(h.root.checkout_semantic_pass())?;
                     holds += 1;
                     barrier.1.notify_one();
                     // Poll admission while the holder is occupied. Repeated background

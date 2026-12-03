@@ -289,7 +289,7 @@ pub(super) async fn execute(
     }
     // Foundation binds command id, type and payload before this route. Replay must precede
     // lookup: the selected item has already left its original location after a commit.
-    match equipment_move::committed_equipment_move(owner, command).await? {
+    match equipment_move::committed_equipment_move(owner, actor, command).await? {
         EquipmentMoveReplay::Moved => return Some(ItemMoveOutcome::Moved),
         EquipmentMoveReplay::Conflicting => return Some(RejectionStage::EquipmentReplayConflict.outcome(command)),
         EquipmentMoveReplay::Absent => {}
@@ -545,6 +545,10 @@ fn finish(
             Some(ItemMoveOutcome::Moved)
         }
         EquipmentMoveResult::Refused(refusal) => Some(super::item_move::equipment_outcome(refusal)),
+        EquipmentMoveResult::Busy(busy) => {
+            super::flag_busy(busy);
+            None
+        }
         EquipmentMoveResult::Unknown => None,
     }
 }

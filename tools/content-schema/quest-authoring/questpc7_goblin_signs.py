@@ -4,6 +4,8 @@ import hashlib
 import json
 import sys
 
+from quest_native_witness import source_shard_digest
+
 QUEST = "oteryn:quest.goblin_merchant_quest"
 TRACK = "oteryn:quest-progress/questpc7/goblin/"
 SITES = [(33055, 32091, -7), (33026, 32091, -7), (33032, 32083, -7)]
@@ -44,7 +46,7 @@ def build(root):
     ):
         raise ValueError("QUESTPC7_GOBLIN_SIGN_NATIVE_CELL_DRIFT")
     sources = [
-        f"canonical:{path}:1#/records/{index}/definition:sha256:{hashlib.sha256(raw).hexdigest()}",
+        f"canonical:{path}:1#/records/{index}/definition:sha256:{source_shard_digest(raw)}",
         f"{REGION}:1:sha256:{REGION_SHA}",
         f"{palette_path}:1:sha256:{hashlib.sha256(palette_raw).hexdigest()}",
         f"{WIKI}:sha256:{WIKI_SHA}",

@@ -2,6 +2,8 @@
 import hashlib
 import json
 
+from quest_native_witness import source_shard_digest
+
 
 def build(root, inputs, pin):
     path='content/quests/definitions/quests-00100-00199.json'
@@ -14,7 +16,7 @@ def build(root, inputs, pin):
     source='data-global/npc/yana.lua';body=inputs[source]
     for name in [b'Powerful Strike',b'Powerful Void',b'Powerful Vampirism']:
         if name not in body:raise ValueError('HEART_YANA_KNOWLEDGE_SOURCE_DRIFT')
-    sources=[f'canonical:{path}:1#/records/{index}/definition:sha256:{hashlib.sha256(raw).hexdigest()}',
+    sources=[f'canonical:{path}:1#/records/{index}/definition:sha256:{source_shard_digest(raw)}',
         f'crystal:{pin}:{source}:185-187:sha256:{hashlib.sha256(body).hexdigest()}']
     rules=[{'family':family,'tier':3,
         'any_completed_quests':['oteryn:quest.heart_of_destruction_quest'],'sources':sources}
@@ -36,7 +38,7 @@ def extend_forgotten(root, inputs, pin, rules):
         row=source_rules[name]
         if int(row.get('storage','0')) not in [50488,50490,50492,50494,50496,50498,50501]:raise ValueError('FORGOTTEN_KNOWLEDGE_STORAGE_DRIFT:'+name)
         line=next(i for i,s in enumerate(xml.decode().splitlines(),1) if f'name="{name}" base="3"' in s)
-        source=[f'canonical:{path}:1#/records/{index}/definition:sha256:{hashlib.sha256(raw).hexdigest()}',f'crystal:{pin}:data/XML/imbuements.xml:{line}:sha256:{digest}']
+        source=[f'canonical:{path}:1#/records/{index}/definition:sha256:{source_shard_digest(raw)}',f'crystal:{pin}:data/XML/imbuements.xml:{line}:sha256:{digest}']
         existing=next((r for r in rules if r['family']==family and r['tier']==3),None)
         if existing is None:rules.append(dict(family=family,tier=3,any_completed_quests=['oteryn:quest.forgotten_knowledge_quest'],sources=source))
         else:

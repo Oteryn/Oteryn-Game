@@ -182,6 +182,31 @@ impl RevisionSlot {
         self.load_cursor(root_revision(root, authority)).await
     }
 
+    pub async fn checkout_cursor(
+        &mut self,
+        root: &DurabilityRoot,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+    ) -> super::CheckoutResult<CharacterRevision, CharacterAuthorityError> {
+        use super::{CheckoutOutcome, CheckoutResult};
+        let outcome = if let Some(revision) = *self.cursor {
+            CheckoutOutcome::Acquired(revision)
+        } else {
+            match root
+                .checkout_current_character(authority, self.character_id)
+                .await
+                .checkout_outcome()
+            {
+                CheckoutOutcome::Acquired(record) => {
+                    *self.cursor = Some(record.revision);
+                    CheckoutOutcome::Acquired(record.revision)
+                }
+                CheckoutOutcome::Busy(busy) => CheckoutOutcome::Busy(busy),
+                CheckoutOutcome::Failed(error) => CheckoutOutcome::Failed(error),
+            }
+        };
+        CheckoutResult::from_outcome(outcome)
+    }
+
     async fn load_cursor<L, LFut>(
         &mut self,
         mut load: L,
@@ -398,6 +423,31 @@ impl RevisionSlot {
             |fence| root.commit_character_build(authority, node, fence, request.clone(), formula),
         )
         .await
+    }
+
+    /// Stage an exact retained training occurrence at its captured revision.
+    /// Reserve the Root's only holder before releasing the slot and invalidate
+    /// the cursor while still holding the slot. The next writer must either
+    /// defer on checkout or read the revision after this pass returns.
+    pub async fn commit_training_checkpoint(
+        mut self,
+        root: &DurabilityRoot,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        node: &NodeIncarnationProof,
+        fence: CurrentCharacterGameplayFence,
+        request: BuildChangeRequest,
+        formula: &dyn BuildFormula,
+    ) -> Result<BuildCommitOutcome, CharacterProgressionError> {
+        if fence.character_id != self.character_id
+            || request.cause != super::character_build::BuildCause::Training
+        {
+            return Err(CharacterProgressionError::AuthorityRejected);
+        }
+        let pass = root.try_issue_semantic_pass()?;
+        *self.cursor = None;
+        drop(self);
+        root.commit_character_build_on_pass(authority, node, fence, request, formula, None, Some(pass))
+            .await
     }
 
     pub async fn commit_newhaven_build(

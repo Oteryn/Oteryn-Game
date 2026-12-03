@@ -323,37 +323,109 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
         &self,
     ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Option<SpellLanePermit>> + Send + '_>>
     {
-        Box::pin(async move { self.try_spell_lane_permit().await.ok() })
+        Box::pin(self.queued_spell_lane_permit())
+    }
+
+    pub(in crate::gameplay_transport) async fn queued_spell_lane_permit(
+        &self,
+    ) -> Option<SpellLanePermit> {
+        self.queued_spell_lane().await.ok()
+    }
+
+    pub(in crate::gameplay_transport) async fn queued_spell_lane(
+        &self,
+    ) -> Result<SpellLanePermit, DurabilityError> {
+        use super::super::{AdmissionRefusal, AdmissionRetryBudget, CheckoutOutcome};
+        let budget = AdmissionRetryBudget::for_command(self.root);
+        loop {
+            match self.try_spell_lane_permit().await.checkout_outcome() {
+                CheckoutOutcome::Acquired(permit) => return Ok(permit),
+                CheckoutOutcome::Busy(_)
+                    if budget
+                        .retries_unavailable(AdmissionRefusal::Unavailable)
+                        .await => {}
+                CheckoutOutcome::Busy(_) => return Err(DurabilityError::RootUnavailable),
+                CheckoutOutcome::Failed(error) => return Err(error),
+            }
+        }
     }
 
     pub(in crate::gameplay_transport) fn try_spell_lane_permit(
         &self,
     ) -> std::pin::Pin<
-        Box<dyn std::future::Future<Output = Result<SpellLanePermit, DurabilityError>> + Send + '_>,
+        Box<
+            dyn std::future::Future<Output = super::super::CheckoutResult<SpellLanePermit>>
+                + Send
+                + '_,
+        >,
     > {
+        use super::super::{CheckoutOutcome, CheckoutResult, HolderBusy, LaneStepError};
         Box::pin(async move {
-            let permit = match self.spell_lane.acquire().await {
-                Ok(permit) => permit,
-                Err(unresolved) => self.resolve_unresolved_spell_commit(unresolved).await,
-            };
-            if permit.has_unresolved() {
-                return Err(DurabilityError::Unavailable);
-            }
-            self.resolve_player_trades(&permit).await?;
-            if !self.resolve_primal_pod_steps(&permit).await
-                || !self.resolve_cloak_blood_steps(&permit).await
-                || !self.resolve_spite_steps(&permit).await
-            {
-                return Err(DurabilityError::Unavailable);
-            }
-            Ok(permit)
+            let (result, refused) = crate::durability::observe_checkout_refusal(async {
+                let permit = match self
+                    .root
+                    .without_holder_reservation(self.spell_lane.acquire())
+                    .await
+                {
+                    Ok(permit) => permit,
+                    Err(unresolved) => match self
+                        .resolve_unresolved_spell_commit(unresolved)
+                        .await
+                        .checkout_outcome()
+                    {
+                        CheckoutOutcome::Acquired(permit) => permit,
+                        CheckoutOutcome::Busy(busy) => return CheckoutOutcome::Busy(busy),
+                        CheckoutOutcome::Failed(error) => return CheckoutOutcome::Failed(error),
+                    },
+                };
+                if permit.has_unresolved() {
+                    return CheckoutOutcome::Failed(DurabilityError::Unavailable);
+                }
+                match CheckoutResult::classify(self.resolve_player_trades(&permit).await)
+                    .checkout_outcome()
+                {
+                    CheckoutOutcome::Acquired(()) => {}
+                    CheckoutOutcome::Busy(busy) => return CheckoutOutcome::Busy(busy),
+                    CheckoutOutcome::Failed(error) => return CheckoutOutcome::Failed(error),
+                }
+                match self.resolve_primal_pod_steps(&permit).await {
+                    Ok(()) => {}
+                    Err(LaneStepError::Busy(busy)) => return CheckoutOutcome::Busy(busy),
+                    Err(LaneStepError::Unavailable) => {
+                        return CheckoutOutcome::Failed(DurabilityError::Unavailable);
+                    }
+                }
+                match self.resolve_cloak_blood_steps(&permit).await {
+                    Ok(true) => {}
+                    Ok(false) => return CheckoutOutcome::Failed(DurabilityError::Unavailable),
+                    Err(busy) => return CheckoutOutcome::Busy(busy),
+                }
+                match self.resolve_spite_steps(&permit).await {
+                    Ok(true) => {}
+                    Ok(false) | Err(LaneStepError::Unavailable) => {
+                        return CheckoutOutcome::Failed(DurabilityError::Unavailable);
+                    }
+                    Err(LaneStepError::Busy(busy)) => return CheckoutOutcome::Busy(busy),
+                }
+                CheckoutOutcome::Acquired(permit)
+            })
+            .await;
+            CheckoutResult::from_outcome(match result {
+                _ if refused => CheckoutOutcome::Busy(HolderBusy),
+                outcome => outcome,
+            })
         })
     }
     /// Resumes the parked writer's own retained retry path under the lane (§1.6): it installs a
     /// committed attempt, commits an uncommitted one in a new commit window, releases only on a
     /// definite rejection that path proves, and parks again on any other exit. The resolvers
     /// never call [`Self::spell_lane_permit`].
-    async fn resolve_unresolved_spell_commit(&self, unresolved: UnresolvedLane) -> SpellLanePermit {
+    async fn resolve_unresolved_spell_commit(
+        &self,
+        unresolved: UnresolvedLane,
+    ) -> super::super::CheckoutResult<SpellLanePermit> {
+        use super::super::{CheckoutOutcome, CheckoutResult};
+        let acquired = |permit| CheckoutResult::from_outcome(CheckoutOutcome::Acquired(permit));
         // Locked while the attempt is still parked in the lane, so a cancellation here keeps it
         // there; the move into the caster's marker below has no await.
         let mut states = self.states.spell_states.lock().await;
@@ -366,45 +438,53 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                     .open_commit_window(other, std::convert::identity)
                     .park();
                 log_unresolved_spell_commit(self.emit, &permit, "unknown", "foreign_attempt");
-                return permit;
+                return acquired(permit);
             }
         };
         let marker = match attempt {
             UnresolvedSpellCommit::ElementalArrival(pending) => {
                 drop(states);
                 self.resolve_elemental_arrival(&mut permit, *pending).await;
-                return permit;
+                return acquired(permit);
             }
             UnresolvedSpellCommit::Enchanting(pending) => {
                 drop(states);
                 self.resolve_enchanting(&mut permit, *pending).await;
-                return permit;
+                return acquired(permit);
             }
             UnresolvedSpellCommit::PlayerField(pending) => {
                 drop(states);
-                self.resolve_player_field(&mut permit, *pending).await;
-                return permit;
+                return CheckoutResult::classify(self.resolve_player_field(permit, *pending).await);
             }
             UnresolvedSpellCommit::FieldRemoval(removal) => {
                 drop(states);
-                self.resolve_field_removal(&mut permit, *removal).await;
-                return permit;
+                return CheckoutResult::from_outcome(
+                    match self
+                        .resolve_field_removal(&mut permit, *removal)
+                        .await
+                        .checkout_outcome()
+                    {
+                        CheckoutOutcome::Acquired(()) => CheckoutOutcome::Acquired(permit),
+                        CheckoutOutcome::Busy(busy) => CheckoutOutcome::Busy(busy),
+                        CheckoutOutcome::Failed(error) => CheckoutOutcome::Failed(error),
+                    },
+                );
             }
             UnresolvedSpellCommit::Ranged(attempt) => {
                 drop(states);
                 self.resolve_ranged_shot(&mut permit, *attempt).await;
-                return permit;
+                return acquired(permit);
             }
             UnresolvedSpellCommit::ConditionPotion(attempt) => {
                 drop(states);
                 self.resolve_condition_potion_attempt(&mut permit, *attempt)
                     .await;
-                return permit;
+                return acquired(permit);
             }
             UnresolvedSpellCommit::Pvp(hit) => {
                 drop(states);
                 self.resolve_pvp_hit(&mut permit, *hit).await;
-                return permit;
+                return acquired(permit);
             }
             UnresolvedSpellCommit::Native(attempt) => restore_parked_native(&mut states, *attempt),
             UnresolvedSpellCommit::WorldItem(attempt) => {
@@ -447,7 +527,7 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
         if permit.has_unresolved() {
             log_unresolved_spell_commit(self.emit, &permit, writer, outcome);
         }
-        permit
+        acquired(permit)
     }
 }
 
@@ -1600,7 +1680,7 @@ fn delta(d: Direction) -> (i32, i32) {
 fn source_intent(intent: &SpellCastIntent) -> Value {
     json!({"index":intent.spell.get(),
     "target":match intent.target {SpellTarget::None=>json!(["none"]),
-        SpellTarget::AttackTarget=>json!(["attack"]),SpellTarget::Position(p)=>json!(["position",p.x,p.y,p.floor])},
+        SpellTarget::AttackTarget=>json!(["attack"]),SpellTarget::SelfOrigin=>json!(["self_origin"]),SpellTarget::Position(p)=>json!(["position",p.x,p.y,p.floor])},
     "aim":intent.aim_at_target})
 }
 
@@ -2697,7 +2777,17 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
             UnresolvedSpellCommit::park_vacant(ParkedMarkerKind::Native, actor, session),
         );
         let objects = self.door.lock().await;
-        let Ok(pass) = self.root.try_issue_semantic_pass() else {
+        let Some(pass) = (match self.root.checkout_semantic_pass().checkout_outcome() {
+            crate::durability::CheckoutOutcome::Acquired(pass) => Some(pass),
+            crate::durability::CheckoutOutcome::Busy(busy) => {
+                crate::gameplay_transport::flag_busy(busy);
+                None
+            }
+            crate::durability::CheckoutOutcome::Failed(error) => {
+                crate::gameplay_transport::report_checkout_failure(&error);
+                None
+            }
+        }) else {
             drop(objects);
             let (leftover, parked) = writer.finish();
             super::PendingSpellMarker::settle(
