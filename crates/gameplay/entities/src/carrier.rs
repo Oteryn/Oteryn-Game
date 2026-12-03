@@ -1641,6 +1641,9 @@ impl ChannelRuntimeV1 {
                 self.spawn_deadlines.pop_first();
                 continue;
             };
+            if matches!(pending.step, RespawnStep::Due | RespawnStep::Retry) {
+                self.select_weighted_respawn(point, due_micros)?;
+            }
             let timing = self.spawn_timing(point)?;
             let cell = self.spawn_cell(point)?;
             let outcome = match pending.step {

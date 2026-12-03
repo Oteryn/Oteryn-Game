@@ -60,6 +60,7 @@ pub(in crate::gameplay_transport::actor_spell) struct PreparedPlayerFieldEntry {
     target_eligible: bool,
     attributed: bool,
     shielding: u32,
+    content_digest: [u8; 32],
     reentry_protected: bool,
 }
 
@@ -127,6 +128,7 @@ impl PreparedPlayerFieldEntry {
             origin: contact.origin,
             attributed: contact.attributed,
             shielding,
+            content_digest: runtime.content_pin().server_artifact_digest(),
             reentry_protected,
         })
     }
@@ -149,6 +151,7 @@ impl PreparedPlayerFieldEntry {
                 .before
                 .wheel_battle_instinct(runtime, self.actor, self.now_us)
                 .is_some_and(|bonus| bonus.shielding == self.shielding)
+            && runtime.content_pin().server_artifact_digest() == self.content_digest
             && self.target_eligible
                 == (!runtime.is_tibiadrome(self.actor)
                     && !runtime
@@ -333,27 +336,43 @@ impl PreparedPlayerFieldEntry {
                 continue;
             }
             qualified = true;
+            let ruse = amount > 0
+                && crate::spell::actor_conditions::ruse_dodges_at(
+                    self.content_digest,
+                    self.actor,
+                    &next,
+                    &self.now_us.to_le_bytes(),
+                    next.revision(),
+                );
             let amount = if self.attributed && source.is_some() {
                 pvp_damage(amount, target_black)
             } else {
                 amount
             };
-            let magnitude = owner
-                .equipped_field_damage(tx, read, element, amount, true, cycle)
-                .await?;
+            // A successful dodge never reaches equipment absorption or its charge writer.
+            let magnitude = if ruse {
+                amount
+            } else {
+                owner
+                    .equipped_field_damage(tx, read, element, amount, true, cycle)
+                    .await?
+            };
             if magnitude == 0 {
                 next.conditions = self.before.conditions.clone();
             }
             let kind = crate::player_lethal::PlayerHitKind::from_dot(element);
-            let (successor, hit, _) =
-                crate::spell::actor_conditions::stage_typed_hit_with_shielding(
-                    &next,
+            let stage_hit = |state: &PlayerSpellState, magnitude| {
+                crate::spell::actor_conditions::stage_typed_hit_after_ruse_with_shielding(
+                    state,
                     magnitude,
                     kind,
                     self.now_us,
+                    ruse && magnitude > 0,
                     self.shielding,
                 )
-                .map_err(|_| DurabilityError::Unavailable)?;
+            };
+            let (successor, hit, _) =
+                stage_hit(&next, magnitude).map_err(|_| DurabilityError::Unavailable)?;
             if let Some((source, authority, facts)) = &attacker
                 && self.attributed
             {
@@ -368,17 +387,11 @@ impl PreparedPlayerFieldEntry {
                             .clone();
                         effects.revelation_stages.remove("gift_of_life");
                         without_gift.install_wheel_effects(effects);
-                        crate::spell::actor_conditions::stage_typed_hit_with_shielding(
-                            &without_gift,
-                            magnitude,
-                            kind,
-                            self.now_us,
-                            self.shielding,
-                        )
-                        .map_err(|_| DurabilityError::Unavailable)?
-                        .0
-                        .vitals()
-                        .mana
+                        stage_hit(&without_gift, magnitude)
+                            .map_err(|_| DurabilityError::Unavailable)?
+                            .0
+                            .vitals()
+                            .mana
                     };
                 let damage = hit
                     .applied
@@ -405,12 +418,11 @@ impl PreparedPlayerFieldEntry {
                 .await
                 .map_err(|_| DurabilityError::Unavailable)?;
                 receipts.push((occurrence, binding));
-                locks.push((
-                    source.actor,
-                    source.session,
-                    !facts.relation.target_aggressor_of_actor,
+                locks.extend(crate::gameplay_transport::pvp_live::harm_locks(
+                    facts,
+                    (source.actor, source.session),
+                    (self.actor, self.session),
                 ));
-                locks.push((self.actor, self.session, false));
                 if next.vitals().health == 0 {
                     public_cause = Some(
                         crate::durability::character_death::PublicDeathCause::Player {

@@ -1,0 +1,108 @@
+{
+  "schema": "OTERYN_QUEST_DATA_RECONCILE/v1",
+  "quest_key": "oteryn:quest.wayfarer_outfits_quest",
+  "resolutions": [
+    {
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
+      "value": {
+        "coverage": [
+          {
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/wrath_of_the_emperor/actions_mission12_just_rewards.lua",
+              "line": 3
+            },
+            "value": {
+              "kind": "use_outfit_grant",
+              "unique_id": 3200,
+              "look_types": [
+                366,
+                367
+              ],
+              "addon": 0,
+              "progress": "Storage.Quest.U8_6.WrathOfTheEmperor.Mission12",
+              "required_value": 0,
+              "next_value": 1,
+              "unconditional_storage_write": {
+                "1150": 1
+              }
+            }
+          },
+          {
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/npc/cranky_lizard_crone.lua",
+              "line": 50
+            },
+            "value": {
+              "kind": "npc_exchange",
+              "keyword": "first addon",
+              "confirmation": "yes",
+              "premium": true,
+              "progress": "Storage.WayfarerOutfit",
+              "requires_value_lt": 1,
+              "next_value": 1,
+              "consume": {
+                "item_id": 11701,
+                "count": 1
+              },
+              "look_types": [
+                366,
+                367
+              ],
+              "addon": 1,
+              "dialogue_source": {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/npc/cranky_lizard_crone.lua",
+                "line": 111
+              }
+            }
+          },
+          {
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/npc/cranky_lizard_crone.lua",
+              "line": 75
+            },
+            "value": {
+              "kind": "npc_exchange",
+              "keyword": "second addon",
+              "confirmation": "yes",
+              "premium": true,
+              "progress": "Storage.WayfarerOutfit + 1",
+              "requires_value_lt": 1,
+              "next_value": 1,
+              "consume": {
+                "item_id": 11700,
+                "count": 1
+              },
+              "look_types": [
+                366,
+                367
+              ],
+              "addon": 2,
+              "dialogue_source": {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/npc/cranky_lizard_crone.lua",
+                "line": 115
+              }
+            }
+          }
+        ]
+      },
+      "source": {
+        "repository": "zimbadev/crystalserver",
+        "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+        "path": "data-global/scripts/quests/wrath_of_the_emperor/actions_mission12_just_rewards.lua",
+        "line": 3
+      }
+    }
+  ],
+  "unresolved": []
+}

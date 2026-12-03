@@ -1,0 +1,58 @@
+{
+  "infobox": {
+    "behaviour": "Follows you around.",
+    "attacktype": "Melee",
+    "maxdmg": "0",
+    "usespells": "no",
+    "implemented": "12.20.9066",
+    "creatureclass": "Special Creatures",
+    "primarytype": "Event Creatures",
+    "spawntype": "Event, Triggered",
+    "status": "event"
+  },
+  "archived_place": "Orcsoberfest Island.",
+  "outfit": {
+    "look_type": 1258
+  },
+  "fallbacks": [
+    "creature/stats/max_health",
+    "creature/stats/experience",
+    "creature/stats/speed",
+    "creature/stats/armor",
+    "creature/stats/defense",
+    "creature/stats/critical_chance_percent",
+    "creature/stats/initial_health",
+    "creature/resistances",
+    "creature/damage_reflection",
+    "creature/healing_from_damage",
+    "creature/immunities/damage_types",
+    "creature/immunities/conditions",
+    "creature/flags/attackable",
+    "creature/flags/health_hidden",
+    "creature/summoning/is_familiar",
+    "behavior/movement/pass_through",
+    "behavior/movement/push_items",
+    "behavior/movement/push_creatures",
+    "behavior/movement/field_permissions/energy",
+    "behavior/movement/field_permissions/fire",
+    "behavior/movement/field_permissions/poison",
+    "behavior/targeting/can_target",
+    "behavior/targeting/sense_invisible",
+    "behavior/targeting/target_distance_tiles",
+    "behavior/targeting/static_attack_chance_percent",
+    "behavior/targeting/flee_health",
+    "behavior/event_bindings",
+    "presentation/appearance/palette_bindings",
+    "presentation/appearance/attachment_bindings",
+    "presentation/appearance/visual_effect_bindings",
+    "presentation/light",
+    "presentation/audio"
+  ],
+  "boss": false,
+  "client_identity": "absent_from_creature_and_boss_tables",
+  "tibiadata": {
+    "race_slug": "usedfoodwagon",
+    "detail_http_status": 502,
+    "listed": false
+  }
+}

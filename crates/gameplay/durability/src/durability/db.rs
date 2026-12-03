@@ -12,6 +12,7 @@ use std::future::Future;
 use std::net::IpAddr;
 use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::sync::mpsc::{SyncSender, sync_channel};
 use std::sync::{Arc, Mutex as StdMutex, OnceLock};
 use std::time::{Duration, Instant};
 use tokio::sync::{Mutex, Notify};
@@ -322,22 +323,36 @@ fn record_checkout(waiter: Site, now: Instant, trace: Option<[u8; 16]>) {
     #[cfg(test)]
     emit_holder_wait(wait, held, trace);
     #[cfg(not(test))]
-    {
-        // Stderr can stall independently of the connection or the pool.
-        // Keep one bounded queue and one writer, dropping excess diagnostics.
-        use std::sync::mpsc::{SyncSender, sync_channel};
-        type HolderWaitReport = (PendingWait, Duration, Option<[u8; 16]>);
-        static REPORTS: OnceLock<Option<SyncSender<HolderWaitReport>>> = OnceLock::new();
-        if let Some(sender) = REPORTS.get_or_init(|| {
-            let (sender, receiver) = sync_channel::<HolderWaitReport>(32);
-            std::thread::Builder::new().name("holder-diagnostics".into()).spawn(move || {
-                while let Ok((wait, held, trace)) = receiver.recv() {
-                    emit_holder_wait(wait, held, trace);
-                }
-            }).ok().map(|_| sender)
-        }) {
-            let _ = sender.try_send((wait, held, trace));
-        }
+    try_send_holder_wait(&HOLDER_WAIT_REPORTS, (wait, held, trace));
+}
+
+type HolderWaitReport = (PendingWait, Duration, Option<[u8; 16]>);
+
+#[cfg(not(test))]
+static HOLDER_WAIT_REPORTS: OnceLock<Option<SyncSender<HolderWaitReport>>> = OnceLock::new();
+
+#[cfg(not(test))]
+fn start_holder_diagnostics() {
+    // The supervisor can write to stderr during startup. Initialize before exposing the holder.
+    HOLDER_WAIT_REPORTS.get_or_init(|| {
+        let (sender, receiver) = sync_channel::<HolderWaitReport>(32);
+        oteryn_task_supervisor::spawn_thread_supervised("holder-diagnostics", 2 << 20, move || {
+            while let Ok((wait, held, trace)) = receiver.recv() {
+                emit_holder_wait(wait, held, trace);
+            }
+        })
+        .ok()
+        .map(|_| sender)
+    });
+}
+
+fn try_send_holder_wait(
+    reports: &OnceLock<Option<SyncSender<HolderWaitReport>>>,
+    report: HolderWaitReport,
+) {
+    // Drop the report if the writer is unavailable or the queue is full.
+    if let Some(Some(sender)) = reports.get() {
+        let _ = sender.try_send(report);
     }
 }
 
@@ -1523,6 +1538,8 @@ impl DurabilityRoot {
             }))
         };
 
+        #[cfg(not(test))]
+        start_holder_diagnostics();
         Ok(Self {
             pool,
             runtime,
@@ -1590,6 +1607,8 @@ impl DurabilityRoot {
                     ROOT_TOTAL_RESIDENT_BYTES,
                 ))),
             }));
+        #[cfg(not(test))]
+        start_holder_diagnostics();
         Ok(Self {
             pool: PgPoolOptions::new()
                 .max_connections(ROOT_HOLDER_CONNECTIONS)
@@ -2721,6 +2740,41 @@ pub async fn connect(database_url: &str, max_connections: u32) -> Result<PgPool,
 #[cfg(test)]
 #[path = "db_holder_wait_tests.rs"]
 mod holder_wait_tests;
+
+#[cfg(test)]
+#[test]
+fn holder_checkout_drops_diagnostics_before_init_without_spawning_or_blocking() {
+    let (done, completed) = sync_channel(1);
+    let worker = std::thread::spawn(move || {
+        let reports = OnceLock::new();
+        let report = || {
+            let now = Instant::now();
+            let wait = PendingWait {
+                waiter: std::panic::Location::caller(),
+                first: now,
+                last: now,
+                attempts: 1,
+                owners: Vec::new(),
+            };
+            (wait, HOLDER_WAIT_REPORT, None)
+        };
+        try_send_holder_wait(&reports, report());
+        assert!(reports.get().is_none());
+
+        let (sender, receiver) = sync_channel(1);
+        reports.get_or_init(|| {
+            try_send_holder_wait(&reports, report());
+            Some(sender)
+        });
+        assert!(receiver.try_recv().is_err());
+        try_send_holder_wait(&reports, report());
+        try_send_holder_wait(&reports, report());
+        assert_eq!(receiver.try_iter().count(), 1);
+        assert!(done.send(()).is_ok());
+    });
+    assert!(completed.recv_timeout(Duration::from_secs(5)).is_ok());
+    assert!(worker.join().is_ok());
+}
 
 #[cfg(test)]
 #[path = "db_wp3_root_contract_tests.rs"]

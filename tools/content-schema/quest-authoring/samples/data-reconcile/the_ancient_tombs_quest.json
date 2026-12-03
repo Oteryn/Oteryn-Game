@@ -1,0 +1,17 @@
+{
+  "schema": "OTERYN_QUEST_DATA_RECONCILE/v1",
+  "quest_key": "oteryn:quest.the_ancient_tombs_quest",
+  "resolutions": [],
+  "unresolved": [
+    {
+      "hold": "reported_source_gap",
+      "target": "interactions_with_gaps",
+      "reason": "The Ashmunrah switch and Diprath tribute predicates reference uncertain progress tracks. The donor scripts provide reads and writes, but they do not establish the missing quest-track bindings."
+    },
+    {
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
+      "reason": "The Ashmunrah switch and Diprath tribute predicates reference uncertain progress tracks. The donor scripts provide reads and writes, but they do not establish the missing quest-track bindings."
+    }
+  ]
+}

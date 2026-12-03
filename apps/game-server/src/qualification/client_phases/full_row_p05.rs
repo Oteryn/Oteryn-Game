@@ -216,7 +216,7 @@ pub(super) async fn complete_bounty(
     Ok(claimed)
 }
 
-fn spawn_points(spawns: &oteryn_world_bundle::spawn::Table, race: &str) -> Vec<(TilePos, u32)> {
+pub(super) fn spawn_points(spawns: &oteryn_world_bundle::spawn::Table, race: &str) -> Vec<(TilePos, u32)> {
     spawns
         .sources
         .iter()
@@ -267,9 +267,9 @@ pub(super) async fn wait_for_spawn(
                 .iter()
                 .any(|(point, _)| at != *point && next_to(at, *point))
     };
-    let path = route(world, from, approach)
+    let path = hunt_approach_route(world, from, race, approach)
         .ok_or_else(|| format!("step=spawn-route race={race} no reachable authored spawn"))?;
-    walk(client, world, &path).await?;
+    walk_town_actions(client, world, &path).await?;
     let deadline = tokio::time::Instant::now() + Duration::from_secs(95);
     verdict::Harness::global().bounded_wait(deadline, "authored-spawn-respawn");
     let mut searched = Vec::new();
@@ -305,9 +305,11 @@ pub(super) async fn wait_for_spawn(
             .filter(|entity| entity.kind == EntityKind::Creature)
             .filter_map(|entity| tile(entity.position).ok())
             .filter(|at| points.iter().any(|(point, _)| point == at))
-            .find_map(|point| route(world, at, |tile| approach(tile) && next_to(tile, point)));
+            .find_map(|point| {
+                hunt_approach_route(world, at, race, |tile| approach(tile) && next_to(tile, point))
+            });
         let alternate = visible.or_else(|| {
-            route(world, at, |tile| {
+            hunt_approach_route(world, at, race, |tile| {
                 approach(tile)
                     && points
                         .iter()
@@ -315,7 +317,7 @@ pub(super) async fn wait_for_spawn(
             })
         });
         if let Some(alternate) = alternate.filter(|path| !path.is_empty()) {
-            walk(client, world, &alternate).await?;
+            walk_town_actions(client, world, &alternate).await?;
             continue;
         }
         if retreat_at.is_some_and(|at| tokio::time::Instant::now() >= at) {
@@ -334,10 +336,10 @@ pub(super) async fn wait_for_spawn(
                     client.take_events();
                 }
                 let from = tile(client.world_spatial().actor_position)?;
-                let path = route(world, from, |at| approach(at) && next_to(at, point)).ok_or_else(
+                let path = hunt_approach_route(world, from, race, |at| approach(at) && next_to(at, point)).ok_or_else(
                     || format!("step=spawn-respawn race={race} return route missing"),
                 )?;
-                walk(client, world, &path).await?;
+                walk_town_actions(client, world, &path).await?;
             }
         }
         client.service_liveness(Duration::from_millis(100)).await?;
@@ -351,7 +353,7 @@ pub(super) fn canonical_races()
         std::sync::LazyLock::new(|| {
             let mut races: Vec<_> =
                 crate::content::canonical_bestiary_rows(crate::content::ProjectEvidenceLimits {
-                    max_documents: 5,
+                    max_documents: 6,
                     max_document_bytes: 2_500_000,
                     max_total_bytes: 8_000_000,
                     max_json_depth: 10,
@@ -593,7 +595,7 @@ pub(super) fn has_reachable_spawn(
 ) -> bool {
     let points = spawn_points(spawns, race);
     !points.is_empty()
-        && route(world, from, |at| {
+        && hunt_approach_route(world, from, race, |at| {
             world
                 .base()
                 .tile(at.x, at.y, at.floor)

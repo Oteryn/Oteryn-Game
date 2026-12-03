@@ -1,0 +1,932 @@
+{
+  "sources": [
+    {
+      "kind": "mediawiki",
+      "api": "https://tibia.fandom.com/api.php",
+      "title": "Queen Nostalgia (5)",
+      "page_id": 80640,
+      "revision_id": 936882,
+      "content_sha256": "d862d7b9d3598ee0da5c9c2eb703c2f49146320efe4a8411f114ca6254fb7e4a"
+    },
+    {
+      "kind": "mediawiki",
+      "api": "https://tibia.fandom.com/api.php",
+      "title": "Tibia's 20th Anniversary",
+      "page_id": 80039,
+      "revision_id": 1036339,
+      "content_sha256": "4d89723086da417bdb70cd2128a58563b48ab88967e54f84e5819a7d39b695ca"
+    },
+    {
+      "kind": "mediawiki",
+      "api": "https://tibia.fandom.com/api.php",
+      "title": "Nostalgia Arena",
+      "page_id": 103669,
+      "revision_id": 1035308,
+      "content_sha256": "9a149859a38d0b6cd6fc356e50a3762e3bdce3f3ef3712ece86d776707a8e131"
+    },
+    {
+      "kind": "mediawiki",
+      "api": "https://tibia.fandom.com/api.php",
+      "title": "Nostalgia",
+      "page_id": 57775,
+      "revision_id": 1037252,
+      "content_sha256": "28fd39e63b290bc1bd1793ef7330044cc8ba01846962cc7c74b7a6707630c26e"
+    },
+    {
+      "repository": "https://github.com/Oteryn/Oteryn-Game",
+      "revision": "2b59f53a31bf25a7de863a20ce16bcc29947fcc9"
+    },
+    {
+      "kind": "mediawiki",
+      "api": "https://tibia.fandom.com/api.php",
+      "title": "Template:Melee",
+      "page_id": 65065,
+      "revision_id": 930251,
+      "content_sha256": "86c8a318c79cb7aa3c0528d05522aeb78c972bc7226898e0e60db6cf2fb6a661"
+    }
+  ],
+  "entries": [
+    {
+      "source_index": 1,
+      "source_file": "Tibia's 20th Anniversary",
+      "source_line": 1,
+      "source_field": "Event or encounter timing",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Tibia's 20th Anniversary · Nostalgia Arena. Jan 5–31, 2017. The arena was excluded when the island returned for the yearly anniversary in 2019."
+    },
+    {
+      "source_index": 2,
+      "source_file": "Nostalgia Arena",
+      "source_line": 6,
+      "source_field": "Event or encounter timing",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Tibia's 20th Anniversary · Nostalgia Arena. Jan 5–31, 2017. The arena was excluded when the island returned for the yearly anniversary in 2019."
+    },
+    {
+      "source_index": 3,
+      "source_file": "Nostalgia",
+      "source_line": 86,
+      "source_field": "Event or encounter timing",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Tibia's 20th Anniversary · Nostalgia Arena. Jan 5–31, 2017. The arena was excluded when the island returned for the yearly anniversary in 2019."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Queen Nostalgia (5)",
+      "source_line": 42,
+      "source_field": "Infobox Creature.location",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Wiki states [[Nostalgia Island]] arena, difficulty 5.."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Queen Nostalgia (5)",
+      "source_line": 2,
+      "source_field": "Infobox Creature.name",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Wiki states Queen Nostalgia (5)."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Queen Nostalgia (5)",
+      "source_line": 3,
+      "source_field": "Infobox Creature.actualname",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Wiki states Queen Nostalgia."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Queen Nostalgia (5)",
+      "source_line": 37,
+      "source_field": "Infobox Creature.implemented",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Wiki states 11.02.4128."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Queen Nostalgia (5)",
+      "source_line": 14,
+      "source_field": "Infobox Creature.isboss",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Wiki states no."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Queen Nostalgia (5)",
+      "source_line": 15,
+      "source_field": "Infobox Creature.isarenaboss",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Wiki states no."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Queen Nostalgia (5)",
+      "source_line": 44,
+      "source_field": "Infobox Creature.status",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Wiki states event."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Queen Nostalgia (5)",
+      "source_line": 11,
+      "source_field": "Infobox Creature.creatureclass",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Wiki states Invertebrates."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Queen Nostalgia (5)",
+      "source_line": 12,
+      "source_field": "Infobox Creature.primarytype",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Wiki states Arachnids."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Queen Nostalgia (5)",
+      "source_line": 13,
+      "source_field": "Infobox Creature.secondarytype",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Wiki states Event Creatures."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Queen Nostalgia (5)",
+      "source_line": 3,
+      "source_field": "Infobox Creature.actualname",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Wiki states Queen Nostalgia.",
+      "destination": "/monster/creature/display_name"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Queen Nostalgia (5)",
+      "source_line": 1,
+      "source_field": "Infobox Creature.race_id",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "No verified race ID in the matched client tables or source page."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Queen Nostalgia (5)",
+      "source_line": 4,
+      "source_field": "Infobox Creature.plural",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Wiki states Queen Nostalgia.",
+      "destination": "/monster/creature/name_forms/plural"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Queen Nostalgia (5)",
+      "source_line": 5,
+      "source_field": "Infobox Creature.hp",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Source value '?'. No confirmed max health."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Queen Nostalgia (5)",
+      "source_line": 6,
+      "source_field": "Infobox Creature.exp",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Wiki states 0.",
+      "destination": "/monster/creature/stats/experience"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Queen Nostalgia (5)",
+      "source_line": 40,
+      "source_field": "Infobox Creature.speed",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Source value '?'. No confirmed speed."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Queen Nostalgia (5)",
+      "source_line": 7,
+      "source_field": "Infobox Creature.armor",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Source value '?'. No confirmed armor."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Queen Nostalgia (5)",
+      "source_line": 1,
+      "source_field": "Infobox Creature.mitigation",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "No confirmed mitigation percentage."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Queen Nostalgia (5)",
+      "source_line": 10,
+      "source_field": "Infobox Creature.illusionable",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Wiki states no.",
+      "destination": "/monster/creature/flags/illusionable"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Queen Nostalgia (5)",
+      "source_line": 25,
+      "source_field": "Infobox Creature.senseinvis",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Source value '?'. No confirmed boolean value."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Queen Nostalgia (5)",
+      "source_line": 20,
+      "source_field": "Infobox Creature.pushable",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Wiki states no.",
+      "destination": "/monster/behavior/movement/pushable"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Queen Nostalgia (5)",
+      "source_line": 21,
+      "source_field": "Infobox Creature.pushobjects",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Wiki states yes.",
+      "destination": "/monster/behavior/movement/push_items"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Queen Nostalgia (5)",
+      "source_line": 1,
+      "source_field": "Infobox Creature.runsat",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "No confirmed flee health."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Queen Nostalgia (5)",
+      "source_line": 22,
+      "source_field": "Infobox Creature.walksaround",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Wiki states ?."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Queen Nostalgia (5)",
+      "source_line": 23,
+      "source_field": "Infobox Creature.walksthrough",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Wiki states ?."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Queen Nostalgia (5)",
+      "source_line": 8,
+      "source_field": "Infobox Creature.summon",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Wiki states --.",
+      "destination": "/monster/creature/summoning/summonable"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Queen Nostalgia (5)",
+      "source_line": 9,
+      "source_field": "Infobox Creature.convince",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Wiki states --.",
+      "destination": "/monster/creature/summoning/convinceable"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Queen Nostalgia (5)",
+      "source_line": 35,
+      "source_field": "Infobox Creature.healMod",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Wiki states 100%?."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Queen Nostalgia (5)",
+      "source_line": 26,
+      "source_field": "Infobox Creature.physicalDmgMod",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Source value '100%?'. No confirmed elemental modifier. The repository fallback qualifies no reduction for this element."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Queen Nostalgia (5)",
+      "source_line": 27,
+      "source_field": "Infobox Creature.earthDmgMod",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Source value '100%?'. No confirmed elemental modifier. The repository fallback qualifies no reduction for this element."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Queen Nostalgia (5)",
+      "source_line": 28,
+      "source_field": "Infobox Creature.fireDmgMod",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Source value '100%?'. No confirmed elemental modifier. The repository fallback qualifies no reduction for this element."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Queen Nostalgia (5)",
+      "source_line": 29,
+      "source_field": "Infobox Creature.deathDmgMod",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Source value '100%?'. No confirmed elemental modifier. The repository fallback qualifies no reduction for this element."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Queen Nostalgia (5)",
+      "source_line": 30,
+      "source_field": "Infobox Creature.energyDmgMod",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Source value '100%?'. No confirmed elemental modifier. The repository fallback qualifies no reduction for this element."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Queen Nostalgia (5)",
+      "source_line": 31,
+      "source_field": "Infobox Creature.holyDmgMod",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Source value '100%?'. No confirmed elemental modifier. The repository fallback qualifies no reduction for this element."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Queen Nostalgia (5)",
+      "source_line": 32,
+      "source_field": "Infobox Creature.iceDmgMod",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Source value '100%?'. No confirmed elemental modifier. The repository fallback qualifies no reduction for this element."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Queen Nostalgia (5)",
+      "source_line": 33,
+      "source_field": "Infobox Creature.hpDrainDmgMod",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Source value '100%?'. No confirmed elemental modifier. The repository fallback qualifies no reduction for this element."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Queen Nostalgia (5)",
+      "source_line": 34,
+      "source_field": "Infobox Creature.drownDmgMod",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Source value '100%?'. No confirmed elemental modifier. The repository fallback qualifies no reduction for this element."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Queen Nostalgia (5)",
+      "source_line": 24,
+      "source_field": "Infobox Creature.paraimmune",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Source value '?'. No confirmed paralysis immunity."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Queen Nostalgia (5)",
+      "source_line": 1,
+      "source_field": "Infobox Creature.looktype",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "No numeric outfit or object look type proved."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Queen Nostalgia (5)",
+      "source_line": 19,
+      "source_field": "Infobox Creature.lightradius",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Wiki states 5.",
+      "destination": "/monster/presentation/light/level"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Queen Nostalgia (5)",
+      "source_line": 18,
+      "source_field": "Infobox Creature.lightcolor",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Wiki states 180.",
+      "destination": "/monster/presentation/light/color_binding"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Queen Nostalgia (5)",
+      "source_line": 17,
+      "source_field": "Infobox Creature.maxdmg",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Wiki states ?."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Queen Nostalgia (5)",
+      "source_line": 16,
+      "source_field": "Infobox Creature.abilities",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Cast timings, probabilities or exact mechanics are missing. Source list: {{Ability List| {{Melee|?}}|{{Ability|and probably other attacks|element=?}} }}"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Queen Nostalgia (5)",
+      "source_line": 16,
+      "source_field": "Infobox Creature.abilities",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Melee ?. Timing is supplied by repository defaults.",
+      "destination": "/monster/behavior/attacks/0"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Queen Nostalgia (5)",
+      "source_line": 16,
+      "source_field": "Infobox Creature.abilities",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Melee ?. Uses its stated geometry where available and the converter fallback otherwise.",
+      "destination": "/dependencies/abilities/0"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Queen Nostalgia (5)",
+      "source_line": 16,
+      "source_field": "Infobox Creature.abilities",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Melee ?. Effect and element are stated or follow the named Wiki ability template.",
+      "destination": "/dependencies/effects/0"
+    },
+    {
+      "source_index": 4,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 842,
+      "source_field": "interval_ms",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Repository schedule fallback.",
+      "destination": "/monster/behavior/attacks/0/interval_ms"
+    },
+    {
+      "source_index": 4,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 838,
+      "source_field": "chance_percent",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Repository schedule fallback.",
+      "destination": "/monster/behavior/attacks/0/chance_percent"
+    },
+    {
+      "source_index": 4,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 2662,
+      "source_field": "geometry",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Repository melee uses adjacent tile targeting with no direction.",
+      "destination": "/dependencies/abilities/0"
+    },
+    {
+      "source_index": 4,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 2658,
+      "source_field": "mitigated_by",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Repository physical damage mitigation mapping.",
+      "destination": "/dependencies/effects/0/mitigated_by"
+    },
+    {
+      "source_index": 4,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 2657,
+      "source_field": "magnitude",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. The converter uses zero for omitted damage or healing bounds.",
+      "destination": "/dependencies/formulas/0/magnitude"
+    },
+    {
+      "source_index": 5,
+      "source_file": "Template:Melee",
+      "source_line": 7,
+      "source_field": "Melee default element",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Melee defaults to physical damage in the Wiki template.",
+      "destination": "/dependencies/effects/0/damage_type"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Queen Nostalgia (5)",
+      "source_line": 41,
+      "source_field": "Infobox Creature.strategy",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Outside the arena bridge the Queen heals completely after each assigned hit. This arena mechanic is source evidence only."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Queen Nostalgia (5)",
+      "source_line": 43,
+      "source_field": "Infobox Creature.loot",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "The Wiki table lists no standard loot."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Queen Nostalgia (5)",
+      "source_line": 3,
+      "source_field": "Infobox Creature.actualname",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Inspection is derived from the selected name and the Wiki article, following the Dark Merudri authoring rule.",
+      "destination": "/monster/creature/inspection/description"
+    },
+    {
+      "source_index": 4,
+      "source_file": "tools/content-schema/monster-authoring/wiki_authored.py",
+      "source_line": 38,
+      "source_field": "description",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Wiki authoring convention concatenates article and actual name.",
+      "destination": "/monster/creature/inspection/description"
+    },
+    {
+      "source_index": 4,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 920,
+      "source_field": "max_health",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Repository registrar fallback for unstated max_health.",
+      "destination": "/monster/creature/stats/max_health"
+    },
+    {
+      "source_index": 4,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 921,
+      "source_field": "speed",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Repository registrar fallback for unstated speed.",
+      "destination": "/monster/creature/stats/speed"
+    },
+    {
+      "source_index": 4,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 922,
+      "source_field": "armor",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Repository registrar fallback for unstated armor.",
+      "destination": "/monster/creature/stats/armor"
+    },
+    {
+      "source_index": 4,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 922,
+      "source_field": "defense",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Repository registrar fallback for unstated defense.",
+      "destination": "/monster/creature/stats/defense"
+    },
+    {
+      "source_index": 4,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 923,
+      "source_field": "critical_chance_percent",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Repository registrar fallback for unstated critical_chance_percent.",
+      "destination": "/monster/creature/stats/critical_chance_percent"
+    },
+    {
+      "source_index": 4,
+      "source_file": "tools/content-schema/monster-authoring/wiki_authored.py",
+      "source_line": 50,
+      "source_field": "initial_health",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "The wiki-authored creature starts at the adopted maximum HP. Initial HP is a derivation.",
+      "destination": "/monster/creature/stats/initial_health"
+    },
+    {
+      "source_index": 4,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 925,
+      "source_field": "attackable",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Repository fallback for unstated attackable.",
+      "destination": "/monster/creature/flags/attackable"
+    },
+    {
+      "source_index": 4,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 926,
+      "source_field": "health_hidden",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Repository fallback for unstated health_hidden.",
+      "destination": "/monster/creature/flags/health_hidden"
+    },
+    {
+      "source_index": 4,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 928,
+      "source_field": "is_familiar",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Repository fallback for unstated is_familiar.",
+      "destination": "/monster/creature/summoning/is_familiar"
+    },
+    {
+      "source_index": 4,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1048,
+      "source_field": "can_walk",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Repository fallback for unstated can_walk.",
+      "destination": "/monster/behavior/movement/can_walk"
+    },
+    {
+      "source_index": 4,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1048,
+      "source_field": "pass_through",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Repository fallback for unstated pass_through.",
+      "destination": "/monster/behavior/movement/pass_through"
+    },
+    {
+      "source_index": 4,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1049,
+      "source_field": "push_creatures",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Repository fallback for unstated push_creatures.",
+      "destination": "/monster/behavior/movement/push_creatures"
+    },
+    {
+      "source_index": 4,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1050,
+      "source_field": "energy",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Repository fallback for unstated energy.",
+      "destination": "/monster/behavior/movement/field_permissions/energy"
+    },
+    {
+      "source_index": 4,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1050,
+      "source_field": "fire",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Repository fallback for unstated fire.",
+      "destination": "/monster/behavior/movement/field_permissions/fire"
+    },
+    {
+      "source_index": 4,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1051,
+      "source_field": "poison",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Repository fallback for unstated poison.",
+      "destination": "/monster/behavior/movement/field_permissions/poison"
+    },
+    {
+      "source_index": 4,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1052,
+      "source_field": "hostile",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Repository fallback for unstated hostile.",
+      "destination": "/monster/behavior/targeting/hostile"
+    },
+    {
+      "source_index": 4,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1052,
+      "source_field": "can_target",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Repository fallback for unstated can_target.",
+      "destination": "/monster/behavior/targeting/can_target"
+    },
+    {
+      "source_index": 4,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1052,
+      "source_field": "sense_invisible",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Repository fallback for unstated sense_invisible.",
+      "destination": "/monster/behavior/targeting/sense_invisible"
+    },
+    {
+      "source_index": 4,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1053,
+      "source_field": "target_distance_tiles",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Repository fallback for unstated target_distance_tiles.",
+      "destination": "/monster/behavior/targeting/target_distance_tiles"
+    },
+    {
+      "source_index": 4,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1054,
+      "source_field": "static_attack_chance_percent",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Repository fallback for unstated static_attack_chance_percent.",
+      "destination": "/monster/behavior/targeting/static_attack_chance_percent"
+    },
+    {
+      "source_index": 4,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1055,
+      "source_field": "flee_health",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Repository fallback for unstated flee_health.",
+      "destination": "/monster/behavior/targeting/flee_health"
+    },
+    {
+      "source_index": 4,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 931,
+      "source_field": "damage_reflection",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Repository uses an empty list for unobserved modifiers of this kind.",
+      "destination": "/monster/creature/damage_reflection"
+    },
+    {
+      "source_index": 4,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 931,
+      "source_field": "healing_from_damage",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Repository uses an empty list for unobserved modifiers of this kind.",
+      "destination": "/monster/creature/healing_from_damage"
+    },
+    {
+      "source_index": 4,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 924,
+      "source_field": "resistances",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Repository uses an empty list for unobserved modifiers of this kind.",
+      "destination": "/monster/creature/resistances"
+    },
+    {
+      "source_index": 4,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 924,
+      "source_field": "damage_types",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "No confirmed immunities in this group.",
+      "destination": "/monster/creature/immunities/damage_types"
+    },
+    {
+      "source_index": 4,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 924,
+      "source_field": "conditions",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "No confirmed immunities in this group.",
+      "destination": "/monster/creature/immunities/conditions"
+    },
+    {
+      "source_index": 4,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1056,
+      "source_field": "defenses",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "No additional source-qualified entries. Encounter bindings are outside this authoring scope.",
+      "destination": "/monster/behavior/defenses"
+    },
+    {
+      "source_index": 4,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1056,
+      "source_field": "event_bindings",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "No additional source-qualified entries. Encounter bindings are outside this authoring scope.",
+      "destination": "/monster/behavior/event_bindings"
+    },
+    {
+      "source_index": 4,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1143,
+      "source_field": "selection",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Repository fallback when no look type/asset is available. A captured appearance is still needed.",
+      "destination": "/monster/presentation/appearance/selection"
+    },
+    {
+      "source_index": 4,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1144,
+      "source_field": "palette_bindings",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Repository uses an empty list for unobserved appearance components.",
+      "destination": "/monster/presentation/appearance/palette_bindings"
+    },
+    {
+      "source_index": 4,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1145,
+      "source_field": "attachment_bindings",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Repository uses an empty list for unobserved appearance components.",
+      "destination": "/monster/presentation/appearance/attachment_bindings"
+    },
+    {
+      "source_index": 4,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1145,
+      "source_field": "visual_effect_bindings",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Repository uses an empty list for unobserved appearance components.",
+      "destination": "/monster/presentation/appearance/visual_effect_bindings"
+    },
+    {
+      "source_index": 4,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1146,
+      "source_field": "event_bindings",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Repository fallback for no confirmed audio bindings.",
+      "destination": "/monster/presentation/audio/event_bindings"
+    }
+  ]
+}

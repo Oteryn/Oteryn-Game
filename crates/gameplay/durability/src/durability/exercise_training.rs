@@ -20,7 +20,6 @@ use crate::domain::{
     timed_item::{ExpireReason, TimedValues},
 };
 use crate::durability::db::commit_semantic_read;
-use oteryn_gameplay_foundation::scheduled_events::scale_gain;
 use oteryn_gameplay_progression::loop_training::add_gain;
 use sha2::{Digest, Sha256};
 use sqlx::Row;
@@ -208,7 +207,7 @@ impl DurabilityRoot {
                 let result=ExerciseCommitted {revision:CharacterRevision::new(row.try_get::<String,_>("committed_character_revision")?.parse().map_err(unavailable)?).map_err(unavailable)?,build:DurableBuildState::stored(&stored,"vocation", "")?,weapon:TrainingWeapon {revision:row.try_get::<String,_>("weapon_revision")?.parse().map_err(unavailable)?,charges:u32::try_from(row.try_get::<i32,_>("charges_after")?).map_err(unavailable)?}};
                 tx.commit(deadline).await?;return Ok(result);
             }
-            use oteryn_gameplay_foundation::scheduled_events::rates_at;
+            use oteryn_gameplay_foundation::scheduled_events::{rates_at, scale_gain};
             let rate = rates_at(request.rate_at_unix_seconds).skill;
             if !context.rates.enabled || request.family>6 || request.spent==0 || request.spent>request.before.charges
                 || !context.rates.dummies.values().any(|percentage| context.rates.exercise_gain(request.family,*percentage).map(|gain| scale_gain(gain,rate))==Ok(request.gain_per_charge))

@@ -177,6 +177,12 @@ async fn logout(client: &mut DevClientSession) -> TestResult {
     Ok(())
 }
 
+pub(super) use super::client_row_c17b::observer_route;
+
+pub(super) fn cleanup_route(world: &BundleWorld, from: TilePos) -> Option<Vec<TownAction>> {
+    rat_followup_route(world, from, |at| at == TOWN)
+}
+
 async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
     let pin = serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?;
@@ -209,20 +215,22 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     ).await?;
     let rat = target.entity;
     let caster_tile = tile(caster.world_spatial().actor_position)?;
-    let path = route(
+    let occupied = visible_blocking_tiles(&caster);
+    let (step, path) = observer_route(
         world,
         tile(observer.world_spatial().actor_position)?,
-        |at| {
-            at.floor == caster_tile.floor
-                && at
-                    .x
-                    .abs_diff(caster_tile.x)
-                    .max(at.y.abs_diff(caster_tile.y))
-                    <= 1
-        },
+        caster_tile,
+        |at| !occupied.contains(&at),
     )
     .ok_or("step=meet observed=no-walk-route need=reachable-rat-spawn")?;
-    full_e2ef5::with_observer_liveness(&mut caster, walk(&mut observer, world, &path)).await?;
+    if let Some(step) = step {
+        full_e2ef5::with_observer_liveness(&mut observer, walk(&mut caster, world, &[step])).await?;
+    }
+    full_e2ef5::with_observer_liveness(
+        &mut caster,
+        walk_town_actions(&mut observer, world, &path),
+    )
+    .await?;
     let caster_ref = own(&caster)?;
     caster.take_events();
     let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
@@ -340,18 +348,20 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         return Err("step=fresh-admission-condition observed=caster-visible need=reloaded-invisibility-condition".into());
     }
     row.pass("fresh-admission-condition", cast.result_server_sequence)?;
-    let back = route(world, tile(caster.world_spatial().actor_position)?, |at| {
-        at == TOWN
-    })
-    .ok_or("step=cleanup observed=no-caster-route-home")?;
-    walk(&mut caster, world, &back).await?;
-    let back = route(
-        world,
-        tile(observer.world_spatial().actor_position)?,
-        |at| at == TOWN,
+    let back = cleanup_route(world, tile(caster.world_spatial().actor_position)?)
+        .ok_or("step=cleanup observed=no-caster-route-home")?;
+    full_e2ef5::with_observer_liveness(
+        &mut observer,
+        walk_town_actions(&mut caster, world, &back),
     )
-    .ok_or("step=cleanup observed=no-observer-route-home")?;
-    walk(&mut observer, world, &back).await?;
+    .await?;
+    let back = cleanup_route(world, tile(observer.world_spatial().actor_position)?)
+        .ok_or("step=cleanup observed=no-observer-route-home")?;
+    full_e2ef5::with_observer_liveness(
+        &mut caster,
+        walk_town_actions(&mut observer, world, &back),
+    )
+    .await?;
     logout(&mut caster).await?;
     logout(&mut observer).await
 }

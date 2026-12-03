@@ -1,0 +1,12 @@
+{
+  "schema": "OTERYN_QUEST_DATA_RECONCILE/v1",
+  "quest_key": "oteryn:quest.newhaven_legion_helmet_quest",
+  "resolutions": [],
+  "unresolved": [
+    {
+      "hold": "requirement_unknown",
+      "target": "min_level",
+      "reason": "The donor legiondawnport chest supplies the reward and completion key without a level check. The level 8 check is for travel, while the wiki spoiler discusses level 9 for the optional Magic Rope spell. Pinned page 111269 revision 1204291 leaves lvl blank."
+    }
+  ]
+}

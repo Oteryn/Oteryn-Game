@@ -55,7 +55,7 @@ impl ReshapeBlock {
             Self::NotUnlocked => tr!("The gem must be unlocked first"),
             Self::NoModifier => tr!("Select a modifier of the gem first"),
             Self::NotPremium => tr!("Your account must be Premium to reshape mods"),
-            Self::NotInTemple => tr!("You must be inside a temple to reshape mods"),
+            Self::NotInTemple => tr!("Enter a protection zone or wait until combat allows logout"),
             Self::Gold => tr!("You do not have enough gold at this position"),
             Self::Fragments => tr!("You do not have enough fragments at this position"),
         }
@@ -216,7 +216,7 @@ pub fn panel_text(panel: &WheelPanel) -> String {
         committed = committed,
         draft = draft
     ));
-    lines.push(tr!("Save Wheel applies point and vessel edits together. Refresh discards unsaved edits. Removing points or resetting is blocked while you are in a fight (PZ lock).").into());
+    lines.push(tr!("Save Wheel applies point and vessel edits together. Refresh discards unsaved edits. A combat lock blocks point removal and resets outside protection zones.").into());
     if let Some(board) = panel.vessel_board.as_ref().filter(|_| panel.atelier_v2) {
         let name_of = |id: [u8; 16]| {
             panel

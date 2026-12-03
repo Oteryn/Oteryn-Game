@@ -1,0 +1,177 @@
+{
+  "creature": {
+    "identity": {
+      "key": "oteryn:creature.teneshpar",
+      "revision": "definition-r1"
+    },
+    "behavior": {
+      "family": "Behavior",
+      "key": "oteryn:behavior.creature.teneshpar",
+      "revision": "definition-r1"
+    },
+    "presentation": {
+      "family": "Presentation",
+      "key": "oteryn:presentation.creature.teneshpar",
+      "revision": "definition-r1"
+    },
+    "display_name": "Teneshpar",
+    "stats": {
+      "max_health": 15000,
+      "experience": 20000,
+      "speed": 170,
+      "armor": 0,
+      "defense": 0,
+      "critical_chance_percent": 0,
+      "initial_health": 15000
+    },
+    "resistances": [
+      {
+        "damage_type": "earth",
+        "reduction_percent": {
+          "numerator": 20,
+          "denominator": 1
+        }
+      },
+      {
+        "damage_type": "fire",
+        "reduction_percent": {
+          "numerator": -10,
+          "denominator": 1
+        }
+      },
+      {
+        "damage_type": "energy",
+        "reduction_percent": {
+          "numerator": -10,
+          "denominator": 1
+        }
+      }
+    ],
+    "immunities": {
+      "damage_types": [
+        "physical",
+        "death"
+      ],
+      "conditions": []
+    },
+    "flags": {
+      "illusionable": false,
+      "attackable": true,
+      "health_hidden": false
+    },
+    "summoning": {
+      "summonable": false,
+      "convinceable": false,
+      "is_familiar": false
+    },
+    "bosstiary": {
+      "category": "Nemesis",
+      "prowess_kills": 1,
+      "expertise_kills": 3,
+      "mastery_kills": 5,
+      "prowess_points": 10,
+      "expertise_points": 30,
+      "mastery_points": 60
+    },
+    "inspection": {
+      "description": "Teneshpar"
+    },
+    "damage_reflection": [],
+    "healing_from_damage": []
+  },
+  "behavior": {
+    "identity": {
+      "key": "oteryn:behavior.creature.teneshpar",
+      "revision": "definition-r1"
+    },
+    "movement": {
+      "pushable": false,
+      "push_items": true,
+      "can_walk": true,
+      "field_permissions": {
+        "fire": false,
+        "energy": false,
+        "poison": false
+      },
+      "pass_through": false,
+      "push_creatures": false
+    },
+    "attacks": [
+      {
+        "ability": {
+          "family": "Ability",
+          "key": "oteryn:ability.creature.teneshpar.melee",
+          "revision": "definition-r1"
+        },
+        "interval_ms": 2000,
+        "chance_percent": 100
+      },
+      {
+        "ability": {
+          "family": "Ability",
+          "key": "oteryn:ability.creature.teneshpar.drunkenness",
+          "revision": "definition-r1"
+        },
+        "interval_ms": 2000,
+        "chance_percent": 20
+      },
+      {
+        "ability": {
+          "family": "Ability",
+          "key": "oteryn:ability.creature.teneshpar.drowning",
+          "revision": "definition-r1"
+        },
+        "interval_ms": 2000,
+        "chance_percent": 20
+      }
+    ],
+    "defenses": [
+      {
+        "ability": {
+          "family": "Ability",
+          "key": "oteryn:ability.creature.teneshpar.invisibility",
+          "revision": "definition-r1"
+        },
+        "interval_ms": 2000,
+        "chance_percent": 20
+      },
+      {
+        "ability": {
+          "family": "Ability",
+          "key": "oteryn:ability.creature.teneshpar.healing",
+          "revision": "definition-r1"
+        },
+        "interval_ms": 2000,
+        "chance_percent": 20
+      }
+    ],
+    "targeting": {
+      "hostile": true,
+      "can_target": true,
+      "sense_invisible": false,
+      "target_distance_tiles": 1,
+      "static_attack_chance_percent": 95,
+      "flee_health": 0
+    },
+    "event_bindings": []
+  },
+  "presentation": {
+    "identity": {
+      "key": "oteryn:presentation.creature.teneshpar",
+      "revision": "definition-r1"
+    },
+    "appearance": {
+      "asset_binding": "canary.appearance:outfit/360",
+      "palette_bindings": [],
+      "attachment_bindings": [],
+      "visual_effect_bindings": []
+    },
+    "light": {
+      "level": 4,
+      "color_binding": "canary.appearance:light-color/119"
+    },
+    "audio": {
+      "event_bindings": []
+    }
+  }
+}

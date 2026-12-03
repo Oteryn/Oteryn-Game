@@ -330,7 +330,7 @@
         31183,
         7
       ],
-      "connected_tiles": 228,
+      "connected_tiles": 229,
       "reason": null,
       "source": "data-global/scripts/quests/killing_in_the_name_of/movements_boss.lua:156"
     },
@@ -666,7 +666,7 @@
     }
   ],
   "inputs_sha256": {
-    "content/items/definitions/spell-native-profiles.json": "4413eef458ea0dac4484a7f194e40fbb0701c861bda402c0b724ca3f1013b805",
+    "content/items/definitions/spell-native-profiles.json": "d0b54a03b90401a7267ae459b5fd17302de9f106a9fdf37e13da01c8508db561",
     "content/quests/killing-in-the-name-of.json": "954cd1b9feba72e3c01f03ed97d68ff08fcd78ab0bf8f1ae779c6abff9ce8309",
     "content/world/objects/objects-00000-00499.json": "76b4489d66b2affaa0929dc449e9a5f21c7f454d2fb66453e3a6757861f8fd9f",
     "content/world/objects/objects-00500-00999.json": "2ebd31bd6ba0bb6cd3f1561258b61893954891e9b907ef918444ddbb4206c1fb",
@@ -699,7 +699,7 @@
     "content/world/objects/objects-12917-12931.json": "f261d0a2cc18309b9fb76b1b5f3970ef800586ae5d3562e885fb1a908b4cfb69",
     "content/world/objects/objects-12932-13108.json": "1e960f7a61eccfddbf2428c40924598e4641bbb9790b0cb35305b65a8c2b4877",
     "content/world/objects/objects-13109-13114.json": "17233fbd76cd7aada02d4bd1a8c72e265fa89afea153c3a48632bbd785796159",
-    "content/world/placements/index.json": "671e6bbc587a97dc35183ab8fd54b863272f355f7dc314cc3b744531a5bf5ea7",
+    "content/world/placements/index.json": "83754ac45340635fb45a27cfa1afb7c1b1190879577d4f5d764b835361ac782d",
     "content/world/placements/region-z01-x129-y121.b3": "c11e0e3ea456fbee69b320b8f4e8cacf2240e142045dacec81c91c679560d2be",
     "content/world/placements/region-z02-x125-y121.b3": "5d704484eadabaad8beca02502b161149daee492591a3369b30a0866c311a520",
     "content/world/placements/region-z02-x129-y121.b3": "203006f5b15052cb12493a3b1e52047f3859b2e5bb186a58295f4868ea1da1bf",

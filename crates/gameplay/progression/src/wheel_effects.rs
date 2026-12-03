@@ -132,10 +132,15 @@ pub fn derive_runtime_effects(
         {
             return None;
         }
-        let points = u32::from(allocation.slots.points()[index]);
+        let allocated = allocation.slots.points()[index];
+        let points = u32::from(allocated);
         *domain_points
             .entry(topology["domain"].as_str()?)
-            .or_default() += points;
+            .or_default() += crate::wheel::revelation_progress(
+            allocated,
+            u16::try_from(topology["capacity"].as_u64()?).ok()?,
+            slot["conviction"]["key"].as_str()?,
+        );
         project_dedication(slot, points, &mut result)?;
         if u64::from(points) == topology["capacity"].as_u64()? {
             project_conviction(&slot["conviction"], &mut result)?;
@@ -300,12 +305,18 @@ impl WheelRuntimeEffects {
         let vocation = crate::wheel::base_vocation(&state.vocation)?;
         let family = &data.wheel()["vocations"][vocation];
         let mut domain_points = BTreeMap::<&str, u32>::new();
-        for (slot, points) in data.wheel()["topology"]
+        for ((slot, points), vocation_slot) in data.wheel()["topology"]
             .as_array()?
             .iter()
             .zip(allocation.slots.points())
+            .zip(family["slots"].as_array()?)
         {
-            *domain_points.entry(slot["domain"].as_str()?).or_default() += u32::from(*points);
+            *domain_points.entry(slot["domain"].as_str()?).or_default() +=
+                crate::wheel::revelation_progress(
+                    *points,
+                    u16::try_from(slot["capacity"].as_u64()?).ok()?,
+                    vocation_slot["conviction"]["key"].as_str()?,
+                );
         }
         let grades_current = state.grade_ruleset_revision.as_deref() == Some(current);
         self.sockets.grade_iv_points = if grades_current {
@@ -482,7 +493,7 @@ fn project_conviction(conviction: &Value, out: &mut WheelRuntimeEffects) -> Opti
             out.sockets.gem_vessel_nodes = out.sockets.gem_vessel_nodes.checked_add(1)?;
         }
         // Augment convictions are already applied by WheelStages in the spell owner.
-        "augmentation" => {}
+        "augmentation" | "revelation_mastery" => {}
         _ => return None,
     }
     Some(())
@@ -835,6 +846,8 @@ mod atelier_tests {
                 }
             }
         }
+        // Two green vessels and the purple centre unlock a Greater gem.
+        points[21] = 50;
         let allocation = WheelAllocation {
             wheel_ruleset_revision: Some(data.revision().into()),
             wheel_revision: 1,
@@ -869,7 +882,10 @@ mod atelier_tests {
             derive_runtime_effects(data.wheel(), &allocation, "knight", 2000, true, true)
                 .expect("effects");
         assert_eq!(effects.revelation_stages.get("gift_of_life"), Some(&2));
-        assert!(effects.sockets.gem_vessel_nodes >= 3, "green opens slot 2");
+        assert!(
+            effects.sockets.gem_vessel_nodes >= 3,
+            "the third vessel is open"
+        );
         effects
             .contribute_gems(&state, &data, &allocation)
             .expect("contribution");
@@ -968,24 +984,7 @@ mod atelier_tests {
         Ok(())
     }
 
-    fn allocation_with_domain_points(data: &WheelGemData, total: u16) -> WheelAllocation {
-        let topology = data.wheel()["topology"].as_array().expect("topology");
-        let mut points = [0; 36];
-        for domain in ["green", "red", "purple", "blue"] {
-            let mut remaining = total;
-            for capacity in [50_u16, 75, 100, 150, 200] {
-                for (index, slot) in topology.iter().enumerate() {
-                    if slot["domain"] == domain
-                        && slot["capacity"].as_u64() == Some(u64::from(capacity))
-                    {
-                        let assigned = remaining.min(capacity);
-                        points[index] = assigned;
-                        remaining -= assigned;
-                    }
-                }
-            }
-            assert_eq!(remaining, 0);
-        }
+    fn allocation(data: &WheelGemData, points: [u16; 36]) -> WheelAllocation {
         WheelAllocation {
             wheel_ruleset_revision: Some(data.revision().into()),
             wheel_revision: 1,
@@ -997,7 +996,19 @@ mod atelier_tests {
     #[test]
     fn grade_iv_points_advance_every_domain_without_a_socketed_gem() {
         let data = WheelGemData::embedded().expect("catalogue");
-        let allocation = allocation_with_domain_points(&data, 249);
+        // One legal path per domain, ending one point below a completed Mastery slice.
+        let mut points = [0; 36];
+        for [center, other, mastery, outer] in [
+            [15, 14, 9, 8],
+            [16, 10, 17, 4],
+            [21, 27, 20, 26],
+            [22, 23, 28, 24],
+        ] {
+            for (slot, amount) in [(center, 50), (other, 75), (mastery, 74), (outer, 50)] {
+                points[slot - 1] = amount;
+            }
+        }
+        let allocation = allocation(&data, points);
         let ruleset = crate::wheel::WheelRuleset::from_catalogue(data.revision(), data.wheel())
             .expect("ruleset");
         ruleset
@@ -1031,7 +1042,7 @@ mod atelier_tests {
     #[test]
     fn all_mods_active_without_resonance() {
         let data = WheelGemData::embedded().expect("catalogue");
-        let allocation = allocation_with_domain_points(&data, 0);
+        let allocation = allocation(&data, [0; 36]);
         for (quality, mods) in [
             (GemQuality::Lesser, vec![31]),
             (GemQuality::Regular, vec![31, 0]),

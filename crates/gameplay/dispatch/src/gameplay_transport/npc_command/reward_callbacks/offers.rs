@@ -4,8 +4,8 @@ use super::*;
 use std::borrow::Cow;
 use std::sync::OnceLock;
 
-// Bound the full catalogue, including any test fixture overlay.
-const MAX_OFFERS: usize = 750;
+// Bound the composed catalogue, including the 771 offers in the Shaman test overlay.
+const MAX_OFFERS: usize = 784;
 const SHARED_OFFERS: &str =
     include_str!("../../../../../../../content/quests/shared-reward-offers.json");
 const SOURCES: &[&str] = &[
@@ -16,6 +16,7 @@ const SOURCES: &[&str] = &[
     include_str!("../../../../../../../content/quests/npc-offers/an-interest-in-botany.json"),
     include_str!("../../../../../../../content/quests/npc-offers/ape-city.json"),
     include_str!("../../../../../../../content/quests/npc-offers/classic-quests.json"),
+    include_str!("../../../../../../../content/quests/npc-offers/emael-catalysts.json"),
     include_str!("../../../../../../../content/quests/npc-offers/explorer-society.json"),
     include_str!("../../../../../../../content/quests/npc-offers/frosty-sleighs.json"),
     include_str!("../../../../../../../content/quests/npc-offers/l6-stories.json"),
@@ -39,6 +40,7 @@ const SOURCES: &[&str] = &[
     include_str!("../../../../../../../content/quests/npc-offers/top-of-the-city.json"),
     include_str!("../../../../../../../content/quests/npc-offers/tower-defence.json"),
     include_str!("../../../../../../../content/quests/npc-offers/travora-tickets.json"),
+    include_str!("../../../../../../../content/quests/npc-offers/unnatural-selection-journey.json"),
     include_str!("../../../../../../../content/quests/npc-offers/vampire-hunter.json"),
     include_str!("../../../../../../../content/quests/npc-offers/wrath-city.json"),
 ];
@@ -109,6 +111,18 @@ mod tests {
     use super::*;
 
     #[test]
+    fn offer_budget_covers_train_nine_with_the_shaman_candidate_shard() -> Result<(), String> {
+        let mut sources = SOURCES.to_vec();
+        sources.push(include_str!(
+            "../../../../../../../content/quests/npc-offers/shaman-outfits.json"
+        ));
+        let composed = parse(&sources).ok_or("train 9 offer catalogue exceeds its budget")?;
+        let live = embedded().ok_or("registered quest offers")?;
+        assert!(composed.offers.len() > live.offers.len());
+        Ok(())
+    }
+
+    #[test]
     fn frosty_opens_the_colour_menu_for_percht_skull() -> Result<(), String> {
         let registered = embedded().ok_or("registered quest offers")?;
         let opening = registered
@@ -119,6 +133,68 @@ mod tests {
         assert!(opening.matches_topic(0));
         assert!(opening.matches_keyword("percht skull"));
         assert!(opening.matches_keyword("skull"));
+        Ok(())
+    }
+
+    #[test]
+    fn emael_catalysts_quote_only_the_two_admitted_paid_recipes() -> Result<(), String> {
+        const EMAEL: &str = "oteryn:npc.emael";
+        let state = oteryn_gameplay_quests::quest::loader::load_embedded_quest_state("content-1")
+            .map_err(|error| format!("{error:?}"))?;
+        let catalogue = state.catalogue();
+        let tracks = std::collections::BTreeMap::new();
+        let offers = &embedded().ok_or("registered quest offers")?.offers;
+        let offer = |topic, text| {
+            let mut matching = offers
+                .iter()
+                .filter(|offer| offer.admits(EMAEL, topic, text, catalogue, &tracks, None));
+            let first = matching.next()?;
+            assert!(
+                matching.next().is_none(),
+                "ambiguous Emael offer: {topic}/{text}"
+            );
+            Some(first.next_topic)
+        };
+        assert_eq!(offer(0, "catalyst"), Some(1));
+        assert_eq!(offer(1, "no"), Some(0));
+
+        let callbacks = reward_callbacks::offered_for(catalogue)?;
+        let emael: Vec<_> = callbacks
+            .iter()
+            .filter(|callback| callback.npc == EMAEL)
+            .collect();
+        assert_eq!(emael.len(), 2);
+        for (keyword, topic, item, count) in [
+            ("lesser", 2, "oteryn:item.tibia.i54266", 20),
+            ("proficiency", 3, "oteryn:item.tibia.i51588", 4),
+        ] {
+            assert_eq!(offer(0, keyword), None);
+            assert_eq!(offer(1, keyword), Some(topic));
+            assert_eq!(offer(topic, "no"), Some(0));
+            assert_eq!(offer(topic, "yes"), None);
+            let callback = emael
+                .iter()
+                .find(|callback| callback.topic == topic)
+                .ok_or_else(|| format!("missing paid confirmation for {keyword}"))?;
+            assert_eq!(
+                callback.key,
+                format!("oteryn:quest-reward/emael/{keyword}-catalysts")
+            );
+            assert!(super::super::matches_reward_keyword(callback, "yes"));
+            assert!(!super::super::matches_reward_keyword(callback, "no"));
+            assert_eq!(callback.take.len(), 1);
+            assert_eq!(callback.take[0].item, item);
+            assert_eq!(callback.take[0].count, count);
+            let reward = callback.give.as_ref().ok_or("greater catalyst reward")?;
+            assert_eq!(
+                (reward.item.as_str(), reward.count),
+                ("oteryn:item.tibia.i51589", 1)
+            );
+            assert_eq!(callback.next_topic, topic);
+            assert!(callback.repeatable && callback.clear_topic_on_refusal);
+            assert!(!callback.completes);
+            assert!(callback.storage.is_empty() && callback.state_ops.is_empty());
+        }
         Ok(())
     }
 

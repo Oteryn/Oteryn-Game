@@ -1,0 +1,373 @@
+{
+  "schema": "OTERYN_QUEST_DATA_RECONCILE/v1",
+  "quest_key": "oteryn:quest.lions_rock",
+  "resolutions": [
+    {
+      "hold": "reported_source_gap",
+      "target": "interactions_with_gaps",
+      "value": {
+        "interactions": [
+          {
+            "interaction_id": "canary:interaction/lions_rock/actions_lions_rock_lions_rock_fountain",
+            "semantics": {
+              "fountain_item_id": 6389,
+              "condition": "LionsRock.Time < current epoch seconds",
+              "mount_id": 40,
+              "selection": "Uniform draw from the ordered reward list. Redraw while the selected entry is lion's heart if mount 40 is owned.",
+              "reward_list": [
+                "emerald bangle",
+                "giant shimmering pearl",
+                "gold ingot",
+                "green gem",
+                3039,
+                "lion's heart",
+                "yellow gem"
+              ],
+              "reward_count": 1,
+              "cooldown_seconds": 86400
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/lions_rock/actions_lions_rock.lua",
+              "line": 119
+            }
+          },
+          {
+            "interaction_id": "canary:interaction/lions_rock/actions_lions_rock_lions_rock_sacrifices_test",
+            "semantics": {
+              "routes": [
+                {
+                  "item_id": 9634,
+                  "target_position": [
+                    33137,
+                    32291,
+                    8
+                  ],
+                  "pagoda_position": [
+                    33134,
+                    32289,
+                    8
+                  ],
+                  "storage_suffix": "LionsStrength"
+                },
+                {
+                  "item_id": 21389,
+                  "target_position": [
+                    33138,
+                    32369,
+                    8
+                  ],
+                  "pagoda_position": [
+                    33136,
+                    32369,
+                    8
+                  ],
+                  "storage_suffix": "LionsBeauty"
+                },
+                {
+                  "item_id": 21466,
+                  "target_position": [
+                    33154,
+                    32279,
+                    8
+                  ],
+                  "pagoda_position": [
+                    33156,
+                    32279,
+                    8
+                  ],
+                  "storage_suffix": "LionsTears"
+                }
+              ],
+              "storage_prefix": "Storage.Quest.U10_70.LionsRock.OuterSanctum",
+              "requires_storage_below": 1,
+              "set_storage": 1,
+              "consume": 1,
+              "pagoda_transform": [
+                2074,
+                2075
+              ],
+              "reverse_transform_after_seconds": 15,
+              "questline_update": "max(Questline, 1) + 1"
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/lions_rock/actions_lions_rock.lua",
+              "line": 45
+            }
+          },
+          {
+            "interaction_id": "canary:interaction/lions_rock/movements_lions_rock_lions_rock_signs",
+            "semantics": {
+              "signs": [
+                {
+                  "position": [
+                    33095,
+                    32244,
+                    9
+                  ],
+                  "storage_suffix": "SnakeSign"
+                },
+                {
+                  "position": [
+                    33130,
+                    32300,
+                    9
+                  ],
+                  "storage_suffix": "LizardSign"
+                },
+                {
+                  "position": [
+                    33109,
+                    32329,
+                    9
+                  ],
+                  "storage_suffix": "ScorpionSign"
+                },
+                {
+                  "position": [
+                    33127,
+                    32340,
+                    9
+                  ],
+                  "storage_suffix": "HyenaSign"
+                }
+              ],
+              "storage_prefix": "Storage.Quest.U10_70.LionsRock.InnerSanctum",
+              "requires_storage_below": 1,
+              "requires_item_id": 21467,
+              "set_sign_storage": 1,
+              "increment_questline": 1
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/lions_rock/movements_lions_rock.lua",
+              "line": 110
+            }
+          },
+          {
+            "interaction_id": "canary:interaction/lions_rock/movements_lions_rock_lions_rock_translation_scroll",
+            "semantics": {
+              "condition": "Questline is 4 and intact amphora exists",
+              "amphora_position": [
+                33119,
+                32247,
+                9
+              ],
+              "amphora_transform": [
+                21945,
+                21946
+              ],
+              "restore_after_seconds": 15,
+              "restore_only_if_broken_amphora_exists": true,
+              "reward": {
+                "item_id": 21467,
+                "count": 1
+              },
+              "set_questline": 5
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/lions_rock/movements_lions_rock.lua",
+              "line": 75
+            }
+          }
+        ]
+      },
+      "source": {
+        "repository": "zimbadev/crystalserver",
+        "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+        "path": "data-global/scripts/quests/lions_rock/actions_lions_rock.lua",
+        "line": 119
+      }
+    },
+    {
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
+      "value": {
+        "interactions": [
+          {
+            "interaction_id": "canary:interaction/lions_rock/actions_lions_rock_lions_rock_fountain",
+            "semantics": {
+              "fountain_item_id": 6389,
+              "condition": "LionsRock.Time < current epoch seconds",
+              "mount_id": 40,
+              "selection": "Uniform draw from the ordered reward list. Redraw while the selected entry is lion's heart if mount 40 is owned.",
+              "reward_list": [
+                "emerald bangle",
+                "giant shimmering pearl",
+                "gold ingot",
+                "green gem",
+                3039,
+                "lion's heart",
+                "yellow gem"
+              ],
+              "reward_count": 1,
+              "cooldown_seconds": 86400
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/lions_rock/actions_lions_rock.lua",
+              "line": 119
+            }
+          },
+          {
+            "interaction_id": "canary:interaction/lions_rock/actions_lions_rock_lions_rock_sacrifices_test",
+            "semantics": {
+              "routes": [
+                {
+                  "item_id": 9634,
+                  "target_position": [
+                    33137,
+                    32291,
+                    8
+                  ],
+                  "pagoda_position": [
+                    33134,
+                    32289,
+                    8
+                  ],
+                  "storage_suffix": "LionsStrength"
+                },
+                {
+                  "item_id": 21389,
+                  "target_position": [
+                    33138,
+                    32369,
+                    8
+                  ],
+                  "pagoda_position": [
+                    33136,
+                    32369,
+                    8
+                  ],
+                  "storage_suffix": "LionsBeauty"
+                },
+                {
+                  "item_id": 21466,
+                  "target_position": [
+                    33154,
+                    32279,
+                    8
+                  ],
+                  "pagoda_position": [
+                    33156,
+                    32279,
+                    8
+                  ],
+                  "storage_suffix": "LionsTears"
+                }
+              ],
+              "storage_prefix": "Storage.Quest.U10_70.LionsRock.OuterSanctum",
+              "requires_storage_below": 1,
+              "set_storage": 1,
+              "consume": 1,
+              "pagoda_transform": [
+                2074,
+                2075
+              ],
+              "reverse_transform_after_seconds": 15,
+              "questline_update": "max(Questline, 1) + 1"
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/lions_rock/actions_lions_rock.lua",
+              "line": 45
+            }
+          },
+          {
+            "interaction_id": "canary:interaction/lions_rock/movements_lions_rock_lions_rock_signs",
+            "semantics": {
+              "signs": [
+                {
+                  "position": [
+                    33095,
+                    32244,
+                    9
+                  ],
+                  "storage_suffix": "SnakeSign"
+                },
+                {
+                  "position": [
+                    33130,
+                    32300,
+                    9
+                  ],
+                  "storage_suffix": "LizardSign"
+                },
+                {
+                  "position": [
+                    33109,
+                    32329,
+                    9
+                  ],
+                  "storage_suffix": "ScorpionSign"
+                },
+                {
+                  "position": [
+                    33127,
+                    32340,
+                    9
+                  ],
+                  "storage_suffix": "HyenaSign"
+                }
+              ],
+              "storage_prefix": "Storage.Quest.U10_70.LionsRock.InnerSanctum",
+              "requires_storage_below": 1,
+              "requires_item_id": 21467,
+              "set_sign_storage": 1,
+              "increment_questline": 1
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/lions_rock/movements_lions_rock.lua",
+              "line": 110
+            }
+          },
+          {
+            "interaction_id": "canary:interaction/lions_rock/movements_lions_rock_lions_rock_translation_scroll",
+            "semantics": {
+              "condition": "Questline is 4 and intact amphora exists",
+              "amphora_position": [
+                33119,
+                32247,
+                9
+              ],
+              "amphora_transform": [
+                21945,
+                21946
+              ],
+              "restore_after_seconds": 15,
+              "restore_only_if_broken_amphora_exists": true,
+              "reward": {
+                "item_id": 21467,
+                "count": 1
+              },
+              "set_questline": 5
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/lions_rock/movements_lions_rock.lua",
+              "line": 75
+            }
+          }
+        ]
+      },
+      "source": {
+        "repository": "zimbadev/crystalserver",
+        "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+        "path": "data-global/scripts/quests/lions_rock/actions_lions_rock.lua",
+        "line": 119
+      }
+    }
+  ],
+  "unresolved": []
+}

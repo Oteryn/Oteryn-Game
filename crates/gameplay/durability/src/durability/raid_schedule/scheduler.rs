@@ -209,6 +209,16 @@ impl DurabilityRoot {
                         firing_id: candidate.firing_id, bundle_digest: request.bundle_digest,
                     }
                 } else if let Some(lua_candidate) = &candidate.lua {
+                    // The reset spawn can belong to another Channel. Its World clock
+                    // is locked through the admission commit, including the first claim.
+                    if candidate.key.as_str() == "raid:venore.the_old_widow"
+                        && request.now_ms >= before.next_check_at_ms
+                        && super::super::boss_encounter::world_boss_is_active(
+                            &mut tx, request.world, "oteryn:creature.the_old_widow",
+                        ).await.map_err(|_| DurabilityError::Unavailable)?
+                    {
+                        continue;
+                    }
                     let running = before.latest_firing.as_ref()
                         .is_some_and(|firing| firing.state == FiringState::Running);
                     let selected = match lua::selected(&mut tx, request.world, &candidate.key,

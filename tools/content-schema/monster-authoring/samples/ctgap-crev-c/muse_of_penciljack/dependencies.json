@@ -1,0 +1,138 @@
+{
+  "abilities": [
+    {
+      "identity": {
+        "key": "oteryn:ability.creature.muse_of_penciljack.attack-1-melee",
+        "revision": "definition-r1"
+      },
+      "kind": "melee",
+      "range_tiles": 1,
+      "needs_target": true,
+      "needs_direction": false,
+      "effects": [
+        {
+          "family": "Effect",
+          "key": "oteryn:effect.creature.muse_of_penciljack.attack-1-melee",
+          "revision": "definition-r1"
+        }
+      ]
+    },
+    {
+      "identity": {
+        "key": "oteryn:ability.creature.muse_of_penciljack.spell-2-distance_life_drain",
+        "revision": "definition-r1"
+      },
+      "kind": "spell",
+      "range_tiles": 0,
+      "needs_target": false,
+      "needs_direction": false,
+      "effects": [
+        {
+          "family": "Effect",
+          "key": "oteryn:effect.creature.muse_of_penciljack.spell-2-distance_life_drain",
+          "revision": "definition-r1"
+        }
+      ]
+    },
+    {
+      "identity": {
+        "key": "oteryn:ability.creature.muse_of_penciljack.defense-3-healing",
+        "revision": "definition-r1"
+      },
+      "kind": "spell",
+      "range_tiles": 0,
+      "needs_target": false,
+      "needs_direction": false,
+      "effects": [
+        {
+          "family": "Effect",
+          "key": "oteryn:effect.creature.muse_of_penciljack.defense-3-healing",
+          "revision": "definition-r1"
+        }
+      ]
+    }
+  ],
+  "effects": [
+    {
+      "identity": {
+        "key": "oteryn:effect.creature.muse_of_penciljack.attack-1-melee",
+        "revision": "definition-r1"
+      },
+      "operation": "damage",
+      "damage_type": "physical",
+      "formula": {
+        "family": "Formula",
+        "key": "oteryn:formula.creature.muse_of_penciljack.attack-1-melee",
+        "revision": "definition-r1"
+      },
+      "mitigated_by": [
+        "armor",
+        "shield"
+      ]
+    },
+    {
+      "identity": {
+        "key": "oteryn:effect.creature.muse_of_penciljack.spell-2-distance_life_drain",
+        "revision": "definition-r1"
+      },
+      "operation": "damage",
+      "damage_type": "life_drain",
+      "formula": {
+        "family": "Formula",
+        "key": "oteryn:formula.creature.muse_of_penciljack.spell-2-distance_life_drain",
+        "revision": "definition-r1"
+      }
+    },
+    {
+      "identity": {
+        "key": "oteryn:effect.creature.muse_of_penciljack.defense-3-healing",
+        "revision": "definition-r1"
+      },
+      "operation": "heal",
+      "damage_type": "healing",
+      "formula": {
+        "family": "Formula",
+        "key": "oteryn:formula.creature.muse_of_penciljack.defense-3-healing",
+        "revision": "definition-r1"
+      }
+    }
+  ],
+  "formulas": [
+    {
+      "identity": {
+        "key": "oteryn:formula.creature.muse_of_penciljack.attack-1-melee",
+        "revision": "definition-r1"
+      },
+      "kind": "range",
+      "magnitude": {
+        "minimum": 0,
+        "maximum": 0
+      }
+    },
+    {
+      "identity": {
+        "key": "oteryn:formula.creature.muse_of_penciljack.spell-2-distance_life_drain",
+        "revision": "definition-r1"
+      },
+      "kind": "range",
+      "magnitude": {
+        "minimum": 0,
+        "maximum": 0
+      }
+    },
+    {
+      "identity": {
+        "key": "oteryn:formula.creature.muse_of_penciljack.defense-3-healing",
+        "revision": "definition-r1"
+      },
+      "kind": "range",
+      "magnitude": {
+        "minimum": 0,
+        "maximum": 0
+      }
+    }
+  ],
+  "documents": [],
+  "items": [],
+  "loot_tables": []
+}

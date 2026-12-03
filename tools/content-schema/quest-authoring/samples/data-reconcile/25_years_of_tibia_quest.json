@@ -1,0 +1,463 @@
+{
+  "schema": "OTERYN_QUEST_DATA_RECONCILE/v1",
+  "quest_key": "oteryn:quest.25_years_of_tibia_quest",
+  "resolutions": [
+    {
+      "hold": "reported_source_gap",
+      "target": "interactions_with_gaps",
+      "value": {
+        "entries": [
+          {
+            "interaction_id": "crystalserver:interaction/25_years_of_tibia_quest/actions_lion_statue",
+            "operands": [
+              "/rules/0/otherwise/0/otherwise/0",
+              "/unresolved/0"
+            ],
+            "semantics": {
+              "required_item_id": 34008,
+              "used_item_id": 34015,
+              "routes": [
+                {
+                  "from": [
+                    33516,
+                    31043,
+                    8
+                  ],
+                  "to": [
+                    33521,
+                    31044,
+                    8
+                  ]
+                },
+                {
+                  "from": [
+                    33521,
+                    31043,
+                    8
+                  ],
+                  "to": [
+                    33516,
+                    31044,
+                    8
+                  ]
+                }
+              ],
+              "operation": "Match the statue use position in order, teleport the acting player to the paired destination, emit CONST_ME_ENERGYHIT, and return true on the first match. Return false when no position matches."
+            },
+            "additional_sources": [
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/25_years_of _tibia_quest/actions_lion_statue.lua",
+                "line": 1
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/25_years_of _tibia_quest/actions_lion_statue.lua",
+                "line": 2
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/25_years_of _tibia_quest/actions_lion_statue.lua",
+                "line": 6
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/25_years_of _tibia_quest/actions_lion_statue.lua",
+                "line": 10
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/25_years_of _tibia_quest/actions_lion_statue.lua",
+                "line": 29
+              }
+            ]
+          },
+          {
+            "interaction_id": "crystalserver:interaction/25_years_of_tibia_quest/actions_time_machine",
+            "operands": [
+              "/rules/0/branch/0/when/unresolved",
+              "/rules/0/otherwise/0/branch/0/when/unresolved",
+              "/unresolved/0",
+              "/unresolved/1"
+            ],
+            "semantics": {
+              "routes": [
+                {
+                  "min": [
+                    32429,
+                    32164,
+                    8
+                  ],
+                  "max": [
+                    32431,
+                    32166,
+                    8
+                  ],
+                  "to": [
+                    33453,
+                    31030,
+                    8
+                  ]
+                },
+                {
+                  "min": [
+                    33452,
+                    31027,
+                    8
+                  ],
+                  "max": [
+                    33454,
+                    31029,
+                    8
+                  ],
+                  "to": [
+                    32430,
+                    32167,
+                    8
+                  ]
+                }
+              ],
+              "operation": "Use inclusive x/y bounds and an exact z match against the use position. Teleport the acting player on the first match, emit CONST_ME_ENERGYHIT at the destination, send the advance message, then return true. An unmatched position returns false."
+            },
+            "additional_sources": [
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/25_years_of _tibia_quest/actions_time_machine.lua",
+                "line": 3
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/25_years_of _tibia_quest/actions_time_machine.lua",
+                "line": 8
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/25_years_of _tibia_quest/actions_time_machine.lua",
+                "line": 15
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/25_years_of _tibia_quest/actions_time_machine.lua",
+                "line": 19
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/25_years_of _tibia_quest/actions_time_machine.lua",
+                "line": 28
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/25_years_of _tibia_quest/actions_time_machine.lua",
+                "line": 32
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/25_years_of _tibia_quest/actions_time_machine.lua",
+                "line": 33
+              }
+            ],
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/25_years_of _tibia_quest/actions_time_machine.lua",
+              "line": 27
+            }
+          },
+          {
+            "interaction_id": "crystalserver:interaction/25_years_of_tibia_quest/lord_retro_death",
+            "operands": [
+              "/unresolved/0"
+            ],
+            "semantics": {
+              "recipient": "Each damage-map entry that resolves to a player",
+              "outfit_ids": [
+                1460,
+                1461
+              ],
+              "operation": "If the recipient lacks either outfit, grant both base looks and send an advance notification."
+            },
+            "additional_sources": [
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/25_years_of _tibia_quest/lord_retro_death.lua",
+                "line": 5
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/25_years_of _tibia_quest/lord_retro_death.lua",
+                "line": 8
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/25_years_of _tibia_quest/lord_retro_death.lua",
+                "line": 9
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data/libs/functions/functions.lua",
+                "line": 1075
+              }
+            ],
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/25_years_of _tibia_quest/lord_retro_death.lua",
+              "line": 4
+            }
+          }
+        ]
+      },
+      "source": {
+        "repository": "zimbadev/crystalserver",
+        "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+        "path": "data-global/scripts/quests/25_years_of _tibia_quest/actions_lion_statue.lua",
+        "line": 27
+      }
+    },
+    {
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
+      "value": {
+        "entries": [
+          {
+            "interaction_id": "crystalserver:interaction/25_years_of_tibia_quest/actions_lion_statue",
+            "operands": [
+              "/rules/0/otherwise/0/otherwise/0",
+              "/unresolved/0"
+            ],
+            "semantics": {
+              "required_item_id": 34008,
+              "used_item_id": 34015,
+              "routes": [
+                {
+                  "from": [
+                    33516,
+                    31043,
+                    8
+                  ],
+                  "to": [
+                    33521,
+                    31044,
+                    8
+                  ]
+                },
+                {
+                  "from": [
+                    33521,
+                    31043,
+                    8
+                  ],
+                  "to": [
+                    33516,
+                    31044,
+                    8
+                  ]
+                }
+              ],
+              "operation": "Match the statue use position in order, teleport the acting player to the paired destination, emit CONST_ME_ENERGYHIT, and return true on the first match. Return false when no position matches."
+            },
+            "additional_sources": [
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/25_years_of _tibia_quest/actions_lion_statue.lua",
+                "line": 1
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/25_years_of _tibia_quest/actions_lion_statue.lua",
+                "line": 2
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/25_years_of _tibia_quest/actions_lion_statue.lua",
+                "line": 6
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/25_years_of _tibia_quest/actions_lion_statue.lua",
+                "line": 10
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/25_years_of _tibia_quest/actions_lion_statue.lua",
+                "line": 29
+              }
+            ]
+          },
+          {
+            "interaction_id": "crystalserver:interaction/25_years_of_tibia_quest/actions_time_machine",
+            "operands": [
+              "/rules/0/branch/0/when/unresolved",
+              "/rules/0/otherwise/0/branch/0/when/unresolved",
+              "/unresolved/0",
+              "/unresolved/1"
+            ],
+            "semantics": {
+              "routes": [
+                {
+                  "min": [
+                    32429,
+                    32164,
+                    8
+                  ],
+                  "max": [
+                    32431,
+                    32166,
+                    8
+                  ],
+                  "to": [
+                    33453,
+                    31030,
+                    8
+                  ]
+                },
+                {
+                  "min": [
+                    33452,
+                    31027,
+                    8
+                  ],
+                  "max": [
+                    33454,
+                    31029,
+                    8
+                  ],
+                  "to": [
+                    32430,
+                    32167,
+                    8
+                  ]
+                }
+              ],
+              "operation": "Use inclusive x/y bounds and an exact z match against the use position. Teleport the acting player on the first match, emit CONST_ME_ENERGYHIT at the destination, send the advance message, then return true. An unmatched position returns false."
+            },
+            "additional_sources": [
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/25_years_of _tibia_quest/actions_time_machine.lua",
+                "line": 3
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/25_years_of _tibia_quest/actions_time_machine.lua",
+                "line": 8
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/25_years_of _tibia_quest/actions_time_machine.lua",
+                "line": 15
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/25_years_of _tibia_quest/actions_time_machine.lua",
+                "line": 19
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/25_years_of _tibia_quest/actions_time_machine.lua",
+                "line": 28
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/25_years_of _tibia_quest/actions_time_machine.lua",
+                "line": 32
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/25_years_of _tibia_quest/actions_time_machine.lua",
+                "line": 33
+              }
+            ],
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/25_years_of _tibia_quest/actions_time_machine.lua",
+              "line": 27
+            }
+          },
+          {
+            "interaction_id": "crystalserver:interaction/25_years_of_tibia_quest/lord_retro_death",
+            "operands": [
+              "/unresolved/0"
+            ],
+            "semantics": {
+              "recipient": "Each damage-map entry that resolves to a player",
+              "outfit_ids": [
+                1460,
+                1461
+              ],
+              "operation": "If the recipient lacks either outfit, grant both base looks and send an advance notification."
+            },
+            "additional_sources": [
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/25_years_of _tibia_quest/lord_retro_death.lua",
+                "line": 5
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/25_years_of _tibia_quest/lord_retro_death.lua",
+                "line": 8
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/25_years_of _tibia_quest/lord_retro_death.lua",
+                "line": 9
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data/libs/functions/functions.lua",
+                "line": 1075
+              }
+            ],
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/25_years_of _tibia_quest/lord_retro_death.lua",
+              "line": 4
+            }
+          }
+        ]
+      },
+      "source": {
+        "repository": "zimbadev/crystalserver",
+        "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+        "path": "data-global/scripts/quests/25_years_of _tibia_quest/actions_lion_statue.lua",
+        "line": 27
+      }
+    }
+  ],
+  "unresolved": []
+}

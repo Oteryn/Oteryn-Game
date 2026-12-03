@@ -11,6 +11,7 @@ use crate::durability::item_mint::TypedDefinitionRef;
 use crate::durability::item_use::ItemUseError;
 use crate::foundation::{CommandId, CommandRef, ExactActorRef};
 use crate::map::view::{self, MapEntryKey, MapFacts};
+use oteryn_gameplay_items::item_craft::carried_cooking_conversion;
 use oteryn_gameplay_progression::hit_training::{FISHING_TRIES_PER_USE, SkillFamily};
 use oteryn_protocol_oteryn::world_map::MapDefinition;
 use oteryn_protocol_oteryn::world_object::{MapUseTarget, UseDisposition, UseIntent, UseTarget};
@@ -279,6 +280,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         request.source = source;
         let mut sculpture_ground = None;
+        let mut consecration_feedback = None;
         // Crystal 201189f8 data-global/scripts/actions/other/baking.lua:8-37,49-51 uses a
         // second carried ingredient for dough, chocolate/garlic dough, trays and sugar oat.
         // Resolve its exact current definition here; the durable owner locks and consumes it.
@@ -312,10 +314,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let entry = carried
                 .clone()
                 .find(|entry| entry.item.item_instance_id == ingredient);
-            let crusher = carried.find(|entry| {
-                entry.item.item_instance_id == source
-                    && entry.item.definition.production_key == CRUSHER_KEY
-            });
+            let used = carried.find(|entry| entry.item.item_instance_id == source);
+            let crusher = used.filter(|entry| entry.item.definition.production_key == CRUSHER_KEY);
             if let Some(crusher) = crusher {
                 if !matches!(intent.use_with_map_item, Some(MapUseTarget::Item(_)))
                     || intent.use_with.is_some()
@@ -330,6 +330,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 request.tool = Some(source);
                 request.station = Some(crusher.item.definition.clone());
             } else if let Some(entry) = entry {
+                consecration_feedback = used.and_then(|used| {
+                    sacred_antler_feedback(native, &used.item.definition, &entry.item.definition)
+                });
                 request.ingredient = Some(ingredient);
                 request.station = Some(entry.item.definition.clone());
             } else {
@@ -762,10 +765,41 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         drop(ground_change);
         drop(permit);
         if result == UseDisposition::Committed {
+            if let Some((line, effect)) = consecration_feedback {
+                self.states
+                    .chat
+                    .push_quest_feedback(command.game_session_id, line);
+                let runtime = self.runtime.lock().await;
+                if let Some(map) = self.bundle_map()
+                    && runtime
+                        .player_control_facts(actor, command.game_session_id)
+                        .is_ok()
+                    && let Ok(position) = runtime.read_actor_position(actor)
+                    && let Some(tile) = super::quest_callbacks::native(position.position())
+                {
+                    map.facts.emit_movement_effect(tile, effect);
+                }
+            }
             self.refresh_terrain_tools().await;
         }
         disposition(result)
     }
+}
+
+/// Crystal actions_holy_water.lua:48–55 emits this feedback after the conversion succeeds.
+fn sacred_antler_feedback(
+    native: &crate::content::native_gameplay::NativeGameplayState,
+    used: &TypedDefinitionRef,
+    target: &TypedDefinitionRef,
+) -> Option<(&'static str, u16)> {
+    if used.production_key != "oteryn:item.tibia.i133"
+        || target.production_key != "oteryn:item.tibia.i22008"
+    {
+        return None;
+    }
+    let line = carried_cooking_conversion(native, used, target)?.success_message()?;
+    // Crystal src/utils/utils_definitions.hpp:70, CONST_ME_MAGIC_GREEN.
+    Some((line, 15))
 }
 
 async fn sculpture_tile(

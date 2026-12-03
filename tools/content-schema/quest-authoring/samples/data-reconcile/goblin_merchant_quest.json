@@ -1,0 +1,12 @@
+{
+  "schema": "OTERYN_QUEST_DATA_RECONCILE/v1",
+  "quest_key": "oteryn:quest.goblin_merchant_quest",
+  "resolutions": [],
+  "unresolved": [
+    {
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
+      "reason": "Rafzan has task dialogue but the six task implementations, progress writers and full reward/acquisition effects are absent from the cited callback. Wiki descriptions do not identify those donor operands."
+    }
+  ]
+}

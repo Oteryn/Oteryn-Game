@@ -441,6 +441,16 @@
       "source_line": 615
     },
     {
+      "key": "store:permanent-prey-slot",
+      "category": "useful-things.prey",
+      "title": "Permanent Prey Slot",
+      "price": 900,
+      "enabled": true,
+      "currency": "TIBIA_COIN",
+      "unlock_key": "permanent-prey-slot",
+      "source_line": 0
+    },
+    {
       "key": "store:prey-list-expansion",
       "category": "useful-things.prey",
       "title": "Prey List Expansion",

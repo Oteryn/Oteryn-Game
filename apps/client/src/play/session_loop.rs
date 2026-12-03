@@ -363,6 +363,14 @@ pub(in crate::play) async fn run_session_with_modal<T: Stepper>(
                 }
                 Err(error) => error,
             },
+            #[cfg(any(test, bevy_shell))]
+            Ok(PlayCommand::StashPrices { row, serial }) => match outbox.stash_show_prices(&mut session, row, serial).await {
+                Ok(()) => {
+                    publish(&mut session, &outbox, &mut held);
+                    continue;
+                }
+                Err(error) => error,
+            },
             Ok(PlayCommand::Stash(command)) => match outbox.stash_execute(&mut session, &command).await {
                 Ok(response) => {
                     outbox.stash_result(&response);

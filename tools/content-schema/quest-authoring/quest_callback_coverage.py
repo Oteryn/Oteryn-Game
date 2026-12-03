@@ -403,7 +403,7 @@ QUALIFIED.update({
 QUALIFIED.update({
     claim: test
     for test, claims in (
-        ("quest_catalogue_chests_qchk5_newhaven_legion_helmet_use_replay_and_refusal", (
+        ("quest_catalogue_chests_qchk5_sanctuary_legion_helmet_use_replay_and_refusal", (
             "oteryn:reward-claim.kv.legiondawnport",
         )),
         ("quest_catalogue_chests_qchk5_the_queen_of_the_banshees_use_replay_and_refusal", (

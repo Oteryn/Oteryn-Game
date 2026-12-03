@@ -1,4 +1,4 @@
-"""The client 15.30 creatures that have no Canary monster file (evidence for §10.3 of the monster schema).
+"""The current client creatures that have no Canary monster file (evidence for §10.3 of the monster schema).
 
 Evidence tooling only. Reads the staticdata creature names (imports/cipsoft-staticdata/creatures), the monster names
 of Canary at its pinned commit and of CrystalServer at its pinned commit (from the commit trees, not a directory walk),
@@ -6,7 +6,7 @@ and lists every client creature Canary lacks, with the CrystalServer file that h
 crystal_batch.py reads. --check compares the names and directories with the committed sample; the family, kind and
 wiki fields of the sample are a preparation heuristic and are not recomputed here.
 
-Usage: python wiki_only_candidates.py --reference-engine <checkout> --crystal <checkout> [--check]
+Usage: python wiki_only_candidates.py --reference-engine <checkout> --crystal <checkout> [--check | --refresh-sample]
 """
 import argparse
 import hashlib
@@ -50,7 +50,9 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--reference-engine', required=True)
     parser.add_argument('--crystal', required=True)
-    parser.add_argument('--check', action='store_true')
+    output = parser.add_mutually_exclusive_group()
+    output.add_argument('--check', action='store_true')
+    output.add_argument('--refresh-sample', action='store_true')
     args = parser.parse_args()
     client, digest = [], hashlib.sha256()
     for path in sorted(STATICDATA.glob('creatures-*.json')):
@@ -67,10 +69,25 @@ def main():
             continue
         rows.append({'name': name, 'crystal_other_dir': str(Path(path).relative_to('data-global/monster')) if path else None})
     result = {'staticdata_sha256': digest.hexdigest(), 'canary': cb.REVISION, 'crystal': crystal_batch.REVISION, 'monsters': rows}
+    crystal_count = sum(row['crystal_other_dir'] is not None for row in rows)
+    summary = {'count': len(rows), 'crystal_elsewhere_count': crystal_count,
+               'wiki_only_count': len(rows) - crystal_count}
+    if args.refresh_sample:
+        sample = json.loads(SAMPLE.read_bytes())
+        manifest = json.loads((STATICDATA / 'manifest.json').read_bytes())
+        previous = {row['name']: row for row in sample['monsters']}
+        sample['about'] = sample['about'].replace('client 15.30', manifest['client_version'])
+        sample.update(result)
+        sample.update(summary)
+        sample['monsters'] = [previous.get(row['name'], {}) | row for row in rows]
+        SAMPLE.write_text(json.dumps(sample, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
+        return
     if args.check:
         sample = json.loads(SAMPLE.read_text(encoding='utf-8'))
         expected = [{'name': m['name'], 'crystal_other_dir': m['crystal_other_dir']} for m in sample['monsters']]
-        if sorted(expected, key=lambda m: m['name']) != rows or sample.get('staticdata_sha256') != result['staticdata_sha256']:
+        if (sorted(expected, key=lambda m: m['name']) != rows
+                or any(sample.get(key) != value for key, value in (result | summary).items()
+                       if key != 'monsters')):
             raise SystemExit('wiki-only candidates differ from the committed sample')
         print(json.dumps({'check': 'ok', 'monsters': len(rows)}))
         return

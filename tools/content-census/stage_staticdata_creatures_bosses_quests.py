@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Stage 15.30 client staticdata creature, bestiary-class, boss and quest-line observations.
+"""Stage client staticdata creature, bestiary-class, boss and quest-line observations.
 
 Extends the #1277 staging pattern and reuses its strict wire reader
 (stage_staticdata_houses_achievements.py). Input is the pinned, owner-provided
@@ -14,6 +14,7 @@ from __future__ import annotations
 import argparse
 import importlib.util
 from pathlib import Path
+import re
 import sys
 
 HERE = Path(__file__).resolve().parent
@@ -24,15 +25,14 @@ base = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(base)
 
 ROLE = "staticdata"
-SHA = base.INPUTS[ROLE]
 DEFAULT_INPUT_DIR = base.DEFAULT_INPUT_DIR
 DEFAULT_OUTPUT = base.DEFAULT_OUTPUT
-# directory -> (family, file stem, identity namespace, shard size, expected count)
+# directory -> (family, file stem, identity namespace, shard size, 15.30 count, current count)
 FAMILIES = {
-    "creatures": ("Creature", "creatures", "creature_id", 250, 833),
-    "bestiary-classes": ("BestiaryClass", "bestiary-classes", "bestiary_class_id", 500, 21),
-    "bosses": ("Boss", "bosses", "boss_id", 250, 447),
-    "quest-lines": ("QuestLine", "quest-lines", "quest_line_id", 500, 102),
+    "creatures": ("Creature", "creatures", "creature_id", 250, 833, 845),
+    "bestiary-classes": ("BestiaryClass", "bestiary-classes", "bestiary_class_id", 500, 21, 21),
+    "bosses": ("Boss", "bosses", "boss_id", 250, 447, 453),
+    "quest-lines": ("QuestLine", "quest-lines", "quest_line_id", 500, 102, 104),
 }
 
 
@@ -79,19 +79,25 @@ def stage_quests(data: bytes) -> list[dict]:
             for i, f, raw in rows(data, 6, {1: "v", 2: "b"}, "quest line")]
 
 
-def build(staticdata: bytes) -> dict[str, bytes]:
+def build(staticdata: bytes, *, client_version: str = base.CLIENT_VERSION) -> dict[str, bytes]:
+    sha = base.STATICDATA_SHAS[client_version]
     sets = {
         "creatures": stage_creatures(staticdata), "bestiary-classes": stage_classes(staticdata),
         "bosses": stage_bosses(staticdata), "quest-lines": stage_quests(staticdata),
     }
     outputs: dict[str, bytes] = {}
-    for directory, (family, stem, namespace, shard, expected) in FAMILIES.items():
+    for directory, (family, stem, namespace, shard, legacy_count, current_count) in FAMILIES.items():
+        expected = legacy_count if client_version == base.LEGACY_VERSION else current_count
         records = sets[directory]
         if len(records) != expected:
             raise ValueError(f"{directory}: expected {expected} records, found {len(records)}")
         files = []
-        for start in range(0, len(records), shard):
-            chunk = records[start:start + shard]
+        # Pinned creature identity proofs rely on the exact 15.30 shard paths and bytes.
+        boundary = legacy_count if directory == "creatures" else expected
+        ranges = [(start, min(start + shard, boundary)) for start in range(0, boundary, shard)]
+        ranges.extend((start, start + shard) for start in range(boundary, expected, shard))
+        for start, end in ranges:
+            chunk = records[start:end]
             name = f"{stem}-{start:05d}-{start + len(chunk) - 1:05d}.json"
             payload = base.dumps({"schema": f"OTERYN_CIPSOFT_STATICDATA_{family.upper()}_SOURCE_OBSERVATIONS/v1",
                                   "family": family, "records": chunk})
@@ -99,10 +105,10 @@ def build(staticdata: bytes) -> dict[str, bytes]:
             files.append({"path": name, "records": len(chunk), "sha256": base.digest(payload)})
         manifest = {
             "schema": f"OTERYN_CIPSOFT_STATICDATA_{family.upper()}_SOURCE_MANIFEST/v1",
-            "source": "CIPSOFT_CLIENT_STATICDATA", "client_version": "15.30", "family": family,
+            "source": "CIPSOFT_CLIENT_STATICDATA", "client_version": client_version, "family": family,
             "identity_namespace": f"cipsoft/staticdata/{namespace}",
             "record_count": len(records), "authority": base.AUTHORITY,
-            "inputs": {ROLE: {"sha256": SHA, "file": f"content/assets/files/{ROLE}-{SHA}.dat"}},
+            "inputs": {ROLE: {"sha256": sha, "file": f"content/assets/files/{ROLE}-{sha}.dat"}},
             "files": files,
         }
         outputs[f"{directory}/manifest.json"] = base.dumps(manifest, indent=True)
@@ -111,11 +117,12 @@ def build(staticdata: bytes) -> dict[str, bytes]:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
+    base.add_version_argument(parser)
     parser.add_argument("--input-dir", type=Path, default=DEFAULT_INPUT_DIR)
     parser.add_argument("--output", type=Path, default=DEFAULT_OUTPUT)
     parser.add_argument("--check", action="store_true", help="verify committed bytes equal regeneration; write nothing")
     args = parser.parse_args(argv)
-    expected = build(base.read_input(args.input_dir, ROLE))
+    expected = build(base.read_input(args.input_dir, ROLE, args.client_version), client_version=args.client_version)
     if args.check:
         problems = base.compare(args.output, expected)
         for problem in problems:
@@ -126,6 +133,11 @@ def main(argv: list[str] | None = None) -> int:
         path = args.output / rel
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(data)
+    for directory, (_, stem, *_rest) in FAMILIES.items():
+        shard = re.compile(rf"{re.escape(stem)}-[0-9]{{5}}-[0-9]{{5}}\.json")
+        for path in (args.output / directory).glob("*.json"):
+            if shard.fullmatch(path.name) and f"{directory}/{path.name}" not in expected:
+                path.unlink()
     return 0
 
 

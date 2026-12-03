@@ -528,3 +528,20 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::source_rule;
+
+    #[test]
+    fn house_rotation_resolves_new_decoration_and_bed_forms() {
+        // Crystal items.xml:4975 (standing mirror) and 60735
+        // (blue headboard) assign each selected form its own rotateTo target.
+        for (source, target) in [(2453, 2454), (32473, 32491)] {
+            assert_eq!(
+                source_rule(source, true).map(|(rule, _)| (rule.target, rule.noop)),
+                Some((target, false))
+            );
+        }
+    }
+}

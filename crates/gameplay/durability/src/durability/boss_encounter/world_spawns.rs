@@ -6,16 +6,36 @@ pub(super) struct WorldSpawn {
     pub same_clock: bool,
 }
 
+async fn ensure_world_boss(
+    tx: &mut Transaction<'_, Postgres>,
+    world: WorldId,
+    boss: &str,
+) -> Result<()> {
+    if boss.is_empty() {
+        return Err(BossClockError::InvalidInput);
+    }
+    sqlx::query("INSERT INTO game_boss_world_spawns(world_id,boss_key) VALUES(encode($1,'hex')::uuid,$2) ON CONFLICT DO NOTHING")
+        .bind(world.as_bytes().as_slice()).bind(boss).execute(&mut **tx).await?;
+    Ok(())
+}
+
+/// Serialize raid admission with reset-spawn claims even before the first spawn.
+pub(crate) async fn world_boss_is_active(
+    tx: &mut Transaction<'_, Postgres>,
+    world: WorldId,
+    boss: &str,
+) -> Result<bool> {
+    ensure_world_boss(tx, world, boss).await?;
+    Ok(sqlx::query_scalar("SELECT active FROM game_boss_world_spawns WHERE world_id=encode($1,'hex')::uuid AND boss_key=$2 FOR UPDATE")
+        .bind(world.as_bytes().as_slice()).bind(boss).fetch_one(&mut **tx).await?)
+}
+
 pub(super) async fn lock_world_spawn(
     tx: &mut Transaction<'_, Postgres>,
     key: &BossClockKey,
     boss: &str,
 ) -> Result<WorldSpawn> {
-    if boss.is_empty() {
-        return Err(BossClockError::InvalidInput);
-    }
-    sqlx::query("INSERT INTO game_boss_world_spawns(world_id,boss_key) VALUES(encode($1,'hex')::uuid,$2) ON CONFLICT DO NOTHING")
-        .bind(key.world.as_bytes().as_slice()).bind(boss).execute(&mut **tx).await?;
+    ensure_world_boss(tx, key.world, boss).await?;
     let row = sqlx::query("SELECT active,COALESCE(channel_id=encode($3,'hex')::uuid AND spawn_key=$4,FALSE) AS same_clock FROM game_boss_world_spawns WHERE world_id=encode($1,'hex')::uuid AND boss_key=$2 FOR UPDATE")
         .bind(key.world.as_bytes().as_slice()).bind(boss).bind(key.channel.as_bytes().as_slice()).bind(&key.spawn).fetch_one(&mut **tx).await?;
     Ok(WorldSpawn {

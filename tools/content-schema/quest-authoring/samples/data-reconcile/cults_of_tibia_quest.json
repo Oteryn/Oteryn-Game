@@ -1,0 +1,17 @@
+{
+  "schema": "OTERYN_QUEST_DATA_RECONCILE/v1",
+  "quest_key": "oteryn:quest.cults_of_tibia_quest",
+  "resolutions": [],
+  "unresolved": [
+    {
+      "hold": "reported_source_gap",
+      "target": "interactions_with_gaps",
+      "reason": "The aggregate contains several independent cult encounter lever loops, wave spawns and room-dependent participant lists. A complete mapping of those operands to the joined graphs remains unverified. The wiki does not list the Lua participant scopes or map operand bindings."
+    },
+    {
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
+      "reason": "The aggregate contains several independent cult encounter lever loops, wave spawns and room-dependent participant lists. A complete mapping of those operands to the joined graphs remains unverified. The wiki does not list the Lua participant scopes or map operand bindings."
+    }
+  ]
+}

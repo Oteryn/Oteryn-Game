@@ -266,9 +266,9 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
 
     // Respawn: leave interest, wait out the authored interval, return, require a new actor.
     let from = tile(client.world_spatial().actor_position)?;
-    let away = route(world, from, |at| tile_distance(at, spawn) >= 20)
+    let away = rat_followup_route(world, from, |at| tile_distance(at, spawn) >= 20)
         .ok_or("W01b client capture: no route outside spawn interest")?;
-    walk(&mut client, world, &away).await?;
+    walk_town_actions(&mut client, world, &away).await?;
     // Keep answering liveness while the interval runs out; a bare sleep lets
     // the server drop the session as unresponsive.
     let until = tokio::time::Instant::now() + Duration::from_millis(u64::from(respawn_ms) + 1_000);
@@ -276,11 +276,11 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     while tokio::time::Instant::now() < until {
         client.service_liveness(Duration::from_millis(500)).await?;
     }
-    let back = route(world, tile(client.world_spatial().actor_position)?, |at| {
-        tile_distance(at, spawn) <= 1
+    let back = rat_followup_route(world, tile(client.world_spatial().actor_position)?, |at| {
+        tile_distance(at, spawn) == 1
     })
     .ok_or("W01b client capture: no route back to the rat point")?;
-    walk(&mut client, world, &back).await?;
+    walk_town_actions(&mut client, world, &back).await?;
     let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
     let replacement = loop {
         if let Some(entity) = creature_at(&client, spawn)

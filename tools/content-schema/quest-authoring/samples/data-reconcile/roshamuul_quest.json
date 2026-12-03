@@ -1,0 +1,17 @@
+{
+  "schema": "OTERYN_QUEST_DATA_RECONCILE/v1",
+  "quest_key": "oteryn:quest.roshamuul_quest",
+  "resolutions": [],
+  "unresolved": [
+    {
+      "hold": "reported_source_gap",
+      "target": "interactions_with_gaps",
+      "reason": "Both donors read the ROSHAMUUL_KILLED_FRAZZLEMAWS and ROSHAMUUL_KILLED_SILENCERS globals in creaturescripts_lower_roshamuul.lua:2–3. Neither pinned tree defines a value for either key. The grouped source gap needs those kill-counter operands as well as the other callbacks."
+    },
+    {
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
+      "reason": "Both donors read the ROSHAMUUL_KILLED_FRAZZLEMAWS and ROSHAMUUL_KILLED_SILENCERS globals in creaturescripts_lower_roshamuul.lua:2–3. Neither pinned tree defines a value for either key. The grouped source gap needs those kill-counter operands as well as the other callbacks."
+    }
+  ]
+}

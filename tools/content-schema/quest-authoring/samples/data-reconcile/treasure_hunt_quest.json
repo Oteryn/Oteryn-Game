@@ -1,0 +1,17 @@
+{
+  "schema": "OTERYN_QUEST_DATA_RECONCILE/v1",
+  "quest_key": "oteryn:quest.treasure_hunt_quest",
+  "resolutions": [],
+  "unresolved": [
+    {
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
+      "reason": "Captain Waverider supplies transport. The remaining missions, quest-exclusive eligibility and reward locations are unverified."
+    },
+    {
+      "hold": "requirement_unknown",
+      "target": "min_level",
+      "reason": "The recorded level 35 is for The Shattered Isles prerequisite. Waverider’s service does not verify a Treasure Hunt minimum."
+    }
+  ]
+}

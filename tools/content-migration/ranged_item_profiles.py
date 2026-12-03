@@ -279,11 +279,11 @@ def apply_native(root, generated, *, retained_keys=()):
     generated[MANIFEST] = encode(manifest)
 
 
-def outputs(root=ROOT):
+def outputs(root=ROOT, *, source_root=None):
     from import_cyclopedia_global import attack_fields, launcher_fields, load_capture
 
-    profiles, held, counts = source_profiles(root)
-    capture = load_capture(root)
+    profiles, held, counts = source_profiles(source_root or root)
+    capture = load_capture(source_root or root)
     result, defined, records = {}, set(), []
     for path in sorted((root / "content/items/definitions").glob("items-*.json")):
         document = json.loads(path.read_bytes())
@@ -330,9 +330,13 @@ def outputs(root=ROOT):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--check", action="store_true")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--check", action="store_true")
+    mode.add_argument("--report-only", action="store_true")
     args = parser.parse_args()
     generated = outputs()
+    if args.report_only:
+        generated = {REPORT: generated[REPORT]}
     drift = [
         path
         for path, data in generated.items()
