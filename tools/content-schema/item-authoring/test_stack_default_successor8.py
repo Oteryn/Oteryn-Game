@@ -16,9 +16,11 @@ class Successor8SourceTests(unittest.TestCase):
         cls.proof = json.loads(
             target.base.checked(target.ROOT, target.PROOF, target.PROOF_SHA)
         )
-        cls.frame = json.loads(
+        receipt = json.loads(
             target.base.checked(target.ROOT, target.RECEIPT, target.RECEIPT_SHA)
-        )["own_id_source_frame"]
+        )
+        cls.frame = receipt["own_id_source_frame"]
+        cls.headers = receipt["current_admission_headers"]
         cls.inputs = target.context.current_inputs(target.ROOT)
 
     def qualify(self, row, **changes):
@@ -32,6 +34,7 @@ class Successor8SourceTests(unittest.TestCase):
             "observations": wiki.get(iid, []),
             "pages": pages,
             "cutoff": self.proof["qualification_cutoff"],
+            "admission_header": self.headers[key],
         }
         values.update(changes)
         return target.qualify(row, **values)
@@ -164,8 +167,10 @@ class Successor8SourceTests(unittest.TestCase):
         for field, value in (
             ("kind", "Creature"),
             ("stack_class", "StackCapable"),
-            ("materializable", True),
+            ("stack_class", "Unknown"),
+            ("materializable", False),
             ("materializable", 0),
+            ("materializable", 1),
             ("client_projection", "ServerOnly"),
         ):
             changed = copy.deepcopy(definition)
@@ -183,6 +188,7 @@ class Successor8SourceTests(unittest.TestCase):
 
     def test_current_native_states_and_idempotence(self):
         row = self.proof["records"][0]
+        current = self.inputs[5][row["source"]["item_key"]]
         for state in (
             {"state": "CONFLICT"},
             {"state": "NOT_APPLICABLE"},
@@ -191,11 +197,11 @@ class Successor8SourceTests(unittest.TestCase):
                 "value": {"stackable": {"state": "KNOWN", "value": True}},
             },
         ):
-            definition = copy.deepcopy(row["current_native_definition"])
+            definition = copy.deepcopy(current)
             definition["semantics"]["stack"] = state
             with self.assertRaises(ValueError):
                 self.qualify(row, definition=definition)
-        definition = copy.deepcopy(row["current_native_definition"])
+        definition = copy.deepcopy(current)
         definition["semantics"]["stack"] = {
             "state": "KNOWN",
             "value": {

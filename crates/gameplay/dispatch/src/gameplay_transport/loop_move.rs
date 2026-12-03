@@ -1080,6 +1080,12 @@ async fn loop_ground_with_policy(
     admission.states.loop_ground.store(epoch, &built);
     Some(built)
 }
+#[cfg(test)]
+tokio::task_local! {
+    pub(super) static DREAMER_REPLAY_OFFERING_READ:
+        std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>;
+}
+
 /// The loop item receipt of command 9's CommandRef. A session without an item fence has none.
 pub(super) async fn committed_loop_move(
     admission: &ComposedFreshAdmission<'_, '_, '_>,
@@ -1090,8 +1096,47 @@ pub(super) async fn committed_loop_move(
     };
     let command_id = CommandId::new(command.command_id).ok()?;
     let command = CommandRef::new(command.game_session_id, command_id);
+<<<<<<< ours
     let budget = super::AdmissionRetryBudget::for_item_command(admission.root);
     let (replay, corpse) = loop {
+||||||| base
+    let budget = super::AdmissionRetryBudget::for_command(admission.root);
+    let (replay, corpse) = loop {
+=======
+    let budget = super::AdmissionRetryBudget::for_command(admission.root);
+    let (replay, corpse) = match read_loop_move_receipt(admission, &budget, fence, command).await {
+        Ok(receipt) => receipt?,
+        Err(busy) => {
+            super::park_command(busy);
+            return None;
+        }
+    };
+    // A committed Dreamer offering whose acknowledgement was lost publishes before the replay.
+    if replay == LoopMoveReplay::Moved
+        && !dreamer_ring::reconcile(admission, &budget, fence.character_id, command).await
+    {
+        return None;
+    }
+    if let Some(item) = corpse {
+        match retry_corpse_custody_publication(admission, &budget, fence, item).await {
+            Ok(published) => published?,
+            Err(busy) => {
+                super::park_command(busy);
+                return None;
+            }
+        }
+    }
+    Some(replay)
+}
+
+async fn read_loop_move_receipt(
+    admission: &ComposedFreshAdmission<'_, '_, '_>,
+    budget: &super::AdmissionRetryBudget<'_>,
+    fence: CurrentCharacterItemFence,
+    command: CommandRef,
+) -> Result<Option<(LoopMoveReplay, Option<[u8; 16]>)>, super::HolderBusy> {
+    loop {
+>>>>>>> incoming
         match admission
             .root
             .read_item_loop_move_receipt_with_corpse(
@@ -1102,10 +1147,11 @@ pub(super) async fn committed_loop_move(
             .await
             .checkout_outcome()
         {
-            super::CheckoutOutcome::Acquired(receipt) => break receipt,
+            super::CheckoutOutcome::Acquired(receipt) => return Ok(Some(receipt)),
             super::CheckoutOutcome::Busy(_)
                 if budget
                     .retries_unavailable(super::connection::AdmissionRefusal::Unavailable)
+<<<<<<< ours
                     .await =>
             {
                 continue;
@@ -1119,18 +1165,26 @@ pub(super) async fn committed_loop_move(
             {
                 continue;
             }
-            super::CheckoutOutcome::Failed(error) => {
-                crate::gameplay_transport::report_checkout_failure(&error);
+||||||| base
+                    .await =>
+            {
+                continue;
+            }
+            super::CheckoutOutcome::Busy(busy) => {
+                super::park_command(busy);
                 return None;
             }
+=======
+                    .await => {}
+            super::CheckoutOutcome::Busy(busy) => return Err(busy),
+>>>>>>> incoming
+            super::CheckoutOutcome::Failed(error) => {
+                super::report_checkout_failure(&error);
+                return Ok(None);
+            }
         }
-    };
-    // A committed Dreamer offering whose acknowledgement was lost publishes before the replay.
-    if replay == LoopMoveReplay::Moved
-        && !dreamer_ring::reconcile(admission, fence.character_id, command).await
-    {
-        return None;
     }
+<<<<<<< ours
     if let Some(item) = corpse {
         let attempt = match admission.try_spell_lane_permit().await.checkout_outcome() {
             super::CheckoutOutcome::Acquired(_permit) => {
@@ -1140,13 +1194,71 @@ pub(super) async fn committed_loop_move(
             super::CheckoutOutcome::Failed(error) => {
                 super::report_checkout_failure(&error);
                 Ok(None)
+||||||| base
+    if let Some(item) = corpse {
+        loop {
+            let result = match admission.try_spell_lane_permit().await.checkout_outcome() {
+                super::CheckoutOutcome::Acquired(_permit) => {
+                    super::without_holder_wait(publish_current_corpse_custody(
+                        admission, fence, item,
+                    ))
+                    .await
+                }
+                super::CheckoutOutcome::Busy(busy) => Err(busy),
+                super::CheckoutOutcome::Failed(error) => {
+                    crate::gameplay_transport::report_checkout_failure(&error);
+                    return None;
+                }
+            };
+            match result {
+                Ok(published) => {
+                    published?;
+                    break;
+                }
+                Err(_busy)
+                    if budget
+                        .retries_unavailable(super::connection::AdmissionRefusal::Unavailable)
+                        .await =>
+                {
+                    continue;
+                }
+                Err(busy) => {
+                    super::park_command(busy);
+                    return None;
+                }
+=======
+}
+
+async fn retry_corpse_custody_publication(
+    admission: &ComposedFreshAdmission<'_, '_, '_>,
+    budget: &super::AdmissionRetryBudget<'_>,
+    fence: CurrentCharacterItemFence,
+    item: [u8; 16],
+) -> Result<Option<()>, super::HolderBusy> {
+    loop {
+        let result = match admission.try_spell_lane_permit().await.checkout_outcome() {
+            super::CheckoutOutcome::Acquired(_permit) => {
+                super::without_holder_wait(publish_current_corpse_custody(admission, fence, item))
+                    .await
+>>>>>>> incoming
             }
+            super::CheckoutOutcome::Busy(busy) => Err(busy),
+            super::CheckoutOutcome::Failed(error) => {
+                super::report_checkout_failure(&error);
+                return Ok(None);
+            }
+        };
+        match result {
+            Err(_)
+                if budget
+                    .retries_unavailable(super::connection::AdmissionRefusal::Unavailable)
+                    .await => {}
+            result => return result,
         };
         if !matches!(attempt, Ok(Some(()))) {
             super::operator_event("event=item_move_projection_failed stage=corpse");
         }
     }
-    Some(replay)
 }
 
 /// Reconcile under the item lane. A later command may have changed custody
@@ -1277,13 +1389,19 @@ pub(super) async fn move_loop_item_with_house_capacity(
             command,
             request,
             house_capacity_v2,
+            &budget,
         ))
         .await;
-        if !matches!(result, LoopMoveResult::Busy)
-            || !budget
-                .retries_unavailable(super::AdmissionRefusal::Unavailable)
-                .await
-        {
+        let retry = match result {
+            LoopMoveResult::HolderBusy(_) => {
+                budget
+                    .retries_unavailable(super::AdmissionRefusal::Unavailable)
+                    .await
+            }
+            LoopMoveResult::Busy => budget.retries_changed_snapshot().await,
+            _ => false,
+        };
+        if !retry {
             return result;
         }
     }
@@ -1296,6 +1414,9 @@ tokio::task_local! {
         std::cell::Cell<bool>,
     );
     pub(super) static FAIL_GROUND_MOVE_READ_ONCE: std::cell::Cell<bool>;
+    /// Pause a fresh corpse move after COMMIT and before its projection reads the holder.
+    pub(in crate::gameplay_transport) static BEFORE_FRESH_CORPSE_PUBLICATION:
+        std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>;
     pub(super) static DOOR_RELOCATION_PROOF: std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>;
 }
 
@@ -1305,13 +1426,16 @@ async fn move_loop_item_attempt(
     command: UseCommand,
     request: LoopMove,
     house_capacity_v2: bool,
+    budget: &super::AdmissionRetryBudget<'_>,
 ) -> LoopMoveResult {
     let refused = LoopMoveResult::Refused;
     // Lock order (SPELL-LOCK-2 §1.2): the lane before any Channel guard; the move is a key-33
     // writer. `None` is retryable with no side effect while the lane is fenced.
     let permit = match admission.try_spell_lane_permit().await.checkout_outcome() {
         crate::gameplay_transport::CheckoutOutcome::Acquired(permit) => permit,
-        crate::gameplay_transport::CheckoutOutcome::Busy(_) => return LoopMoveResult::Busy,
+        crate::gameplay_transport::CheckoutOutcome::Busy(busy) => {
+            return LoopMoveResult::HolderBusy(busy);
+        }
         crate::gameplay_transport::CheckoutOutcome::Failed(error) => {
             crate::gameplay_transport::report_checkout_failure(&error);
             return refused(LoopMoveRefusal::Stale);
@@ -1436,7 +1560,9 @@ async fn move_loop_item_attempt(
             Ok(Ok(DepotSearchRetrieval::Retrieved(0))) => refused(LoopMoveRefusal::NoRoom),
             Ok(Ok(DepotSearchRetrieval::Retrieved(_))) => LoopMoveResult::Committed,
             Ok(Err(error)) => refused(error),
-            Err(error) if super::checkout_outcome(&error).is_some() => LoopMoveResult::Busy,
+            Err(error) if super::checkout_outcome(&error).is_some() => {
+                LoopMoveResult::HolderBusy(super::HolderBusy)
+            }
             Err(_) => LoopMoveResult::Unknown,
         };
     }
@@ -1451,7 +1577,14 @@ async fn move_loop_item_attempt(
     };
     // ITEM-MOVE-2b: an item the map view shows on the Ground is a pickup from its cell.
     let ground = match &pins {
-        Some((base, ..)) => loop_ground(admission, base, index).await,
+        Some((base, ..)) => match super::without_holder_wait(async {
+            Ok(loop_ground(admission, base, index).await)
+        })
+        .await
+        {
+            Ok(ground) => ground,
+            Err(busy) => return LoopMoveResult::HolderBusy(busy),
+        },
         None => None,
     };
     #[cfg(test)]
@@ -1501,7 +1634,9 @@ async fn move_loop_item_attempt(
     let mut permit = if pickup.is_some() || matches!(request.target, LoopTarget::Ground(_)) {
         let permit = match admission.try_spell_lane_permit().await.checkout_outcome() {
             crate::gameplay_transport::CheckoutOutcome::Acquired(permit) => permit,
-            crate::gameplay_transport::CheckoutOutcome::Busy(_) => return LoopMoveResult::Busy,
+            crate::gameplay_transport::CheckoutOutcome::Busy(busy) => {
+                return LoopMoveResult::HolderBusy(busy);
+            }
             crate::gameplay_transport::CheckoutOutcome::Failed(error) => {
                 crate::gameplay_transport::report_checkout_failure(&error);
                 return refused(LoopMoveRefusal::Stale);
@@ -1700,7 +1835,9 @@ async fn move_loop_item_attempt(
         {
             Ok(true) => seed_target,
             Ok(false) => None,
-            Err(error) if super::checkout_outcome(&error).is_some() => return LoopMoveResult::Busy,
+            Err(error) if super::checkout_outcome(&error).is_some() => {
+                return LoopMoveResult::HolderBusy(super::HolderBusy);
+            }
             Err(_) => return LoopMoveResult::Unknown,
         }
     } else {
@@ -1901,10 +2038,14 @@ async fn move_loop_item_attempt(
             .browse_fields
             .committed_move(request.item, ground_position);
     }
-    if let Ok(Ok(receipt)) = &committed
-        && touches_ground
-        && (ordinary_move || receipt.replayed)
+    let replayed_ground =
+        touches_ground && matches!(&committed, Ok(Ok(receipt)) if receipt.replayed);
+    let fresh_corpse_busy = if touches_ground
+        && ordinary_move
+        && matches!(&committed, Ok(Ok(receipt)) if !receipt.replayed)
+        && admission.runtime.lock().await.has_corpse_item_binding(item)
     {
+<<<<<<< ours
         let corpse = if receipt.replayed {
             match admission
                 .root
@@ -1937,13 +2078,91 @@ async fn move_loop_item_attempt(
             )
         {
             super::operator_event("event=item_move_projection_failed stage=corpse");
+||||||| base
+        let corpse = if receipt.replayed {
+            match admission
+                .root
+                .read_item_loop_move_receipt_with_corpse(
+                    admission.character,
+                    fence.character_id,
+                    command_ref,
+                )
+                .await
+                .checkout_outcome()
+            {
+                super::CheckoutOutcome::Acquired((LoopMoveReplay::Moved, corpse)) => corpse,
+                super::CheckoutOutcome::Busy(_) => return LoopMoveResult::Busy,
+                _ => return LoopMoveResult::Unknown,
+            }
+        } else {
+            admission
+                .runtime
+                .lock()
+                .await
+                .has_corpse_item_binding(item)
+                .then_some(item)
+        };
+        if let Some(item) = corpse {
+            let published = match publish_current_corpse_custody(admission, fence, item).await {
+                Ok(published) => published,
+                Err(super::HolderBusy) => return LoopMoveResult::Busy,
+            };
+            if published.is_none() {
+                return LoopMoveResult::Unknown;
+            }
+=======
+        #[cfg(test)]
+        if let Ok(barrier) = BEFORE_FRESH_CORPSE_PUBLICATION.try_with(std::sync::Arc::clone) {
+            barrier.0.notify_one();
+            barrier.1.notified().await;
+>>>>>>> incoming
         }
-    }
+        match super::without_holder_wait(publish_current_corpse_custody(admission, fence, item))
+            .await
+        {
+            Ok(Some(())) => None,
+            Ok(None) => return LoopMoveResult::Unknown,
+            Err(busy) => Some(busy),
+        }
+    } else {
+        None
+    };
     if matches!(committed, Ok(Err(_))) {
         ground_change.0 = None;
     }
     drop(ground_change);
     drop(permit);
+    // Only reconcile the projection after commit. If the holder budget expires,
+    // keep the original command outstanding so replay reads the committed receipt.
+    let publication = if replayed_ground {
+        match read_loop_move_receipt(admission, budget, fence, command_ref).await {
+            Ok(Some((LoopMoveReplay::Moved, Some(item)))) => {
+                retry_corpse_custody_publication(admission, budget, fence, item).await
+            }
+            Ok(Some((LoopMoveReplay::Moved, None))) => Ok(Some(())),
+            Ok(_) => Ok(None),
+            Err(busy) => Err(busy),
+        }
+    } else if let Some(busy) = fresh_corpse_busy {
+        if budget
+            .retries_unavailable(super::connection::AdmissionRefusal::Unavailable)
+            .await
+        {
+            retry_corpse_custody_publication(admission, budget, fence, item).await
+        } else {
+            Err(busy)
+        }
+    } else {
+        Ok(Some(()))
+    };
+    match publication {
+        Ok(Some(())) => {}
+        Ok(None) => return LoopMoveResult::Unknown,
+        Err(busy) => {
+            super::park_command(busy);
+            return LoopMoveResult::Unknown;
+        }
+    }
     if touches_ground && matches!(committed, Ok(Ok(_))) {
         admission.refresh_terrain_tools().await;
     }
@@ -1968,8 +2187,24 @@ fn loop_move_commit_result(
         Ok(Ok(_)) => LoopMoveResult::Committed,
         Ok(Err(refusal)) => LoopMoveResult::Refused(refusal),
         // A refused checkout wrote nothing, teleported or not: queue in the holder FIFO.
+<<<<<<< ours
         Err(error) if super::checkout_outcome(&error).is_some() => LoopMoveResult::Busy,
         Err(error) if retryable_move_error(&error) => LoopMoveResult::Retry,
+||||||| base
+        Err(error) if super::checkout_outcome(&error).is_some() => LoopMoveResult::Busy,
+        Err(error) if teleported && retryable_move_error(&error) => LoopMoveResult::Retry,
+        Err(DurabilityError::Database(SqlxFailureClass::RetryableStatement)) => {
+            LoopMoveResult::Busy
+        }
+=======
+        Err(error) if super::checkout_outcome(&error).is_some() => {
+            LoopMoveResult::HolderBusy(super::HolderBusy)
+        }
+        Err(error) if teleported && retryable_move_error(&error) => LoopMoveResult::Retry,
+        Err(DurabilityError::Database(SqlxFailureClass::RetryableStatement)) => {
+            LoopMoveResult::Busy
+        }
+>>>>>>> incoming
         Err(_) => LoopMoveResult::Unknown,
     }
 }
@@ -2322,7 +2557,9 @@ async fn relocate_source_item_attempt(
         }
         Ok(Err(reason)) => LoopMoveResult::Refused(reason),
         // The holder checkout was refused: nothing was issued; queue in the holder FIFO.
-        Err(error) if super::checkout_outcome(&error).is_some() => LoopMoveResult::Busy,
+        Err(error) if super::checkout_outcome(&error).is_some() => {
+            LoopMoveResult::HolderBusy(super::HolderBusy)
+        }
         Err(error) if retryable_move_error(&error) => LoopMoveResult::Retry,
         Err(_) => LoopMoveResult::Unknown,
     }

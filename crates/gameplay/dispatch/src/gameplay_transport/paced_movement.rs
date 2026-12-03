@@ -1545,6 +1545,7 @@ fn nbroute_step_rejections_have_closed_schema_operator_evidence() -> Result<(), 
             "\n#[cfg(all(test, not(oteryn_pg_shard_secondary)))]\nmod snowbunny_operation_tests",
         )
         .ok_or("production body")?;
+<<<<<<< ours
     for branch in [
         "dawnport",
         "source_map",
@@ -1565,32 +1566,94 @@ fn nbroute_step_rejections_have_closed_schema_operator_evidence() -> Result<(), 
             body.contains(&format!("event=step_rejected_{branch}")),
             "{branch}"
         );
+||||||| base
+    for branch in [
+        "dawnport",
+        "source_map",
+        "dead",
+        "lane",
+        "source_boss_publication",
+        "pvp_locks",
+        "stale_position",
+        "pending_spell",
+        "drome",
+        "field_pass_return",
+        "movement",
+        "operation_deadline",
+        "pending_publication",
+    ] {
+        assert!(
+            body.contains(&format!("event=step_rejected_{branch}")),
+            "{branch}"
+        );
+=======
+    use std::collections::BTreeMap;
+
+    // A parked attempt carries a rejection-shaped placeholder. The command owner
+    // consumes the park and retries it, so only terminal exits emit a rejection.
+    let (exits, tail) = body
+        .rsplit_once("StepOutcome::rejected()")
+        .ok_or("step exits")?;
+    assert!(!tail.contains("event=step_rejected_"));
+    let mut parked = 0;
+    let mut terminal = BTreeMap::new();
+    for branch in exits.split("StepOutcome::rejected()") {
+        let diagnostics = branch.matches("operator_event(").count()
+            - branch
+                .matches(r#"operator_event("snowbunny_step_transaction_rolled_back")"#)
+                .count();
+        let mut event = None;
+        for suffix in branch.split("event=step_rejected_").skip(1) {
+            let name = suffix
+                .split(|c: char| !c.is_ascii_lowercase() && c != '_')
+                .next()
+                .ok_or("step rejection event")?;
+            assert!(!name.is_empty());
+            if let Some(previous) = event.replace(name) {
+                assert_eq!(previous, name, "one closed event per terminal exit");
+            }
+        }
+        let is_parked = branch
+            .trim_end()
+            .strip_suffix("return (")
+            .is_some_and(|before| before.trim_end().ends_with("super::park_command(busy);"));
+        if is_parked {
+            assert_eq!(diagnostics, 0, "parking is not a terminal rejection");
+            assert!(event.is_none());
+            parked += 1;
+        } else {
+            assert_eq!(diagnostics, 1, "every terminal exit must emit diagnostics");
+            let event = event.ok_or("terminal rejection without a closed event")?;
+            *terminal.entry(event).or_insert(0) += 1;
+        }
+>>>>>>> incoming
     }
+    assert_eq!(parked, 7);
+    assert_eq!(
+        terminal,
+        BTreeMap::from([
+            ("cask_collision", 1),
+            ("dawnport", 1),
+            ("dead", 1),
+            ("drome", 1),
+            ("field_pass_return", 1),
+            ("lane", 2),
+            ("movement", 4),
+            ("operation_deadline", 1),
+            ("pending_publication", 1),
+            ("pending_spell", 1),
+            ("pvp_locks", 1),
+            ("source_boss_publication", 2),
+            ("source_map", 2),
+            ("stale_position", 3),
+        ])
+    );
     assert!(include_str!("field_step_ingress.rs").contains("event=step_rejected_holder_busy"));
     // The source-owned Rotten movement-time check adds one closed refusal.
     assert_eq!(
         body.matches("runtime.note_rotten_movement_time(now).is_err()")
             .count(),
         1
-    );
-    // The second lane acquisition adds a rejection, and an absent door
-    // owner uses the existing source_map event. Detached refusals use the
-    // common closed movement mapping. Boss publication can refuse before or
-    // after the detached preflight, with its closed event at each boundary.
-    // The snow-bunny rollback is transaction diagnostics and accompanies no
-    // rejected StepOutcome.
-    assert_eq!(
-        body.matches("operator_event(\"event=step_rejected_source_boss_publication\")")
-            .count(),
-        2
-    );
-    assert_eq!(body.matches("StepOutcome::rejected()").count(), 21);
-    assert_eq!(
-        body.matches("operator_event(").count()
-            - body
-                .matches("operator_event(\"snowbunny_step_transaction_rolled_back\")")
-                .count(),
-        21
     );
     Ok(())
 }

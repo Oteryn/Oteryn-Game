@@ -285,7 +285,7 @@
           },
           "min_count": 1,
           "max_count": 1,
-          "probability_percent": 0,
+          "probability_percent": 0.2232,
           "skip_later_same_item_after_success": false
         },
         {
@@ -307,7 +307,7 @@
           },
           "min_count": 1,
           "max_count": 1,
-          "probability_percent": 0,
+          "probability_percent": 0.2232,
           "skip_later_same_item_after_success": false
         },
         {
@@ -696,7 +696,7 @@
       {"source_index": 2, "source_file": "content/items/definitions/items-33000-33499.json", "source_line": 1, "source_field": "definition.identity.key", "kind": "field", "status": "metadata_only", "resolution": "Canonical Item 9058 exists in content/items."},
       {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 867, "source_field": "min_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/10/min_count", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
       {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 868, "source_field": "max_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/10/max_count", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
-      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 868, "source_field": "probability_percent", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/10/probability_percent", "resolution": "Authoring fallback. Missing qualified chance takes the importer zero chance. This retains the Item reference without enabling an unsupported drop rate."},
+      {"source_index": 0, "source_file": "Maw", "source_line": 58, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/10/probability_percent", "resolution": "English TibiaWiki revision 1170829 lists Gold Ingot as very rare. The existing Oteryn rarity calibration supplies 2232 ppm as a balance estimate."},
       {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 869, "source_field": "skip_later_same_item_after_success", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/10/skip_later_same_item_after_success", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
       {"source_index": 0, "source_file": "Maw", "source_line": 58, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/10", "resolution": "Rare labels remain qualitative. Only stated quantities are transcribed."},
       {"source_index": 0, "source_file": "Maw", "source_line": 59, "source_field": "loot", "kind": "field", "status": "metadata_only", "resolution": "Infobox loot entry for Red Gem."},
@@ -713,7 +713,7 @@
       {"source_index": 2, "source_file": "content/items/definitions/items-04000-04499.json", "source_line": 1, "source_field": "definition.identity.key", "kind": "field", "status": "metadata_only", "resolution": "Canonical Item 14246 exists in content/items."},
       {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 867, "source_field": "min_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/12/min_count", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
       {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 868, "source_field": "max_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/12/max_count", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
-      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 868, "source_field": "probability_percent", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/12/probability_percent", "resolution": "Authoring fallback. Missing qualified chance takes the importer zero chance. This retains the Item reference without enabling an unsupported drop rate."},
+      {"source_index": 0, "source_file": "Maw", "source_line": 60, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/12/probability_percent", "resolution": "English TibiaWiki revision 1170829 lists Hive Bow as very rare. The existing Oteryn rarity calibration supplies 2232 ppm as a balance estimate."},
       {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 869, "source_field": "skip_later_same_item_after_success", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/12/skip_later_same_item_after_success", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
       {"source_index": 0, "source_file": "Maw", "source_line": 60, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/12", "resolution": "Rare labels remain qualitative. Only stated quantities are transcribed."},
       {"source_index": 4, "source_file": "Loot Statistics:Maw", "source_line": 20, "source_field": "kills with item", "kind": "field", "status": "metadata_only", "resolution": "Sample drop count and quantity if stated for Calopteryx Cape."},
@@ -1043,12 +1043,10 @@
     "/monster/loot/entries/9/skip_later_same_item_after_success",
     "/monster/loot/entries/10/min_count",
     "/monster/loot/entries/10/max_count",
-    "/monster/loot/entries/10/probability_percent",
     "/monster/loot/entries/10/skip_later_same_item_after_success",
     "/monster/loot/entries/11/skip_later_same_item_after_success",
     "/monster/loot/entries/12/min_count",
     "/monster/loot/entries/12/max_count",
-    "/monster/loot/entries/12/probability_percent",
     "/monster/loot/entries/12/skip_later_same_item_after_success",
     "/monster/loot/entries/13/min_count",
     "/monster/loot/entries/13/max_count",

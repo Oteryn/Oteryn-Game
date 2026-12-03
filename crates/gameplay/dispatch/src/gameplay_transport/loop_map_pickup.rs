@@ -113,7 +113,7 @@ pub(super) async fn move_map_item(
     };
     let ground = match loop_ground_in_lane(admission, permit, base, index).await {
         Ok(ground) => ground,
-        Err(LaneGroundError::HolderBusy(super::super::HolderBusy)) => return LoopMoveResult::Busy,
+        Err(LaneGroundError::HolderBusy(busy)) => return LoopMoveResult::HolderBusy(busy),
         Err(LaneGroundError::Unavailable) => return LoopMoveResult::Retry,
     };
     if let Some(node) = &nested {
@@ -152,7 +152,7 @@ pub(super) async fn move_map_item(
                     return stale;
                 }
             }
-            super::super::CheckoutOutcome::Busy(_) => return LoopMoveResult::Busy,
+            super::super::CheckoutOutcome::Busy(busy) => return LoopMoveResult::HolderBusy(busy),
             super::super::CheckoutOutcome::Failed(error) => return precommit_mint_error(error),
         }
     }
@@ -187,7 +187,7 @@ pub(super) async fn move_map_item(
         Ok(Err(reason)) => return refused(reason),
         // The preflight's holder checkout was refused before the MINT: queue in the FIFO.
         Err(error) if super::super::checkout_outcome(&error).is_some() => {
-            return LoopMoveResult::Busy;
+            return LoopMoveResult::HolderBusy(super::super::HolderBusy);
         }
         Err(error) if retryable_move_error(&error) => return LoopMoveResult::Retry,
         Err(_) => return LoopMoveResult::Unknown,
@@ -358,7 +358,7 @@ pub(super) async fn move_map_item(
                     MintResolution::ProvenNotCommitted,
                 );
                 pending_origin(ground_cache, placement_key, None);
-                return LoopMoveResult::Busy;
+                return LoopMoveResult::HolderBusy(super::super::HolderBusy);
             }
             // An uncertain commit keeps the origin hidden until reconciliation proves its state.
             Err(MapItemMintError::Unavailable(_)) => admission
@@ -407,9 +407,9 @@ pub(super) async fn move_map_item(
             pending_origin(ground_cache, placement_key, None);
             return LoopMoveResult::Unknown;
         }
-        super::super::CheckoutOutcome::Busy(_) => {
+        super::super::CheckoutOutcome::Busy(busy) => {
             let _ = pickup::settle_origin(&mut overlay, placement_key, MintResolution::Unknown);
-            return LoopMoveResult::Busy;
+            return LoopMoveResult::HolderBusy(busy);
         }
         super::super::CheckoutOutcome::Failed(error) => {
             let _ = pickup::settle_origin(&mut overlay, placement_key, MintResolution::Unknown);
@@ -426,7 +426,7 @@ pub(super) async fn move_map_item(
     // the committed MINT from its receipt and continues to the pickup, minting nothing new.
     let ground = match loop_ground_in_lane(admission, permit, base, index).await {
         Ok(ground) => ground,
-        Err(LaneGroundError::HolderBusy(super::super::HolderBusy)) => return LoopMoveResult::Busy,
+        Err(LaneGroundError::HolderBusy(busy)) => return LoopMoveResult::HolderBusy(busy),
         Err(LaneGroundError::Unavailable) => return LoopMoveResult::Unknown,
     };
     if ground
@@ -489,7 +489,9 @@ pub(super) async fn move_map_item(
         Ok(Ok(_)) => LoopMoveResult::Committed,
         Ok(Err(reason)) => refused(reason),
         // The holder was never checked out, so the pickup wrote nothing; the command replays.
-        Err(error) if super::super::checkout_outcome(&error).is_some() => LoopMoveResult::Busy,
+        Err(error) if super::super::checkout_outcome(&error).is_some() => {
+            LoopMoveResult::HolderBusy(super::super::HolderBusy)
+        }
         Err(_) => LoopMoveResult::Unknown,
     }
 }
@@ -788,7 +790,7 @@ fn pending_origin(cache: &LoopGroundCache, key: u64, pending: Option<CommandRef>
 fn precommit_mint_error(error: MapItemMintError) -> LoopMoveResult {
     if let MapItemMintError::Unavailable(error) = &error {
         if super::super::checkout_outcome(error).is_some() {
-            return LoopMoveResult::Busy;
+            return LoopMoveResult::HolderBusy(super::super::HolderBusy);
         }
         if retryable_move_error(error) {
             return LoopMoveResult::Retry;

@@ -266,7 +266,11 @@
         "error"
       ],
       "codes": [],
+<<<<<<< HEAD
       "note": "Cask collision reconciliation failed after the dispenser emptied. Error reports the failure."
+=======
+      "note": "Dispenser use stopped because the cask collision projection could not be reconciled. The error is a durability failure classification."
+>>>>>>> pc/holderfifo
     },
     {
       "event": "equipment_clock_refused",
@@ -277,7 +281,11 @@
         "error"
       ],
       "codes": [],
+<<<<<<< HEAD
       "note": "Equipment clock update was refused. Stage identifies the equipment rejection; error reports a timed-item or proficiency failure instead."
+=======
+      "note": "The equipment clock checkpoint ended with a terminal refusal. Stage identifies a fixed equipment check; error describes a typed timing or proficiency refusal."
+>>>>>>> pc/holderfifo
     },
     {
       "event": "exercise_commit_failed",
@@ -365,7 +373,11 @@
         "error"
       ],
       "codes": [],
+<<<<<<< HEAD
       "note": "Durability holder checkout failed. Error reports the failure; site identifies the caller when recorded."
+=======
+      "note": "A foreground checkout or scoped durable read failed definitively. Site, when available, is the server call location; error is a typed failure classification. Busy checkouts use the holder FIFO."
+>>>>>>> pc/holderfifo
     },
     {
       "event": "house_join_appearance_refused",
@@ -628,7 +640,11 @@
         "error"
       ],
       "codes": [],
+<<<<<<< HEAD
       "note": "Corpse schedule checkout failed during skinning projection refresh. Error reports the failure."
+=======
+      "note": "Skinning could not reconcile the current item projection. The error is a typed read failure."
+>>>>>>> pc/holderfifo
     },
     {
       "event": "soulpit_owner_pass_failed",
@@ -668,9 +684,17 @@
       "event": "step_rejected_cask_collision",
       "level": "warn",
       "span": false,
+<<<<<<< HEAD
       "fields": [],
       "codes": [],
       "note": "Movement was rejected because cask collision reconciliation failed."
+=======
+      "fields": [
+        "error"
+      ],
+      "codes": [],
+      "note": "Movement could not reconcile a cask collision projection. The error is a durability failure classification; a busy checkout parks instead of emitting a rejection."
+>>>>>>> pc/holderfifo
     },
     {
       "event": "step_rejected_dawnport",

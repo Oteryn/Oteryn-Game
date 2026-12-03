@@ -146,7 +146,11 @@ The receiving agent cannot see this skill, so paste these lines verbatim:
   workspace build, no full nextest, no PostgreSQL tests, no node boot and no
   heavy suite in Codex Cloud (owner 2026-11-30, repeated 2026-12-01). A
   required check Codex Cloud cannot run is run by the coordinator or a PC
-  lane (item 6) or is left to GitHub CI; the packet says which.
+  lane (item 6) or is left to GitHub CI; the packet says which. The
+  dispatch crate (`oteryn-gameplay-dispatch`) is never compiled in Codex
+  Cloud, not even for one named test: its build is OOM-killed there even with
+  one Cargo job. Its tests run on the owner's PC lane or in GitHub CI (owner
+  2026-12-03).
 - Never weaken, skip or delete a test; never hand-edit pins or digests; never
   edit a merged migration.
 - Never read credentials, tokens or `.env` files; never print a database URL.

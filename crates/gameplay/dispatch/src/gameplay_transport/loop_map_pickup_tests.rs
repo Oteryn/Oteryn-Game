@@ -5,12 +5,25 @@
 #[test]
 fn non_mint_command_9_only_parks_for_holder_contention() {
     let route = include_str!("connection/routing/item_move.rs");
+<<<<<<< ours
     assert!(route.contains(
         "ItemMoveStep::HolderBusy(busy) => {\n            transport::park_command(busy);"
     ));
     assert!(route.contains("ItemMoveStep::Retry if retry_sql_until(sql_retry_until).await"));
     assert!(!route.contains("ItemMoveStep::Retry => Dispatch::Retry"));
     assert!(!route.contains("ItemMoveStep::Retry | ItemMoveStep::Disconnect"));
+||||||| base
+    assert!(route.contains("ItemMoveStep::HolderBusy(busy) => Dispatch::Retry(busy)"));
+    assert!(route.contains("ItemMoveStep::Retry => Dispatch::Retry(transport::HolderBusy)"));
+    assert!(!route.contains("ItemMoveStep::Retry | ItemMoveStep::Disconnect"));
+=======
+    assert!(route.contains("ItemMoveStep::HolderBusy(busy) => Dispatch::Retry(busy)"));
+    assert!(route.contains("ItemMoveStep::Retry | ItemMoveStep::Disconnect => return None"));
+    assert!(!route.contains("ItemMoveStep::Retry => Dispatch::Retry(transport::HolderBusy)"));
+    let owner = include_str!("item_move.rs");
+    assert!(owner.contains("LoopMoveResult::Busy => ItemMoveStep::Result(ItemMoveOutcome::Stale"));
+    assert!(owner.contains("LoopMoveResult::HolderBusy(busy) => ItemMoveStep::HolderBusy(busy)"));
+>>>>>>> incoming
 }
 
 use super::fixture::{Harness, debug, id};

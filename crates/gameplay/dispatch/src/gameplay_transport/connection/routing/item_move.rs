@@ -145,7 +145,70 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
                         _ => break result,
                     }
                 };
+<<<<<<< ours
                 return finish(authority, actor, admitted, view, container_views, step).await;
+||||||| base
+                admitted.continuity.item_view = view.continuity();
+                match step {
+                    ItemMoveStep::Result(outcome, mut deltas) => {
+                        // ITEM-LOOP-1: the open container views show the committed tree.
+                        if let (ItemMoveOutcome::Moved, Some(views)) =
+                            (outcome, container_views.as_mut())
+                        {
+                            let refreshed = transport::container_view::refresh::refresh(
+                                authority,
+                                actor,
+                                admitted.item_fence,
+                                views,
+                                view,
+                            )
+                            .await;
+                            admitted.continuity.item_view = view.continuity();
+                            let Ok(delta) = refreshed else {
+                                return None;
+                            };
+                            deltas.extend(delta);
+                        }
+                        Dispatch::ItemMove(outcome, deltas, None)
+                    }
+                    ItemMoveStep::Refused(outcome, detail) => {
+                        Dispatch::ItemMove(outcome, Vec::new(), Some(detail))
+                    }
+                    ItemMoveStep::HolderBusy(busy) => Dispatch::Retry(busy),
+                    ItemMoveStep::Retry => Dispatch::Retry(transport::HolderBusy),
+                    ItemMoveStep::Disconnect => return None,
+                }
+=======
+                admitted.continuity.item_view = view.continuity();
+                match step {
+                    ItemMoveStep::Result(outcome, mut deltas) => {
+                        // ITEM-LOOP-1: the open container views show the committed tree.
+                        if let (ItemMoveOutcome::Moved, Some(views)) =
+                            (outcome, container_views.as_mut())
+                        {
+                            let refreshed = transport::container_view::refresh::refresh(
+                                authority,
+                                actor,
+                                admitted.item_fence,
+                                views,
+                                view,
+                            )
+                            .await;
+                            admitted.continuity.item_view = view.continuity();
+                            let Ok(delta) = refreshed else {
+                                return None;
+                            };
+                            deltas.extend(delta);
+                        }
+                        Dispatch::ItemMove(outcome, deltas, None)
+                    }
+                    ItemMoveStep::Refused(outcome, detail) => {
+                        Dispatch::ItemMove(outcome, Vec::new(), Some(detail))
+                    }
+                    ItemMoveStep::HolderBusy(busy) => Dispatch::Retry(busy),
+                    ItemMoveStep::Retry | ItemMoveStep::Disconnect => return None,
+                }
+>>>>>>> incoming
             }
             None => Dispatch::Unregistered,
         }
