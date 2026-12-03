@@ -29,6 +29,16 @@ impl DeviceLogin {
         Ok(())
     }
 
+    #[cfg(target_os = "linux")]
+    pub(super) fn fence_remembered_revocation(&self) -> Result<(), NativeLoginError> {
+        if let Some(path) = self.intent_path()
+            && !self.revocation_pending()?
+        {
+            publish_intent(&path)?;
+        }
+        Ok(())
+    }
+
     pub(super) fn revocation_pending(&self) -> Result<bool, NativeLoginError> {
         self.intent_path().map_or(Ok(false), |path| {
             path.try_exists().map_err(|_| storage_error())
