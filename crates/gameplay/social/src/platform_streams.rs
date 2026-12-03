@@ -21,6 +21,7 @@ use crate::premium::client::{
     PullFailure, URL_VAR, platform_http, post_json,
 };
 use oteryn_protocol_oteryn::sanction_record as wire;
+use rustls::pki_types::{CertificateDer, pem::PemObject};
 use serde::{Deserialize, Serialize};
 use std::time::Duration;
 
@@ -366,16 +367,44 @@ pub fn check_identities(
     identities: &[(&'static str, &[u8])],
     premium_identity: Option<&[u8]>,
 ) -> Result<(), ClientConfigError> {
-    let premium = premium_identity.and_then(leaf_certificate);
+    check_identity_leaves(
+        identities,
+        premium_identity.and_then(leaf_certificate).as_deref(),
+    )
+}
+
+fn check_identity_leaves(
+    identities: &[(&'static str, &[u8])],
+    premium_leaf: Option<&str>,
+) -> Result<(), ClientConfigError> {
     let mut seen = Vec::new();
     for &(var, pem) in identities {
         let leaf = leaf_certificate(pem).ok_or(ClientConfigError::Invalid(var))?;
-        if premium.as_ref() == Some(&leaf) || seen.contains(&leaf) {
+        if premium_leaf == Some(leaf.as_str()) || seen.contains(&leaf) {
             return Err(ClientConfigError::Invalid(var));
         }
         seen.push(leaf);
     }
     Ok(())
+}
+
+/// Prepare the optional Premium client and retain only its public certificate for separation.
+pub fn prepare_premium_snapshot(
+    lookup: impl Fn(&str) -> Option<std::ffi::OsString>,
+) -> Result<Option<(crate::premium::client::PremiumSnapshotClient, String)>, ClientConfigError> {
+    use crate::premium::client::PremiumSnapshotClient;
+    let Some(config) = PremiumClientConfig::from_vars(
+        lookup(URL_VAR),
+        lookup(IDENTITY_VAR),
+        lookup(PLATFORM_CA_VAR),
+    )?
+    else {
+        return Ok(None);
+    };
+    let client = PremiumSnapshotClient::new(&config)?;
+    let leaf =
+        leaf_certificate(&config.identity_pem).ok_or(ClientConfigError::Invalid(IDENTITY_VAR))?;
+    Ok(Some((client, leaf)))
 }
 
 /// One stream's puller.
@@ -384,6 +413,7 @@ pub struct StreamPuller {
     stream: PlatformStream,
     http: reqwest::Client,
     endpoint: reqwest::Url,
+    security_identity: Option<(&'static str, CertificateDer<'static>)>,
 }
 
 impl StreamPuller {
@@ -409,11 +439,27 @@ impl StreamPuller {
         let endpoint = origin
             .join(path)
             .map_err(|_| ClientConfigError::Invalid(STREAMS_URL_VAR))?;
+        let security_identity = match stream {
+            PlatformStream::Sanctions | PlatformStream::SecurityRevocations => Some((
+                identity_var,
+                CertificateDer::from_pem_slice(&config.identity_pem)
+                    .map_err(|_| ClientConfigError::Invalid(identity_var))?,
+            )),
+            PlatformStream::Loyalty => None,
+        };
         Ok(Self {
             stream,
             http,
             endpoint,
+            security_identity,
         })
+    }
+
+    /// The public leaf from the PEM already used to prepare a security stream's client.
+    pub fn prepared_security_identity(&self) -> Option<(&'static str, &CertificateDer<'static>)> {
+        self.security_identity
+            .as_ref()
+            .map(|(key, leaf)| (*key, leaf))
     }
 
     /// The pullers the environment enables; none when all variables are unset or `false`.
@@ -424,6 +470,32 @@ impl StreamPuller {
     }
     pub fn from_lookup(
         lookup: impl Fn(&str) -> Option<std::ffi::OsString>,
+    ) -> Result<Vec<Self>, ClientConfigError> {
+        Self::load(&lookup, None, || match lookup(IDENTITY_VAR) {
+            Some(path) => crate::premium::client::read_platform_pem(
+                Some(path),
+                IDENTITY_VAR,
+                oteryn_gameplay_node_files::secure_file::FileClass::Secret,
+            )
+            .map(|pem| leaf_certificate(&pem)),
+            None => Ok(None),
+        })
+    }
+
+    /// Keep mandatory security streams independent of unusable Loyalty configuration.
+    /// A valid Loyalty client still participates in all configured identity checks.
+    pub fn from_startup_lookup(
+        lookup: impl Fn(&str) -> Option<std::ffi::OsString>,
+        loyalty_unavailable: impl Fn(ClientConfigError),
+        premium_leaf: Option<&str>,
+    ) -> Result<Vec<Self>, ClientConfigError> {
+        Self::load(lookup, Some(&loyalty_unavailable), || Ok(premium_leaf))
+    }
+
+    fn load<P: AsRef<str>>(
+        lookup: impl Fn(&str) -> Option<std::ffi::OsString>,
+        loyalty_unavailable: Option<&dyn Fn(ClientConfigError)>,
+        premium_leaf: impl FnOnce() -> Result<Option<P>, ClientConfigError>,
     ) -> Result<Vec<Self>, ClientConfigError> {
         let mut streams = Vec::new();
         for (stream, enable_var, identity_var) in [
@@ -443,8 +515,16 @@ impl StreamPuller {
                 LOYALTY_IDENTITY_VAR,
             ),
         ] {
-            if enabled(enable_var, lookup(enable_var))? {
-                streams.push((stream, identity_var));
+            match enabled(enable_var, lookup(enable_var)) {
+                Ok(true) => streams.push((stream, identity_var)),
+                Ok(false) => {}
+                Err(error)
+                    if stream == PlatformStream::Loyalty
+                        && let Some(unavailable) = loyalty_unavailable =>
+                {
+                    unavailable(error);
+                }
+                Err(error) => return Err(error),
             }
         }
         if streams.is_empty() {
@@ -465,32 +545,41 @@ impl StreamPuller {
             STREAMS_PLATFORM_CA_VAR,
             oteryn_gameplay_node_files::secure_file::FileClass::Trusted,
         )?;
-        let premium_identity = match lookup(IDENTITY_VAR) {
-            Some(_) => Some(read(IDENTITY_VAR)?),
-            None => None,
-        };
-        let identities = streams
-            .iter()
-            .map(|&(stream, var)| Ok((stream, var, read(var)?)))
-            .collect::<Result<Vec<_>, ClientConfigError>>()?;
-        check_identities(
-            &identities
-                .iter()
-                .map(|(_, var, pem)| (*var, pem.as_slice()))
-                .collect::<Vec<_>>(),
-            premium_identity.as_deref(),
-        )?;
-        identities
-            .into_iter()
-            .map(|(stream, var, identity_pem)| {
+        let premium_leaf = premium_leaf()?;
+        let mut identities = Vec::new();
+        let mut pullers = Vec::new();
+        for (stream, var) in streams {
+            let prepare = || {
                 let config = PremiumClientConfig {
                     origin: origin.clone(),
-                    identity_pem,
+                    identity_pem: read(var)?,
                     platform_ca_pem: platform_ca_pem.clone(),
                 };
-                Self::new(&config, stream, var)
-            })
-            .collect()
+                let puller = Self::new(&config, stream, var)?;
+                Ok((config.identity_pem, puller))
+            };
+            match prepare() {
+                Ok((identity, puller)) => {
+                    identities.push((var, identity));
+                    pullers.push(puller);
+                }
+                Err(error)
+                    if stream == PlatformStream::Loyalty
+                        && let Some(unavailable) = loyalty_unavailable =>
+                {
+                    unavailable(error);
+                }
+                Err(error) => return Err(error),
+            }
+        }
+        check_identity_leaves(
+            &identities
+                .iter()
+                .map(|(var, pem)| (*var, pem.as_slice()))
+                .collect::<Vec<_>>(),
+            premium_leaf.as_ref().map(AsRef::as_ref),
+        )?;
+        Ok(pullers)
     }
 
     fn name(&self) -> &'static str {

@@ -2007,6 +2007,22 @@ async fn seam_flow(accounts: &[String; 2], key_id: &str, signing: &SigningKey) -
             entry_deadline: Duration::from_secs(20),
         },
         GameplaySeamOwners {
+            premium_client: oteryn_gameplay_social::platform_streams::prepare_premium_snapshot(
+                |key| std::env::var_os(key),
+            )
+            .unwrap_or_else(|error| {
+                crate::node::serve::emit(
+                    "oteryn-game-server",
+                    &oteryn_error_codes::Line::new(
+                        oteryn_error_codes::Level::Warn,
+                        "gameplay_transport",
+                        "premium_snapshot_client_disabled",
+                    )
+                    .detail(&error.to_string()),
+                );
+                None
+            })
+            .map(|(client, _)| client),
             platform_enforcement_enabled: false,
             soulpit_template: None,
         cast: None,

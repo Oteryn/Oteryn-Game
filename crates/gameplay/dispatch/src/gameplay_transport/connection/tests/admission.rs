@@ -590,6 +590,7 @@ fn operator_publication_reloads_through_the_authenticated_connection_writer()
 -> Result<(), Box<dyn Error>> {
     run(async {
         use crate::gameplay_transport::bulletin::BulletinSource;
+        use crate::gameplay_transport::tests::BulletinFixture;
         struct Published {
             inner: Authority,
             source: std::sync::Arc<BulletinSource>,
@@ -607,12 +608,8 @@ fn operator_publication_reloads_through_the_authenticated_connection_writer()
                 self.source.load().await
             }
         }
-        use std::os::unix::fs::PermissionsExt;
-        let directory =
-            std::env::temp_dir().join(format!("oteryn-wire-bulletin-{}.d", std::process::id()));
-        std::fs::create_dir(&directory)?;
-        std::fs::set_permissions(&directory, std::fs::Permissions::from_mode(0o700))?;
-        let path = directory.join("bulletin.json");
+        let fixture = BulletinFixture::new()?;
+        let path = fixture.path().join("bulletin.json");
         let source = std::sync::Arc::new(
             BulletinSource::new(path.clone())
                 .map_err(|error| std::io::Error::other(format!("{error:?}")))?,
@@ -626,7 +623,7 @@ fn operator_publication_reloads_through_the_authenticated_connection_writer()
             let document = format!(
                 r#"{{"news":[{{"title":"{title}","body":"Live notice"}}],"events":[{{"year":2027,"month":1,"day":12,"title":"Gathering","body":"Town square"}}]}}"#
             );
-            std::fs::write(&path, &document)?;
+            BulletinFixture::write(&path, &document)?;
             let (_, frames) = drive(&authority, &[bootstrap(1, 1, b"grant")]).await?;
             let envelope = decode_wire_envelope(frames.first().ok_or("missing acceptance")?)?;
             assert_eq!(envelope.message_type(), MessageType::ServerAccepted);
@@ -644,8 +641,6 @@ fn operator_publication_reloads_through_the_authenticated_connection_writer()
         let (_, frames) = drive(&refused, &[bootstrap(1, 1, b"invalid")]).await?;
         assert!(frames.is_empty());
         assert_eq!(refused.reads.get(), 0);
-        std::fs::remove_file(path)?;
-        std::fs::remove_dir(directory)?;
         Ok(())
     })
 }

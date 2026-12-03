@@ -3,11 +3,17 @@ use oteryn_gameplay_node_files::secure_file::{
     FileClass, FileError, effective_uid, open_state_directory, read_in,
 };
 use serde_json::Value;
-use std::{os::fd::OwnedFd, path::PathBuf, sync::Arc, time::Duration};
+use std::{
+    os::fd::OwnedFd,
+    path::PathBuf,
+    sync::{Arc, OnceLock},
+    time::Duration,
+};
 use tokio::sync::Semaphore;
 
 pub struct BulletinSource {
-    directory: Arc<OwnedFd>,
+    parent: PathBuf,
+    directory: Arc<OnceLock<OwnedFd>>,
     name: String,
     owner: u32,
     reads: Arc<Semaphore>,
@@ -20,11 +26,18 @@ impl BulletinSource {
             .ok_or(FileError::InvalidPath)?
             .to_owned();
         let parent = path.parent().ok_or(FileError::InvalidPath)?;
-        let owner = effective_uid();
+        let parent = if parent.is_absolute() {
+            parent.to_owned()
+        } else {
+            std::env::current_dir()
+                .map_err(|_| FileError::Unavailable)?
+                .join(parent)
+        };
         Ok(Self {
-            directory: Arc::new(open_state_directory(parent, owner)?),
+            parent,
+            directory: Arc::new(OnceLock::new()),
             name,
-            owner,
+            owner: effective_uid(),
             reads: Arc::new(Semaphore::new(1)),
         })
     }
@@ -32,6 +45,7 @@ impl BulletinSource {
     pub async fn load(&self) -> Option<String> {
         let permit = self.reads.clone().try_acquire_owned().ok()?;
         let directory = self.directory.clone();
+        let parent = self.parent.clone();
         let name = self.name.clone();
         let owner = self.owner;
         tokio::time::timeout(
@@ -41,8 +55,15 @@ impl BulletinSource {
                 None,
                 move || {
                     let _permit = permit;
+                    // The single permit covers directory acquisition too. Only a
+                    // successful open is pinned. A missing directory can appear later.
+                    if directory.get().is_none() {
+                        directory
+                            .set(open_state_directory(&parent, owner).ok()?)
+                            .ok()?;
+                    }
                     let bytes = read_in(
-                        directory.as_ref(),
+                        directory.get()?,
                         &name,
                         FileClass::Trusted,
                         owner,

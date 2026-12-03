@@ -27,7 +27,7 @@ use super::descriptor_facts::{MAX_PEM_BYTES, certificates, descriptor_facts};
 use super::operator_files::{
     LaunchAuthorizationFile, S2AuthorizationFile, hex, hex_bytes, uuid_v7,
 };
-use super::secure_file::{FileClass, effective_uid};
+use super::secure_file::{self, FileClass, FileError, effective_uid};
 use super::{StartupError, connect_root, read_file, uuid_text};
 use crate::character_recovery_fence::CharacterRecoveryStore;
 use crate::content::{
@@ -77,6 +77,7 @@ use crate::{GameplayListenerConfig, GameplaySeamOwners};
 use oteryn_foundation::CancellationToken;
 use oteryn_gameplay_entities::carrier::ActivationSpawnPoint;
 use oteryn_gameplay_entities::content_adapters::NativeGameplayRuntimeExt;
+use oteryn_gameplay_social::platform_streams::StreamPuller;
 use rustls::pki_types::pem::PemObject;
 use rustls::pki_types::{CertificateDer, PrivateKeyDer};
 use std::future::{Future, poll_fn};
@@ -495,6 +496,8 @@ struct Material {
     gameplay_key: PrivateKeyDer<'static>,
     evidence: FreshEvidenceSource,
     intents: ProducerDescriptor,
+    evidence_client_leaf: CertificateDer<'static>,
+    bootstrap_client_leaf: Option<CertificateDer<'static>>,
     store: ProducerDescriptor,
     /// Runtime-status identity and declared epoch; `None` disables reporting.
     runtime_status: Option<(std::sync::Arc<RuntimeStatusDescriptor>, u64)>,
@@ -637,17 +640,41 @@ fn load(config_path: &Path) -> Result<Material, BootError> {
     let secret = |key: &'static str, path: &Path, max: usize| {
         read_file(key, path, FileClass::Secret, owner, max)
     };
-    let gameplay_chain = certificates(&secret(
+    let chain_path = &config.listener.certificate_chain_file;
+    let key_path = &config.listener.private_key_file;
+    let pair_directory = chain_path
+        .parent()
+        .filter(|parent| Some(*parent) == key_path.parent())
+        .map(|parent| {
+            secure_file::open_listener_pair_directory(parent, owner).map_err(|error| {
+                StartupError::File {
+                    key: "listener.certificate_chain_file",
+                    error,
+                }
+            })
+        })
+        .transpose()?;
+    let listener_secret = |key: &'static str, path: &Path, max: usize| {
+        let Some(directory) = &pair_directory else {
+            return secret(key, path, max);
+        };
+        path.file_name()
+            .and_then(std::ffi::OsStr::to_str)
+            .ok_or(FileError::InvalidPath)
+            .and_then(|name| secure_file::read_in(directory, name, FileClass::Secret, owner, max))
+            .map_err(|error| StartupError::File { key, error })
+    };
+    let gameplay_chain = certificates(&listener_secret(
         "listener.certificate_chain_file",
-        &config.listener.certificate_chain_file,
+        chain_path,
         MAX_PEM_BYTES,
     )?)
     .map_err(|_| invalid("listener.certificate_chain_file"))?;
     let gameplay_key = private_key(
         "listener.private_key_file",
-        &secret(
+        &listener_secret(
             "listener.private_key_file",
-            &config.listener.private_key_file,
+            key_path,
             MAX_GAMEPLAY_KEY_BYTES,
         )?,
     )?;
@@ -668,6 +695,10 @@ fn load(config_path: &Path) -> Result<Material, BootError> {
         MAX_PEM_BYTES,
     )?)
     .map_err(|_| invalid("platform.client_certificate_file"))?;
+    let evidence_client_leaf = client
+        .first()
+        .cloned()
+        .ok_or_else(|| invalid("platform.client_certificate_file"))?;
     let client_key = private_key(
         "platform.client_key_file",
         &secret(
@@ -1049,6 +1080,16 @@ fn load(config_path: &Path) -> Result<Material, BootError> {
             (chain, key)
         }
     };
+    let bootstrap_client_leaf = if platform.bootstrap_intents.is_some() {
+        Some(
+            intent_chain
+                .first()
+                .cloned()
+                .ok_or_else(|| invalid("platform.bootstrap_intents.client_certificate_file"))?,
+        )
+    } else {
+        None
+    };
     let store = store_descriptor(
         &config,
         &evidence,
@@ -1110,6 +1151,8 @@ fn load(config_path: &Path) -> Result<Material, BootError> {
         store,
         evidence: FreshEvidenceSource::new(evidence),
         intents,
+        evidence_client_leaf,
+        bootstrap_client_leaf,
         runtime_status,
         account_characters: std::sync::Mutex::new(account_characters),
         character_commands: std::sync::Mutex::new(character_commands),
@@ -3791,9 +3834,53 @@ fn platform_client_identities(
     Ok(identities)
 }
 
+fn platform_client_leaves(material: &Material) -> Result<Vec<CertificateDer<'static>>, BootError> {
+    platform_client_identity_paths(&material.config)
+        .into_iter()
+        .map(|(key, path)| match key {
+            "platform.client_certificate_file" => Ok(material.evidence_client_leaf.clone()),
+            "platform.bootstrap_intents.client_certificate_file" => material
+                .bootstrap_client_leaf
+                .clone()
+                .ok_or_else(|| invalid(key)),
+            _ => certificates(&read_file(
+                key,
+                path,
+                FileClass::Secret,
+                effective_uid(),
+                MAX_PEM_BYTES,
+            )?)
+            .ok()
+            .and_then(|chain| chain.into_iter().next())
+            .ok_or_else(|| invalid(key)),
+        })
+        .collect()
+}
+
+fn check_prepared_stream_identities(
+    pullers: &[StreamPuller],
+    load_native: impl FnOnce() -> Result<Vec<CertificateDer<'static>>, BootError>,
+) -> Result<(), BootError> {
+    let mut identities = pullers
+        .iter()
+        .filter_map(StreamPuller::prepared_security_identity)
+        .peekable();
+    if identities.peek().is_none() {
+        return Ok(());
+    }
+    let native = load_native()?;
+    for (key, leaf) in identities {
+        if native.contains(leaf) {
+            return Err(invalid(key));
+        }
+    }
+    Ok(())
+}
+
 fn security_stream_startup(
     lookup: impl Fn(&str) -> Option<std::ffi::OsString>,
-) -> Result<(), BootError> {
+    premium_leaf: Option<&str>,
+) -> Result<Vec<oteryn_gameplay_social::platform_streams::StreamPuller>, BootError> {
     use oteryn_gameplay_social::platform_streams::{
         SANCTIONS_ENABLED_VAR, SECURITY_REVOCATIONS_ENABLED_VAR, StreamPuller, enabled,
     };
@@ -3804,12 +3891,26 @@ fn security_stream_startup(
         lookup(SECURITY_REVOCATIONS_ENABLED_VAR),
     )
     .map_err(|_| invalid(SECURITY_REVOCATIONS_ENABLED_VAR))?;
-    if !sanctions && !revocations {
-        return Ok(());
+    match StreamPuller::from_startup_lookup(
+        lookup,
+        |error| {
+            event(&format!(
+                "event=platform_loyalty_stream_disabled reason={error}"
+            ))
+        },
+        premium_leaf,
+    ) {
+        Ok(pullers) => Ok(pullers),
+        Err(crate::premium::client::ClientConfigError::Invalid(key))
+            if sanctions || revocations =>
+        {
+            Err(invalid(key))
+        }
+        Err(error) => {
+            event(&format!("event=platform_streams_disabled reason={error}"));
+            Ok(Vec::new())
+        }
     }
-    StreamPuller::from_lookup(lookup)
-        .map(|_| ())
-        .map_err(|crate::premium::client::ClientConfigError::Invalid(key)| invalid(key))
 }
 
 fn profile_b_startup(
@@ -3885,7 +3986,20 @@ async fn boot_and_serve(
     signalled: &CancellationToken,
 ) -> Result<(), BootError> {
     let config = &material.config;
-    security_stream_startup(|key| std::env::var_os(key))?;
+    let prepared_premium =
+        oteryn_gameplay_social::platform_streams::prepare_premium_snapshot(|key| {
+            std::env::var_os(key)
+        })
+        .unwrap_or_else(|error| {
+            event(&format!(
+                "event=premium_snapshot_client_disabled reason={error}"
+            ));
+            None
+        });
+    let premium_leaf = prepared_premium.as_ref().map(|(_, leaf)| leaf.as_str());
+    let stream_pullers = security_stream_startup(|key| std::env::var_os(key), premium_leaf)?;
+    let premium_client = prepared_premium.map(|(client, _)| client);
+    check_prepared_stream_identities(&stream_pullers, || platform_client_leaves(material))?;
     let profile_b_clients = profile_b_startup(
         |key| std::env::var_os(key),
         || platform_client_identities(config),
@@ -3894,6 +4008,11 @@ async fn boot_and_serve(
         |key| std::env::var_os(key),
         || platform_client_identities(config),
     )?;
+    let bulletin_source = std::env::var_os("OTERYN_BULLETIN_FILE").and_then(|path| {
+        crate::gameplay_transport::bulletin::BulletinSource::new(path.into())
+            .ok()
+            .map(std::sync::Arc::new)
+    });
     let scope = RuntimeScopeRefV1::channel(material.world, material.channel);
     let Some(proof) = first(register(root, &material.launch), signalled.cancelled()).await else {
         stopped_before_ready();
@@ -4141,11 +4260,7 @@ async fn boot_and_serve(
     // D3 step 9: three loops under one shutdown token.
     let shutdown = CancellationToken::new();
     let listener_config = GameplayListenerConfig {
-        bulletin_source: std::env::var_os("OTERYN_BULLETIN_FILE").and_then(|path| {
-            crate::gameplay_transport::bulletin::BulletinSource::new(path.into())
-                .ok()
-                .map(std::sync::Arc::new)
-        }),
+        bulletin_source,
         server_motd: config.server_motd.clone(),
         certificates: material.gameplay_chain.clone(),
         private_key: material.gameplay_key.clone_key(),
@@ -4174,6 +4289,7 @@ async fn boot_and_serve(
     );
     let owners = GameplaySeamOwners {
         platform_enforcement_enabled: enforcement_clients.is_some(),
+        premium_client,
         cast,
         activity_templates: &activity_templates,
         soulpit_template: soulpit_template.as_ref(),
@@ -4220,6 +4336,8 @@ async fn boot_and_serve(
     // The long-lived supervisor owns its child jobs on the heap. Keep its state out of
     // the boot future too; boxing only the outer node leaves stacked poll temporaries.
     use oteryn_gameplay_social::platform_streams::enforcement::worker::{Tasks, store_channel};
+    // Keep the authenticated clients prepared before readiness for this serving lifetime.
+    let _platform_streams = crate::gameplay_transport::spawn_platform_streams(root, stream_pullers);
     let (requests, receiver) = store_channel();
     let _enforcement_tasks = Tasks::spawn(enforcement_clients, requests);
     let authority = &authority;
@@ -4304,21 +4422,88 @@ mod tests {
         use oteryn_gameplay_social::platform_streams::{
             LOYALTY_ENABLED_VAR, SANCTIONS_ENABLED_VAR, SECURITY_REVOCATIONS_ENABLED_VAR,
         };
-        assert!(security_stream_startup(|_| None).is_ok());
+        assert!(security_stream_startup(|_| None, None).is_ok());
         assert!(
-            security_stream_startup(|key| {
-                (key == LOYALTY_ENABLED_VAR).then(|| std::ffi::OsString::from("true"))
-            })
+            security_stream_startup(
+                |key| { (key == LOYALTY_ENABLED_VAR).then(|| std::ffi::OsString::from("true")) },
+                None
+            )
             .is_ok()
         );
         for enabled in [SANCTIONS_ENABLED_VAR, SECURITY_REVOCATIONS_ENABLED_VAR] {
             assert!(
-                security_stream_startup(|key| {
-                    (key == enabled).then(|| std::ffi::OsString::from("true"))
-                })
+                security_stream_startup(
+                    |key| { (key == enabled).then(|| std::ffi::OsString::from("true")) },
+                    None
+                )
                 .is_err()
             );
         }
+    }
+
+    #[test]
+    fn prepared_security_streams_refuse_native_evidence_and_bootstrap_leaf_reuse() {
+        use crate::durability::platform_streams::PlatformStream;
+        use crate::premium::client::PremiumClientConfig;
+        use base64::Engine as _;
+        use oteryn_gameplay_social::platform_streams::{
+            LOYALTY_IDENTITY_VAR, SANCTION_IDENTITY_VAR, SECURITY_REVOCATION_IDENTITY_VAR,
+        };
+
+        let evidence = issue_client_certificate();
+        let bootstrap = issue_client_certificate();
+        let distinct = issue_client_certificate();
+        let pem = |label: &str, der: &[u8]| {
+            let encoded = base64::engine::general_purpose::STANDARD.encode(der);
+            format!("-----BEGIN {label}-----\n{encoded}\n-----END {label}-----\n").into_bytes()
+        };
+        let ca = pem("CERTIFICATE", distinct.cert.der().as_ref());
+        let native = [evidence.cert.der().clone(), bootstrap.cert.der().clone()];
+        let prepare = |stream, var, identity: &rcgen::CertifiedKey<rcgen::KeyPair>| {
+            let mut identity_pem = pem("CERTIFICATE", identity.cert.der().as_ref());
+            identity_pem.extend(pem("PRIVATE KEY", &identity.signing_key.serialize_der()));
+            StreamPuller::new(
+                &PremiumClientConfig {
+                    origin: "https://localhost".into(),
+                    identity_pem,
+                    platform_ca_pem: ca.clone(),
+                },
+                stream,
+                var,
+            )
+            .expect("prepare local stream client")
+        };
+        for (stream, var) in [
+            (PlatformStream::Sanctions, SANCTION_IDENTITY_VAR),
+            (
+                PlatformStream::SecurityRevocations,
+                SECURITY_REVOCATION_IDENTITY_VAR,
+            ),
+        ] {
+            for identity in [&evidence, &bootstrap] {
+                let prepared = prepare(stream, var, identity);
+                assert!(matches!(
+                    check_prepared_stream_identities(&[prepared], || Ok(native.to_vec())),
+                    Err(BootError::Startup(StartupError::Invalid { key })) if key == var
+                ));
+            }
+            let prepared = prepare(stream, var, &distinct);
+            assert!(
+                check_prepared_stream_identities(std::slice::from_ref(&prepared), || {
+                    Ok(vec![native[0].clone()])
+                })
+                .is_ok()
+            );
+            assert!(matches!(
+                check_prepared_stream_identities(&[prepared], || Err(invalid("inventory"))),
+                Err(BootError::Startup(StartupError::Invalid {
+                    key: "inventory"
+                }))
+            ));
+        }
+        assert!(check_prepared_stream_identities(&[], || Err(invalid("inventory"))).is_ok());
+        let loyalty = prepare(PlatformStream::Loyalty, LOYALTY_IDENTITY_VAR, &evidence);
+        assert!(check_prepared_stream_identities(&[loyalty], || Err(invalid("inventory"))).is_ok());
     }
 
     #[test]
@@ -5762,8 +5947,27 @@ assignment_epoch = 1
         let publication = boot
             .find("readiness.publish(true,")
             .expect("ready publication");
+        let premium_preflight = boot
+            .find("let prepared_premium =")
+            .expect("preflight prepares the optional Premium snapshot client");
+        let stream_preflight = boot
+            .find("let stream_pullers = security_stream_startup(")
+            .expect("preflight retains prepared clients");
+        let stream_spawn = boot
+            .find("spawn_platform_streams(root, stream_pullers)")
+            .expect("node starts the prepared clients");
+        let supervisor = boot
+            .find("supervision::supervise(")
+            .expect("serving owns the spawned tasks");
+        assert!(
+            premium_preflight < stream_preflight
+                && stream_preflight < publication
+                && publication < stream_spawn
+                && stream_spawn < supervisor
+        );
         for loader in [
             "security_stream_startup(",
+            "check_prepared_stream_identities(",
             "CastRuntimeConfig::from_env(",
             "CoinClient::configured()",
         ] {
