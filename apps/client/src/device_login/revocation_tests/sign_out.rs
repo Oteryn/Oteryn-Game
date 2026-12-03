@@ -54,7 +54,16 @@ fn linux_sign_out_journals_while_retired_keyring_clear_holds_lock() -> TestResul
             assert_worker_holds_lock()?;
             // The worker signaled that it entered the clear, and we still own
             // its release gate. Sign-out must finish while it holds the lock.
-            first.sign_out(&server.client).await?;
+            // The 60 s deadlock guard allows for the client's 30 s request
+            // deadline and the credential lock deadline.
+            let Ok(result) = tokio::time::timeout(
+                Duration::from_secs(60),
+                first.sign_out(&server.client),
+            ).await else {
+                drop(release);
+                return Err("sign-out deadlock guard elapsed".into());
+            };
+            result?;
             assert_worker_holds_lock()?;
             assert!(
                 vault::Vault::read(remembered.as_ref())
