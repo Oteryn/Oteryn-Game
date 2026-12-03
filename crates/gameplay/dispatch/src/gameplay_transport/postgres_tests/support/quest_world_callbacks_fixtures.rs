@@ -174,12 +174,28 @@ pub(super) async fn offering(
     input_item(owner, fence, offering, n, false).await
 }
 
+pub(super) const fn input_item_transfer_ordinal(n: u64) -> u64 {
+    1000 + n * 10
+}
+
 pub(super) async fn input_item(
     owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
     fence: crate::durability::item_transfer::CurrentCharacterItemFence,
     offering: &oteryn_gameplay_quests::quest::world_callbacks::Offering,
     n: u64,
     carried: bool,
+) -> TestResult {
+    input_item_with_transfer_ordinal(owner, fence, offering, n, carried, input_item_transfer_ordinal(n))
+        .await
+}
+
+pub(super) async fn input_item_with_transfer_ordinal(
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    fence: crate::durability::item_transfer::CurrentCharacterItemFence,
+    offering: &oteryn_gameplay_quests::quest::world_callbacks::Offering,
+    n: u64,
+    carried: bool,
+    transfer_ordinal: u64,
 ) -> TestResult {
     use crate::durability::{
         DurabilityError,
@@ -271,7 +287,7 @@ pub(super) async fn input_item(
     let command = |offset| -> TestResult<_> {
         Ok(crate::foundation::CommandRef::new(
             fence.game_session_id,
-            crate::foundation::CommandId::new(1000 + n * 10 + offset)
+            crate::foundation::CommandId::new(transfer_ordinal + offset)
                 .map_err(|error| format!("input item n={n} at line {}: {error:?}", line!()))?,
         ))
     };
