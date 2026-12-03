@@ -18,17 +18,17 @@ const DOCUMENTS: [(&str, usize, &str); 11] = [
     (
         "content.lock.json",
         433,
-        "83a4af625ad8fb40158b2deb2f1ab2d7abe0478d0ee5bf80a05515eb9c77c740",
+        "a6233809ae99af3135e70fd4fea9d3fa46c985621fa19e8b71ab20cae4b02705",
     ),
     (
         "definitions/declarations.json",
-        28_847_473,
-        "e86136f26ac77640f4d2cd72f45a385da66548d6c885459f0a219218d0f5f592",
+        28_850_709,
+        "226a2a707fb8ac2f51e08ca776472e6cf1d6ed2e2b59bee6a343a2abbf847e64",
     ),
     (
         "definitions/reference.json",
-        27_954_213,
-        "b45cdebbb020f294c1841dc268a50279bd92f8784bc92b7c78d5beca7175e46c",
+        27_954_531,
+        "7fce716a31774d3600239691c834c8073e02e411fed7d95461a17364c7a9b534",
     ),
     (
         "editor/author.json",
@@ -38,7 +38,7 @@ const DOCUMENTS: [(&str, usize, &str); 11] = [
     (
         "manifest.json",
         1962,
-        "d9bfa5fcd0b7af80f27c76818a67407445a113e902c32e9118dd2f355462b419",
+        "b7e992926f5eadf5bd796d939af1761ceeb877a051caed84dfe555eccaba545e",
     ),
     (
         "presentations/bindings.json",
@@ -48,7 +48,7 @@ const DOCUMENTS: [(&str, usize, &str); 11] = [
     (
         "project.json",
         413,
-        "9605a0b630430b7eeed2c2f41b806806ae29660201685b28f64083c380593e6d",
+        "a55796d507aed03251815251081417a38e9a14ca9543917c8e26902dd2334f23",
     ),
     (
         "provenance/imports.json",
@@ -145,7 +145,7 @@ const WORLD_CATALOGUE_SHARDS: [(&str, &str); 4] = [
 const TREE_CONTRACT: &str =
     "docs/agents/evidence/OTV2-20260925-full-game-content-ruleset-tree-v1.json";
 const TREE_DIRECTORY_NODES: usize = 97;
-const TREE_SHA256: &str = "16bac800561a0741272b6d68c0ab8fe458e4ccd7f7228c91ca7c6ea3d3ca698b";
+const TREE_SHA256: &str = "eacf5f8bb6eb3e4fec7f2b0141d755fa4292324e4d0d38a7a113cbd7da9a1bcf";
 /// A12 (ITEM-ID-1b): the protected Item family less the 4,590 D149 records, on Tibia keys,
 /// plus the 404 donor epoch-2 records and the 62 appearance-only records (ITEM-ADD-1, Snowball 53855, r25 40450),
 /// plus the 68 client-only Crystal market Items minted by E06.
@@ -162,13 +162,14 @@ const CTGAP_CREATURE_BATCH: &str = "ctgap-wiki-creatures-2026-12-02";
 const CREATURE_RECORDS: usize = 28_206;
 const CREATURE_PROFILES: usize = 26_996;
 /// NPC admission wave A (OTERYN_WORLD_PROJECT_V2_NPC_ADMISSION_V1 §7 slice 4).
-const NPCS: usize = 1292;
-const NPC_RECORDS: usize = 2_584;
+const NPCS: usize = 1294;
+const NPC_RECORDS: usize = 2_586;
 // Includes BANK-3's Henricus blessing Service.
 // S10 adds one bank, three promotion and six blessing Service declarations.
 // N3 adds Buddel’s travel Service.
-const NPC_DECLARATIONS: usize = 2549;
-const NPC_DIALOGUES: usize = 855;
+// The Radiant Expedition adds two original NPCs, dialogues and travel services.
+const NPC_DECLARATIONS: usize = 2555;
+const NPC_DIALOGUES: usize = 857;
 const NPC_BINDINGS: usize = 2747;
 /// Encounter admission (OTERYN_WORLD_PROJECT_V2_ENCOUNTER_ADMISSION_V1 §5 slice 4).
 const ENCOUNTERS: usize = 108;
@@ -944,6 +945,24 @@ fn repository_package_recaptures_and_rewrites_without_identity_or_layer_drift() 
                         identity.key.as_str(),
                         "oteryn:npc.hagor" | "oteryn:npc.a_sleeping_dragon"
                     )
+            }
+            ProjectV2Declaration::Npc {
+                identity,
+                presentation: Some(_),
+                behavior: None,
+                dialogue: Some(_),
+                services,
+                fields,
+                ..
+            } if matches!(
+                identity.key.as_str(),
+                "oteryn:npc.arden_cole" | "oteryn:npc.mira_sedge"
+            ) =>
+            {
+                services.len() == 1
+                    && services[0].family == ProjectV2Family::Service
+                    && fields.len() == 1
+                    && fields[0].field_path == "oteryn:source.npc.display_name"
             }
             ProjectV2Declaration::Dialogue {
                 identity, fields, ..

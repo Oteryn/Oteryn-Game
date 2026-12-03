@@ -157,6 +157,7 @@ def complete_world_project(
         if (repo_root / PARITY_PACKET).is_file():
             install_parity(repo_root, staging_root)
         if include_world_successors:
+            from authored_world_contacts import install as install_authored_contacts
             from questpc7_world_seal import refresh
             from regional_npc_dialogue import install as install_dialogue
             from regional_npc_prices import install as install_prices
@@ -167,6 +168,7 @@ def complete_world_project(
             install_prices(repo_root, staging_root)
             install_dialogue(repo_root, staging_root)
             install_creature_display_names(staging_root)
+            install_authored_contacts(repo_root, staging_root)
             refresh(repo_root, staging_root)
             if (repo_root / CTGAP_DIRECTORIES[0]).is_dir():
                 install_ctgap_creatures(repo_root, staging_root)

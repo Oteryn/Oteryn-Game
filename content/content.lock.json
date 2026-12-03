@@ -19,7 +19,7 @@
     "Behavior": 3428,
     "Charm": 25,
     "Creature": 2136,
-    "Dialogue": 855,
+    "Dialogue": 857,
     "Document": 1609,
     "Effect": 6148,
     "Encounter": 108,
@@ -28,8 +28,8 @@
     "Item": 34139,
     "Loot": 1360,
     "Mount": 252,
-    "NPC": 1292,
-    "Presentation": 3428,
+    "NPC": 1294,
+    "Presentation": 3430,
     "Proficiency": 443,
     "Quest": 352,
     "RewardClaim": 346,
@@ -37,7 +37,7 @@
     "Service.Blessing": 10,
     "Service.Promotion": 7,
     "Service.Trade": 326,
-    "Service.Travel": 57,
+    "Service.Travel": 59,
     "StarterKit": 1,
     "item_conversion": 131
   },
@@ -47,10 +47,10 @@
     "taxonomy": 12250
   },
   "legacy_blobs": {
-    "declarations": "a2f79f71918f2e3e7632e06eb5a32c1feb11a1b4",
+    "declarations": "fd80fe243863cb0414714850767a982a3db7746e",
     "editor": "ec0ee6cb9195cb6db3f12b1f226fbbf0cac536e7",
     "imports": "f6bd90d2230241dce2e6467d2df4719659635861",
-    "reference": "55eb6adcee1f13488cd7136ed384bd402e1dd6b7",
+    "reference": "8bdfde7318c0db0f5c76db0d91a93e53a0da8d55",
     "sources": "bc97030fa2dbd6ae43884dd419ab739241878572"
   },
   "project_revision": "tree-npc-reviewed-definitions-r1",
