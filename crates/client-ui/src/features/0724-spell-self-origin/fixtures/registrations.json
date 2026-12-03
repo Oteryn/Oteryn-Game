@@ -17,6 +17,7 @@
       "state": "The cast adds no replicated state.",
       "protocol": "The Session codec sends target intent SELF_ORIGIN on command 3 only when selected.",
       "view": "The action editor presents Center on my tile.",
+      "input": "The native action editor binds the option and the existing spell action bar handles activation.",
       "settings": "The option is stored in the existing spell action slot."
     }
   }
