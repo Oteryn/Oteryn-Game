@@ -24,16 +24,20 @@ fn linux_sign_out_journals_while_retired_keyring_clear_holds_lock() -> TestResul
             let (entered, clearing) = tokio::sync::oneshot::channel();
             *item.clear_entered.lock().map_err(|_| "clear entered")? = Some(entered);
             let server = Server::start(vec![]).await?;
+            assert!(!marker_path(folder.path(), &session.device_credential).exists());
             {
-                let begin = first.begin(&server.client, MiscellaneousPreferences::default(), CancellationToken::new());
-                tokio::pin!(begin);
+                let replay = first.journal.replay(&server.client, &[]);
+                tokio::pin!(replay);
                 tokio::time::timeout(Duration::from_secs(2), async {
                     tokio::select! {
                         ready = clearing => ready.map_err(|_| "worker left the keyring clear"),
-                        _ = &mut begin => Err("begin returned before the worker entered the keyring clear"),
+                        _ = &mut replay => Err("replay returned before the worker entered the keyring clear"),
                     }
-                }).await??;
-                assert!(begin.await?.is_none());
+                })
+                .await
+                .map_err(|_| "2 s worker-entry watchdog elapsed")??;
+                // Dropping replay after the handshake leaves the blocking clear
+                // running, just as when begin drops replay at its deadline.
             }
 
             let lock_path = folder.path().join("revocations");
@@ -43,7 +47,9 @@ fn linux_sign_out_journals_while_retired_keyring_clear_holds_lock() -> TestResul
                 Ok::<_, Box<dyn std::error::Error>>(())
             };
             assert_worker_holds_lock()?;
-            tokio::time::timeout(Duration::from_secs(1), first.sign_out(&server.client)).await??;
+            tokio::time::timeout(Duration::from_secs(1), first.sign_out(&server.client))
+                .await
+                .map_err(|_| "1 s sign-out watchdog elapsed")??;
             assert_worker_holds_lock()?;
             assert!(
                 vault::Vault::read(remembered.as_ref())
