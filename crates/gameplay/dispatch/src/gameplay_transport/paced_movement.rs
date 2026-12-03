@@ -1145,7 +1145,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             Some(StepDrainResult::Complete(at)) => Ok(at),
             Some(StepDrainResult::HolderBusy) => Err(StepDrainError::HolderBusy(super::HolderBusy)),
             Some(
-                StepDrainResult::DoorDrainActive | StepDrainResult::Parked | StepDrainResult::RetrySql,
+                StepDrainResult::DoorDrainActive
+                | StepDrainResult::Parked
+                | StepDrainResult::RetrySql,
             )
             | None => Err(StepDrainError::Unavailable),
         }
