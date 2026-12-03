@@ -1,18 +1,38 @@
 """Exercise the World installer against the pinned CTGAP inputs."""
 
+import hashlib
 import json
+import re
 import shutil
 import subprocess
 import sys
 import tempfile
 import unittest
+from decimal import Decimal
 from pathlib import Path
 
-from ctgap_creature_admission import BATCH, DIRECTORIES, REVISION, install
+from ctgap_creature_admission import (
+    BATCH, CHAYENNE, DIRECTORIES, REVISION, bundles, install, stage,
+)
 from native_world_canonicalization import read_documents
 
 ROOT = Path(__file__).resolve().parents[2]
 IMPORTS = 'content/world/provenance/imports.json'
+RESIDUALS = 'docs/agents/evidence/CTRAIN2-2026-12-03-residuals.json'
+# Canonical (creature, reason, page, page ID, revision, line) rows from the
+# reviewed CTRAIN2 evidence at 33d4f95edfd634a466fc2c983dbdd7aa3cb3685d.
+RESIDUAL_PROVENANCE_SHA256 = '7eb12086cf339529456f0fa25fa173605be231d2fa982b2dc72d68f0d6ece7c6'
+RARITY_FIELDS = {
+    'lootsemiraro': 'semi-rare',
+    'lootraro': 'rare',
+    'lootmuitoraro': 'very rare',
+}
+LOOT_CALIBRATION = 'receipts/loot/loot-rarity-calibration.json'
+ADMISSION = re.compile(
+    r'English TibiaWiki revision (\d+) lists (.+?) as (.+)\. '
+    r'The existing Oteryn rarity calibration supplies (\d+) ppm as a balance estimate\.'
+)
+PROBABILITY_FIELD = re.compile(r'/monster/loot/entries/(\d+)/probability_percent')
 
 
 def copy_inputs(root):
@@ -27,6 +47,115 @@ def copy_inputs(root):
 
 
 class CTGAPCreatureAdmission(unittest.TestCase):
+    def test_outfit_and_loot_residuals_match_authoring_and_native_providers(self):
+        def read(path):
+            return json.loads(path.read_bytes(), parse_float=Decimal)
+
+        residuals = read(ROOT / RESIDUALS)
+        receipt, = (row for row in read(ROOT / IMPORTS)['batches'] if row['batch_id'] == BATCH)
+        cohort, _ = stage(ROOT, expected_digest=receipt['source_artifact_sha256'])
+        mapper = cohort.mapper
+        wiki_pages = {}
+        outfits = {}
+        loot_keys = {}
+        expected_admissions = {}
+        rarity_rates = {}
+        authored_zeroes = []
+        for _, bundle in bundles(ROOT, read):
+            monster = bundle['monster']
+            creature = mapper.key('Creature', monster['creature']['identity']['key'])
+            if creature == CHAYENNE:
+                continue
+            manifest = bundle['manifest']
+            wiki = next(row for row in manifest['sources'] if row.get('kind') == 'mediawiki')
+            wiki_pages[creature] = (wiki['title'], wiki['page_id'], wiki['revision_id'])
+            presentation = monster['presentation']
+            outfits[mapper.key('Presentation', presentation['identity']['key'])] = (
+                creature, presentation['appearance'].get('selection') == 'invisible',
+            )
+            if (table := monster.get('loot')) is not None:
+                loot_keys[creature] = mapper.key('Loot', table['identity']['key'])
+                for index, entry in enumerate(table['entries']):
+                    if entry['probability_percent'] == 0:
+                        authored_zeroes.append((creature, index, entry['item']['key']))
+                for field in manifest['entries']:
+                    if field.get('source_file') == LOOT_CALIBRATION and field['source_field'] in RARITY_FIELDS:
+                        calibration = manifest['sources'][field['source_index']]
+                        self.assertEqual(calibration['kind'], 'oteryn_balance_estimate')
+                        self.assertEqual(calibration['qualification'], 'OWNER_ACCEPTED_NON_GLOBAL_ESTIMATE')
+                        rarity = RARITY_FIELDS[field['source_field']]
+                        median = int(re.match(r'Established median (\d+) ppm', field['resolution'])[1])
+                        self.assertEqual(rarity_rates.setdefault(rarity, median), median)
+                    if match := ADMISSION.fullmatch(field.get('resolution', '')):
+                        index = int(PROBABILITY_FIELD.fullmatch(field['destination'])[1])
+                        revision, title, rarity, ppm = match.groups()
+                        self.assertEqual(manifest['sources'][field['source_index']], wiki)
+                        self.assertEqual(field['source_file'], wiki['title'])
+                        self.assertEqual(int(revision), wiki['revision_id'])
+                        entry = table['entries'][index]
+                        key = (creature, index, entry['item']['key'])
+                        self.assertNotIn(key, expected_admissions)
+                        expected_admissions[key] = (title, rarity, field['source_line'], int(ppm),
+                                                    entry['probability_percent'])
+
+        expected_outfits = [row['creature'] for row in residuals['outfits']]
+        expected_zeroes = [
+            (group['creature'], index, item)
+            for group in residuals['loot'] for index, item in group['entries']
+        ]
+        self.assertCountEqual([key for key, invisible in outfits.values() if invisible], expected_outfits)
+        self.assertCountEqual(authored_zeroes, expected_zeroes)
+        self.assertEqual(len(expected_admissions), 15)
+        self.assertCountEqual(
+            [(row['creature'], row['index'], row['item']) for row in residuals['admitted_loot']],
+            expected_admissions.keys(),
+        )
+        provenance_fields = ('creature', 'reason', 'wiki_title', 'wiki_page_id', 'wiki_revision', 'wiki_line')
+        provenance = {
+            group: sorted(tuple(row[field] for field in provenance_fields) for row in residuals[group])
+            for group in ('outfits', 'loot')
+        }
+        provenance_bytes = json.dumps(provenance, sort_keys=True, separators=(',', ':')).encode()
+        self.assertEqual(hashlib.sha256(provenance_bytes).hexdigest(), RESIDUAL_PROVENANCE_SHA256)
+        for row in residuals['outfits'] + residuals['loot'] + residuals['admitted_loot']:
+            self.assertEqual(
+                (row['wiki_title'], row['wiki_page_id'], row['wiki_revision']),
+                wiki_pages[row['creature']],
+                row['creature'],
+            )
+        for row in residuals['admitted_loot']:
+            key = (row['creature'], row['index'], row['item'])
+            title, rarity, line, ppm, probability = expected_admissions[key]
+            self.assertEqual((row['item_title'], row['rarity'], row['wiki_line']), (title, rarity, line), key)
+            self.assertEqual(row['ppm'], rarity_rates[rarity], key)
+            self.assertEqual(ppm, rarity_rates[rarity], key)
+            self.assertEqual(probability * 10_000, rarity_rates[rarity], key)
+
+        presentations = read(ROOT / 'content/presentations/definitions/spell-native-profiles.json')
+        self.assertCountEqual(
+            [outfits[row['target']['key']][0] for row in presentations['records']
+             if row['target']['key'] in outfits
+             and row['data']['profile'].get('selection') == 'Invisible'],
+            expected_outfits,
+        )
+        creatures = {row['creature'] for group in ('loot', 'admitted_loot') for row in residuals[group]}
+        affected_tables = {loot_keys[creature] for creature in creatures if ('Loot', loot_keys[creature]) in cohort.records}
+        staged_tables = [cohort.records['Loot', key] for key in sorted(affected_tables)]
+        staged_profiles = [cohort.profiles['Loot', key] for key in sorted(affected_tables)
+                           if ('Loot', key) in cohort.profiles]
+        for locator, field, identity_field, expected in (
+            ('content/world/definitions/reference.json', 'records', 'identity', staged_tables),
+            ('content/world/definitions/declarations.json', 'authoring_profiles', 'target', staged_profiles),
+            ('tools/content-schema/native-gameplay/loot-tables.json', 'tables', 'identity',
+             [{key: value for key, value in row.items() if key != 'kind'} for row in staged_tables]),
+        ):
+            with self.subTest(provider=locator):
+                document = json.loads((ROOT / locator).read_bytes())
+                actual = [row for row in document[field]
+                          if row[identity_field]['family'] == 'Loot' and row[identity_field]['key'] in affected_tables]
+                actual.sort(key=lambda row: row[identity_field]['key'])
+                self.assertEqual(json.dumps(actual, sort_keys=True), json.dumps(expected, sort_keys=True))
+
     def test_install_needs_only_standard_library(self):
         with tempfile.TemporaryDirectory() as directory:
             world = Path(directory)

@@ -3,7 +3,7 @@ use crate::durability::item_transfer::CurrentCharacterItemFence;
 use crate::foundation::{
     ChannelId, MovementFacing, NpcPlacement, NpcPlacementTable, NpcPlacements,
 };
-use crate::gameplay_transport::connection::{FreshAdmissionAuthority, UseCommand};
+use crate::gameplay_transport::connection::{AdmittedSession, FreshAdmissionAuthority, UseCommand};
 use crate::gameplay_transport::npc_command::NpcTalkOutcome;
 use oteryn_protocol_oteryn::npc_service::{NpcIntentDisposition, NpcTalkIntent};
 use oteryn_protocol_oteryn::world_spatial_entities::EntityRef;
@@ -86,6 +86,7 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
 pub(super) struct Bank {
     pub(super) runtime: tokio::sync::Mutex<ChannelRuntimeV1>,
     actor: ExactActorRef,
+    admitted: AdmittedSession,
     naji: EntityRef,
     suzy: EntityRef,
     origin: MovementLocalPosition,
@@ -95,7 +96,7 @@ impl Bank {
     pub(super) fn new(
         scope: RuntimeScopeRefV1,
         pin: ChannelContentPin,
-        session: GameSessionId,
+        mut admitted: AdmittedSession,
         origin: MovementLocalPosition,
     ) -> TestResult<Self> {
         let mut runtime = ChannelRuntimeV1::from_committed_assignment(
@@ -110,8 +111,11 @@ impl Bank {
             pin,
         )
         .map_err(debug)?;
-        let reservation = runtime.reserve_fresh_session(session).map_err(debug)?;
+        let reservation = runtime
+            .reserve_fresh_session(admitted.game_session_id)
+            .map_err(debug)?;
         let actor = runtime.commit_fresh_session(reservation).map_err(debug)?;
+        admitted.runtime_actor = Some(actor);
         runtime
             .initialize_pinned_test_position(actor, origin)
             .map_err(debug)?;
@@ -145,6 +149,7 @@ impl Bank {
         Ok(Self {
             runtime: tokio::sync::Mutex::new(runtime),
             actor,
+            admitted,
             naji: entity(0),
             suzy: entity(1),
             origin,
@@ -551,7 +556,20 @@ impl Bank {
             result.disposition,
             oteryn_protocol_oteryn::world_object::UseDisposition::Committed
         );
-        let board_lines = owner.states.chat.drain(fence.game_session_id);
+        use oteryn_protocol_oteryn::chat::{CAPABILITY_CHAT_SYSTEM_MESSAGE_V1, CAPABILITY_CHAT_V1};
+        let mut admitted = self.admitted;
+        admitted.continuity.selected_capabilities =
+            crate::gameplay_transport::capabilities::SelectedCapabilities::select(
+                owner.offered_capabilities(),
+                &[CAPABILITY_CHAT_V1, CAPABILITY_CHAT_SYSTEM_MESSAGE_V1],
+            )
+            .ok_or("World Board chat capabilities")?;
+        let mut board_lines = Vec::new();
+        let mut remaining = 64;
+        while let Some(line) = owner.chat_next_bound(admitted, &mut remaining).await {
+            board_lines.push(line);
+            owner.chat_delivered(admitted.game_session_id).await;
+        }
         assert!(
             board_lines
                 .iter()
@@ -572,6 +590,7 @@ impl Bank {
         let nightmare = format!("A sandstorm travels through Darama, leading to isles full of deadly creatures inside a nightmare. {nightmare}");
         let mut expected = vec![
             bank_robbery::BOARD_LINE,
+            "Granary Watch: defeat rats anywhere on this world before the next save. Cleared 0/3.",
             "A fiery fury gate has opened near one of the major cities somewhere in Tibia.",
             "The full moon has a strange impact on the island of Grimvale. The small forest there seems darker, filled with nightly howls.",
             &nightmare,

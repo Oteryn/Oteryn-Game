@@ -428,6 +428,8 @@ async fn first<T>(primary: impl Future<Output = T>, stop: impl Future<Output = (
 pub struct GameplaySeamOwners<'a, 'f, 's> {
     /// Validated once by the composition root before serving.
     pub platform_enforcement_enabled: bool,
+    /// Optional Platform client already prepared by the composition root.
+    pub premium_client: Option<crate::premium::client::PremiumSnapshotClient>,
     pub cast: Option<cast::CastRuntimeConfig>,
     /// Sealed bounded templates issued by the same existing Content activation owner.
     pub activity_templates:
@@ -567,37 +569,12 @@ fn held_step(
 }
 
 pub use serving::serve_gameplay;
-/// PREM-1b: the node's Premium pulls. Without configuration, or with an invalid one, there is no
-/// client and every account reads Free; admission is never affected.
-fn premium_refresher(
+/// Run the Platform clients prepared before readiness until the returned owner drops.
+pub fn spawn_platform_streams(
     root: &DurabilityRoot,
-    consumer: std::sync::Arc<crate::premium::PremiumConsumer>,
-) -> crate::premium::refresh::PremiumRefresher {
-    use crate::premium::client::{PremiumClientConfig, PremiumSnapshotClient};
-    let client = match PremiumClientConfig::from_env()
-        .and_then(|config| config.map(|c| PremiumSnapshotClient::new(&c)).transpose())
-    {
-        Ok(client) => client,
-        Err(error) => {
-            operator_event(&format!("premium_snapshot_client_disabled reason={error}"));
-            None
-        }
-    };
-    crate::premium::refresh::PremiumRefresher::new(consumer, root.clone(), client)
-}
-
-/// N009/N014: the node's Platform sanction and loyalty stream pullers
-/// (`PLATFORM_SANCTION_LOYALTY_EXPORT_V1`). Off unless enabled; an invalid configuration starts
-/// none, and gameplay is never affected.
-fn platform_stream_pullers(root: &DurabilityRoot) -> crate::platform_streams::PlatformStreams {
-    use crate::platform_streams::{PlatformStreams, StreamPuller};
-    match StreamPuller::from_env() {
-        Ok(pullers) => PlatformStreams::spawn(root, pullers, operator_event),
-        Err(error) => {
-            operator_event(&format!("platform_streams_disabled reason={error}"));
-            PlatformStreams::default()
-        }
-    }
+    pullers: Vec<crate::platform_streams::StreamPuller>,
+) -> crate::platform_streams::PlatformStreams {
+    crate::platform_streams::PlatformStreams::spawn(root, pullers, operator_event)
 }
 
 /// Fresh, unpredictable identifiers from the TLS provider's secure random

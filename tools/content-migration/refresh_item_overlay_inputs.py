@@ -8,8 +8,9 @@ import argparse
 import copy
 import hashlib
 import json
-from pathlib import Path
 import subprocess
+from pathlib import Path
+
 from grizzly_shop_profiles import accepted_first, known_conflict
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -45,6 +46,17 @@ def qualify_native_core(definition, profile):
     return result
 
 
+def qualify_portable_custody(definition, profile):
+    """Replay the selected Item's portable custody from the unchanged capture."""
+    result = qualify_native_core(definition, profile)
+    accepted = result['semantics']['classification']
+    observed = profile['semantics']['classification']
+    if known_conflict(accepted, observed):
+        raise ValueError('ITEM_OVERLAY_PORTABLE_CLASSIFICATION_CONFLICT')
+    result['semantics']['classification'] = accepted_first(accepted, observed)
+    return result
+
+
 def accept_canonical_weight(before, after, profile):
     """Accept exactly one changed canonical leaf, with an unchanged old physical profile."""
     expected = copy.deepcopy(before)
@@ -73,7 +85,8 @@ def accept_canonical_weight(before, after, profile):
     return expected
 
 
-def refresh(relative, root=ROOT, base='HEAD', custody=False, native_core=False, accept_weight=False):
+def refresh(relative, root=ROOT, base='HEAD', custody=False, native_core=False, accept_weight=False,
+            portable_custody_keys=frozenset()):
     if (Path(relative).parts[:3] != ('tools', 'content-schema', 'native-gameplay')
             or len(Path(relative).parts) != 4 or not relative.endswith('.json')
             or not (root / relative).resolve().is_relative_to(root.resolve())):
@@ -136,6 +149,9 @@ def refresh(relative, root=ROOT, base='HEAD', custody=False, native_core=False, 
             selected_before = {key: (qualify(value, profiles[key])
                                     if value != selected_after.get(key) else value)
                                for key, value in selected_before.items()}
+        for key in portable_custody_keys & selected_before.keys():
+            if selected_before[key] != selected_after.get(key):
+                selected_before[key] = qualify_portable_custody(selected_before[key], profiles[key])
         if accept_weight:
             for key, before_definition in selected_before.items():
                 after_definition = selected_after.get(key)

@@ -193,6 +193,7 @@ fn parse(quests: &str, texts: &str, lowered: &LoweredQuestState) -> Result<Loade
         entries.retain(|entry| entry.key != journal.key);
         entries.push(journal);
     }
+    entries.extend(courtyard_sightline_journal(lowered));
     if let Some(journal) = make_believe_journal(lowered) {
         entries.push(journal);
     }
@@ -202,6 +203,30 @@ fn parse(quests: &str, texts: &str, lowered: &LoweredQuestState) -> Result<Loade
     Ok(LoadedQuestLog {
         content: QuestLogContent::new(catalogue, Vec::new()),
         exclusions,
+    })
+}
+
+fn courtyard_sightline_journal(lowered: &LoweredQuestState) -> Option<QuestLogQuest> {
+    let track = lowered
+        .catalogue()
+        .track("oteryn:quest-progress/courtyard-sightline/stage")?;
+    Some(QuestLogQuest {
+        key: track.quest.clone(),
+        title: "A Line in the Paving".into(),
+        kind: QuestLogKind::Storyline,
+        shown_in_quest_log: true,
+        start: Some((track.key.clone(), 1)),
+        hide_when_completed: false,
+        missions: vec![QuestLogMission {
+            name: "Read the mason's marks".into(),
+            track: track.key.clone(),
+            start_value: 1,
+            end_value: 2,
+            journal: QuestJournal::PerStage([
+                (1, super::JournalText::Text("Follow the mark three paces south and inspect the northeast corner of the sundial.".into())),
+                (2, super::JournalText::Text("I found the second notch on the rim. The paving preserves the line the masons used to set the dial.".into())),
+            ].into()),
+        }],
     })
 }
 

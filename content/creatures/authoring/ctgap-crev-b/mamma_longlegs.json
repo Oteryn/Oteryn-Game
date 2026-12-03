@@ -179,7 +179,7 @@
           "key": "oteryn:item.tibia.i7419",
           "revision": "definition-r1"
         },
-        "probability_percent": 0,
+        "probability_percent": 0.8402,
         "min_count": 1,
         "max_count": 1,
         "skip_later_same_item_after_success": false

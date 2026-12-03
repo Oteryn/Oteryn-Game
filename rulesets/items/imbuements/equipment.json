@@ -18,7 +18,7 @@
       },
       "evidence_status": "RETIRED_SOURCE_ITEM_EXCLUDED",
       "identity_evidence": {
-        "canonical_definition_sha256": "346054524eca5673bb4da2ae95b43add9eeed2db7c5d2be97972036194f6f2bf",
+        "canonical_definition_sha256": "956ccfcee34e8718a272e6c5bffb466b2c7c8955edcbd595cb37493558c6ec87",
         "canonical_name": "blade of mayhem",
         "canonical_path": "content/items/definitions/items-12000-12499.json",
         "wiki_observations": [
@@ -67,7 +67,7 @@
       },
       "evidence_status": "RETIRED_SOURCE_ITEM_EXCLUDED",
       "identity_evidence": {
-        "canonical_definition_sha256": "995a309df0af31268f715779e020246c0225de1b8867d0644c2173d56bb3b40c",
+        "canonical_definition_sha256": "c5392e878711f1d51d46d545432c9209907829af98a100ca3bce7e1eb2b42d49",
         "canonical_name": "slayer of mayhem",
         "canonical_path": "content/items/definitions/items-12000-12499.json",
         "wiki_observations": [
@@ -116,7 +116,7 @@
       },
       "evidence_status": "RETIRED_SOURCE_ITEM_EXCLUDED",
       "identity_evidence": {
-        "canonical_definition_sha256": "ba697254611aa55d60a6a76ae56514b603076b201f74a21c5980dc1b10974c8e",
+        "canonical_definition_sha256": "a7aee13197dea8e59d425a1d9c364fb57570dbaf1c6dc6c6cfe4e11053632c5c",
         "canonical_name": "axe of mayhem",
         "canonical_path": "content/items/definitions/items-12000-12499.json",
         "wiki_observations": [
@@ -165,7 +165,7 @@
       },
       "evidence_status": "RETIRED_SOURCE_ITEM_EXCLUDED",
       "identity_evidence": {
-        "canonical_definition_sha256": "7116f0687decdef925d272d2b094961c05a0d9f94eea0e09c298f6be5dcfb46c",
+        "canonical_definition_sha256": "c9cc94db7865bd5cdbb61326487738d7ffa5e87e241cf96b475192ccdb43b8a4",
         "canonical_name": "chopper of mayhem",
         "canonical_path": "content/items/definitions/items-12000-12499.json",
         "wiki_observations": [
@@ -214,7 +214,7 @@
       },
       "evidence_status": "RETIRED_SOURCE_ITEM_EXCLUDED",
       "identity_evidence": {
-        "canonical_definition_sha256": "046bb6e8062c10a42c86036cd7b626eeacc335552192280497747e80aa898b03",
+        "canonical_definition_sha256": "64db7b96662f1a23d696391786d666a3000c9a8a9a9e61bb8f9ce2d33b82cff8",
         "canonical_name": "mace of mayhem",
         "canonical_path": "content/items/definitions/items-12000-12499.json",
         "wiki_observations": [
@@ -263,7 +263,7 @@
       },
       "evidence_status": "RETIRED_SOURCE_ITEM_EXCLUDED",
       "identity_evidence": {
-        "canonical_definition_sha256": "348c6c3be41e1fddc2f737bd73192e95a7dee41dde47007fba6016b28702fabf",
+        "canonical_definition_sha256": "9e90148094b698f5a85787c3ed34c5dcba44fd93ff27d49b8b6cdf95958bfad7",
         "canonical_name": "hammer of mayhem",
         "canonical_path": "content/items/definitions/items-12000-12499.json",
         "wiki_observations": [
@@ -312,7 +312,7 @@
       },
       "evidence_status": "RETIRED_SOURCE_ITEM_EXCLUDED",
       "identity_evidence": {
-        "canonical_definition_sha256": "1503bb94a082c66343c38b32508f19425850ca455f03cf50c9e8d4145a08b797",
+        "canonical_definition_sha256": "57ff864eb211c12820fedf39b6ad8a32640db30417242667c70f69d87d615951",
         "canonical_name": "bow of mayhem",
         "canonical_path": "content/items/definitions/items-12000-12499.json",
         "wiki_observations": [
@@ -361,7 +361,7 @@
       },
       "evidence_status": "RETIRED_SOURCE_ITEM_EXCLUDED",
       "identity_evidence": {
-        "canonical_definition_sha256": "20e651c7589f6c89110c1eddb278e3b2efd123b97904a2234072a7af441a5203",
+        "canonical_definition_sha256": "1f0764e9a5f06dc72eb87e1744c370267af54be26b9b12f381171d13f248ed99",
         "canonical_name": "crossbow of mayhem",
         "canonical_path": "content/items/definitions/items-12000-12499.json",
         "wiki_observations": [
@@ -410,7 +410,7 @@
       },
       "evidence_status": "RETIRED_SOURCE_ITEM_EXCLUDED",
       "identity_evidence": {
-        "canonical_definition_sha256": "7115227ff89b8db4598dbc88f5dd6a3671d5ec862919ca7346af19efbbda173c",
+        "canonical_definition_sha256": "15b041d718b2ee93fdfa4c416bed00ce15cdc4acb4abc08826c54740976326af",
         "canonical_name": "wand of mayhem",
         "canonical_path": "content/items/definitions/items-12000-12499.json",
         "wiki_observations": [
@@ -459,7 +459,7 @@
       },
       "evidence_status": "RETIRED_SOURCE_ITEM_EXCLUDED",
       "identity_evidence": {
-        "canonical_definition_sha256": "606724d5347f672cdfacab8f82b309990c27d544d4ac210554681118302370e8",
+        "canonical_definition_sha256": "29799179e6e9d508bb8eea277ba9cc54ab232630dfc51b2ee398f62f6e6505bc",
         "canonical_name": "rod of mayhem",
         "canonical_path": "content/items/definitions/items-12000-12499.json",
         "wiki_observations": [
@@ -508,7 +508,7 @@
       },
       "evidence_status": "RETIRED_SOURCE_ITEM_EXCLUDED",
       "identity_evidence": {
-        "canonical_definition_sha256": "38f7f52938f51a7b765f063111dc14db50f39312b900f2b083c1b9103665e670",
+        "canonical_definition_sha256": "6e16bfd381c54861b0a52cfda503cc143eb75556578f18868775ccd5398f0488",
         "canonical_name": "blade of remedy",
         "canonical_path": "content/items/definitions/items-12000-12499.json",
         "wiki_observations": [
@@ -557,7 +557,7 @@
       },
       "evidence_status": "RETIRED_SOURCE_ITEM_EXCLUDED",
       "identity_evidence": {
-        "canonical_definition_sha256": "54ff77287ee0d34d8ca979bc4fae2227fe13eeb801e2acafadf63f121a3ef8d9",
+        "canonical_definition_sha256": "1d203357006d72956070561e65c4885af07e069f74652242b4b54e0c0c95521a",
         "canonical_name": "slayer of remedy",
         "canonical_path": "content/items/definitions/items-12000-12499.json",
         "wiki_observations": [
@@ -606,7 +606,7 @@
       },
       "evidence_status": "RETIRED_SOURCE_ITEM_EXCLUDED",
       "identity_evidence": {
-        "canonical_definition_sha256": "7f1c057b74c2a071aacf2133254f5dbd03396d7df49d9fae7503840405ee96a3",
+        "canonical_definition_sha256": "2ca0153ada400b5d82d7c7e46ba722b10bbcdf788e9ee527114de639e9862edf",
         "canonical_name": "axe of remedy",
         "canonical_path": "content/items/definitions/items-12000-12499.json",
         "wiki_observations": [
@@ -655,7 +655,7 @@
       },
       "evidence_status": "RETIRED_SOURCE_ITEM_EXCLUDED",
       "identity_evidence": {
-        "canonical_definition_sha256": "692ebe899b549841e2ba34da671e6d938c7cf5b8a2cd37a9b14d8c970e5be970",
+        "canonical_definition_sha256": "2071ce283e8db6aa2ca1409544bf269cc2116768e9246e407229be7b82d7d773",
         "canonical_name": "chopper of remedy",
         "canonical_path": "content/items/definitions/items-12000-12499.json",
         "wiki_observations": [
@@ -704,7 +704,7 @@
       },
       "evidence_status": "RETIRED_SOURCE_ITEM_EXCLUDED",
       "identity_evidence": {
-        "canonical_definition_sha256": "e41c5f9755b45861d4dca13b7a77e05339812a4d42c39dcfda8b267961f93e3f",
+        "canonical_definition_sha256": "92442d565a2608194ef10e165d572a4ffcf639d2091432fbf44345e6d28680cf",
         "canonical_name": "mace of remedy",
         "canonical_path": "content/items/definitions/items-12000-12499.json",
         "wiki_observations": [
@@ -753,7 +753,7 @@
       },
       "evidence_status": "RETIRED_SOURCE_ITEM_EXCLUDED",
       "identity_evidence": {
-        "canonical_definition_sha256": "4ca3f04f5a2576afc4684d26144acf0e0ccbb139eb83882e6e2884bcb214c214",
+        "canonical_definition_sha256": "0b27c1bd7640d56492c89b7b7c0ae3844e0615bb2d120aee78a778301e612c5b",
         "canonical_name": "hammer of remedy",
         "canonical_path": "content/items/definitions/items-12000-12499.json",
         "wiki_observations": [
@@ -802,7 +802,7 @@
       },
       "evidence_status": "RETIRED_SOURCE_ITEM_EXCLUDED",
       "identity_evidence": {
-        "canonical_definition_sha256": "a256c4ed57ddcd8ed6bbddfb0cf4968f4106816585d380f70f93bf2e6940a606",
+        "canonical_definition_sha256": "5f9c05df0fe2517e502247bdbf5b591635abe656d5427cdf020cafd4fe144ecb",
         "canonical_name": "bow of remedy",
         "canonical_path": "content/items/definitions/items-12000-12499.json",
         "wiki_observations": [
@@ -851,7 +851,7 @@
       },
       "evidence_status": "RETIRED_SOURCE_ITEM_EXCLUDED",
       "identity_evidence": {
-        "canonical_definition_sha256": "a1431b903bb07186578e44f13ae4e35f731cf04931d1e3f5f21e8833715d8dd9",
+        "canonical_definition_sha256": "e0bc8d58a3cfc33f2adf2fdbcbc79c86f7030ff0ff318fdc34b60ca0c57f6135",
         "canonical_name": "crossbow of remedy",
         "canonical_path": "content/items/definitions/items-12000-12499.json",
         "wiki_observations": [
@@ -900,7 +900,7 @@
       },
       "evidence_status": "RETIRED_SOURCE_ITEM_EXCLUDED",
       "identity_evidence": {
-        "canonical_definition_sha256": "2cadd743edea3d77ad11ad3e6764e3b799c1ff881c7ad540f418ea63e37b37ab",
+        "canonical_definition_sha256": "df23a11030aacdf0e580d4adb938528dcc2d7b74d52b769b8a6bdb33c81c0203",
         "canonical_name": "wand of remedy",
         "canonical_path": "content/items/definitions/items-12000-12499.json",
         "wiki_observations": [
@@ -949,7 +949,7 @@
       },
       "evidence_status": "RETIRED_SOURCE_ITEM_EXCLUDED",
       "identity_evidence": {
-        "canonical_definition_sha256": "11ed632a94b4a783546ff5e77d38dbc708fd05b529bdb5192b9642ee5011c418",
+        "canonical_definition_sha256": "5b95e654173c83d412ad9cbc163d78f805f6f2f8e5d4e8428183b2ec83e759c1",
         "canonical_name": "rod of remedy",
         "canonical_path": "content/items/definitions/items-12000-12499.json",
         "wiki_observations": [
@@ -998,7 +998,7 @@
       },
       "evidence_status": "RETIRED_SOURCE_ITEM_EXCLUDED",
       "identity_evidence": {
-        "canonical_definition_sha256": "4b0d5ad102fab7681c90eaf49b925e65cbec48c178c3ea0344003b863a0fe6bd",
+        "canonical_definition_sha256": "4e6a14db635487c84f12c3f48021e51bd8baf71f56d6e39eb7392f1dd06343d8",
         "canonical_name": "blade of carving",
         "canonical_path": "content/items/definitions/items-12000-12499.json",
         "wiki_observations": [
@@ -1047,7 +1047,7 @@
       },
       "evidence_status": "RETIRED_SOURCE_ITEM_EXCLUDED",
       "identity_evidence": {
-        "canonical_definition_sha256": "32dd8835dd62c881f088766f36e91a9ea543048c6ef3cb5805f425defebee6a7",
+        "canonical_definition_sha256": "446d37ad50b8726739c99fe0a6f73499ad7db7840d0f15e8ca4f552515cdde20",
         "canonical_name": "slayer of carving",
         "canonical_path": "content/items/definitions/items-12000-12499.json",
         "wiki_observations": [
@@ -1096,7 +1096,7 @@
       },
       "evidence_status": "RETIRED_SOURCE_ITEM_EXCLUDED",
       "identity_evidence": {
-        "canonical_definition_sha256": "45fe9bffe76bdb1100ac80c60a8b5957298ec972fd0a844f6f1f9051eb57f33c",
+        "canonical_definition_sha256": "e0d856a762cdbcd984818650f7d50db9aee5945a4400ff0fca51ebf04c587877",
         "canonical_name": "axe of carving",
         "canonical_path": "content/items/definitions/items-12000-12499.json",
         "wiki_observations": [
@@ -1145,7 +1145,7 @@
       },
       "evidence_status": "RETIRED_SOURCE_ITEM_EXCLUDED",
       "identity_evidence": {
-        "canonical_definition_sha256": "180e888751c8c41102394e0f8e65cb62b297d6fbb49306b34bf15b97e7c68111",
+        "canonical_definition_sha256": "0cd154abe2f5c80fa61c4e4766a3f3dad7da21f436a95d99415ffb3d280db92c",
         "canonical_name": "chopper of carving",
         "canonical_path": "content/items/definitions/items-12000-12499.json",
         "wiki_observations": [
@@ -1194,7 +1194,7 @@
       },
       "evidence_status": "RETIRED_SOURCE_ITEM_EXCLUDED",
       "identity_evidence": {
-        "canonical_definition_sha256": "b827e377b75334c7491cea13652532bf665c0e4220b3e8af5ca34db210c7653f",
+        "canonical_definition_sha256": "ce083080ac7520d13d53bdfede2551495772882c4e90220aaa7a2240f575ded9",
         "canonical_name": "mace of carving",
         "canonical_path": "content/items/definitions/items-12000-12499.json",
         "wiki_observations": [
@@ -1243,7 +1243,7 @@
       },
       "evidence_status": "RETIRED_SOURCE_ITEM_EXCLUDED",
       "identity_evidence": {
-        "canonical_definition_sha256": "feeb5a3ecf6d4406c9fb81cc1bbdd6d82ad88e8f858c3222a815358893b4a64b",
+        "canonical_definition_sha256": "b10811dcb2a5998a70792793af643dd65e067579ed9725ccb06d0880bec0a28e",
         "canonical_name": "hammer of carving",
         "canonical_path": "content/items/definitions/items-12000-12499.json",
         "wiki_observations": [
@@ -1292,7 +1292,7 @@
       },
       "evidence_status": "RETIRED_SOURCE_ITEM_EXCLUDED",
       "identity_evidence": {
-        "canonical_definition_sha256": "25d6779a3f21b8939f16165a34b59e6133b423f855430dbd7ded110f1e7442d6",
+        "canonical_definition_sha256": "19db608ec29746c2394658ee3924f641a98f5aa5cb9e4835bd312047433b84f2",
         "canonical_name": "bow of carving",
         "canonical_path": "content/items/definitions/items-12000-12499.json",
         "wiki_observations": [
@@ -1341,7 +1341,7 @@
       },
       "evidence_status": "RETIRED_SOURCE_ITEM_EXCLUDED",
       "identity_evidence": {
-        "canonical_definition_sha256": "38fa5da4c72d9d26d0cbcc6047b0a801c2883322154a235e71e3f8b6f1e3e7de",
+        "canonical_definition_sha256": "cec347dfe70f03f4e0de0271796f3a74f46fa7e2cd1c5e1492147ed7b7eb2e90",
         "canonical_name": "crossbow of carving",
         "canonical_path": "content/items/definitions/items-12000-12499.json",
         "wiki_observations": [
@@ -1390,7 +1390,7 @@
       },
       "evidence_status": "RETIRED_SOURCE_ITEM_EXCLUDED",
       "identity_evidence": {
-        "canonical_definition_sha256": "d69dbe5fbfa1860da3bb8f39864567301022852c6885a5845f90690bbfee078b",
+        "canonical_definition_sha256": "c19062060c97d2730e0b483c263b9a8a9160f607ba7cd0c322bb727d305a8da0",
         "canonical_name": "wand of carving",
         "canonical_path": "content/items/definitions/items-12000-12499.json",
         "wiki_observations": [
@@ -1439,7 +1439,7 @@
       },
       "evidence_status": "RETIRED_SOURCE_ITEM_EXCLUDED",
       "identity_evidence": {
-        "canonical_definition_sha256": "4408fec158afe8e887fd91fb1763d5a9a2cfdc3b5819abacfcda2bb896730d8f",
+        "canonical_definition_sha256": "8bf98b84f2c46ba98c52c21a3587c8a5879a4328a4df05f535cb56bf5aa7757c",
         "canonical_name": "rod of carving",
         "canonical_path": "content/items/definitions/items-12000-12499.json",
         "wiki_observations": [
