@@ -32,7 +32,7 @@
       "failure_message": null,
       "success_message": "The signal yard is clear. Report back to Zella.",
       "sources": [
-        "oteryn-authored:content/quests/authored-bindings/lantern-standard.json"
+        "oteryn-authored:content/quests/authored-recipes/lantern-standard.json"
       ],
       "requires_world_admission": true
     }

@@ -1485,7 +1485,7 @@
   "authored_placements": {
     "oteryn:npc.zella_fenwick": {
       "basis": "CHOSEN_OTERYN_APPROXIMATION",
-      "recipe_path": "content/quests/authored-bindings/lantern-standard.json",
+      "recipe_path": "content/quests/authored-recipes/lantern-standard.json",
       "recipe_sha256": "884b0acb53ea1dfd72a8f6de26e1ad0eb37e34b7cadab6d061ee8c66c8a2993f",
       "recipe_title": "The Lantern Standard",
       "placements": [

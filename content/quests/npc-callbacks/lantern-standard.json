@@ -9,7 +9,7 @@
       "max": 3,
       "writable": true,
       "sources": [
-        "oteryn:content/quests/authored-bindings/lantern-standard.json"
+        "oteryn:content/quests/authored-recipes/lantern-standard.json"
       ]
     }
   ],
@@ -39,7 +39,7 @@
         "Follow the yard west. Check the inspection spot four paces west and one south of me, then come back and say {report}."
       ],
       "sources": [
-        "oteryn:content/quests/authored-bindings/lantern-standard.json"
+        "oteryn:content/quests/authored-recipes/lantern-standard.json"
       ]
     },
     {
@@ -67,7 +67,7 @@
         "I'll sign the signal book. The next watch can raise the lantern standard safely."
       ],
       "sources": [
-        "oteryn:content/quests/authored-bindings/lantern-standard.json"
+        "oteryn:content/quests/authored-recipes/lantern-standard.json"
       ],
       "completes": true
     }
