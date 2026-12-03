@@ -363,6 +363,16 @@
       "note": "A privacy-safe local node health snapshot was served."
     },
     {
+      "event": "projection_privilege_probe_failed",
+      "level": "info",
+      "span": false,
+      "fields": [
+        "detail"
+      ],
+      "codes": [],
+      "note": "Public projection privilege probe failed and will retry. Detail carries the probe error."
+    },
+    {
       "event": "public_projections",
       "level": "info",
       "span": false,

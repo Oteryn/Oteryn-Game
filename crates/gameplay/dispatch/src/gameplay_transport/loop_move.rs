@@ -769,7 +769,7 @@ where
                 Err(error)
                     if busy(&error)
                         && (crate::durability::holder_wait_forbidden()
-                            || super::NO_HOLDER_WAIT.try_with(|_| ()).is_ok()) =>
+                            || super::holder_wait_guarded()) =>
                 {
                     super::flag_busy(super::HolderBusy);
                     return None;
@@ -913,7 +913,6 @@ pub(super) async fn loop_ground_in_lane(
         Ok(None) => Err(LaneGroundError::Unavailable),
         Err(busy) => {
             // An enclosing guarded phase observes the same busy holder.
-            let _ = super::NO_HOLDER_WAIT.try_with(|blocked| blocked.set(true));
             Err(LaneGroundError::HolderBusy(busy))
         }
     }
@@ -956,7 +955,7 @@ async fn loop_ground_with_policy(
     let index = index?;
     let retry_busy = |busy| {
         if busy && lane_held {
-            let _ = super::NO_HOLDER_WAIT.try_with(|blocked| blocked.set(true));
+            super::flag_busy(super::HolderBusy);
             false
         } else {
             busy
@@ -1091,7 +1090,7 @@ pub(super) async fn committed_loop_move(
     };
     let command_id = CommandId::new(command.command_id).ok()?;
     let command = CommandRef::new(command.game_session_id, command_id);
-    let budget = super::AdmissionRetryBudget::for_command(admission.root);
+    let budget = super::AdmissionRetryBudget::for_item_command(admission.root);
     let (replay, corpse) = loop {
         match admission
             .root
@@ -1114,6 +1113,11 @@ pub(super) async fn committed_loop_move(
             super::CheckoutOutcome::Busy(busy) => {
                 super::park_command(busy);
                 return None;
+            }
+            super::CheckoutOutcome::Failed(error)
+                if retryable_move_error(&error) && budget.retries_changed_snapshot().await =>
+            {
+                continue;
             }
             super::CheckoutOutcome::Failed(error) => {
                 crate::gameplay_transport::report_checkout_failure(&error);
@@ -1284,7 +1288,7 @@ pub(super) async fn move_loop_item_with_house_capacity(
     request: LoopMove,
     house_capacity_v2: bool,
 ) -> LoopMoveResult {
-    let budget = super::AdmissionRetryBudget::for_command(admission.root);
+    let budget = super::AdmissionRetryBudget::for_item_command(admission.root);
     loop {
         let result = Box::pin(move_loop_item_attempt(
             admission,
@@ -1689,7 +1693,7 @@ async fn move_loop_item_attempt(
                 .await
                 .forget_weapon(actor, command.game_session_id);
         }
-        let result = loop_move_commit_result(committed, false);
+        let result = loop_move_commit_result(committed);
         // The writer proves carried custody in SQL. If it refused and the
         // projection changed, retry the source lookup for a possible pickup.
         if result == refused(LoopMoveRefusal::Stale) && !ground_current() {
@@ -1969,7 +1973,7 @@ async fn move_loop_item_attempt(
         .lock()
         .await
         .forget_weapon(actor, command.game_session_id);
-    loop_move_commit_result(committed, teleport_hops.is_some())
+    loop_move_commit_result(committed)
 }
 
 fn loop_move_commit_result(
@@ -1977,18 +1981,13 @@ fn loop_move_commit_result(
         Result<crate::durability::item_loop_move::LoopMoveReceipt, LoopMoveRefusal>,
         crate::durability::DurabilityError,
     >,
-    teleported: bool,
 ) -> LoopMoveResult {
-    use crate::durability::{DurabilityError, SqlxFailureClass};
     match committed {
         Ok(Ok(_)) => LoopMoveResult::Committed,
         Ok(Err(refusal)) => LoopMoveResult::Refused(refusal),
         // A refused checkout wrote nothing, teleported or not: queue in the holder FIFO.
         Err(error) if super::checkout_outcome(&error).is_some() => LoopMoveResult::Busy,
-        Err(error) if teleported && retryable_move_error(&error) => LoopMoveResult::Retry,
-        Err(DurabilityError::Database(SqlxFailureClass::RetryableStatement)) => {
-            LoopMoveResult::Busy
-        }
+        Err(error) if retryable_move_error(&error) => LoopMoveResult::Retry,
         Err(_) => LoopMoveResult::Unknown,
     }
 }

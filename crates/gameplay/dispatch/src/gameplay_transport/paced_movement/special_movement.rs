@@ -1083,21 +1083,20 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
         doorway: DepartedDoorway,
         movement_revision: u64,
     ) -> Result<DoorClose, crate::gameplay_transport::HolderBusy> {
-        use crate::gameplay_transport::NO_HOLDER_WAIT;
-        NO_HOLDER_WAIT
-            .scope(std::cell::Cell::new(false), async {
-                let outcome = self
-                    .close_departed_door_once(permit, actor, session, doorway, movement_revision)
-                    .await;
-                if outcome == DoorClose::Parked {
-                    Ok(outcome)
-                } else if NO_HOLDER_WAIT.with(std::cell::Cell::get) {
-                    Err(crate::gameplay_transport::HolderBusy)
-                } else {
-                    Ok(outcome)
-                }
-            })
-            .await
+        let mut parked = false;
+        let result = crate::gameplay_transport::without_holder_wait(async {
+            let outcome = self
+                .close_departed_door_once(permit, actor, session, doorway, movement_revision)
+                .await;
+            parked = outcome == DoorClose::Parked;
+            Ok(outcome)
+        })
+        .await;
+        if parked {
+            Ok(DoorClose::Parked)
+        } else {
+            result
+        }
     }
 
     async fn close_departed_door_once(
@@ -1315,15 +1314,16 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
                 use crate::gameplay_transport::item_move::LoopMoveResult;
                 match result {
                     Ok(LoopMoveResult::Committed) => {}
-                    Ok(LoopMoveResult::Retry | LoopMoveResult::Busy) => {
-                        crate::gameplay_transport::NO_HOLDER_WAIT.with(|blocked| blocked.set(true));
+                    Ok(LoopMoveResult::Busy) => {
+                        crate::gameplay_transport::flag_busy(crate::gameplay_transport::HolderBusy);
                         return DoorClose::Done;
                     }
                     Err(loop_move::SourceRelocationControlLost) => return DoorClose::Parked,
                     Ok(
                         LoopMoveResult::Refused(_)
                         | LoopMoveResult::TooFar
-                        | LoopMoveResult::Unknown,
+                        | LoopMoveResult::Unknown
+                        | LoopMoveResult::Retry,
                     ) => return DoorClose::Done,
                 }
             }

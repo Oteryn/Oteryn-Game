@@ -291,12 +291,16 @@ pub(super) async fn execute(
     // lookup: the selected item has already left its original location after a commit.
     match equipment_move::committed_equipment_move(owner, actor, command).await? {
         EquipmentMoveReplay::Moved => return Some(ItemMoveOutcome::Moved),
-        EquipmentMoveReplay::Conflicting => return Some(RejectionStage::EquipmentReplayConflict.outcome(command)),
+        EquipmentMoveReplay::Conflicting => {
+            return Some(RejectionStage::EquipmentReplayConflict.outcome(command));
+        }
         EquipmentMoveReplay::Absent => {}
     }
     match super::loop_move::committed_loop_move(owner, command).await? {
         LoopMoveReplay::Moved => return Some(ItemMoveOutcome::Moved),
-        LoopMoveReplay::Conflicting => return Some(RejectionStage::ContainerReplayConflict.outcome(command)),
+        LoopMoveReplay::Conflicting => {
+            return Some(RejectionStage::ContainerReplayConflict.outcome(command));
+        }
         LoopMoveReplay::Absent => {}
     }
     let Some(fence) = command.item_fence else {
@@ -375,11 +379,7 @@ pub(super) async fn execute(
         return finish(owner, actor, slot, outcome);
     }
     // A queued command resolves custody after its wait, like the source's rescheduled call.
-    let inventory = owner
-        .root
-        .read_item_use_inventory(owner.character, owner.holder, fence)
-        .await
-        .ok()?;
+    let inventory = hotkey_inventory(owner, fence).await?;
     let equipment = read_current_equipment(owner, command.game_session_id).await?;
     // Owner D1: Canary 52550d5e game.cpp:4210 toggles a worn match even with a spare.
     let worn = equipment
@@ -430,7 +430,7 @@ async fn equip_ammunition(
     definition: &TypedDefinitionRef,
     carried: bool,
 ) -> Option<ItemMoveOutcome> {
-    let permit = owner.spell_lane_permit().await?;
+    let permit = super::flag_lane_checkout(owner.try_spell_lane_permit().await.checkout_outcome())?;
     let fence = command.item_fence?;
     let native = {
         let runtime = owner.runtime.lock().await;
@@ -450,11 +450,7 @@ async fn equip_ammunition(
             states.has_pending_spell_commit(actor, command.game_session_id),
         )?
     };
-    let inventory = owner
-        .root
-        .read_item_use_inventory(owner.character, owner.holder, fence)
-        .await
-        .ok()?;
+    let inventory = hotkey_inventory(owner, fence).await?;
     let equipment = read_current_equipment(owner, command.game_session_id).await?;
     let content = NativeItemWeights(native);
     let Some(quiver) = equipment
@@ -524,7 +520,34 @@ async fn equip_ammunition(
             }
             Some(outcome)
         }
-        Err(_) => None,
+        Err(error) => {
+            super::flag_checkout(error);
+            None
+        }
+    }
+}
+
+async fn hotkey_inventory(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    fence: crate::durability::item_transfer::CurrentCharacterItemFence,
+) -> Option<crate::durability::item_use::ItemUseInventory> {
+    match owner
+        .root
+        .checkout_item_use_inventory(owner.character, owner.holder, fence)
+        .await
+        .checkout_outcome()
+    {
+        super::CheckoutOutcome::Acquired(inventory) => Some(inventory),
+        super::CheckoutOutcome::Busy(busy) => {
+            super::park_command(busy);
+            None
+        }
+        super::CheckoutOutcome::Failed(error) => {
+            if let crate::durability::item_use::ItemUseError::Unavailable(error) = error {
+                super::report_checkout_failure(&error);
+            }
+            None
+        }
     }
 }
 

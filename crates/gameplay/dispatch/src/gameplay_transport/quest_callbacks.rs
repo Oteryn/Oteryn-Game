@@ -2380,10 +2380,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         } else {
             entered
         };
-        if super::NO_HOLDER_WAIT
-            .try_with(std::cell::Cell::get)
-            .unwrap_or(false)
-        {
+        if super::pending_holder_busy() {
             return entered;
         }
         let entered = self

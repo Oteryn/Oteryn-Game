@@ -3,11 +3,7 @@ use super::super::{
     UseCommand,
 };
 use super::Dispatch;
-use crate::gameplay_transport::{
-    container_view::refresh,
-    hotkey_equip::RejectionStage,
-    item_move::{self, ItemMoveStep},
-};
+use crate::gameplay_transport::{hotkey_equip::RejectionStage, item_move};
 use oteryn_protocol_oteryn::{
     ClientCommandView,
     hotkey_equip::{CAPABILITY_HOTKEY_EQUIP_UPGRADE_TIER_V1, TieredRequest},
@@ -68,16 +64,9 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
     };
     let mut deltas = Vec::new();
     if outcome == ItemMoveOutcome::Moved {
-        match item_move::moved(authority, actor, command, view).await {
-            ItemMoveStep::Result(_, updated) => deltas.extend(updated),
-            ItemMoveStep::HolderBusy(busy) => return Some(Dispatch::Retry(busy)),
-            ItemMoveStep::Retry => return Some(Dispatch::Retry(crate::gameplay_transport::HolderBusy)),
-            ItemMoveStep::Refused(_, _) | ItemMoveStep::Disconnect => return None,
-        }
+        deltas.extend(item_move::moved(authority, actor, command, view).await);
         deltas.extend(
-            refresh::refresh(authority, actor, admitted.item_fence, views, view)
-                .await
-                .ok()?,
+            super::item_move::refresh_projection(authority, actor, admitted, views, view).await,
         );
     }
     admitted.continuity.item_view = view.continuity();

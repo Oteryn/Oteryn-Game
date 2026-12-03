@@ -259,6 +259,27 @@
       "note": "PR3106: listener control-loss result reported only when it changes; kind is recorded, resumed_history, terminal, unknown, not_applicable or refused. No player identifiers, payloads or raw errors."
     },
     {
+      "event": "dispenser_cask_collision_failed",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "error"
+      ],
+      "codes": [],
+      "note": "Cask collision reconciliation failed after the dispenser emptied. Error reports the failure."
+    },
+    {
+      "event": "equipment_clock_refused",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "stage",
+        "error"
+      ],
+      "codes": [],
+      "note": "Equipment clock update was refused. Stage identifies the equipment rejection; error reports a timed-item or proficiency failure instead."
+    },
+    {
       "event": "exercise_commit_failed",
       "level": "warn",
       "span": false,
@@ -336,6 +357,17 @@
       "note": "Ordinary respawn owner accepted a same_node_successor. Scope identifies the runtime and the expected and actual fields describe the prior and successor assignments."
     },
     {
+      "event": "holder_checkout_failed",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "site",
+        "error"
+      ],
+      "codes": [],
+      "note": "Durability holder checkout failed. Error reports the failure; site identifies the caller when recorded."
+    },
+    {
       "event": "house_join_appearance_refused",
       "level": "info",
       "span": false,
@@ -408,6 +440,14 @@
       ],
       "codes": [],
       "note": "Join immediately before encoding: total domains, capability-selected map versus included map and domain 1 runtime spatial floor. Correlate map_view_snapshot native origin with spatial_floor using the legacy z conversion."
+    },
+    {
+      "event": "item_move_projection_failed",
+      "level": "warn",
+      "span": false,
+      "fields": ["stage"],
+      "codes": [],
+      "note": "An inventory, corpse or container refresh failed after a known item move commit. The committed result remains authoritative."
     },
     {
       "event": "kill_reward_deferred",
@@ -581,6 +621,16 @@
       "note": "NBEOF-2: closed-schema stage and failure kind after holder retry exhaustion or a non-retryable durability failure."
     },
     {
+      "event": "skinning_projection_failed",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "error"
+      ],
+      "codes": [],
+      "note": "Corpse schedule checkout failed during skinning projection refresh. Error reports the failure."
+    },
+    {
       "event": "soulpit_owner_pass_failed",
       "level": "warn",
       "span": false,
@@ -613,6 +663,14 @@
       "fields": [],
       "codes": [],
       "note": "Seeded from current server code."
+    },
+    {
+      "event": "step_rejected_cask_collision",
+      "level": "warn",
+      "span": false,
+      "fields": [],
+      "codes": [],
+      "note": "Movement was rejected because cask collision reconciliation failed."
     },
     {
       "event": "step_rejected_dawnport",

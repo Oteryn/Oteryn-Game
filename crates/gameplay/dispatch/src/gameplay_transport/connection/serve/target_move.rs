@@ -211,9 +211,28 @@ async fn tick_with_deadline<S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmission
             return None;
         }
         let direction = route.steps.pop_front()?;
-        let (outcome, duration, current) = authority
-            .item_walk_step(actor, id, route.expected, direction, route.follow)
-            .await;
+        let (outcome, duration, current) = match crate::gameplay_transport::detect_parked_command(
+            authority.item_walk_step(actor, id, route.expected, direction, route.follow),
+        )
+        .await
+        {
+            Ok(result) => result,
+            Err(crate::gameplay_transport::HolderBusy) => {
+                record_actor_step(
+                    &mut session.pacer,
+                    authority,
+                    actor,
+                    &session.step_holder,
+                    None,
+                )
+                .await;
+                route.steps.push_front(direction);
+                walk.due =
+                    tokio::time::Instant::now() + crate::gameplay_transport::HOLDER_RETRY_FLOOR;
+                session.target_walk = Some(walk);
+                return None;
+            }
+        };
         record_actor_step(
             &mut session.pacer,
             authority,

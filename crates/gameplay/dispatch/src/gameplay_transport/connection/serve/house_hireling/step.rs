@@ -201,6 +201,10 @@ impl Queue {
         });
     }
 
+    pub(in crate::gameplay_transport::connection::serve) fn park(&mut self, step: BufferedStep) {
+        self.buffered = Some(step);
+    }
+
     pub(in crate::gameplay_transport::connection::serve) async fn next<S: AsyncRead + Unpin>(
         &mut self,
         stream: &mut S,
@@ -356,7 +360,17 @@ impl State {
                 .await
                 {
                     Ok(outcome) => outcome,
-                    Err(busy) => return route::StepAction::Dispatch(Dispatch::Retry(busy)),
+                    Err(busy) => {
+                        record_actor_step(
+                            &mut self.pacer,
+                            authority,
+                            self.actor,
+                            &self.step_holder,
+                            None,
+                        )
+                        .await;
+                        return route::StepAction::HolderBusy(busy);
+                    }
                 };
                 record_actor_step(
                     &mut self.pacer,

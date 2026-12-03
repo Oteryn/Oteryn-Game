@@ -407,11 +407,17 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                 }
                 crate::gameplay_transport::session_ingress::CommandAction::Execute => {}
             }
-            let deadline = received_at
-                + if command.command_type == COMMAND_TYPE_LOGOUT_INTENT {
-                    crate::durability::ROOT_RECOVERY_WINDOW
+            let retry_until = received_at + crate::gameplay_transport::COMMAND_HOLDER_WINDOW;
+            let deadline =
+                if buffered_original && command.command_type != COMMAND_TYPE_LOGOUT_INTENT {
+                    tokio::time::Instant::now() + crate::gameplay_transport::COMMAND_HOLDER_WINDOW
                 } else {
-                    crate::gameplay_transport::COMMAND_HOLDER_WINDOW
+                    received_at
+                        + if command.command_type == COMMAND_TYPE_LOGOUT_INTENT {
+                            crate::durability::ROOT_RECOVERY_WINDOW
+                        } else {
+                            crate::gameplay_transport::COMMAND_HOLDER_WINDOW
+                        }
                 };
             let mut permit = if limited {
                 None
@@ -423,7 +429,44 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                 .await
                 .map_err(|_| ServeEnd::Disconnected)?
             };
-            let guard_deferred = permit.is_some()
+            let replay = if buffered_original
+                && selected.command_selected(command.command_type)
+                && matches!(
+                    command.command_type,
+                    oteryn_protocol_oteryn::item_view::COMMAND_TYPE_ITEM_MOVE_INTENT
+                        | oteryn_protocol_oteryn::hotkey_equip::COMMAND_TYPE_HOTKEY_EQUIP
+                ) {
+                if permit.is_none() {
+                    return Err(ServeEnd::Disconnected);
+                }
+                match crate::gameplay_transport::SQL_RETRY_UNTIL
+                    .scope(
+                        retry_until,
+                        crate::gameplay_transport::detect_parked_command(services.replay_item(
+                            authority,
+                            &mut admitted,
+                            command,
+                        )),
+                    )
+                    .await
+                {
+                    Ok(replay) => replay.map_err(|()| ServeEnd::Disconnected)?,
+                    Err(busy) => {
+                        queue.park(super::command::park_retry(
+                            &mut commands,
+                            frame,
+                            generation,
+                            received_at,
+                            busy,
+                        )?);
+                        continue;
+                    }
+                }
+            } else {
+                None
+            };
+            let guard_deferred = replay.is_none()
+                && permit.is_some()
                 && !crate::gameplay_transport::within_operation(
                     deadline,
                     Box::pin(super::command::guards(authority, &mut admitted, command)),
@@ -486,7 +529,9 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                     _ => return Err(ServeEnd::Disconnected),
                 }
             } else if permit.is_some() || (guard_deferred && podium_query) {
-                let dispatch = if command.command_type == COMMAND_TYPE_LOGOUT_INTENT
+                let dispatch = if let Some(replay) = replay {
+                    replay
+                } else if command.command_type == COMMAND_TYPE_LOGOUT_INTENT
                     && selected.command_selected(command.command_type)
                 {
                     if decode_logout_intent(command.payload).is_err() {
@@ -525,6 +570,16 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                             // The reserved original runs once when due. Release the input
                             // permit while the bounded queue keeps later frames in order.
                             queue.buffer(frame, due, received_at, true);
+                            continue;
+                        }
+                        route::StepAction::HolderBusy(busy) => {
+                            queue.park(super::command::park_retry(
+                                &mut commands,
+                                frame,
+                                generation,
+                                received_at,
+                                busy,
+                            )?);
                             continue;
                         }
                         route::StepAction::Dispatch(dispatch) => dispatch,
@@ -570,27 +625,30 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                         }
                     }
                 } else {
-                    match crate::gameplay_transport::detect_parked_command(services.route(
-                        authority,
-                        &mut admitted,
-                        command,
-                    ))
-                    .await
+                    match crate::gameplay_transport::SQL_RETRY_UNTIL
+                        .scope(
+                            retry_until,
+                            crate::gameplay_transport::detect_parked_command(services.route(
+                                authority,
+                                &mut admitted,
+                                command,
+                            )),
+                        )
+                        .await
                     {
                         Ok(dispatch) => dispatch.ok_or(ServeEnd::Disconnected)?,
-                        Err(busy) => Dispatch::Retry(busy),
+                        Err(busy) => {
+                            queue.park(super::command::park_retry(
+                                &mut commands,
+                                frame,
+                                generation,
+                                received_at,
+                                busy,
+                            )?);
+                            continue;
+                        }
                     }
                 };
-                if let Dispatch::Retry(crate::gameplay_transport::HolderBusy) = dispatch {
-                    let now = tokio::time::Instant::now();
-                    queue.buffer(
-                        frame,
-                        now + crate::gameplay_transport::HOLDER_RETRY_FLOOR,
-                        now,
-                        false,
-                    );
-                    continue;
-                }
                 integrity.observe(&dispatch);
                 let (status, payload) = house_hireling::result(selected, &dispatch)?;
                 effects = Some(dispatch);
@@ -796,6 +854,11 @@ impl PodiumWalk {
         drop(permit);
         match outcome {
             route::StepAction::Wait(due) => Ok(PodiumTurn::Wait(due)),
+            route::StepAction::HolderBusy(crate::gameplay_transport::HolderBusy) => {
+                Ok(PodiumTurn::Wait(
+                    tokio::time::Instant::now() + crate::gameplay_transport::HOLDER_RETRY_FLOOR,
+                ))
+            }
             route::StepAction::Dispatch(
                 dispatch @ Dispatch::Step(
                     StepOutcome {

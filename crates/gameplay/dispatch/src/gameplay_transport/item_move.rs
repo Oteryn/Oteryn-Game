@@ -21,8 +21,8 @@
 //! - **Deltas.** After `MOVED` the open corpse's domain 11 delta and then the domain 9 delta
 //!   follow the result; under capability 12 domain 9 carries the equipment.
 //! - **Unknown outcome.** When the TRANSFER or the replay read cannot tell whether the command
-//!   committed, or a committed view cannot be read, the connection ends before its CommandId is
-//!   sequenced: the client resends it and replay first answers.
+//!   committed, the connection ends before its CommandId is sequenced. Projection failures after
+//!   a known commit do not change the result.
 
 use super::connection::{FreshAdmissionAuthority, UseCommand};
 use super::item_view::corpse_open::within_reach;
@@ -75,6 +75,7 @@ pub struct LoopMove {
 }
 
 /// What the loop owner did with one [`LoopMove`].
+#[must_use]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LoopMoveResult {
     Committed,
@@ -119,6 +120,7 @@ pub(super) const fn loop_detail(refusal: LoopMoveRefusal) -> Option<RefusalDetai
 
 /// What the equipment owner did with one [`EquipmentMove`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[must_use]
 pub enum EquipmentMoveResult {
     Busy(super::HolderBusy),
     Committed,
@@ -190,6 +192,7 @@ pub(super) async fn observe_inventory<A: FreshAdmissionAuthority>(
 
 /// What the connection does with one command 9.
 #[derive(Debug, PartialEq, Eq)]
+#[must_use]
 pub(super) enum ItemMoveStep {
     /// The result, then the view deltas in order.
     Result(ItemMoveOutcome, Vec<ItemViewDelta>),
@@ -374,36 +377,76 @@ async fn item_move_inner<A: FreshAdmissionAuthority>(
     let Ok((intent, count)) = decoded else {
         return ItemMoveStep::Result(ItemMoveOutcome::Rejected, Vec::new());
     };
+    if let Some(replay) = replay(authority, actor, command, view).await {
+        return replay;
+    }
+    execute_move(
+        authority,
+        actor,
+        command,
+        intent,
+        selection,
+        count,
+        house_capacity_v2,
+        view,
+    )
+    .await
+}
+
+pub(super) async fn replay<A: FreshAdmissionAuthority>(
+    authority: &A,
+    actor: ExactActorRef,
+    command: UseCommand,
+    view: &mut SessionItemView,
+) -> Option<ItemMoveStep> {
     match authority.committed_item_move(actor, command).await {
-        Ok(Some(_)) => return moved(authority, actor, command, view).await,
+        Ok(Some(_)) => return Some(committed(authority, actor, command, view).await),
         Ok(None) => {}
         Err(ItemTransferError::Unavailable(error)) => {
             if let Some(busy) = super::checkout_outcome(&error) {
-                return ItemMoveStep::HolderBusy(busy);
+                return Some(ItemMoveStep::HolderBusy(busy));
             }
             if super::loop_move::retryable_move_error(&error) {
-                return ItemMoveStep::Retry;
+                return Some(ItemMoveStep::Retry);
             }
-            return ItemMoveStep::Disconnect;
+            return Some(ItemMoveStep::Disconnect);
         }
-        Err(_) => return ItemMoveStep::Result(ItemMoveOutcome::Rejected, Vec::new()),
+        Err(_) => return Some(ItemMoveStep::Result(ItemMoveOutcome::Rejected, Vec::new())),
     }
     match authority.committed_equipment_move(actor, command).await {
-        Some(EquipmentMoveReplay::Moved) => return moved(authority, actor, command, view).await,
+        Some(EquipmentMoveReplay::Moved) => {
+            return Some(committed(authority, actor, command, view).await);
+        }
         Some(EquipmentMoveReplay::Absent) => {}
         Some(EquipmentMoveReplay::Conflicting) => {
-            return ItemMoveStep::Result(ItemMoveOutcome::Rejected, Vec::new());
+            return Some(ItemMoveStep::Result(ItemMoveOutcome::Rejected, Vec::new()));
         }
-        None => return ItemMoveStep::Disconnect,
+        None => return Some(ItemMoveStep::Disconnect),
     }
     match authority.committed_loop_move(actor, command).await {
-        Some(LoopMoveReplay::Moved) => return moved(authority, actor, command, view).await,
+        Some(LoopMoveReplay::Moved) => {
+            return Some(committed(authority, actor, command, view).await);
+        }
         Some(LoopMoveReplay::Absent) => {}
         Some(LoopMoveReplay::Conflicting) => {
-            return ItemMoveStep::Result(ItemMoveOutcome::Rejected, Vec::new());
+            return Some(ItemMoveStep::Result(ItemMoveOutcome::Rejected, Vec::new()));
         }
-        None => return ItemMoveStep::Disconnect,
+        None => return Some(ItemMoveStep::Disconnect),
     }
+    None
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn execute_move<A: FreshAdmissionAuthority>(
+    authority: &A,
+    actor: ExactActorRef,
+    command: UseCommand,
+    intent: oteryn_protocol_oteryn::item_view::ItemMoveIntent,
+    selection: ItemMoveSelection,
+    count: Option<u32>,
+    house_capacity_v2: bool,
+    view: &mut SessionItemView,
+) -> ItemMoveStep {
     let Some(source) = view.resolve(intent.source) else {
         return ItemMoveStep::Result(ItemMoveOutcome::Stale, Vec::new());
     };
@@ -491,7 +534,7 @@ async fn item_move_inner<A: FreshAdmissionAuthority>(
         }
     };
     match authority.move_equipment(actor, command, request).await {
-        EquipmentMoveResult::Committed => moved(authority, actor, command, view).await,
+        EquipmentMoveResult::Committed => committed(authority, actor, command, view).await,
         EquipmentMoveResult::Busy(busy) => ItemMoveStep::HolderBusy(busy),
         EquipmentMoveResult::Unknown => ItemMoveStep::Disconnect,
         EquipmentMoveResult::Refused(refusal) => {
@@ -565,7 +608,7 @@ async fn loop_move<A: FreshAdmissionAuthority>(
         .move_loop_item_with_house_capacity(actor, command, request, house_capacity_v2)
         .await
     {
-        LoopMoveResult::Committed => moved(authority, actor, command, view).await,
+        LoopMoveResult::Committed => committed(authority, actor, command, view).await,
         LoopMoveResult::TooFar => ItemMoveStep::Result(ItemMoveOutcome::TooFar, Vec::new()),
         // Command 9 already has a refresh-and-retry result for an attempt
         // that could not obtain current proof. Keep its negotiated wire shape.
@@ -616,7 +659,7 @@ async fn take_from_corpse<A: FreshAdmissionAuthority>(
         };
     }
     match outcome_of(&result) {
-        ItemMoveOutcome::Moved => moved(authority, actor, command, view).await,
+        ItemMoveOutcome::Moved => committed(authority, actor, command, view).await,
         outcome => refused(outcome, detail_of(&result)),
     }
 }
@@ -624,29 +667,45 @@ async fn take_from_corpse<A: FreshAdmissionAuthority>(
 /// `MOVED`, then the open corpse's domain 11 delta and the domain 9 delta. The backpack view is
 /// updated first: an entry taken whole keeps its ItemKey, so it moves from the corpse view into
 /// the backpack view and keeps its handle instead of leaving every view in between.
-pub(super) async fn moved<A: FreshAdmissionAuthority>(
+async fn committed<A: FreshAdmissionAuthority>(
     authority: &A,
     actor: ExactActorRef,
     command: UseCommand,
     view: &mut SessionItemView,
 ) -> ItemMoveStep {
-    let Some(inventory) = observe_inventory(authority, actor, command.game_session_id, view).await
-    else {
-        return ItemMoveStep::Disconnect;
-    };
-    let Ok(inventory_delta) = view.inventory_committed(inventory) else {
-        return ItemMoveStep::Disconnect;
-    };
+    ItemMoveStep::Result(
+        ItemMoveOutcome::Moved,
+        moved(authority, actor, command, view).await,
+    )
+}
+
+pub(super) async fn moved<A: FreshAdmissionAuthority>(
+    authority: &A,
+    actor: ExactActorRef,
+    command: UseCommand,
+    view: &mut SessionItemView,
+) -> Vec<ItemViewDelta> {
     let mut deltas = Vec::new();
-    if let Some(corpse) = view.continuity().open_corpse {
-        let observation = authority.observe_item_target(actor, corpse).await;
-        match view.open_corpse_committed(observation) {
-            Ok(delta) => deltas.extend(delta),
-            Err(_) => return ItemMoveStep::Disconnect,
+    let projection = super::detect_parked_command(async {
+        let inventory = observe_inventory(authority, actor, command.game_session_id, view).await?;
+        let inventory_delta = view.inventory_committed(inventory).ok()?;
+        if let Some(corpse) = view.continuity().open_corpse {
+            let observation = authority.observe_item_target(actor, corpse).await;
+            if let Ok(delta) = view.open_corpse_committed(observation) {
+                deltas.extend(delta);
+            } else {
+                super::operator_event("event=item_move_projection_failed stage=corpse");
+            }
         }
+        deltas.extend(inventory_delta);
+        Some(())
+    })
+    .await;
+    if !matches!(projection, Ok(Some(()))) {
+        view.inventory_refresh_pending = true;
+        super::operator_event("event=item_move_projection_failed stage=inventory");
     }
-    deltas.extend(inventory_delta);
-    ItemMoveStep::Result(ItemMoveOutcome::Moved, deltas)
+    deltas
 }
 
 #[cfg(all(test, not(oteryn_pg_shard_secondary)))]

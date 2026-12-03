@@ -175,7 +175,9 @@ pub(super) async fn trade(
     else {
         return Err(Box::new(NpcTradeStep::rejected()));
     };
-    let Some(permit) = admission.spell_lane_permit().await else {
+    let Some(permit) =
+        super::flag_lane_checkout(admission.try_spell_lane_permit().await.checkout_outcome())
+    else {
         return Err(Box::new(NpcTradeStep::Unknown));
     };
     let command_ref = CommandRef::new(session, command_id);
@@ -204,7 +206,10 @@ pub(super) async fn trade(
             });
         }
         Ok(None) => {}
-        Err(NpcTradeError::Unavailable(_)) => return Err(Box::new(NpcTradeStep::Unknown)),
+        Err(NpcTradeError::Unavailable(error)) => {
+            super::flag_checkout(error);
+            return Err(Box::new(NpcTradeStep::Unknown));
+        }
         Ok(Some(_)) | Err(_) => return Err(Box::new(NpcTradeStep::rejected())),
     }
 
@@ -214,7 +219,10 @@ pub(super) async fn trade(
     .await
     {
         Ok(selection) => selection,
-        Err(NpcTradeError::Unavailable(_)) => return Err(Box::new(NpcTradeStep::Unknown)),
+        Err(NpcTradeError::Unavailable(error)) => {
+            super::flag_checkout(error);
+            return Err(Box::new(NpcTradeStep::Unknown));
+        }
         Err(_) => return Err(Box::new(NpcTradeStep::rejected())),
     };
     if (hireling.is_some() && (include_equipped || matches!(mode, Mode::Packed)))
@@ -588,7 +596,10 @@ fn step_of(
                 .sum(),
             gold: trade.total_gold_units,
         }),
-        Err(NpcTradeError::Unavailable(_)) => Err(Box::new(NpcTradeStep::Unknown)),
+        Err(NpcTradeError::Unavailable(error)) => {
+            super::flag_checkout(error);
+            Err(Box::new(NpcTradeStep::Unknown))
+        }
         Err(_) => Err(Box::new(NpcTradeStep::rejected())),
     }
 }

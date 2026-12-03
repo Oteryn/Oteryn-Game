@@ -1442,10 +1442,13 @@ async fn exercise_rabbit(
         use_with_map_item: Some(MapUseTarget::Item(body_handle)),
         ..intent.clone()
     };
-    for phase in ["fresh", "retry after losing feedback"] {
+    for (phase, fail_projection) in [("fresh with failed projection", true), ("retry after losing feedback", false)] {
         assert_eq!(
-            crate::gameplay_transport::item_craft::dispatch(
-                owner, actor, command, nested_use.clone(), Some(&view)
+            crate::gameplay_transport::item_craft::FAIL_SKINNING_PROJECTION.scope(
+                fail_projection,
+                crate::gameplay_transport::item_craft::dispatch(
+                    owner, actor, command, nested_use.clone(), Some(&view)
+                ),
             )
                 .await
                 .ok_or("kitchen knife rabbit USE")?
