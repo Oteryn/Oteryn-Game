@@ -3,7 +3,7 @@ use super::fixture::{Harness, debug, run};
 use super::{AdmittedSession, ComposedFreshAdmission, TestResult, reset};
 use crate::durability::item_loop_move::QuickLootInput;
 use crate::foundation::{CommandStatus, MovementLocalPosition};
-use crate::gameplay_transport::connection::UseCommand;
+use crate::gameplay_transport::connection::{FreshAdmissionAuthority, UseCommand};
 use oteryn_gameplay_entities::content_adapters::NativeGameplayRuntimeExt;
 use oteryn_protocol_oteryn::quick_loot::{
     QuickLootAction, QuickLootItemResult, QuickLootRequest, decode_quick_loot_result,
