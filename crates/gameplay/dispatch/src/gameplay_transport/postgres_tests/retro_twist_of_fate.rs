@@ -125,14 +125,14 @@ fn scenario(world_type: i16, npc: bool) -> TestResult {
 }
 
 #[test]
-fn f3s_unknown_legacy_twist_of_fate_refuses_and_releases_reservation_in_retro() -> TestResult {
+fn f3s_unknown_legacy_twist_of_fate_stays_pending_and_keeps_reservation_in_retro() -> TestResult {
     let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
         return Ok(());
     };
     transfer_scenario(
         admin,
         "retro_twist_journal",
-        InterruptedCheckout::Legacy(LegacyCheckout::Refusal),
+        InterruptedCheckout::Legacy(LegacyCheckout::Pending),
     )
 }
 
@@ -178,6 +178,18 @@ fn retro_backfills_paid_twist_of_fate_checkout_after_world_transfer() -> TestRes
         admin,
         "retro_backfill_twist",
         InterruptedCheckout::PaidAfterTransfer,
+    )
+}
+
+#[test]
+fn retro_keeps_paid_same_second_twist_of_fate_pending_with_reservation() -> TestResult {
+    let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+        return Ok(());
+    };
+    transfer_scenario(
+        admin,
+        "retro_paid_twist_same_second",
+        InterruptedCheckout::PaidSameSecondTransfer,
     )
 }
 
@@ -232,12 +244,13 @@ enum InterruptedCheckout {
     Legacy(LegacyCheckout),
     Paid,
     PaidAfterTransfer,
+    PaidSameSecondTransfer,
     Unfunded,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum LegacyCheckout {
-    Refusal,
+    Pending,
     SameSecond,
     BeforeFirstTransfer,
 }
@@ -308,8 +321,16 @@ async fn recover_after_world_transfer(h: &Harness, interruption: InterruptedChec
         "{assignment:?}"
     );
 
-    let buy_after_transfer = interruption == InterruptedCheckout::PaidAfterTransfer;
+    let buy_after_transfer = matches!(
+        interruption,
+        InterruptedCheckout::PaidAfterTransfer | InterruptedCheckout::PaidSameSecondTransfer
+    );
     let legacy = matches!(interruption, InterruptedCheckout::Legacy(_));
+    let unresolved_legacy = matches!(
+        interruption,
+        InterruptedCheckout::Legacy(LegacyCheckout::Pending)
+            | InterruptedCheckout::PaidSameSecondTransfer
+    );
     let target_kind = if buy_after_transfer { 2 } else { 4 };
     for (world, kind) in [(from, 2_i16), (target, target_kind)] {
         sqlx::query(
@@ -528,13 +549,18 @@ async fn recover_after_world_transfer(h: &Harness, interruption: InterruptedChec
         assert!(sent().await?);
         assert_eq!(ledger.lock().map_err(|_| "ledger")?.debits.as_slice(), [8]);
         let checkout_world = sqlx::types::Uuid::from_bytes(*target.as_bytes());
-        assert_eq!(
-            backfill_legacy_checkout(h, 1, Some(checkout_world)).await?,
-            Some(checkout_world),
-        );
+        if unresolved_legacy {
+            assert_eq!(backfill_legacy_checkout(h, 0, Some(checkout_world)).await?, None);
+        } else {
+            assert_eq!(
+                backfill_legacy_checkout(h, 1, Some(checkout_world)).await?,
+                Some(checkout_world),
+            );
+        }
     } else if interruption == InterruptedCheckout::Unfunded {
         ledger.lock().map_err(|_| "ledger")?.fail_before_debit = false;
-    } else if legacy {
+    }
+    if unresolved_legacy {
         let reserved = sqlx::query(
             "INSERT INTO game_store_item_reservations (purchase_request_id, character_id)
              SELECT purchase_request_id, character_id FROM store_purchase_requests
@@ -554,9 +580,17 @@ async fn recover_after_world_transfer(h: &Harness, interruption: InterruptedChec
         &request,
     )
     .await;
-    assert_eq!(status, CommandStatus::Accepted);
-    let code = wire::decode_purchase_result(&bytes).map_err(debug)?.code;
-    assert!(!sent().await?);
+    let code = if unresolved_legacy {
+        assert_eq!(status, CommandStatus::Rejected);
+        assert_eq!(bytes, oteryn_protocol_oteryn::COMMAND_BUSY_REFUSAL);
+        assert!(sent().await?);
+        None
+    } else {
+        assert_eq!(status, CommandStatus::Accepted);
+        let code = wire::decode_purchase_result(&bytes).map_err(debug)?.code;
+        assert!(!sent().await?);
+        Some(code)
+    };
     let replay = store::execute(
         &owner,
         admitted,
@@ -573,20 +607,20 @@ async fn recover_after_world_transfer(h: &Harness, interruption: InterruptedChec
     .bind(sqlx::types::Uuid::from_bytes(*character.as_bytes()))
     .fetch_optional(&h.pool)
     .await?;
-    if legacy {
-        let retained: (i16, Option<String>, bool, bool) = sqlx::query_as(
-            "SELECT p.state, convert_from(p.answer, 'UTF8')::jsonb ->> 'result',
-                    p.checkout_world_id IS NULL,
+    if unresolved_legacy {
+        let retained: (i16, bool, bool, bool) = sqlx::query_as(
+            "SELECT p.state, p.answer IS NULL, p.checkout_world_id IS NULL,
                     EXISTS (SELECT 1 FROM game_store_item_reservations r
                             WHERE r.purchase_request_id=p.purchase_request_id)
              FROM store_purchase_requests p WHERE p.purchase_request_id=$1",
         ).bind(sqlx::types::Uuid::from_bytes(id(79))).fetch_one(&h.pool).await?;
-        assert_eq!(retained, (2, Some("OFFER_UNAVAILABLE".into()), true, false));
+        assert_eq!(retained, (1, true, true, true));
+        assert_eq!(copies, None);
     }
     let ledger = ledger.lock().map_err(|_| "ledger")?;
     match interruption {
         InterruptedCheckout::Paid | InterruptedCheckout::PaidAfterTransfer => {
-            assert_eq!(code, wire::StorePurchaseCode::Accepted);
+            assert_eq!(code, Some(wire::StorePurchaseCode::Accepted));
             assert_eq!(copies, Some(1));
             assert_eq!(ledger.debits.as_slice(), [8]);
             assert_eq!(ledger.balance, 17);
@@ -594,20 +628,26 @@ async fn recover_after_world_transfer(h: &Harness, interruption: InterruptedChec
             assert_eq!(ledger.purchases, 2);
         }
         InterruptedCheckout::Unfunded => {
-            assert_eq!(code, wire::StorePurchaseCode::InsufficientBalance);
+            assert_eq!(code, Some(wire::StorePurchaseCode::InsufficientBalance));
             assert_eq!(copies, None);
             assert!(ledger.debits.is_empty());
             assert_eq!(ledger.balance, 0);
             assert_eq!(ledger.purchases, 1);
         }
-        InterruptedCheckout::Legacy(_) => {
-            assert_eq!(code, wire::StorePurchaseCode::OfferUnavailable);
-            assert_eq!(copies, None);
+        InterruptedCheckout::PaidSameSecondTransfer => {
+            assert_eq!(ledger.debits.as_slice(), [8]);
+            assert_eq!(ledger.balance, 17);
+            assert_eq!(ledger.purchases, 1);
+            assert_eq!(ledger.answers.len(), 1);
+            assert!(ledger.answers.contains_key(&uuid(&id(79))));
+        }
+        InterruptedCheckout::Legacy(LegacyCheckout::Pending) => {
             assert!(ledger.debits.is_empty());
             assert_eq!(ledger.balance, 25);
             assert_eq!(ledger.purchases, 0);
             assert!(ledger.answers.is_empty());
         }
+        InterruptedCheckout::Legacy(_) => return Err("migration-only case reached Store replay".into()),
     }
     Ok(())
 }
