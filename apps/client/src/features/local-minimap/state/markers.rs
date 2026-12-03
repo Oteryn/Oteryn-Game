@@ -159,6 +159,12 @@ impl Minimap {
         Ok(())
     }
 
+    pub(in crate::play) fn has_quest_marker(&self, position: (i32, i32, i16)) -> bool {
+        self.quest_markers
+            .iter()
+            .any(|m| (m.x, m.y, m.floor) == position)
+    }
+
     fn change_marker(
         &mut self,
         position: (i32, i32, i16),
@@ -171,11 +177,7 @@ impl Minimap {
         } else if self.world.is_some() {
             return Err(io::Error::other("Minimap storage is unavailable"));
         }
-        if self
-            .quest_markers
-            .iter()
-            .any(|m| (m.x, m.y, m.floor) == position)
-        {
+        if self.has_quest_marker(position) {
             return Err(io::Error::other("Quest markers are supplied by the server"));
         }
         let at_position = |marker: &Marker| (marker.x, marker.y, marker.floor) == position;

@@ -22,8 +22,8 @@ projects Channel scopes through the independently validated current
 admission guards and control-published field World policies, including offline
 Worlds. This metadata grants no live PvP authority. Missing policies
 supply no invented type; conflicting current Channel types fail closed.
-The current gameplay rules publish Optional, Open and Hardcore PvP. Retro types
-are reserved for Worlds whose owning policies implement those rules.
+The current gameplay rules publish all five types from the configured World
+policy.
 World labels may be resolved from the login catalogue; ids remain authoritative.
 6245 returns the existing HighscoresResultV1 with its persisted snapshot, rank,
 page and own row semantics. Queries retain the admitted session's authority.

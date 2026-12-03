@@ -86,10 +86,11 @@ pub(super) fn click(
         select_slot(*slot, &owner, &mut ui);
         let mut position = event.pointer.position;
         // The same capability flags decide which rows the menu shows (view::project).
-        let extra = owner.play.as_ref().map_or((false, false), |play| {
+        let extra = owner.play.as_ref().map_or((false, false, false), |play| {
             (
                 play.link.mail_panel().selected,
                 play.link.timed_item_panel().selected,
+                slot.offers_quick_loot(play),
             )
         });
         if let Ok(window) = windows.single() {
@@ -238,6 +239,16 @@ pub(super) fn choose(control: Control, owner: &HostOwner, ui: &mut InventoryUi) 
             {
                 play.link
                     .container_move_to_parent(view, handle, item.handle, parent);
+            }
+            ui.menu = None;
+        }
+        Control::QuickLoot(slot) => {
+            if let Some(item) = slot.current_item(owner)
+                && let Some(play) = &owner.play
+                && slot.offers_quick_loot(play)
+            {
+                play.link
+                    .quick_loot_action(oteryn_client_ui::quick_loot::Action::Item(item.handle));
             }
             ui.menu = None;
         }

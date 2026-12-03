@@ -235,14 +235,9 @@ pub(super) async fn buy_meat(
         .iter()
         .find(|npc| npc.key == "oteryn:npc.frodo")
         .ok_or("Frodo absent from compiled World bundle")?;
-    let approach = wire::TALK_RANGE_TILES - u32::from(FRODO_WANDER_RADIUS);
-    let path = route(world, here, |at| {
-        npc.placements.iter().any(|p| {
-            p.floor == at.floor && u32::from(at.x.abs_diff(p.x).max(at.y.abs_diff(p.y))) <= approach
-        })
-    })
-    .ok_or("no walk route to Frodo within talk range")?;
-    walk(client, world, &path).await?;
+    let path = npc_talk_route(world, here, &npc.placements, u32::from(FRODO_WANDER_RADIUS))
+        .ok_or("no walk route to Frodo within talk range")?;
+    walk_town_actions(client, world, &path).await?;
     let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
     let actor = loop {
         if let Some(actor) = visible_frodo(client, &npc.placements) {

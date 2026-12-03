@@ -1,0 +1,17 @@
+{
+  "schema": "OTERYN_QUEST_DATA_RECONCILE/v1",
+  "quest_key": "oteryn:quest.dangerous_depths_quest",
+  "resolutions": [],
+  "unresolved": [
+    {
+      "hold": "reported_source_gap",
+      "target": "interactions_with_gaps",
+      "reason": "The lava-pump source writes access to nearby player spectators, and other callbacks use different player and boss-zone selectors. A complete recipient and access mapping across the aggregate remains unverified. Wiki routes do not specify the selectors."
+    },
+    {
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
+      "reason": "The lava-pump source writes access to nearby player spectators, and other callbacks use different player and boss-zone selectors. A complete recipient and access mapping across the aggregate remains unverified. Wiki routes do not specify the selectors."
+    }
+  ]
+}

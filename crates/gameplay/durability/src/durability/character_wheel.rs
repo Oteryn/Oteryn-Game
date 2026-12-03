@@ -447,7 +447,7 @@ impl DurabilityRoot {
                                 gem,
                             ) {
                                 Some(vessels) => Some(vessels),
-                                None => return Ok(Err(CharacterProgressionError::InvalidInput)),
+                                None => return refuse(WheelRefusal::RulesetNotCurrent),
                             }
                         }
                         // A vector that cannot be placed into the ordered slots is a rule
@@ -1354,7 +1354,7 @@ mod tests {
                 },
             );
         }
-        // The twelve slots span the four former domains; no slot is tied to one any more.
+        // The eight slots accept gems by quality regardless of domain.
         let mut accepted = 0;
         for (seed, quality) in gems {
             for (slot, slot_quality) in GEM_VESSEL_SLOT_QUALITIES.iter().enumerate() {
@@ -1371,7 +1371,7 @@ mod tests {
                 accepted += usize::from(valid);
             }
         }
-        assert_eq!(accepted, 12);
+        assert_eq!(accepted, 8);
     }
 
     #[test]

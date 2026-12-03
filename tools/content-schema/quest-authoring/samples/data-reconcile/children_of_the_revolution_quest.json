@@ -1,0 +1,1363 @@
+{
+  "schema": "OTERYN_QUEST_DATA_RECONCILE/v1",
+  "quest_key": "oteryn:quest.children_of_the_revolution_quest",
+  "resolutions": [
+    {
+      "hold": "reported_source_gap",
+      "target": "interactions_with_gaps",
+      "value": {
+        "entries": [
+          {
+            "interaction_id": "canary:interaction/children_of_the_revolution/actions_mission4_levers_puzzle",
+            "operands": [
+              "/rules/0/branch/0/then/0/branch/0/when/unresolved",
+              "/rules/0/branch/0/then/1/branch/0/when/unresolved",
+              "/rules/0/branch/0/then/2/branch/0/when/unresolved",
+              "/rules/0/branch/0/then/3/branch/0/when/unresolved",
+              "/rules/0/branch/0/then/4/branch/0/when/unresolved",
+              "/rules/0/branch/0/then/6/branch/0/when/unresolved",
+              "/unresolved/0",
+              "/unresolved/1",
+              "/unresolved/2",
+              "/unresolved/3",
+              "/unresolved/4",
+              "/unresolved/5",
+              "/unresolved/6",
+              "/unresolved/7",
+              "/unresolved/8"
+            ],
+            "semantics": {
+              "required_questline": 14,
+              "puzzle_tiles": [
+                {
+                  "position": [
+                    33352,
+                    31126,
+                    5
+                  ],
+                  "toggle": [
+                    9935,
+                    9933
+                  ],
+                  "solved_item_id": 9933
+                },
+                {
+                  "position": [
+                    33353,
+                    31126,
+                    5
+                  ],
+                  "toggle": [
+                    9936,
+                    9937
+                  ],
+                  "solved_item_id": 9936
+                },
+                {
+                  "position": [
+                    33354,
+                    31126,
+                    5
+                  ],
+                  "toggle": [
+                    9939,
+                    9934
+                  ],
+                  "solved_item_id": 9939
+                },
+                {
+                  "position": [
+                    33355,
+                    31126,
+                    5
+                  ],
+                  "toggle": [
+                    9929,
+                    9938
+                  ],
+                  "solved_item_id": 9938
+                }
+              ],
+              "lever_tiles": [
+                {
+                  "positions": [
+                    [
+                      33349,
+                      31123,
+                      5
+                    ],
+                    [
+                      33349,
+                      31124,
+                      5
+                    ]
+                  ],
+                  "toggle_tiles": [
+                    1,
+                    2,
+                    4
+                  ]
+                },
+                {
+                  "positions": [
+                    [
+                      33349,
+                      31125,
+                      5
+                    ]
+                  ],
+                  "toggle_tiles": [
+                    3,
+                    4
+                  ]
+                },
+                {
+                  "positions": [
+                    [
+                      33349,
+                      31126,
+                      5
+                    ]
+                  ],
+                  "toggle_tiles": [
+                    2,
+                    3
+                  ]
+                },
+                {
+                  "positions": [
+                    [
+                      33349,
+                      31127,
+                      5
+                    ]
+                  ],
+                  "toggle_tiles": [
+                    1,
+                    3
+                  ]
+                }
+              ],
+              "operation": "Toggle the two IDs at each indicated puzzle tile in order. When all four solved items are present, set Questline to 17 and Mission04 to 5. Toggle the used lever between 9125 and 9126. If 9126 is present on the use tile, schedule its revert to 9125 after 5000 ms."
+            },
+            "additional_sources": [
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/children_of_the_revolution/actions_mission4_levers_puzzle.lua",
+                "line": 1
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/children_of_the_revolution/actions_mission4_levers_puzzle.lua",
+                "line": 7
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/children_of_the_revolution/actions_mission4_levers_puzzle.lua",
+                "line": 14
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/children_of_the_revolution/actions_mission4_levers_puzzle.lua",
+                "line": 21
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/children_of_the_revolution/actions_mission4_levers_puzzle.lua",
+                "line": 23
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/children_of_the_revolution/actions_mission4_levers_puzzle.lua",
+                "line": 24
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/children_of_the_revolution/actions_mission4_levers_puzzle.lua",
+                "line": 25
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/children_of_the_revolution/actions_mission4_levers_puzzle.lua",
+                "line": 27
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/children_of_the_revolution/actions_mission4_levers_puzzle.lua",
+                "line": 28
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/children_of_the_revolution/actions_mission4_levers_puzzle.lua",
+                "line": 29
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/children_of_the_revolution/actions_mission4_levers_puzzle.lua",
+                "line": 31
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/children_of_the_revolution/actions_mission4_levers_puzzle.lua",
+                "line": 32
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/children_of_the_revolution/actions_mission4_levers_puzzle.lua",
+                "line": 33
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/children_of_the_revolution/actions_mission4_levers_puzzle.lua",
+                "line": 35
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/children_of_the_revolution/actions_mission4_levers_puzzle.lua",
+                "line": 36
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/children_of_the_revolution/actions_mission4_levers_puzzle.lua",
+                "line": 37
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/children_of_the_revolution/actions_mission4_levers_puzzle.lua",
+                "line": 39
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/children_of_the_revolution/actions_mission4_levers_puzzle.lua",
+                "line": 41
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/children_of_the_revolution/actions_mission4_levers_puzzle.lua",
+                "line": 42
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/children_of_the_revolution/actions_mission4_levers_puzzle.lua",
+                "line": 44
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/children_of_the_revolution/actions_mission4_levers_puzzle.lua",
+                "line": 45
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/children_of_the_revolution/actions_mission4_levers_puzzle.lua",
+                "line": 46
+              }
+            ]
+          },
+          {
+            "interaction_id": "canary:interaction/children_of_the_revolution/actions_zalamon_door",
+            "operands": [
+              "/rules/0/branch/0/then/0/branch/0/then/0"
+            ],
+            "semantics": {
+              "item_id": 9874,
+              "new_item_id": 9875,
+              "operation": "When New Frontier Mission08 >= 2 and Wrath of the Emperor Mission11 < 2, using item 9874 teleports the player to the use target position with push movement enabled and transforms the door to 9875."
+            },
+            "additional_sources": [
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/children_of_the_revolution/actions_zalamon_door.lua",
+                "line": 6
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/children_of_the_revolution/actions_zalamon_door.lua",
+                "line": 7
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/children_of_the_revolution/actions_zalamon_door.lua",
+                "line": 9
+              }
+            ],
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/children_of_the_revolution/actions_zalamon_door.lua",
+              "line": 8
+            }
+          },
+          {
+            "interaction_id": "canary:interaction/children_of_the_revolution/movements_click",
+            "operands": [
+              "/rules/0/otherwise/0/otherwise/1/branch/0/when/unresolved",
+              "/rules/0/otherwise/0/otherwise/1/otherwise/1/branch/0/when/unresolved",
+              "/unresolved/0",
+              "/unresolved/1"
+            ],
+            "semantics": {
+              "positions": [
+                [
+                  33258,
+                  31080,
+                  8
+                ],
+                [
+                  33266,
+                  31084,
+                  8
+                ],
+                [
+                  33259,
+                  31089,
+                  8
+                ],
+                [
+                  33263,
+                  31093,
+                  8
+                ]
+              ],
+              "stair_position": [
+                33265,
+                31116,
+                8
+              ],
+              "stair_transform": [
+                1897,
+                1977
+              ],
+              "operation": "At Questline 19 while the global Mission05 flag is not 1, gather the top player, if any, at each configured position. Notify all gathered players. Return unless the gathered count equals the configured position count. If the stair tile contains item 1897, transform it to 1977. Set the global mission flag active and schedule the run."
+            },
+            "additional_sources": [
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/children_of_the_revolution/movements_click.lua",
+                "line": 2
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/children_of_the_revolution/movements_click.lua",
+                "line": 8
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/children_of_the_revolution/movements_click.lua",
+                "line": 84
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/children_of_the_revolution/movements_click.lua",
+                "line": 90
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/children_of_the_revolution/movements_click.lua",
+                "line": 91
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/children_of_the_revolution/movements_click.lua",
+                "line": 92
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/children_of_the_revolution/movements_click.lua",
+                "line": 96
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/children_of_the_revolution/movements_click.lua",
+                "line": 100
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/children_of_the_revolution/movements_click.lua",
+                "line": 106
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/children_of_the_revolution/movements_click.lua",
+                "line": 107
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/children_of_the_revolution/movements_click.lua",
+                "line": 108
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/children_of_the_revolution/movements_click.lua",
+                "line": 110
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/children_of_the_revolution/movements_click.lua",
+                "line": 115
+              }
+            ],
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/children_of_the_revolution/movements_click.lua",
+              "line": 89
+            }
+          },
+          {
+            "interaction_id": "canary:interaction/children_of_the_revolution/movements_spy",
+            "operands": [
+              "/rules/0/otherwise/0/branch/0/when/unresolved",
+              "/rules/0/otherwise/0/otherwise/0/branch/0/when/unresolved",
+              "/unresolved/0"
+            ],
+            "semantics": {
+              "flag_by_action_id": {
+                "8009": "SpyBuilding01",
+                "8010": "SpyBuilding02",
+                "8011": "SpyBuilding03"
+              },
+              "operation": "Return for an unconfigured action ID. If the selected flag is below 1, increment Mission02, set the selected flag to 1, and present the configured observation."
+            },
+            "additional_sources": [
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/children_of_the_revolution/movements_spy.lua",
+                "line": 2
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/children_of_the_revolution/movements_spy.lua",
+                "line": 6
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/children_of_the_revolution/movements_spy.lua",
+                "line": 10
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/children_of_the_revolution/movements_spy.lua",
+                "line": 24
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/children_of_the_revolution/movements_spy.lua",
+                "line": 29
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/children_of_the_revolution/movements_spy.lua",
+                "line": 31
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/children_of_the_revolution/movements_spy.lua",
+                "line": 32
+              }
+            ],
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/children_of_the_revolution/movements_spy.lua",
+              "line": 25
+            }
+          },
+          {
+            "interaction_id": "canary:interaction/children_of_the_revolution/movements_stair",
+            "operands": [
+              "/rules/0/otherwise/0/branch/0/when/unresolved",
+              "/rules/0/otherwise/0/otherwise/0/branch/0/when/unresolved"
+            ],
+            "semantics": {
+              "required_step_tile_item_id": 1977,
+              "stairs_tile": [
+                33265,
+                31116,
+                7
+              ],
+              "stairs_transform": [
+                566,
+                8281
+              ],
+              "revert_ms": 150000,
+              "operation": "Return unless the stepped-on tile contains 1977. If the separate stairs tile contains 566, transform it to 8281 and schedule the inverse transformation. Advance player Mission05 from 1 to 2 when applicable."
+            },
+            "additional_sources": [
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/children_of_the_revolution/movements_stair.lua",
+                "line": 1
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/children_of_the_revolution/movements_stair.lua",
+                "line": 3
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/children_of_the_revolution/movements_stair.lua",
+                "line": 20
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/children_of_the_revolution/movements_stair.lua",
+                "line": 21
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/children_of_the_revolution/movements_stair.lua",
+                "line": 22
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/children_of_the_revolution/movements_stair.lua",
+                "line": 23
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/children_of_the_revolution/movements_stair.lua",
+                "line": 27
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/children_of_the_revolution/movements_stair.lua",
+                "line": 29
+              }
+            ],
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/children_of_the_revolution/movements_stair.lua",
+              "line": 16
+            }
+          },
+          {
+            "interaction_id": "canary:interaction/children_of_the_revolution/movements_teleport",
+            "operands": [
+              "/rules/0/branch/0/when/unresolved",
+              "/rules/0/otherwise/0/branch/0/then/0/branch/0/when/unresolved"
+            ],
+            "semantics": {
+              "access_storage": "Storage.Quest.U8_54.ChildrenOfTheRevolution.teleportAccess",
+              "routes": [
+                {
+                  "from": [
+                    33356,
+                    31124,
+                    7
+                  ],
+                  "to": [
+                    33261,
+                    31077,
+                    8
+                  ]
+                },
+                {
+                  "from": [
+                    33261,
+                    31076,
+                    8
+                  ],
+                  "to": [
+                    33356,
+                    31126,
+                    7
+                  ]
+                }
+              ],
+              "operation": "Return if the entrant does not resolve to a player. At access value 1, the first registered player position takes the first route and the other registered position takes the return route. Without access teleport to fromPosition."
+            },
+            "additional_sources": [
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/children_of_the_revolution/movements_teleport.lua",
+                "line": 2
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/children_of_the_revolution/movements_teleport.lua",
+                "line": 3
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/children_of_the_revolution/movements_teleport.lua",
+                "line": 13
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/children_of_the_revolution/movements_teleport.lua",
+                "line": 14
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/children_of_the_revolution/movements_teleport.lua",
+                "line": 15
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/children_of_the_revolution/movements_teleport.lua",
+                "line": 19
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/children_of_the_revolution/movements_teleport.lua",
+                "line": 24
+              }
+            ],
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/children_of_the_revolution/movements_teleport.lua",
+              "line": 10
+            }
+          }
+        ]
+      },
+      "source": {
+        "repository": "zimbadev/crystalserver",
+        "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+        "path": "data-global/scripts/quests/children_of_the_revolution/actions_mission4_levers_puzzle.lua",
+        "line": 22
+      }
+    },
+    {
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
+      "value": {
+        "entries": [
+          {
+            "interaction_id": "canary:interaction/children_of_the_revolution/actions_mission4_levers_puzzle",
+            "operands": [
+              "/rules/0/branch/0/then/0/branch/0/when/unresolved",
+              "/rules/0/branch/0/then/1/branch/0/when/unresolved",
+              "/rules/0/branch/0/then/2/branch/0/when/unresolved",
+              "/rules/0/branch/0/then/3/branch/0/when/unresolved",
+              "/rules/0/branch/0/then/4/branch/0/when/unresolved",
+              "/rules/0/branch/0/then/6/branch/0/when/unresolved",
+              "/unresolved/0",
+              "/unresolved/1",
+              "/unresolved/2",
+              "/unresolved/3",
+              "/unresolved/4",
+              "/unresolved/5",
+              "/unresolved/6",
+              "/unresolved/7",
+              "/unresolved/8"
+            ],
+            "semantics": {
+              "required_questline": 14,
+              "puzzle_tiles": [
+                {
+                  "position": [
+                    33352,
+                    31126,
+                    5
+                  ],
+                  "toggle": [
+                    9935,
+                    9933
+                  ],
+                  "solved_item_id": 9933
+                },
+                {
+                  "position": [
+                    33353,
+                    31126,
+                    5
+                  ],
+                  "toggle": [
+                    9936,
+                    9937
+                  ],
+                  "solved_item_id": 9936
+                },
+                {
+                  "position": [
+                    33354,
+                    31126,
+                    5
+                  ],
+                  "toggle": [
+                    9939,
+                    9934
+                  ],
+                  "solved_item_id": 9939
+                },
+                {
+                  "position": [
+                    33355,
+                    31126,
+                    5
+                  ],
+                  "toggle": [
+                    9929,
+                    9938
+                  ],
+                  "solved_item_id": 9938
+                }
+              ],
+              "lever_tiles": [
+                {
+                  "positions": [
+                    [
+                      33349,
+                      31123,
+                      5
+                    ],
+                    [
+                      33349,
+                      31124,
+                      5
+                    ]
+                  ],
+                  "toggle_tiles": [
+                    1,
+                    2,
+                    4
+                  ]
+                },
+                {
+                  "positions": [
+                    [
+                      33349,
+                      31125,
+                      5
+                    ]
+                  ],
+                  "toggle_tiles": [
+                    3,
+                    4
+                  ]
+                },
+                {
+                  "positions": [
+                    [
+                      33349,
+                      31126,
+                      5
+                    ]
+                  ],
+                  "toggle_tiles": [
+                    2,
+                    3
+                  ]
+                },
+                {
+                  "positions": [
+                    [
+                      33349,
+                      31127,
+                      5
+                    ]
+                  ],
+                  "toggle_tiles": [
+                    1,
+                    3
+                  ]
+                }
+              ],
+              "operation": "Toggle the two IDs at each indicated puzzle tile in order. When all four solved items are present, set Questline to 17 and Mission04 to 5. Toggle the used lever between 9125 and 9126. If 9126 is present on the use tile, schedule its revert to 9125 after 5000 ms."
+            },
+            "additional_sources": [
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/children_of_the_revolution/actions_mission4_levers_puzzle.lua",
+                "line": 1
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/children_of_the_revolution/actions_mission4_levers_puzzle.lua",
+                "line": 7
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/children_of_the_revolution/actions_mission4_levers_puzzle.lua",
+                "line": 14
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/children_of_the_revolution/actions_mission4_levers_puzzle.lua",
+                "line": 21
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/children_of_the_revolution/actions_mission4_levers_puzzle.lua",
+                "line": 23
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/children_of_the_revolution/actions_mission4_levers_puzzle.lua",
+                "line": 24
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/children_of_the_revolution/actions_mission4_levers_puzzle.lua",
+                "line": 25
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/children_of_the_revolution/actions_mission4_levers_puzzle.lua",
+                "line": 27
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/children_of_the_revolution/actions_mission4_levers_puzzle.lua",
+                "line": 28
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/children_of_the_revolution/actions_mission4_levers_puzzle.lua",
+                "line": 29
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/children_of_the_revolution/actions_mission4_levers_puzzle.lua",
+                "line": 31
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/children_of_the_revolution/actions_mission4_levers_puzzle.lua",
+                "line": 32
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/children_of_the_revolution/actions_mission4_levers_puzzle.lua",
+                "line": 33
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/children_of_the_revolution/actions_mission4_levers_puzzle.lua",
+                "line": 35
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/children_of_the_revolution/actions_mission4_levers_puzzle.lua",
+                "line": 36
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/children_of_the_revolution/actions_mission4_levers_puzzle.lua",
+                "line": 37
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/children_of_the_revolution/actions_mission4_levers_puzzle.lua",
+                "line": 39
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/children_of_the_revolution/actions_mission4_levers_puzzle.lua",
+                "line": 41
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/children_of_the_revolution/actions_mission4_levers_puzzle.lua",
+                "line": 42
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/children_of_the_revolution/actions_mission4_levers_puzzle.lua",
+                "line": 44
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/children_of_the_revolution/actions_mission4_levers_puzzle.lua",
+                "line": 45
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/children_of_the_revolution/actions_mission4_levers_puzzle.lua",
+                "line": 46
+              }
+            ]
+          },
+          {
+            "interaction_id": "canary:interaction/children_of_the_revolution/actions_zalamon_door",
+            "operands": [
+              "/rules/0/branch/0/then/0/branch/0/then/0"
+            ],
+            "semantics": {
+              "item_id": 9874,
+              "new_item_id": 9875,
+              "operation": "When New Frontier Mission08 >= 2 and Wrath of the Emperor Mission11 < 2, using item 9874 teleports the player to the use target position with push movement enabled and transforms the door to 9875."
+            },
+            "additional_sources": [
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/children_of_the_revolution/actions_zalamon_door.lua",
+                "line": 6
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/children_of_the_revolution/actions_zalamon_door.lua",
+                "line": 7
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/children_of_the_revolution/actions_zalamon_door.lua",
+                "line": 9
+              }
+            ],
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/children_of_the_revolution/actions_zalamon_door.lua",
+              "line": 8
+            }
+          },
+          {
+            "interaction_id": "canary:interaction/children_of_the_revolution/movements_click",
+            "operands": [
+              "/rules/0/otherwise/0/otherwise/1/branch/0/when/unresolved",
+              "/rules/0/otherwise/0/otherwise/1/otherwise/1/branch/0/when/unresolved",
+              "/unresolved/0",
+              "/unresolved/1"
+            ],
+            "semantics": {
+              "positions": [
+                [
+                  33258,
+                  31080,
+                  8
+                ],
+                [
+                  33266,
+                  31084,
+                  8
+                ],
+                [
+                  33259,
+                  31089,
+                  8
+                ],
+                [
+                  33263,
+                  31093,
+                  8
+                ]
+              ],
+              "stair_position": [
+                33265,
+                31116,
+                8
+              ],
+              "stair_transform": [
+                1897,
+                1977
+              ],
+              "operation": "At Questline 19 while the global Mission05 flag is not 1, gather the top player, if any, at each configured position. Notify all gathered players. Return unless the gathered count equals the configured position count. If the stair tile contains item 1897, transform it to 1977. Set the global mission flag active and schedule the run."
+            },
+            "additional_sources": [
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/children_of_the_revolution/movements_click.lua",
+                "line": 2
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/children_of_the_revolution/movements_click.lua",
+                "line": 8
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/children_of_the_revolution/movements_click.lua",
+                "line": 84
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/children_of_the_revolution/movements_click.lua",
+                "line": 90
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/children_of_the_revolution/movements_click.lua",
+                "line": 91
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/children_of_the_revolution/movements_click.lua",
+                "line": 92
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/children_of_the_revolution/movements_click.lua",
+                "line": 96
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/children_of_the_revolution/movements_click.lua",
+                "line": 100
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/children_of_the_revolution/movements_click.lua",
+                "line": 106
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/children_of_the_revolution/movements_click.lua",
+                "line": 107
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/children_of_the_revolution/movements_click.lua",
+                "line": 108
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/children_of_the_revolution/movements_click.lua",
+                "line": 110
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/children_of_the_revolution/movements_click.lua",
+                "line": 115
+              }
+            ],
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/children_of_the_revolution/movements_click.lua",
+              "line": 89
+            }
+          },
+          {
+            "interaction_id": "canary:interaction/children_of_the_revolution/movements_spy",
+            "operands": [
+              "/rules/0/otherwise/0/branch/0/when/unresolved",
+              "/rules/0/otherwise/0/otherwise/0/branch/0/when/unresolved",
+              "/unresolved/0"
+            ],
+            "semantics": {
+              "flag_by_action_id": {
+                "8009": "SpyBuilding01",
+                "8010": "SpyBuilding02",
+                "8011": "SpyBuilding03"
+              },
+              "operation": "Return for an unconfigured action ID. If the selected flag is below 1, increment Mission02, set the selected flag to 1, and present the configured observation."
+            },
+            "additional_sources": [
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/children_of_the_revolution/movements_spy.lua",
+                "line": 2
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/children_of_the_revolution/movements_spy.lua",
+                "line": 6
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/children_of_the_revolution/movements_spy.lua",
+                "line": 10
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/children_of_the_revolution/movements_spy.lua",
+                "line": 24
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/children_of_the_revolution/movements_spy.lua",
+                "line": 29
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/children_of_the_revolution/movements_spy.lua",
+                "line": 31
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/children_of_the_revolution/movements_spy.lua",
+                "line": 32
+              }
+            ],
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/children_of_the_revolution/movements_spy.lua",
+              "line": 25
+            }
+          },
+          {
+            "interaction_id": "canary:interaction/children_of_the_revolution/movements_stair",
+            "operands": [
+              "/rules/0/otherwise/0/branch/0/when/unresolved",
+              "/rules/0/otherwise/0/otherwise/0/branch/0/when/unresolved"
+            ],
+            "semantics": {
+              "required_step_tile_item_id": 1977,
+              "stairs_tile": [
+                33265,
+                31116,
+                7
+              ],
+              "stairs_transform": [
+                566,
+                8281
+              ],
+              "revert_ms": 150000,
+              "operation": "Return unless the stepped-on tile contains 1977. If the separate stairs tile contains 566, transform it to 8281 and schedule the inverse transformation. Advance player Mission05 from 1 to 2 when applicable."
+            },
+            "additional_sources": [
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/children_of_the_revolution/movements_stair.lua",
+                "line": 1
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/children_of_the_revolution/movements_stair.lua",
+                "line": 3
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/children_of_the_revolution/movements_stair.lua",
+                "line": 20
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/children_of_the_revolution/movements_stair.lua",
+                "line": 21
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/children_of_the_revolution/movements_stair.lua",
+                "line": 22
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/children_of_the_revolution/movements_stair.lua",
+                "line": 23
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/children_of_the_revolution/movements_stair.lua",
+                "line": 27
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/children_of_the_revolution/movements_stair.lua",
+                "line": 29
+              }
+            ],
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/children_of_the_revolution/movements_stair.lua",
+              "line": 16
+            }
+          },
+          {
+            "interaction_id": "canary:interaction/children_of_the_revolution/movements_teleport",
+            "operands": [
+              "/rules/0/branch/0/when/unresolved",
+              "/rules/0/otherwise/0/branch/0/then/0/branch/0/when/unresolved"
+            ],
+            "semantics": {
+              "access_storage": "Storage.Quest.U8_54.ChildrenOfTheRevolution.teleportAccess",
+              "routes": [
+                {
+                  "from": [
+                    33356,
+                    31124,
+                    7
+                  ],
+                  "to": [
+                    33261,
+                    31077,
+                    8
+                  ]
+                },
+                {
+                  "from": [
+                    33261,
+                    31076,
+                    8
+                  ],
+                  "to": [
+                    33356,
+                    31126,
+                    7
+                  ]
+                }
+              ],
+              "operation": "Return if the entrant does not resolve to a player. At access value 1, the first registered player position takes the first route and the other registered position takes the return route. Without access teleport to fromPosition."
+            },
+            "additional_sources": [
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/children_of_the_revolution/movements_teleport.lua",
+                "line": 2
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/children_of_the_revolution/movements_teleport.lua",
+                "line": 3
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/children_of_the_revolution/movements_teleport.lua",
+                "line": 13
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/children_of_the_revolution/movements_teleport.lua",
+                "line": 14
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/children_of_the_revolution/movements_teleport.lua",
+                "line": 15
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/children_of_the_revolution/movements_teleport.lua",
+                "line": 19
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/children_of_the_revolution/movements_teleport.lua",
+                "line": 24
+              }
+            ],
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/children_of_the_revolution/movements_teleport.lua",
+              "line": 10
+            }
+          }
+        ]
+      },
+      "source": {
+        "repository": "zimbadev/crystalserver",
+        "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+        "path": "data-global/scripts/quests/children_of_the_revolution/actions_mission4_levers_puzzle.lua",
+        "line": 22
+      }
+    }
+  ],
+  "unresolved": []
+}

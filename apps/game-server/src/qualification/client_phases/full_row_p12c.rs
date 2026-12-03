@@ -284,7 +284,7 @@ async fn earn_pvp_kill(
 
     let moving = async {
         let mut attacker = connect_p12c(clients, 0xce, 0).await?;
-        let path = route(
+        let path = rat_followup_route(
             world,
             tile(attacker.world_spatial().actor_position)?,
             |at| {
@@ -299,7 +299,7 @@ async fn earn_pvp_kill(
             },
         )
         .ok_or("no walkable adjacent Open PvP tile for the attacker")?;
-        walk(&mut attacker, world, &path).await?;
+        walk_town_actions(&mut attacker, world, &path).await?;
         TestResult::Ok(attacker)
     };
     tokio::pin!(moving);

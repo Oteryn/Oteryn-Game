@@ -1,0 +1,293 @@
+{
+  "schema": "OTERYN_QUEST_DATA_RECONCILE/v1",
+  "quest_key": "oteryn:quest.golden_outfits_quest",
+  "resolutions": [
+    {
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
+      "value": {
+        "entries": [
+          {
+            "coverage_check": "questlog/manifest.json#/source_checks/script_coverage_holds/16",
+            "semantics": {
+              "outfit_ids": [
+                1210,
+                1211
+              ],
+              "storage": "Storage.OutfitQuest.GoldenOutfit",
+              "steps": [
+                {
+                  "keyword": "armor",
+                  "topic": 3,
+                  "storage_requirement": "< 1",
+                  "storage_after": 1,
+                  "gold": 500000000
+                },
+                {
+                  "keyword": "helmet",
+                  "topic": 4,
+                  "storage_requirement": "== 1",
+                  "storage_after": 2,
+                  "gold": 250000000
+                },
+                {
+                  "keyword": "boots",
+                  "topic": 5,
+                  "storage_requirement": "== 2",
+                  "storage_after": 3,
+                  "gold": 250000000
+                }
+              ],
+              "helm_then_boots_addon_by_npc": {
+                "king_tibianus": [
+                  2,
+                  1
+                ],
+                "queen_eloise": [
+                  1,
+                  2
+                ],
+                "emperor_kruzak": [
+                  1,
+                  2
+                ]
+              },
+              "operation": "Confirm the chosen offer with yes. All three NPCs check combined carried and bank funds and debit via removeMoneyBank before granting both outfit looks. The armor grant requires a vacant store inbox slot and adds one decoration kit. King Tibianus sets unWrapId to 31510. Queen Eloise and Emperor Kruzak set the kit action ID to 36345. Later purchases grant the listed addons in the NPC-specific order."
+            },
+            "additional_sources": [
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/npc/king_tibianus.lua",
+                "line": 132
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/npc/king_tibianus.lua",
+                "line": 135
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/npc/king_tibianus.lua",
+                "line": 136
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/npc/king_tibianus.lua",
+                "line": 139
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/npc/king_tibianus.lua",
+                "line": 141
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/npc/king_tibianus.lua",
+                "line": 157
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/npc/king_tibianus.lua",
+                "line": 161
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/npc/king_tibianus.lua",
+                "line": 162
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/npc/king_tibianus.lua",
+                "line": 165
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/npc/king_tibianus.lua",
+                "line": 181
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/npc/king_tibianus.lua",
+                "line": 185
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/npc/king_tibianus.lua",
+                "line": 186
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/npc/king_tibianus.lua",
+                "line": 189
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/npc/queen_eloise.lua",
+                "line": 75
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/npc/queen_eloise.lua",
+                "line": 81
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/npc/queen_eloise.lua",
+                "line": 84
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/npc/queen_eloise.lua",
+                "line": 86
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/npc/queen_eloise.lua",
+                "line": 103
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/npc/queen_eloise.lua",
+                "line": 108
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/npc/queen_eloise.lua",
+                "line": 109
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/npc/queen_eloise.lua",
+                "line": 112
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/npc/queen_eloise.lua",
+                "line": 129
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/npc/queen_eloise.lua",
+                "line": 134
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/npc/queen_eloise.lua",
+                "line": 135
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/npc/queen_eloise.lua",
+                "line": 138
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/npc/emperor_kruzak.lua",
+                "line": 80
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/npc/emperor_kruzak.lua",
+                "line": 86
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/npc/emperor_kruzak.lua",
+                "line": 89
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/npc/emperor_kruzak.lua",
+                "line": 91
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/npc/emperor_kruzak.lua",
+                "line": 108
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/npc/emperor_kruzak.lua",
+                "line": 113
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/npc/emperor_kruzak.lua",
+                "line": 114
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/npc/emperor_kruzak.lua",
+                "line": 117
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/npc/emperor_kruzak.lua",
+                "line": 134
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/npc/emperor_kruzak.lua",
+                "line": 139
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/npc/emperor_kruzak.lua",
+                "line": 140
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/npc/emperor_kruzak.lua",
+                "line": 143
+              }
+            ]
+          }
+        ]
+      },
+      "source": {
+        "repository": "zimbadev/crystalserver",
+        "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+        "path": "data-global/npc/king_tibianus.lua",
+        "line": 130
+      }
+    }
+  ],
+  "unresolved": []
+}

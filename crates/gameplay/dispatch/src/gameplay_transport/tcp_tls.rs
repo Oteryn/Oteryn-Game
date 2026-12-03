@@ -127,6 +127,13 @@ pub(super) async fn write_frame_with_progress<W: AsyncWrite + Unpin>(
     body: &[u8],
     started: &mut bool,
 ) -> io::Result<()> {
+    #[cfg(test)]
+    if FAIL_FRAME_WRITE
+        .try_with(|fail| fail(body))
+        .unwrap_or(false)
+    {
+        return Err(io::ErrorKind::BrokenPipe.into());
+    }
     let length = u32::try_from(body.len()).map_err(|_| {
         io::Error::new(
             io::ErrorKind::InvalidInput,

@@ -2837,7 +2837,9 @@ fn apply_npc_r5_native_repairs(
 
 /// Validate the separate ranged owner without inserting it into sealed legacy declarations.
 fn validate_ranged_profiles() -> Result<(), Box<dyn std::error::Error>> {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let root = env::var_os("OTERYN_STAGED_ITEM_ROOT")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."));
     let profiles: Value =
         serde_json::from_slice(&fs::read(root.join("content/items/ranged-profiles.json"))?)?;
     if profiles["schema"] != "OTERYN_RANGED_ITEM_PROFILES/v1" {

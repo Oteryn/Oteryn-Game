@@ -3947,7 +3947,7 @@
     },
     {
       "creature": "oteryn:creature.nomad_blue",
-      "display_name": "Nomad Blue",
+      "display_name": "Nomad",
       "exclusive": false,
       "experience": 60,
       "max_health": 160,
@@ -3955,7 +3955,7 @@
     },
     {
       "creature": "oteryn:creature.nomad_female",
-      "display_name": "Nomad Female",
+      "display_name": "Nomad",
       "exclusive": false,
       "experience": 60,
       "max_health": 160,
@@ -6228,7 +6228,7 @@
         "Cobra",
         "Troll Champion",
         "Chakoya Windcaller",
-        "Nomad Female",
+        "Nomad",
         "Elf Scout",
         "Pirate Quartermaster"
       ],

@@ -490,10 +490,10 @@ struct Output {
 fn qualified_catalogue(
     keys: &BTreeMap<String, u8>,
     creature_path: &Path,
+    loot_path: &Path,
 ) -> ModelResult<(Vec<String>, Vec<String>)> {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
     let creatures: CreatureProfilesDocument = serde_json::from_slice(&fs::read(creature_path)?)?;
-    let raw = fs::read(root.join("tools/content-schema/native-gameplay/loot-tables.json"))?;
+    let raw = fs::read(loot_path)?;
     let section = LootTablesSection::decode(&raw, &creatures)?;
     let rewards = CreatureRewardTable::from_pin(&creatures, Some(&section));
     let mut available = Vec::new();
@@ -511,7 +511,7 @@ fn qualified_catalogue(
     Ok((available, unsettleable))
 }
 
-fn run(input: Input, creature_path: &Path) -> ModelResult<Output> {
+fn run(input: Input, creature_path: &Path, loot_path: &Path) -> ModelResult<Output> {
     if input.schema_version != 1
         || input.duel_samples == 0
         || input.horizon_hours == 0
@@ -573,7 +573,7 @@ fn run(input: Input, creature_path: &Path) -> ModelResult<Output> {
         .map(|model| simulate(&input, model, &root, constants))
         .collect::<ModelResult<Vec<_>>>()?;
     let (available_creatures, unsettleable_creatures) =
-        qualified_catalogue(&input.tiers, creature_path)?;
+        qualified_catalogue(&input.tiers, creature_path, loot_path)?;
     Ok(Output {
         schema_version: 1,
         input_sha256: input.input_sha256,
@@ -592,15 +592,20 @@ fn run(input: Input, creature_path: &Path) -> ModelResult<Output> {
 
 fn main() -> ModelResult<()> {
     let args: Vec<_> = std::env::args().skip(1).collect();
-    if args.len() != 6
+    if !matches!(args.len(), 6 | 8)
         || args[0] != "--input"
         || args[2] != "--output"
         || args[4] != "--creature-profiles"
+        || (args.len() == 8 && args[6] != "--loot-tables")
     {
-        return Err("usage: prey_time_sim --input INPUT.json --output OUTPUT.json --creature-profiles FRESH_NATIVE.json".into());
+        return Err("usage: prey_time_sim --input INPUT.json --output OUTPUT.json --creature-profiles FRESH_NATIVE.json [--loot-tables LOOT.json]".into());
     }
     let input: Input = serde_json::from_slice(&fs::read(&args[1])?)?;
-    let output = run(input, Path::new(&args[5]))?;
+    let loot_path = args.get(7).map(PathBuf::from).unwrap_or_else(|| {
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../../tools/content-schema/native-gameplay/loot-tables.json")
+    });
+    let output = run(input, Path::new(&args[5]), &loot_path)?;
     let path = PathBuf::from(&args[3]);
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)?;

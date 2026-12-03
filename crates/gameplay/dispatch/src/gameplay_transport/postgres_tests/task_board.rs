@@ -649,9 +649,9 @@ fn scenario_with_bootstrap(
         if let Some(case) = update_case {
             match case {
                 BoardUpdateCase::CanonicalDelivery => {
-                    progression_case::fixture_admitted_level(&owner, &harness, 8).await?;
                     let started = full_board(&owner, &mut admitted, 5, 0, "").await?;
-                    assert_eq!(started.refusal, 0);
+                    assert_eq!(started.refusal, 0, "level one can start Beginner tasks");
+                    assert!(started.weekly.started);
                     canonical_delivery_refs_use_active_catalogue(&owner, &mut admitted, &started).await?;
                 }
                 BoardUpdateCase::DailyBounty => {
@@ -701,9 +701,9 @@ fn scenario_with_bootstrap(
         assert!(board(&owner, &mut admitted, 1, 1).await?.refused);
         assert!(board(&owner, &mut admitted, 2, 1).await?.refused);
         assert_eq!(
-            full_board(&owner, &mut admitted, 5, 0, "").await?.refusal,
+            full_board(&owner, &mut admitted, 5, 1, "").await?.refusal,
             3,
-            "level one cannot start Beginner tasks"
+            "level one cannot start Adept tasks"
         );
         // This Character entered the fixture at level one; accepted progression at
         // level eight is now fixture input. All task mutations below use real dispatch.
@@ -1260,7 +1260,7 @@ fn scenario_with_bootstrap(
         let level: i64 = sqlx::query_scalar("SELECT level FROM game_character_progression_state WHERE character_id=encode($1,'hex')::uuid")
             .bind(id(41).as_slice()).fetch_one(&harness.pool).await?;
         assert!(
-            (30..300).contains(&level),
+            (30..400).contains(&level),
             "earlier earned XP admits Adept but not Master: {level}"
         );
         let too_hard = full_board(&owner, &mut admitted, 5, 3, "").await?;

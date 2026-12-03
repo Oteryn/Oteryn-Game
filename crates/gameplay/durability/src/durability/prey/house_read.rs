@@ -44,7 +44,7 @@ impl DurabilityRoot {
             let world = fence.runtime_scope.world_id();
             let mut permanent = [false; 3];
             for target in sqlx::query_scalar::<_, i16>(
-                "SELECT u.target FROM game_account_prey_unlocks u JOIN game_character_roots r ON r.character_id=u.claiming_character_id WHERE u.account_id=$1::text::uuid AND u.world_id=encode($2,'hex')::uuid AND u.account_id=r.account_id AND u.world_id=r.world_id AND u.unlock_kind='PREY_SLOT_PERMANENT' ORDER BY u.target LIMIT 2",
+                "SELECT u.target FROM game_account_prey_unlocks u WHERE u.account_id=$1::text::uuid AND u.world_id=encode($2,'hex')::uuid AND u.unlock_kind='PREY_SLOT_PERMANENT' ORDER BY u.target LIMIT 2",
             ).bind(&account).bind(world.as_bytes().as_slice()).fetch_all(&mut **tx).await? {
                 let index = usize::try_from(target).ok().and_then(|value| value.checked_sub(1))
                     .filter(|value| *value < permanent.len()).ok_or(DurabilityError::InvalidStoredState)?;

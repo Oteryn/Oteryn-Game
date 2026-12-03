@@ -1,0 +1,590 @@
+{
+  "status": "authored",
+  "monster": {
+    "creature": {
+      "identity": {
+        "key": "oteryn:creature.anmothra",
+        "revision": "definition-r1"
+      },
+      "display_name": "Anmothra",
+      "stats": {
+        "max_health": 7000,
+        "experience": 15000,
+        "speed": 100,
+        "armor": 0,
+        "defense": 0,
+        "critical_chance_percent": 0,
+        "initial_health": 7000
+      },
+      "presentation": {
+        "family": "Presentation",
+        "key": "oteryn:presentation.creature.anmothra",
+        "revision": "definition-r1"
+      },
+      "behavior": {
+        "family": "Behavior",
+        "key": "oteryn:behavior.creature.anmothra",
+        "revision": "definition-r1"
+      },
+      "flags": {
+        "illusionable": false,
+        "attackable": true,
+        "health_hidden": false
+      },
+      "summoning": {
+        "summonable": false,
+        "convinceable": false,
+        "is_familiar": false
+      },
+      "resistances": [
+        {"damage_type": "physical", "reduction_percent": {"numerator": 0, "denominator": 1}},
+        {"damage_type": "earth", "reduction_percent": {"numerator": -10, "denominator": 1}},
+        {"damage_type": "fire", "reduction_percent": {"numerator": 100, "denominator": 1}},
+        {"damage_type": "death", "reduction_percent": {"numerator": -10, "denominator": 1}},
+        {"damage_type": "energy", "reduction_percent": {"numerator": 25, "denominator": 1}},
+        {"damage_type": "holy", "reduction_percent": {"numerator": 10, "denominator": 1}},
+        {"damage_type": "ice", "reduction_percent": {"numerator": 0, "denominator": 1}},
+        {"damage_type": "life_drain", "reduction_percent": {"numerator": 0, "denominator": 1}},
+        {"damage_type": "drowning", "reduction_percent": {"numerator": 0, "denominator": 1}}
+      ],
+      "immunities": {
+        "damage_types": [
+          "fire"
+        ],
+        "conditions": []
+      },
+      "loot": {
+        "family": "Loot",
+        "key": "oteryn:loot.creature.anmothra",
+        "revision": "definition-r1"
+      },
+      "inspection": {
+        "description": "a Talon"
+      },
+      "damage_reflection": [],
+      "healing_from_damage": [],
+      "bosstiary": {
+        "category": "nemesis",
+        "prowess_kills": 1,
+        "expertise_kills": 3,
+        "mastery_kills": 5,
+        "prowess_points": 10,
+        "expertise_points": 30,
+        "mastery_points": 60
+      }
+    },
+    "behavior": {
+      "identity": {
+        "key": "oteryn:behavior.creature.anmothra",
+        "revision": "definition-r1"
+      },
+      "movement": {
+        "pushable": true,
+        "push_items": false,
+        "can_walk": true,
+        "pass_through": false,
+        "push_creatures": false,
+        "field_permissions": {
+          "energy": true,
+          "fire": true,
+          "poison": true
+        }
+      },
+      "targeting": {
+        "flee_health": 0,
+        "hostile": true,
+        "can_target": true,
+        "sense_invisible": false,
+        "target_distance_tiles": 1,
+        "static_attack_chance_percent": 95
+      },
+      "event_bindings": [],
+      "attacks": [
+        {"ability": {"family": "Ability", "key": "oteryn:ability.creature.anmothra.wiki-melee-1", "revision": "definition-r1"}, "interval_ms": 2000, "chance_percent": 100},
+        {"ability": {"family": "Ability", "key": "oteryn:ability.creature.anmothra.fire-wave", "revision": "definition-r1"}, "interval_ms": 2000, "chance_percent": 100},
+        {"ability": {"family": "Ability", "key": "oteryn:ability.creature.anmothra.great-fireball", "revision": "definition-r1"}, "interval_ms": 2000, "chance_percent": 100},
+        {"ability": {"family": "Ability", "key": "oteryn:ability.creature.anmothra.create-fire-fields", "revision": "definition-r1"}, "interval_ms": 2000, "chance_percent": 100}
+      ],
+      "defenses": [
+        {"ability": {"family": "Ability", "key": "oteryn:ability.creature.anmothra.wiki-heal-5", "revision": "definition-r1"}, "interval_ms": 2000, "chance_percent": 100}
+      ]
+    },
+    "presentation": {
+      "identity": {
+        "key": "oteryn:presentation.creature.anmothra",
+        "revision": "definition-r1"
+      },
+      "appearance": {
+        "asset_binding": "canary.appearance:outfit/363",
+        "palette_bindings": [],
+        "attachment_bindings": [],
+        "visual_effect_bindings": []
+      },
+      "light": {
+        "level": 0
+      },
+      "audio": {
+        "event_bindings": []
+      }
+    },
+    "loot": {
+      "identity": {
+        "key": "oteryn:loot.creature.anmothra",
+        "revision": "definition-r1"
+      },
+      "entries": [
+        {"item": {"family": "Item", "key": "oteryn:item.tibia.i3034", "revision": "definition-r1"}, "min_count": 1, "max_count": 1, "probability_percent": 100.0, "skip_later_same_item_after_success": false}
+      ],
+      "algorithm": "IndependentBernoulli"
+    }
+  },
+  "dependencies": {
+    "abilities": [
+      {"identity": {"key": "oteryn:ability.creature.anmothra.wiki-melee-1", "revision": "definition-r1"}, "kind": "melee", "range_tiles": 1, "needs_target": true, "needs_direction": false, "effects": [{"family": "Effect", "key": "oteryn:effect.creature.anmothra.wiki-melee-1", "revision": "definition-r1"}]},
+      {"identity": {"key": "oteryn:ability.creature.anmothra.wiki-heal-5", "revision": "definition-r1"}, "kind": "spell", "range_tiles": 0, "needs_target": false, "needs_direction": false, "effects": [{"family": "Effect", "key": "oteryn:effect.creature.anmothra.wiki-heal-5", "revision": "definition-r1"}]},
+      {
+        "identity": {
+          "key": "oteryn:ability.creature.anmothra.fire-wave",
+          "revision": "definition-r1"
+        },
+        "kind": "spell",
+        "range_tiles": 0,
+        "needs_target": false,
+        "needs_direction": true,
+        "effects": [
+          {"family": "Effect", "key": "oteryn:effect.creature.anmothra.fire-wave", "revision": "definition-r1"}
+        ],
+        "area": {
+          "matrix": {
+            "north": [
+              "xxxxx",
+              "xxxxx",
+              "xxxxx",
+              ".xxx.",
+              ".xxx.",
+              ".xx..",
+              "..x..",
+              "..x..",
+              "..c.."
+            ]
+          }
+        }
+      },
+      {
+        "identity": {
+          "key": "oteryn:ability.creature.anmothra.great-fireball",
+          "revision": "definition-r1"
+        },
+        "kind": "spell",
+        "range_tiles": 2,
+        "needs_target": true,
+        "needs_direction": false,
+        "effects": [
+          {"family": "Effect", "key": "oteryn:effect.creature.anmothra.great-fireball", "revision": "definition-r1"}
+        ],
+        "area": {
+          "matrix": {
+            "north": [
+              ".xxx.",
+              "xxxxx",
+              "xxCxx",
+              "xxxxx",
+              ".xxx."
+            ]
+          }
+        }
+      },
+      {
+        "identity": {
+          "key": "oteryn:ability.creature.anmothra.create-fire-fields",
+          "revision": "definition-r1"
+        },
+        "kind": "spell",
+        "range_tiles": 2,
+        "needs_target": true,
+        "needs_direction": false,
+        "effects": [
+          {"family": "Effect", "key": "oteryn:effect.creature.anmothra.create-fire-fields", "revision": "definition-r1"}
+        ],
+        "area": {
+          "matrix": {
+            "north": [
+              ".xxx.",
+              "xxxxx",
+              "xxCxx",
+              "xxxxx",
+              ".xxx."
+            ]
+          }
+        }
+      }
+    ],
+    "effects": [
+      {"identity": {"key": "oteryn:effect.creature.anmothra.wiki-melee-1", "revision": "definition-r1"}, "operation": "damage", "damage_type": "physical", "formula": {"family": "Formula", "key": "oteryn:formula.creature.anmothra.wiki-melee-1", "revision": "definition-r1"}, "mitigated_by": ["armor", "shield"]},
+      {"identity": {"key": "oteryn:effect.creature.anmothra.wiki-heal-5", "revision": "definition-r1"}, "operation": "heal", "damage_type": "healing", "formula": {"family": "Formula", "key": "oteryn:formula.creature.anmothra.wiki-heal-5", "revision": "definition-r1"}},
+      {"identity": {"key": "oteryn:effect.creature.anmothra.fire-wave", "revision": "definition-r1"}, "operation": "damage", "damage_type": "fire", "formula": {"family": "Formula", "key": "oteryn:formula.creature.anmothra.fire-wave", "revision": "definition-r1"}},
+      {"identity": {"key": "oteryn:effect.creature.anmothra.great-fireball", "revision": "definition-r1"}, "operation": "damage", "damage_type": "fire", "formula": {"family": "Formula", "key": "oteryn:formula.creature.anmothra.great-fireball", "revision": "definition-r1"}},
+      {"identity": {"key": "oteryn:effect.creature.anmothra.create-fire-fields", "revision": "definition-r1"}, "operation": "create_item", "created_item": {"family": "Item", "key": "oteryn:item.tibia.i2118", "revision": "definition-r1"}}
+    ],
+    "formulas": [
+      {"identity": {"key": "oteryn:formula.creature.anmothra.wiki-melee-1", "revision": "definition-r1"}, "kind": "range", "magnitude": {"minimum": 100, "maximum": 170}},
+      {"identity": {"key": "oteryn:formula.creature.anmothra.wiki-heal-5", "revision": "definition-r1"}, "kind": "range", "magnitude": {"minimum": 227, "maximum": 322}},
+      {"identity": {"key": "oteryn:formula.creature.anmothra.fire-wave", "revision": "definition-r1"}, "kind": "range", "magnitude": {"minimum": 100, "maximum": 250}},
+      {"identity": {"key": "oteryn:formula.creature.anmothra.great-fireball", "revision": "definition-r1"}, "kind": "range", "magnitude": {"minimum": 100, "maximum": 160}}
+    ],
+    "documents": [],
+    "items": [],
+    "loot_tables": []
+  },
+  "catalog": {
+    "definitions": [
+      {"family": "Item", "key": "oteryn:item.tibia.i2118", "revision": "definition-r1"},
+      {"family": "Item", "key": "oteryn:item.tibia.i3034", "revision": "definition-r1"}
+    ],
+    "assets": [
+      "canary.appearance:outfit/363"
+    ]
+  },
+  "manifest": {
+    "sources": [
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Anmothra", "page_id": 48627, "revision_id": 1133416, "content_sha256": "3340ca3c89d9f487d5ea63c7268342caa73b99752fe96bca24ae07a6f1d179ec"},
+      {"repository": "https://github.com/Oteryn/Oteryn-Game", "revision": "c48d322a189206c18c027335df843a7b16763c5d"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Rise of Devovorga/Spoiler", "page_id": 48437, "revision_id": 1204791, "content_sha256": "2238955635ed5fb74b0ecc1e6af9fb6ccdf220dd210221ac2b17258adcae855e"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Rise of Devovorga", "page_id": 48435, "revision_id": 1076762, "content_sha256": "f84b2a6c238e696f8f5ed690caf4036fed07616e8505b58ee29a7a3a20848146"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Devovorga's Essence Mini World Change", "page_id": 76216, "revision_id": 845419, "content_sha256": "4f0767fb999b622c67eaef1d49a978c8a7502d122504176c51c71b3fd59d033e"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Talon", "page_id": 2939, "revision_id": 1113914, "content_sha256": "efae83639289df77d8b25dd99e96ed3e113d506b9f94c6a9375a6f9ddff65da1"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Loot Statistics:Anmothra", "page_id": 99108, "revision_id": 1165983, "content_sha256": "7688e5bcb1e85fd15556fef6311ce5b370de8de745dc40217efd7dd4bf7c2281"},
+      {"repository": "https://github.com/Oteryn/Oteryn-Game", "revision": "2b59f53a31bf25a7de863a20ce16bcc29947fcc9"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Module:SceneBuilder/data", "page_id": 94734, "revision_id": 1195246, "content_sha256": "b3f42ea0eb1a4f710c331de8c3cf3b0f0589d76678bb5c0803bfe19477dd1a3f"}
+    ],
+    "entries": [
+      {"source_index": 1, "source_file": "content/assets/files/staticdata-174bb6cf49114cde17fdc1a2e2a3dbdca5521dea086f670f8cbb04954ba1d3d8.dat", "source_line": 1, "source_field": "protobuf field 5 bosses[source_id=646].name", "kind": "field", "status": "mapped", "destination": "/monster/creature/display_name", "resolution": "Source-backed authoring value."},
+      {"source_index": 0, "source_file": "Anmothra", "source_line": 4, "source_field": "hp", "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/max_health", "resolution": "Source-backed authoring value."},
+      {"source_index": 0, "source_file": "Anmothra", "source_line": 5, "source_field": "exp", "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/experience", "resolution": "Source-backed authoring value."},
+      {"source_index": 0, "source_file": "Anmothra", "source_line": 49, "source_field": "speed", "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/speed", "resolution": "Source-backed authoring value."},
+      {"source_index": 0, "source_file": "Anmothra", "source_line": 9, "source_field": "illusionable", "kind": "field", "status": "mapped", "destination": "/monster/creature/flags/illusionable", "resolution": "Source-backed authoring value."},
+      {"source_index": 2, "source_file": "Rise of Devovorga/Spoiler", "source_line": 39, "source_field": "combat target", "kind": "field", "status": "mapped", "destination": "/monster/creature/flags/attackable", "resolution": "Source-backed authoring value."},
+      {"source_index": 0, "source_file": "Anmothra", "source_line": 7, "source_field": "summon", "kind": "field", "status": "mapped", "destination": "/monster/creature/summoning/summonable", "resolution": "Source-backed authoring value."},
+      {"source_index": 0, "source_file": "Anmothra", "source_line": 8, "source_field": "convince", "kind": "field", "status": "mapped", "destination": "/monster/creature/summoning/convinceable", "resolution": "Source-backed authoring value."},
+      {"source_index": 0, "source_file": "Anmothra", "source_line": 33, "source_field": "physicalDmgMod", "kind": "field", "status": "mapped", "destination": "/monster/creature/resistances/0/damage_type", "resolution": "Source-backed authoring value."},
+      {"source_index": 0, "source_file": "Anmothra", "source_line": 33, "source_field": "physicalDmgMod", "kind": "field", "status": "mapped", "destination": "/monster/creature/resistances/0/reduction_percent", "resolution": "Source-backed authoring value."},
+      {"source_index": 0, "source_file": "Anmothra", "source_line": 34, "source_field": "earthDmgMod", "kind": "field", "status": "mapped", "destination": "/monster/creature/resistances/1/damage_type", "resolution": "Source-backed authoring value."},
+      {"source_index": 0, "source_file": "Anmothra", "source_line": 34, "source_field": "earthDmgMod", "kind": "field", "status": "mapped", "destination": "/monster/creature/resistances/1/reduction_percent", "resolution": "Source-backed authoring value."},
+      {"source_index": 0, "source_file": "Anmothra", "source_line": 35, "source_field": "fireDmgMod", "kind": "field", "status": "mapped", "destination": "/monster/creature/resistances/2/damage_type", "resolution": "Source-backed authoring value."},
+      {"source_index": 0, "source_file": "Anmothra", "source_line": 35, "source_field": "fireDmgMod", "kind": "field", "status": "mapped", "destination": "/monster/creature/resistances/2/reduction_percent", "resolution": "Source-backed authoring value."},
+      {"source_index": 0, "source_file": "Anmothra", "source_line": 36, "source_field": "deathDmgMod", "kind": "field", "status": "mapped", "destination": "/monster/creature/resistances/3/damage_type", "resolution": "Source-backed authoring value."},
+      {"source_index": 0, "source_file": "Anmothra", "source_line": 36, "source_field": "deathDmgMod", "kind": "field", "status": "mapped", "destination": "/monster/creature/resistances/3/reduction_percent", "resolution": "Source-backed authoring value."},
+      {"source_index": 0, "source_file": "Anmothra", "source_line": 37, "source_field": "energyDmgMod", "kind": "field", "status": "mapped", "destination": "/monster/creature/resistances/4/damage_type", "resolution": "Source-backed authoring value."},
+      {"source_index": 0, "source_file": "Anmothra", "source_line": 37, "source_field": "energyDmgMod", "kind": "field", "status": "mapped", "destination": "/monster/creature/resistances/4/reduction_percent", "resolution": "Source-backed authoring value."},
+      {"source_index": 0, "source_file": "Anmothra", "source_line": 38, "source_field": "holyDmgMod", "kind": "field", "status": "mapped", "destination": "/monster/creature/resistances/5/damage_type", "resolution": "Source-backed authoring value."},
+      {"source_index": 0, "source_file": "Anmothra", "source_line": 38, "source_field": "holyDmgMod", "kind": "field", "status": "mapped", "destination": "/monster/creature/resistances/5/reduction_percent", "resolution": "Source-backed authoring value."},
+      {"source_index": 0, "source_file": "Anmothra", "source_line": 39, "source_field": "iceDmgMod", "kind": "field", "status": "mapped", "destination": "/monster/creature/resistances/6/damage_type", "resolution": "Source-backed authoring value."},
+      {"source_index": 0, "source_file": "Anmothra", "source_line": 39, "source_field": "iceDmgMod", "kind": "field", "status": "mapped", "destination": "/monster/creature/resistances/6/reduction_percent", "resolution": "Source-backed authoring value."},
+      {"source_index": 0, "source_file": "Anmothra", "source_line": 40, "source_field": "hpDrainDmgMod", "kind": "field", "status": "mapped", "destination": "/monster/creature/resistances/7/damage_type", "resolution": "Source-backed authoring value."},
+      {"source_index": 0, "source_file": "Anmothra", "source_line": 40, "source_field": "hpDrainDmgMod", "kind": "field", "status": "mapped", "destination": "/monster/creature/resistances/7/reduction_percent", "resolution": "Source-backed authoring value."},
+      {"source_index": 0, "source_file": "Anmothra", "source_line": 41, "source_field": "drownDmgMod", "kind": "field", "status": "mapped", "destination": "/monster/creature/resistances/8/damage_type", "resolution": "Source-backed authoring value."},
+      {"source_index": 0, "source_file": "Anmothra", "source_line": 41, "source_field": "drownDmgMod", "kind": "field", "status": "mapped", "destination": "/monster/creature/resistances/8/reduction_percent", "resolution": "Source-backed authoring value."},
+      {"source_index": 0, "source_file": "Anmothra", "source_line": 35, "source_field": "fireDmgMod", "kind": "field", "status": "mapped", "destination": "/monster/creature/immunities/damage_types", "resolution": "Source-backed authoring value."},
+      {"source_index": 0, "source_file": "Anmothra", "source_line": 27, "source_field": "pushable", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/pushable", "resolution": "Source-backed authoring value."},
+      {"source_index": 0, "source_file": "Anmothra", "source_line": 28, "source_field": "pushobjects", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/push_items", "resolution": "Source-backed authoring value."},
+      {"source_index": 0, "source_file": "Anmothra", "source_line": 47, "source_field": "behaviour", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/can_walk", "resolution": "Source-backed authoring value."},
+      {"source_index": 0, "source_file": "Anmothra", "source_line": 48, "source_field": "runsat", "kind": "field", "status": "mapped", "destination": "/monster/behavior/targeting/flee_health", "resolution": "Source-backed authoring value."},
+      {"source_index": 0, "source_file": "Anmothra", "source_line": 53, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/0/item", "resolution": "Source-backed authoring value."},
+      {"source_index": 5, "source_file": "Talon", "source_line": 6, "source_field": "itemid", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/0/item", "resolution": "Source-backed authoring value."},
+      {
+        "source_index": 1,
+        "source_file": "content/assets/files/staticdata-174bb6cf49114cde17fdc1a2e2a3dbdca5521dea086f670f8cbb04954ba1d3d8.dat",
+        "source_line": 1,
+        "source_field": "protobuf field 5 bosses[source_id=646].name",
+        "kind": "field",
+        "status": "mapped",
+        "destination": "/monster/creature/inspection/description",
+        "resolution": "Source-backed authoring value."
+      },
+      {"source_index": 7, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · inspection name fallback", "source_line": 916, "kind": "field", "status": "mapped", "destination": "/monster/creature/inspection/description", "resolution": "Source-backed authoring value."},
+      {"source_index": 7, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · armor", "source_line": 922, "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/armor", "resolution": "Source-backed authoring value."},
+      {"source_index": 7, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · defense", "source_line": 922, "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/defense", "resolution": "Source-backed authoring value."},
+      {"source_index": 7, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · critical_chance_percent", "source_line": 923, "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/critical_chance_percent", "resolution": "Source-backed authoring value."},
+      {"source_index": 0, "source_file": "Anmothra", "source_line": 4, "source_field": "hp", "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/initial_health", "resolution": "Source-backed authoring value."},
+      {"source_index": 7, "source_file": "crates/gameplay/content/src/content/project/v2.rs", "source_field": "spawn health defaults to max health", "source_line": 719, "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/initial_health", "resolution": "Source-backed authoring value."},
+      {"source_index": 7, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · conditions", "source_line": 924, "kind": "field", "status": "mapped", "destination": "/monster/creature/immunities/conditions", "resolution": "Source-backed authoring value."},
+      {"source_index": 7, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · damage_reflection", "source_line": 931, "kind": "field", "status": "mapped", "destination": "/monster/creature/damage_reflection", "resolution": "Source-backed authoring value."},
+      {"source_index": 7, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · healing_from_damage", "source_line": 931, "kind": "field", "status": "mapped", "destination": "/monster/creature/healing_from_damage", "resolution": "Source-backed authoring value."},
+      {"source_index": 0, "source_file": "Anmothra", "source_line": 55, "source_field": "bosstiaryclass", "kind": "field", "status": "mapped", "destination": "/monster/creature/bosstiary", "resolution": "Source-backed authoring value."},
+      {"source_index": 7, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · Bosstiary tier thresholds", "source_line": 225, "kind": "field", "status": "mapped", "destination": "/monster/creature/bosstiary", "resolution": "Source-backed authoring value."},
+      {"source_index": 7, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · health_hidden", "source_line": 926, "kind": "field", "status": "mapped", "destination": "/monster/creature/flags/health_hidden", "resolution": "Source-backed authoring value."},
+      {"source_index": 7, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · is_familiar", "source_line": 928, "kind": "field", "status": "mapped", "destination": "/monster/creature/summoning/is_familiar", "resolution": "Source-backed authoring value."},
+      {"source_index": 7, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · pass_through", "source_line": 1048, "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/pass_through", "resolution": "Source-backed authoring value."},
+      {"source_index": 7, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · push_creatures", "source_line": 1049, "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/push_creatures", "resolution": "Source-backed authoring value."},
+      {"source_index": 7, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · energy", "source_line": 1050, "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/field_permissions/energy", "resolution": "Source-backed authoring value."},
+      {"source_index": 7, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · fire", "source_line": 1050, "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/field_permissions/fire", "resolution": "Source-backed authoring value."},
+      {"source_index": 7, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · poison", "source_line": 1050, "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/field_permissions/poison", "resolution": "Source-backed authoring value."},
+      {"source_index": 7, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · hostile", "source_line": 1052, "kind": "field", "status": "mapped", "destination": "/monster/behavior/targeting/hostile", "resolution": "Source-backed authoring value."},
+      {"source_index": 7, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · can_target", "source_line": 1052, "kind": "field", "status": "mapped", "destination": "/monster/behavior/targeting/can_target", "resolution": "Source-backed authoring value."},
+      {"source_index": 7, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · sense_invisible", "source_line": 1052, "kind": "field", "status": "mapped", "destination": "/monster/behavior/targeting/sense_invisible", "resolution": "Source-backed authoring value."},
+      {"source_index": 7, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · target_distance_tiles", "source_line": 1053, "kind": "field", "status": "mapped", "destination": "/monster/behavior/targeting/target_distance_tiles", "resolution": "Source-backed authoring value."},
+      {"source_index": 7, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · static_attack_chance_percent", "source_line": 1054, "kind": "field", "status": "mapped", "destination": "/monster/behavior/targeting/static_attack_chance_percent", "resolution": "Source-backed authoring value."},
+      {"source_index": 7, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · event_bindings", "source_line": 1056, "kind": "field", "status": "mapped", "destination": "/monster/behavior/event_bindings", "resolution": "Source-backed authoring value."},
+      {
+        "source_index": 1,
+        "source_file": "content/assets/files/staticdata-174bb6cf49114cde17fdc1a2e2a3dbdca5521dea086f670f8cbb04954ba1d3d8.dat",
+        "source_line": 1,
+        "source_field": "protobuf field 5 bosses[source_id=646].look",
+        "kind": "field",
+        "status": "mapped",
+        "destination": "/monster/presentation/appearance/asset_binding",
+        "resolution": "Source-backed authoring value."
+      },
+      {"source_index": 7, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · numeric outfit asset binding", "source_line": 1137, "kind": "field", "status": "mapped", "destination": "/monster/presentation/appearance/asset_binding", "resolution": "Source-backed authoring value."},
+      {
+        "source_index": 1,
+        "source_file": "content/assets/files/staticdata-174bb6cf49114cde17fdc1a2e2a3dbdca5521dea086f670f8cbb04954ba1d3d8.dat",
+        "source_line": 1,
+        "source_field": "protobuf field 5 bosses[source_id=646].look",
+        "kind": "field",
+        "status": "mapped",
+        "destination": "/monster/presentation/appearance/palette_bindings",
+        "resolution": "Source-backed authoring value."
+      },
+      {"source_index": 7, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · palette binding", "source_line": 1138, "kind": "field", "status": "mapped", "destination": "/monster/presentation/appearance/palette_bindings", "resolution": "Source-backed authoring value."},
+      {"source_index": 7, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · attachment_bindings", "source_line": 1145, "kind": "field", "status": "mapped", "destination": "/monster/presentation/appearance/attachment_bindings", "resolution": "Source-backed authoring value."},
+      {"source_index": 7, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · visual_effect_bindings", "source_line": 1145, "kind": "field", "status": "mapped", "destination": "/monster/presentation/appearance/visual_effect_bindings", "resolution": "Source-backed authoring value."},
+      {"source_index": 7, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · level", "source_line": 1146, "kind": "field", "status": "mapped", "destination": "/monster/presentation/light/level", "resolution": "Source-backed authoring value."},
+      {"source_index": 7, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · event_bindings", "source_line": 1146, "kind": "field", "status": "mapped", "destination": "/monster/presentation/audio/event_bindings", "resolution": "Source-backed authoring value."},
+      {"source_index": 0, "source_file": "Anmothra", "source_line": 16, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/dependencies/formulas/0", "resolution": "Source damage or healing magnitude in the repository Formula shape."},
+      {"source_index": 7, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · adjacent melee with armor and shield", "source_line": 2657, "kind": "field", "status": "mapped", "destination": "/dependencies/formulas/0", "resolution": "Source damage or healing magnitude in the repository Formula shape."},
+      {"source_index": 0, "source_file": "Anmothra", "source_line": 16, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/0", "resolution": "Source action represented as the repository Ability/Effect pair."},
+      {"source_index": 7, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · adjacent melee with armor and shield", "source_line": 2657, "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/0", "resolution": "Source action represented as the repository Ability/Effect pair."},
+      {"source_index": 0, "source_file": "Anmothra", "source_line": 16, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/dependencies/effects/0", "resolution": "Source action represented as the repository Ability/Effect pair."},
+      {"source_index": 7, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · adjacent melee with armor and shield", "source_line": 2657, "kind": "field", "status": "mapped", "destination": "/dependencies/effects/0", "resolution": "Source action represented as the repository Ability/Effect pair."},
+      {"source_index": 0, "source_file": "Anmothra", "source_line": 16, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/monster/behavior/attacks/0/ability", "resolution": "Source-backed authoring value."},
+      {"source_index": 7, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · adjacent melee with armor and shield", "source_line": 2657, "kind": "field", "status": "mapped", "destination": "/monster/behavior/attacks/0/ability", "resolution": "Source-backed authoring value."},
+      {"source_index": 7, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · attack interval defaults to 2000 ms", "source_line": 842, "kind": "field", "status": "mapped", "destination": "/monster/behavior/attacks/0/interval_ms", "resolution": "Source-backed authoring value."},
+      {"source_index": 7, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · default and melee chance", "source_line": 838, "kind": "field", "status": "mapped", "destination": "/monster/behavior/attacks/0/chance_percent", "resolution": "Source-backed authoring value."},
+      {"source_index": 0, "source_file": "Anmothra", "source_line": 16, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/dependencies/formulas/1", "resolution": "Source damage or healing magnitude in the repository Formula shape."},
+      {"source_index": 7, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · self-targeted healing", "source_line": 2667, "kind": "field", "status": "mapped", "destination": "/dependencies/formulas/1", "resolution": "Source damage or healing magnitude in the repository Formula shape."},
+      {"source_index": 0, "source_file": "Anmothra", "source_line": 16, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/1", "resolution": "Source action represented as the repository Ability/Effect pair."},
+      {"source_index": 7, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · self-targeted healing", "source_line": 2667, "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/1", "resolution": "Source action represented as the repository Ability/Effect pair."},
+      {"source_index": 0, "source_file": "Anmothra", "source_line": 16, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/dependencies/effects/1", "resolution": "Source action represented as the repository Ability/Effect pair."},
+      {"source_index": 7, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · self-targeted healing", "source_line": 2667, "kind": "field", "status": "mapped", "destination": "/dependencies/effects/1", "resolution": "Source action represented as the repository Ability/Effect pair."},
+      {"source_index": 0, "source_file": "Anmothra", "source_line": 16, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/monster/behavior/defenses/0/ability", "resolution": "Source-backed authoring value."},
+      {"source_index": 7, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · self-targeted healing", "source_line": 2667, "kind": "field", "status": "mapped", "destination": "/monster/behavior/defenses/0/ability", "resolution": "Source-backed authoring value."},
+      {"source_index": 7, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · attack interval defaults to 2000 ms", "source_line": 842, "kind": "field", "status": "mapped", "destination": "/monster/behavior/defenses/0/interval_ms", "resolution": "Source-backed authoring value."},
+      {"source_index": 7, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · default and melee chance", "source_line": 838, "kind": "field", "status": "mapped", "destination": "/monster/behavior/defenses/0/chance_percent", "resolution": "Source-backed authoring value."},
+      {"source_index": 0, "source_file": "Anmothra", "source_line": 18, "source_field": "abilities / Fire Wave / 8sqmwave", "kind": "field", "status": "mapped", "destination": "/dependencies/formulas/2", "resolution": "Source damage or healing magnitude in the repository Formula shape."},
+      {"source_index": 8, "source_file": "Module:SceneBuilder/data", "source_line": 361, "source_field": "8sqmwave", "kind": "field", "status": "mapped", "destination": "/dependencies/formulas/2", "resolution": "Source damage or healing magnitude in the repository Formula shape."},
+      {"source_index": 0, "source_file": "Anmothra", "source_line": 18, "source_field": "abilities / Fire Wave / 8sqmwave", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/2", "resolution": "Source action represented as the repository Ability/Effect pair."},
+      {"source_index": 8, "source_file": "Module:SceneBuilder/data", "source_line": 361, "source_field": "8sqmwave", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/2", "resolution": "Source action represented as the repository Ability/Effect pair."},
+      {"source_index": 0, "source_file": "Anmothra", "source_line": 18, "source_field": "abilities / Fire Wave / 8sqmwave", "kind": "field", "status": "mapped", "destination": "/dependencies/effects/2", "resolution": "Source action represented as the repository Ability/Effect pair."},
+      {"source_index": 8, "source_file": "Module:SceneBuilder/data", "source_line": 361, "source_field": "8sqmwave", "kind": "field", "status": "mapped", "destination": "/dependencies/effects/2", "resolution": "Source action represented as the repository Ability/Effect pair."},
+      {"source_index": 0, "source_file": "Anmothra", "source_line": 18, "source_field": "abilities / Fire Wave / 8sqmwave", "kind": "field", "status": "mapped", "destination": "/monster/behavior/attacks/1/ability", "resolution": "Source-backed authoring value."},
+      {"source_index": 8, "source_file": "Module:SceneBuilder/data", "source_line": 361, "source_field": "8sqmwave", "kind": "field", "status": "mapped", "destination": "/monster/behavior/attacks/1/ability", "resolution": "Source-backed authoring value."},
+      {"source_index": 7, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · attack interval defaults to 2000 ms", "source_line": 842, "kind": "field", "status": "mapped", "destination": "/monster/behavior/attacks/1/interval_ms", "resolution": "Source-backed authoring value."},
+      {"source_index": 7, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · default and melee chance", "source_line": 838, "kind": "field", "status": "mapped", "destination": "/monster/behavior/attacks/1/chance_percent", "resolution": "Source-backed authoring value."},
+      {"source_index": 0, "source_file": "Anmothra", "source_line": 20, "source_field": "abilities / Great Fireball / 2sqmballtarget", "kind": "field", "status": "mapped", "destination": "/dependencies/formulas/3", "resolution": "Source damage or healing magnitude in the repository Formula shape."},
+      {"source_index": 8, "source_file": "Module:SceneBuilder/data", "source_line": 280, "source_field": "2sqmballtarget", "kind": "field", "status": "mapped", "destination": "/dependencies/formulas/3", "resolution": "Source damage or healing magnitude in the repository Formula shape."},
+      {"source_index": 0, "source_file": "Anmothra", "source_line": 20, "source_field": "abilities / Great Fireball / 2sqmballtarget", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/3", "resolution": "Source action represented as the repository Ability/Effect pair."},
+      {"source_index": 8, "source_file": "Module:SceneBuilder/data", "source_line": 280, "source_field": "2sqmballtarget", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/3", "resolution": "Source action represented as the repository Ability/Effect pair."},
+      {"source_index": 0, "source_file": "Anmothra", "source_line": 20, "source_field": "abilities / Great Fireball / 2sqmballtarget", "kind": "field", "status": "mapped", "destination": "/dependencies/effects/3", "resolution": "Source action represented as the repository Ability/Effect pair."},
+      {"source_index": 8, "source_file": "Module:SceneBuilder/data", "source_line": 280, "source_field": "2sqmballtarget", "kind": "field", "status": "mapped", "destination": "/dependencies/effects/3", "resolution": "Source action represented as the repository Ability/Effect pair."},
+      {"source_index": 0, "source_file": "Anmothra", "source_line": 20, "source_field": "abilities / Great Fireball / 2sqmballtarget", "kind": "field", "status": "mapped", "destination": "/monster/behavior/attacks/2/ability", "resolution": "Source-backed authoring value."},
+      {"source_index": 8, "source_file": "Module:SceneBuilder/data", "source_line": 280, "source_field": "2sqmballtarget", "kind": "field", "status": "mapped", "destination": "/monster/behavior/attacks/2/ability", "resolution": "Source-backed authoring value."},
+      {"source_index": 7, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · attack interval defaults to 2000 ms", "source_line": 842, "kind": "field", "status": "mapped", "destination": "/monster/behavior/attacks/2/interval_ms", "resolution": "Source-backed authoring value."},
+      {"source_index": 7, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · default and melee chance", "source_line": 838, "kind": "field", "status": "mapped", "destination": "/monster/behavior/attacks/2/chance_percent", "resolution": "Source-backed authoring value."},
+      {"source_index": 0, "source_file": "Anmothra", "source_line": 22, "source_field": "abilities / Creates Fire Fields / 2sqmballtarget", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/4", "resolution": "Source action represented as the repository Ability/Effect pair."},
+      {"source_index": 8, "source_file": "Module:SceneBuilder/data", "source_line": 280, "source_field": "2sqmballtarget", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/4", "resolution": "Source action represented as the repository Ability/Effect pair."},
+      {"source_index": 7, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · firefield Item ID", "source_line": 238, "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/4", "resolution": "Source action represented as the repository Ability/Effect pair."},
+      {"source_index": 0, "source_file": "Anmothra", "source_line": 22, "source_field": "abilities / Creates Fire Fields / 2sqmballtarget", "kind": "field", "status": "mapped", "destination": "/dependencies/effects/4", "resolution": "Source action represented as the repository Ability/Effect pair."},
+      {"source_index": 8, "source_file": "Module:SceneBuilder/data", "source_line": 280, "source_field": "2sqmballtarget", "kind": "field", "status": "mapped", "destination": "/dependencies/effects/4", "resolution": "Source action represented as the repository Ability/Effect pair."},
+      {"source_index": 7, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · firefield Item ID", "source_line": 238, "kind": "field", "status": "mapped", "destination": "/dependencies/effects/4", "resolution": "Source action represented as the repository Ability/Effect pair."},
+      {"source_index": 0, "source_file": "Anmothra", "source_line": 22, "source_field": "abilities / Creates Fire Fields / 2sqmballtarget", "kind": "field", "status": "mapped", "destination": "/monster/behavior/attacks/3/ability", "resolution": "Source-backed authoring value."},
+      {"source_index": 8, "source_file": "Module:SceneBuilder/data", "source_line": 280, "source_field": "2sqmballtarget", "kind": "field", "status": "mapped", "destination": "/monster/behavior/attacks/3/ability", "resolution": "Source-backed authoring value."},
+      {"source_index": 7, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · firefield Item ID", "source_line": 238, "kind": "field", "status": "mapped", "destination": "/monster/behavior/attacks/3/ability", "resolution": "Source-backed authoring value."},
+      {"source_index": 7, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · attack interval defaults to 2000 ms", "source_line": 842, "kind": "field", "status": "mapped", "destination": "/monster/behavior/attacks/3/interval_ms", "resolution": "Source-backed authoring value."},
+      {"source_index": 7, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · default and melee chance", "source_line": 838, "kind": "field", "status": "mapped", "destination": "/monster/behavior/attacks/3/chance_percent", "resolution": "Source-backed authoring value."},
+      {"source_index": 7, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · base loot algorithm", "source_line": 1174, "kind": "field", "status": "mapped", "destination": "/monster/loot/algorithm", "resolution": "Source-backed authoring value."},
+      {"source_index": 6, "source_file": "Loot Statistics:Anmothra", "source_line": 3, "source_field": "Loot Statistics drop count / kill count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/0/min_count", "resolution": "Source-backed authoring value."},
+      {"source_index": 6, "source_file": "Loot Statistics:Anmothra", "source_line": 3, "source_field": "Loot Statistics drop count / kill count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/0/max_count", "resolution": "Source-backed authoring value."},
+      {"source_index": 6, "source_file": "Loot Statistics:Anmothra", "source_line": 3, "source_field": "Loot Statistics drop count / kill count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/0/probability_percent", "resolution": "Source-backed authoring value."},
+      {"source_index": 7, "source_file": "docs/architecture/OTERYN_MONSTER_AUTHORING_SCHEMA_V1.md", "source_field": "D15 drops/kills estimate", "source_line": 82, "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/0/probability_percent", "resolution": "Source-backed authoring value."},
+      {"source_index": 7, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · skip_later_same_item_after_success", "source_line": 891, "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/0/skip_later_same_item_after_success", "resolution": "Source-backed authoring value."}
+    ]
+  },
+  "source_observations": {
+    "wiki_title": {
+      "value": "Anmothra",
+      "sources": [
+        {"source_index": 0, "source_file": "Anmothra", "source_line": 2, "source_field": "name"}
+      ]
+    },
+    "actualname": {
+      "value": "Anmothra",
+      "sources": [
+        {"source_index": 0, "source_file": "Anmothra", "source_line": 3, "source_field": "actualname"}
+      ]
+    },
+    "implemented": {
+      "value": "8.61",
+      "sources": [
+        {"source_index": 0, "source_file": "Anmothra", "source_line": 44, "source_field": "implemented"}
+      ]
+    },
+    "creatureclass": {
+      "value": "Invertebrates",
+      "sources": [
+        {"source_index": 0, "source_file": "Anmothra", "source_line": 10, "source_field": "creatureclass"}
+      ]
+    },
+    "primarytype": {
+      "value": "Event Creatures",
+      "sources": [
+        {"source_index": 0, "source_file": "Anmothra", "source_line": 11, "source_field": "primarytype"}
+      ]
+    },
+    "secondarytype": {
+      "value": "Insects",
+      "sources": [
+        {"source_index": 0, "source_file": "Anmothra", "source_line": 12, "source_field": "secondarytype"}
+      ]
+    },
+    "spawntype": {
+      "value": "Event",
+      "sources": [
+        {"source_index": 0, "source_file": "Anmothra", "source_line": 13, "source_field": "spawntype"}
+      ]
+    },
+    "bosstiaryclass": {
+      "value": "Nemesis",
+      "sources": [
+        {"source_index": 0, "source_file": "Anmothra", "source_line": 55, "source_field": "bosstiaryclass"}
+      ]
+    },
+    "isboss": {
+      "value": true,
+      "sources": [
+        {"source_index": 0, "source_file": "Anmothra", "source_line": 14, "source_field": "isboss"}
+      ]
+    },
+    "isarenaboss": {
+      "value": false,
+      "sources": [
+        {"source_index": 0, "source_file": "Anmothra", "source_line": 15, "source_field": "isarenaboss"}
+      ]
+    },
+    "maxdmg": {
+      "value": "{{Max Damage|physical=170|fire=420}}",
+      "sources": [
+        {"source_index": 0, "source_file": "Anmothra", "source_line": 26, "source_field": "maxdmg"}
+      ]
+    },
+    "race_id": {
+      "value": 646,
+      "sources": [
+        {"source_index": 1, "source_file": "content/assets/files/staticdata-174bb6cf49114cde17fdc1a2e2a3dbdca5521dea086f670f8cbb04954ba1d3d8.dat", "source_line": 1, "source_field": "protobuf field 5 bosses[source_id=646].source_id"}
+      ]
+    },
+    "outfit": {
+      "value": {
+        "look_type": 363,
+        "head": 0,
+        "body": 0,
+        "legs": 0,
+        "feet": 0,
+        "addons": 0
+      },
+      "sources": [
+        {"source_index": 1, "source_file": "content/assets/files/staticdata-174bb6cf49114cde17fdc1a2e2a3dbdca5521dea086f670f8cbb04954ba1d3d8.dat", "source_line": 1, "source_field": "protobuf field 5 bosses[source_id=646].look"}
+      ]
+    },
+    "attacks_and_spells": {
+      "value": [
+        {"template": "Melee", "parameters": ["100-170"], "magnitude": {"minimum": 100, "maximum": 170}},
+        {"template": "Ability", "parameters": ["Fire Wave", "100-250", "fire", "scene={{Scene|spell=8sqmwave|effect=Fireball Effect|caster=Anmothra|look_direction=east|damage_effect=Fire Effect}}"], "magnitude": {"minimum": 100, "maximum": 250}},
+        {"template": "Ability", "parameters": ["Great Fireball", "100-160", "fire", "scene={{Scene|spell=2sqmballtarget|effect=Fireball Effect|caster=Anmothra|missile=Fire Missile|missile_direction=south-east|missile_distance=2/2|damage_effect=Unknown}}"], "magnitude": {"minimum": 100, "maximum": 160}},
+        {"template": "Ability", "parameters": ["Creates Fire Fields", "element=fire field", "scene={{Scene|spell=2sqmballtarget|effect=Fire|caster=Anmothra|missile=Fire Missile|missile_direction=south-east|missile_distance=2/2}}"]},
+        {"template": "Healing", "parameters": ["range=227-322"], "magnitude": {"minimum": 227, "maximum": 322}}
+      ],
+      "sources": [
+        {"source_index": 0, "source_file": "Anmothra", "source_line": 16, "source_field": "abilities"}
+      ]
+    },
+    "event": {
+      "value": "Rise of Devovorga. Sep 1–7, with rewards through Oct 1. Anmothra also appears in the Devovorga’s Essence Mini World Change, which has no fixed date listed.",
+      "sources": [
+        {"source_index": 3, "source_file": "Rise of Devovorga", "source_line": 6, "source_field": "event name and timing"},
+        {"source_index": 4, "source_file": "Devovorga's Essence Mini World Change", "source_line": 4, "source_field": "event name and timing", "additional_lines": [11]}
+      ]
+    },
+    "loot_table": {
+      "value": {
+        "entries": [
+          {
+            "name": "Talon",
+            "sources": [
+              {"source_index": 0, "source_file": "Anmothra", "source_line": 53, "source_field": "loot"},
+              {"source_index": 5, "source_file": "Talon", "source_line": 6, "source_field": "itemid"}
+            ],
+            "item_id": 3034,
+            "item": {
+              "family": "Item",
+              "key": "oteryn:item.tibia.i3034",
+              "revision": "definition-r1"
+            },
+            "catalog_file": "content/items/definitions/items-17500-17999.json",
+            "drop_samples": [
+              {"version": "12.50.10135", "cohort": "reward_chest", "kills": 593, "drops": 593, "observed_rate_ppm": 1000000, "low_confidence": false, "amount": "1", "total": "593", "sources": [{"source_index": 6, "source_file": "Loot Statistics:Anmothra", "source_line": 3, "source_field": "Loot Statistics drop count / kill count", "additional_lines": [4, 5, 7]}]}
+            ],
+            "observed_drop_quantity": 1
+          }
+        ]
+      },
+      "sources": [
+        {"source_index": 0, "source_file": "Anmothra", "source_line": 52, "source_field": "loot"}
+      ]
+    },
+    "wiki_voice_line_count": {
+      "value": 2,
+      "sources": [
+        {"source_index": 0, "source_file": "Anmothra", "source_line": 43, "source_field": "sounds"}
+      ]
+    }
+  },
+  "client_lookup": {
+    "current": {
+      "table": "bosses",
+      "file": "content/assets/files/staticdata-174bb6cf49114cde17fdc1a2e2a3dbdca5521dea086f670f8cbb04954ba1d3d8.dat",
+      "source_id": 646,
+      "name": "Anmothra",
+      "record_sha256": "163851f8fa870b521a903294b79c62bd148cd8650e17bc8bb0296efb5f694142"
+    },
+    "15.30": {
+      "table": "bosses",
+      "file": "imports/cipsoft-staticdata/bosses/bosses-00000-00249.json",
+      "source_id": 646,
+      "name": "Anmothra",
+      "record_sha256": "163851f8fa870b521a903294b79c62bd148cd8650e17bc8bb0296efb5f694142"
+    }
+  },
+  "crystal_lookup": {
+    "commit": "201189f871d23597b82caf88fd611454a2ddefb8",
+    "file": null
+  },
+  "tibiadata_lookup": {
+    "url": "https://api.tibiadata.com/v4/creatures",
+    "captured": "2026-12-02",
+    "sha256": "cb203836c0421f077100e9a977ec184e830239f901a22fd79b67040273aa3162",
+    "matching_races": []
+  },
+  "source_gaps": [
+    {"field": "armor", "reason": "The wiki gives no exact value.", "sources": [{"source_index": 0, "source_file": "Anmothra", "source_line": 6, "source_field": "armor"}]},
+    {"field": "mitigation", "reason": "The wiki gives no exact value.", "sources": [{"source_index": 0, "source_file": "Anmothra", "source_line": 1, "source_field": "Infobox Creature"}]},
+    {"field": "element modifiers", "reason": "Exact damage received is unknown for mana_drain."},
+    {"field": "healing received modifier", "reason": "The wiki gives no exact healing modifier.", "sources": [{"source_index": 0, "source_file": "Anmothra", "source_line": 42, "source_field": "healMod"}]},
+    {"field": "paralysis immunity", "reason": "The wiki gives no definitive paralysis immunity.", "sources": [{"source_index": 0, "source_file": "Anmothra", "source_line": 31, "source_field": "paraimmune"}]},
+    {"field": "sense invisible", "reason": "The sources give no definite behaviour value."},
+    {"field": "field permissions", "reason": "Walking through or avoiding all three field types is not established."},
+    {"field": "runtime presentation binding", "reason": "The authored numeric outfit alias needs runtime admission."},
+    {"field": "attack and spell schedules", "reason": "Source abilities are retained. Timing, chance and complete targeting or effect bindings are unknown.", "sources": [{"source_index": 0, "source_file": "Anmothra", "source_line": 16, "source_field": "abilities"}]},
+    {"field": "loot distribution", "reason": "Item observations and available samples are recorded. The sources do not establish a complete executable loot table.", "sources": [{"source_index": 0, "source_file": "Anmothra", "source_line": 52, "source_field": "loot"}]}
+  ]
+}

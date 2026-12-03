@@ -70,6 +70,7 @@ use super::db::{
     begin_semantic_transaction, begin_type2_transaction, commit_semantic_transaction,
     lock_admission_relations,
 };
+use super::item_loop_move::first_move_decay;
 use super::item_mint::{
     CORPSE_MATERIALIZATION_PURPOSE_KEY, TypedDefinitionRef, decode_ground_scope,
     ground_scope_columns, uuid_text,
@@ -2045,6 +2046,19 @@ async fn apply_transfer(
         if binding != tree.binding() {
             return Err(DurabilityError::InvalidStoredState);
         }
+    }
+    if matches!(permit.runtime_scope(), RuntimeScopeRefV1::Channel { .. })
+        && source.item.definition.production_key == first_move_decay::MIMAR_CRYSTAL_KEY
+        && before == 1
+        && matches!(admitted.plan, TransferPlan::NewEntry { .. })
+    {
+        first_move_decay::arm_pickup(
+            tx,
+            frozen.transaction_id,
+            source_id,
+            first_move_decay::PickupReceipt::Transfer,
+        )
+        .await?;
     }
     Ok(CommittedItemTransfer {
         transaction_id: frozen.transaction_id,

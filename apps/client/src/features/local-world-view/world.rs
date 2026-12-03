@@ -352,12 +352,35 @@ fn in_draw_window(map: &WorldMapViewSnapshot, position: oteryn_session::ActorPos
 }
 
 impl World {
+    fn floor_shift(&self, floor: i16) -> i32 {
+        i32::from(self.center.2) - i32::from(floor)
+    }
+
     fn project_floor_tile(&self, position: oteryn_session::ActorPosition) -> Option<(i32, i32)> {
-        let shift = i32::from(self.center.2) - i32::from(position.floor);
+        let shift = self.floor_shift(position.floor);
         Some((
             position.x.checked_sub(shift)?,
             position.y.checked_sub(shift)?,
         ))
+    }
+
+    /// Resolve a projected cell from the front of the visible terrain stack.
+    #[cfg(bevy_shell)]
+    pub(crate) fn visible_tile_position(
+        &self,
+        tile: oteryn_renderer::TileCoord,
+    ) -> Option<oteryn_session::ActorPosition> {
+        let floor = self
+            .draw_floors()
+            .into_iter()
+            .rev()
+            .find(|floor| self.floor_tile(*floor, tile.x, tile.y).is_some())?;
+        let shift = self.floor_shift(floor);
+        Some(oteryn_session::ActorPosition {
+            x: tile.x.checked_add(shift)?,
+            y: tile.y.checked_add(shift)?,
+            floor,
+        })
     }
 
     fn insert_floor_tile(&mut self, position: oteryn_session::ActorPosition, tile: MapTile) {

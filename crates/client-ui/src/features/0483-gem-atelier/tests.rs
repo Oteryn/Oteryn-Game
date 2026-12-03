@@ -81,6 +81,26 @@ fn a_v2_reply_decodes_into_gems_without_domains_and_the_vessel_board() -> Result
 }
 
 #[test]
+fn current_board_hides_reserved_rows_in_the_legacy_wire_envelope() -> Result<(), Error> {
+    let mut view = reply();
+    for (slot, (row, quality)) in view
+        .vessels
+        .iter_mut()
+        .zip([0, 1, 2, 0, 2, 1, 2, 2, 0, 0, 0, 0])
+        .enumerate()
+    {
+        row.quality = quality;
+        row.open = slot < 8;
+        row.gem = None;
+    }
+    let bytes = wire(v2::encode_reply(&view))?;
+    let projection = decode_reply(&bytes).ok_or("decode")?;
+    assert_eq!(projection.board.slots.len(), 8);
+    assert_eq!(projection.board.slots[4].quality, 2);
+    Ok(())
+}
+
+#[test]
 fn replace_vessel_only_allows_an_open_slot_of_the_gems_own_quality() -> Result<(), Error> {
     let projection = project(&reply());
     let greater = &projection.atelier.gems[1];

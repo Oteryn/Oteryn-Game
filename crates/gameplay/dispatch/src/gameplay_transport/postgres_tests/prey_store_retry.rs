@@ -129,6 +129,7 @@ fn scenario(answered: bool, invalid_local: bool) -> TestResult {
         let request = wire::StorePurchaseRequest {
             purchase_request_id: id(230), offer_key: OFFER.into(), catalog_revision: old_revision(),
             price: 37, currency: "TIBIA_COIN".into(), // fixture quote, never a proposed production price
+            requested_name: None,
         };
         let old_binding = rules::PurchaseStoreOffer {
             purchase_request_id: rules::PurchaseRequestId::from_bytes(request.purchase_request_id).map_err(debug)?,

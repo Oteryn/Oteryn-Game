@@ -97,11 +97,10 @@ const LEGACY_ITEM_PROFILE_ENCODING_LIMIT: usize = 16 * 1024 * 1024;
 // serving Creature provider. Keep this bound separate from all other profiles.
 const MAX_CREATURE_PROFILES: usize = 32 * 1024 * 1024;
 const MAX_RECORDS: usize = 4096;
-/// The base provider contains 10,756 records, including 17 additional train 7c
-/// quest reward, corpse and carried-tool identities beyond the Crystal corpse
-/// train. Thirteen SRX-1 additions and ten starter-loadout Items bring the total
-/// to 10,779. All providers remain subject to the byte bound.
-const MAX_ITEM_RECORDS: usize = 10_779;
+/// The base provider has 10,796 records, including Crystal's Unnatural Selection
+/// skull (10159) and 26 Item identities for W18 House rotation. SRX1 adds twelve
+/// identities and the starter loadout adds ten. The byte bound still applies.
+const MAX_ITEM_RECORDS: usize = 10_818;
 const LIMITS: [usize; 5] = [
     super::production::FIRST_PRODUCTION_MAX_SERVER_ARTIFACT_BYTES,
     MAX_CATALOG,
@@ -244,6 +243,8 @@ struct ProvisioningManifest {
 pub struct CreatureProfileRecord {
     pub profile: ProjectV2AuthoringProfile,
     pub presentation: ProjectV2DefinitionRef,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub registration_name: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub behavior: Option<ProjectV2AuthoringProfile>,
     /// Explicit source-qualified approximation; absence disables wild melee.
@@ -2183,6 +2184,7 @@ pub fn decode(bytes: &[u8]) -> Result<DecodedNativeGameplay<'_>, ContentError> {
     };
     let mut policies = CompiledCreaturePolicies::from_active_artifact(source_digest, records)
         .map_err(|_| invalid("native gameplay creature policy table"))?;
+    policies.bind_registration_names(&creatures);
     policies.bind_spawn_eligibility(&creatures);
     policies.bind_soul_war_health_callbacks(&creatures);
     Ok(DecodedNativeGameplay {
@@ -2339,6 +2341,13 @@ fn creature_policies(
     let mut seen = BTreeSet::new();
     let mut records = Vec::new();
     for record in &creatures.records {
+        if record
+            .registration_name
+            .as_ref()
+            .is_some_and(|name| name.trim().is_empty())
+        {
+            return Err(invalid("native gameplay empty creature registration name"));
+        }
         validate_source_item_abilities(record)?;
         validate_attack_definitions(record)?;
         super::project::validate_native_gameplay_profile(&record.profile)
@@ -2496,6 +2505,7 @@ fn creature_policies(
 pub mod test_support {
     #![allow(clippy::expect_used, clippy::unwrap_used, clippy::panic)]
     pub mod cosmetics_fixture;
+    pub mod drome_wave;
     use super::*;
     use crate::content::production::test_source;
     use crate::content::{
@@ -2620,6 +2630,64 @@ mod tests {
         qualify_native_entry_room_with_gameplay,
     };
     use serde_json::Value;
+
+    #[test]
+    fn spell_lookup_preserves_crystal_registration_names() -> Result<(), Box<dyn std::error::Error>>
+    {
+        let path =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../content/spells.manifest.json");
+        let fixture = callback_native_policy_fixture_at(&path)?;
+        let input = NativeGameplayInput::from_manifest(&path)?;
+        let appearances = super::super::native_spell_appearances::compile(
+            &input.spell_appearances.ok_or("spell appearances")?.bytes,
+            fixture.source_digest(),
+        )?;
+        let mut failures = Vec::new();
+        for (name, suffix, summonable, illusion_bound) in [
+            ("Bear", "bear", true, true),
+            ("Bug", "bug", true, true),
+            ("Nomad", "nomad", true, false),
+            ("Orc", "orc", true, true),
+            ("Pig", "pig", true, true),
+            ("Spider", "spider", true, true),
+            ("Wasp", "wasp", true, true),
+            ("Wolf", "wolf", true, true),
+            ("Purple Butterfly", "purple_butterfly", false, true),
+        ] {
+            let Some(policy) = fixture.policies().by_registration_name(name) else {
+                failures.push(format!("{name}: missing or ambiguous registration"));
+                continue;
+            };
+            assert_eq!(policy.definition_key, format!("oteryn:creature.{suffix}"));
+            assert_eq!(policy.summonable, summonable, "{name}");
+            assert_eq!(
+                appearances
+                    .for_creature(&policy.definition_key, &policy.definition_revision)
+                    .is_some(),
+                illusion_bound,
+                "{name}",
+            );
+            if name == "Purple Butterfly" {
+                assert_eq!(policy.display_name, "Butterfly");
+            }
+        }
+        assert!(failures.is_empty(), "{failures:?}");
+        for (name, key) in [
+            ("Rat", "canary:creature/rat"),
+            ("Skeleton", "canary:creature/skeleton"),
+        ] {
+            let mut matches = fixture.policies().matching_registration_name(name);
+            let first = matches.next().ok_or("canary registration")?;
+            assert_eq!(first.definition_key, key);
+            assert!(matches.next().is_some());
+            assert!(
+                appearances
+                    .for_creature(&first.definition_key, &first.definition_revision)
+                    .is_some()
+            );
+        }
+        Ok(())
+    }
 
     fn global_item_details(ids: &[u64]) -> Result<BTreeMap<u64, Value>, ContentError> {
         let path = Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -3454,6 +3522,45 @@ mod tests {
             wrong_slots.is_empty() && wrong_families.is_empty(),
             "wrong slot counts: {wrong_slots:?}, wrong family allowances: {wrong_families:?}"
         );
+        Ok(())
+    }
+
+    #[test]
+    fn imbuement_policy_admits_green_backpack() -> Result<(), ContentError> {
+        use super::super::{
+            ReferenceImbuementAllowance, ReferenceImbuementFamily, ReferenceImbuementTier,
+            ReferenceItemField as Field,
+        };
+
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+        let supplied =
+            NativeGameplayInput::from_manifest(&root.join("content/spells.manifest.json"))?;
+        let world = test_source(1)?.world_id;
+        let (controller, _) = try_activate_input(world, &supplied)
+            .map_err(|_| invalid("green backpack imbuement activation"))?;
+        let generation = controller
+            .active()
+            .ok_or_else(|| invalid("active content"))?;
+        let native = generation
+            .native_gameplay()
+            .ok_or_else(|| invalid("native content"))?;
+        let policy = native
+            .item_policy("oteryn:item.tibia.i2865", "definition-r1")
+            .ok_or_else(|| invalid("green backpack policy"))?;
+        let record = policy.record();
+        assert!(record.admission.materializable);
+        let Field::Known(profile) = &record.semantics.imbuement else {
+            return Err(invalid("green backpack imbuement"));
+        };
+        assert_eq!(profile.slot_count, Field::Known(1));
+        assert_eq!(
+            profile.allowed_family_tiers,
+            Field::Known(vec![ReferenceImbuementAllowance {
+                family: ReferenceImbuementFamily::IncreaseCapacity,
+                tier: ReferenceImbuementTier::Three,
+            }])
+        );
+        assert_eq!(profile.excluded_families, Field::Known(vec![]));
         Ok(())
     }
 
@@ -5649,6 +5756,42 @@ mod tests {
     }
 
     #[test]
+    fn forge_profile_corrections_are_served() -> Result<(), Box<dyn std::error::Error>> {
+        #[derive(Deserialize)]
+        struct Correction {
+            item: ProjectV2DefinitionRef,
+            forge: crate::content::ProjectV2ItemForgeProfile,
+        }
+
+        let expected: Vec<Correction> = serde_json::from_slice(include_bytes!(
+            "../../../../../tools/content-migration/forge-item-profile-corrections.json"
+        ))?;
+        assert!(!expected.is_empty());
+        let manifest = std::env::var_os("OTERYN_FORGE_TEST_MANIFEST")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|| {
+                Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../content/spells.manifest.json")
+            });
+        let mut supplied = NativeGameplayInput::from_manifest(&manifest)?;
+        supplied.source_world = None;
+        let room = qualify_native_entry_room(test_source(1)?.world_id)?;
+        let artifact = compile_native_gameplay(room.compiled(), &supplied)?;
+        let state = decode(&artifact.server_artifact)?.state;
+        for row in expected {
+            let policy = state
+                .item_policy(&row.item.key, &row.item.revision)
+                .ok_or_else(|| format!("missing native Item policy for {}", row.item.key))?;
+            assert_eq!(
+                policy.record().authoring.forge,
+                Some(row.forge),
+                "{}",
+                row.item.key
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
     fn itemglob3_loaded_item_stats() {
         let world = test_source(1).unwrap().world_id;
         let (controller, _) = activated_with_loot_tables(world, None);
@@ -6008,7 +6151,8 @@ mod tests {
         let production_private = production_rewards.row(creature).unwrap();
         let production_corpse = production_rewards.reward_boss_corpse(creature).unwrap();
         let missing_key = "oteryn:item.tibia.i43946";
-        assert_eq!(production_private.loot_table.entries.len(), 26);
+        // The complete private table includes the figurine restored by train 8.
+        assert_eq!(production_private.loot_table.entries.len(), 27);
         assert!(production_private.loot_table.entries.iter().any(|entry| {
             entry.item
                 == oteryn_gameplay_domain::domain::loot_data::LootDefinitionRef::new(
@@ -7594,11 +7738,13 @@ pub fn callback_source_native_test_policies(
         .map_err(|_| invalid("callback source Creature fixture"))?;
     let presentations: PresentationProfilesDocument = serde_json::from_slice(presentation_bytes)
         .map_err(|_| invalid("callback source Presentation fixture"))?;
-    CompiledCreaturePolicies::from_active_artifact(
+    let mut policies = CompiledCreaturePolicies::from_active_artifact(
         digest,
         creature_policies(&creatures, &presentations)?,
     )
-    .map_err(|_| invalid("callback native source fixture policy pin"))
+    .map_err(|_| invalid("callback native source fixture policy pin"))?;
+    policies.bind_registration_names(&creatures);
+    Ok(policies)
 }
 
 /// Actual manifest-pinned policy data for tests which do not exercise World,
@@ -7668,6 +7814,7 @@ pub fn callback_native_policy_fixture_at(
         creature_policies(&creatures, &presentations)?,
     )
     .map_err(|_| invalid("callback native source fixture policy pin"))?;
+    policies.bind_registration_names(&creatures);
     policies.bind_soul_war_health_callbacks(&creatures);
     Ok(CallbackNativePolicyFixture {
         policies,

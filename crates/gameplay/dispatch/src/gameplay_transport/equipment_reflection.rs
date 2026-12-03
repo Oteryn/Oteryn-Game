@@ -2,6 +2,7 @@
 use super::actor_spell::ChannelSpellStates;
 use crate::foundation::owner_timer::SemanticTimeMicros;
 use crate::foundation::{ChannelRuntimeV1, ExactActorRef, GameSessionId};
+use oteryn_gameplay_combat_rules::elite_bounty;
 
 impl ChannelSpellStates {
     #[allow(clippy::too_many_arguments)]
@@ -104,7 +105,7 @@ impl ChannelSpellStates {
             session,
             &snapshot.state.policy.definition_key,
         ) {
-            reflected / 2
+            elite_bounty::outgoing(reflected)
         } else {
             reflected
         };

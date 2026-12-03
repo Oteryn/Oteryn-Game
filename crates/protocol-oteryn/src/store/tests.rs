@@ -53,6 +53,7 @@ fn store_codecs_round_trip() {
         catalog_revision: "rev-7".into(),
         price: 250,
         currency: "tibia_coin".into(),
+        requested_name: None,
     };
     assert_eq!(
         decode_purchase_request(&encode_purchase_request(&p).unwrap()).unwrap(),
@@ -78,6 +79,41 @@ fn store_codecs_round_trip() {
         decode_claim_receipt(&encode_claim_receipt(&c).unwrap()).unwrap(),
         c
     )
+}
+#[test]
+fn personal_rename_purchase_preserves_the_name_and_rejects_inapplicable_fields() {
+    let mut request = StorePurchaseRequest {
+        purchase_request_id: uuid(3),
+        offer_key: CHARACTER_NAME_CHANGE_OFFER.into(),
+        catalog_revision: "revision".into(),
+        price: 250,
+        currency: "TIBIA_COIN".into(),
+        requested_name: Some("Al Dric".into()),
+    };
+    let encoded = encode_purchase_request(&request).unwrap();
+    assert_eq!(decode_purchase_request(&encoded), Ok(request.clone()));
+
+    let mut duplicate = encoded.clone();
+    crate::charm_wire::push_message_field(&mut duplicate, 7, b"Another Name");
+    assert!(decode_purchase_request(&duplicate).is_err());
+
+    let mut combined = encoded;
+    crate::charm_wire::push_message_field(&mut combined, 6, b"\x12\x07Al Dric");
+    assert!(decode_purchase_request_with_hireling(&combined).is_err());
+
+    request.offer_key = "store:unrelated".into();
+    assert!(encode_purchase_request(&request).is_err());
+    request.requested_name = None;
+    let mut wrong_offer = encode_purchase_request(&request).unwrap();
+    crate::charm_wire::push_message_field(&mut wrong_offer, 7, b"Al Dric");
+    assert!(decode_purchase_request(&wrong_offer).is_err());
+
+    request.offer_key = CHARACTER_NAME_CHANGE_OFFER.into();
+    request.requested_name = Some("a".repeat(MAX_NAME_INPUT_BYTES + 1));
+    assert_eq!(
+        encode_purchase_request(&request),
+        Err(StoreWireError::LimitExceeded)
+    );
 }
 #[test]
 fn store_decoders_reject_bounds_before_allocating() {
@@ -110,6 +146,7 @@ fn store_decoders_reject_bounds_before_allocating() {
         catalog_revision: "b".into(),
         price: 1,
         currency: "c".into(),
+        requested_name: None,
     };
     assert!(encode_purchase_request(&p).is_err())
 }

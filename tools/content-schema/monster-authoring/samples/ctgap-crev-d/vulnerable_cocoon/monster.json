@@ -1,0 +1,130 @@
+{
+  "creature": {
+    "identity": {
+      "key": "oteryn:creature.vulnerable_cocoon",
+      "revision": "definition-r1"
+    },
+    "behavior": {
+      "family": "Behavior",
+      "key": "oteryn:behavior.creature.vulnerable_cocoon",
+      "revision": "definition-r1"
+    },
+    "presentation": {
+      "family": "Presentation",
+      "key": "oteryn:presentation.creature.vulnerable_cocoon",
+      "revision": "definition-r1"
+    },
+    "display_name": "vulnerable cocoon",
+    "name_forms": {
+      "article": "a"
+    },
+    "stats": {
+      "max_health": 200000,
+      "experience": 0,
+      "speed": 110,
+      "armor": 0,
+      "defense": 0,
+      "critical_chance_percent": 0,
+      "initial_health": 200000
+    },
+    "flags": {
+      "illusionable": false,
+      "attackable": true,
+      "health_hidden": false
+    },
+    "summoning": {
+      "summonable": false,
+      "convinceable": false,
+      "is_familiar": false
+    },
+    "inspection": {
+      "description": "a vulnerable cocoon"
+    },
+    "resistances": [],
+    "damage_reflection": [],
+    "healing_from_damage": [],
+    "immunities": {
+      "damage_types": [],
+      "conditions": []
+    }
+  },
+  "behavior": {
+    "identity": {
+      "key": "oteryn:behavior.creature.vulnerable_cocoon",
+      "revision": "definition-r1"
+    },
+    "movement": {
+      "pushable": false,
+      "push_items": false,
+      "can_walk": false,
+      "pass_through": false,
+      "push_creatures": false,
+      "field_permissions": {
+        "energy": true,
+        "fire": true,
+        "poison": true
+      }
+    },
+    "defenses": [
+      {
+        "ability": {
+          "family": "Ability",
+          "key": "oteryn:ability.creature.vulnerable_cocoon.healing",
+          "revision": "definition-r1"
+        },
+        "interval_ms": 2000,
+        "chance_percent": 20
+      }
+    ],
+    "targeting": {
+      "hostile": true,
+      "can_target": true,
+      "sense_invisible": false,
+      "target_distance_tiles": 1,
+      "static_attack_chance_percent": 95,
+      "flee_health": 0
+    },
+    "attacks": [],
+    "event_bindings": [],
+    "voices": {
+      "interval_ms": 5000,
+      "chance_percent": 10,
+      "entries": [
+        {
+          "text": "GO AWAY!",
+          "mode": "say"
+        },
+        {
+          "text": "GET OUT ME!",
+          "mode": "say"
+        },
+        {
+          "text": "I ONLY WANT THE BEST FOR YOU, DON'T YOU SEE?",
+          "mode": "say"
+        },
+        {
+          "text": "STOP THAT, YOU FOOLS!",
+          "mode": "say"
+        }
+      ]
+    }
+  },
+  "presentation": {
+    "identity": {
+      "key": "oteryn:presentation.creature.vulnerable_cocoon",
+      "revision": "definition-r1"
+    },
+    "appearance": {
+      "selection": "invisible",
+      "palette_bindings": [],
+      "attachment_bindings": [],
+      "visual_effect_bindings": []
+    },
+    "light": {
+      "level": 0
+    },
+    "audio": {
+      "event_bindings": []
+    }
+  }
+}

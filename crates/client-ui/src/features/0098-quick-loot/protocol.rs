@@ -6,6 +6,7 @@ use oteryn_client_runtime::server_mechanic::{
 pub enum Action {
     LootAll,
     Corpse([u8; 16]),
+    Item(oteryn_client_runtime::inventory::ItemHandle),
     Add {
         mode: QuickLootFilterMode,
         definition: u32,
@@ -39,6 +40,7 @@ pub fn request(panel: &mut Panel, action: Action) -> Option<ServerMechanicComman
     };
     match &action {
         Action::LootAll => {}
+        Action::Item(_) => wire.action = QuickLootAction::Click,
         Action::Corpse(id) => {
             wire.action = QuickLootAction::Click;
             wire.corpse = Some(*id);
@@ -73,7 +75,11 @@ pub fn request(panel: &mut Panel, action: Action) -> Option<ServerMechanicComman
             wire.fallback_to_main = *fallback;
         }
     }
-    let payload = match encode_quick_loot_request(&wire) {
+    let encoded = match action {
+        Action::Item(handle) => encode_quick_loot_view_request(&wire, handle),
+        _ => encode_quick_loot_request(&wire),
+    };
+    let payload = match encoded {
         Ok(payload) => payload,
         Err(_) => {
             panel.feedback = tr!("Choose valid loot details").into();
@@ -88,7 +94,7 @@ pub fn request(panel: &mut Panel, action: Action) -> Option<ServerMechanicComman
         payload,
     })
 }
-/// Apply a server answer. Returns whether it confirmed a loot run (loot all or one corpse),
+/// Apply a server answer. Returns whether it confirmed a loot run,
 /// whose result line belongs in the Loot tab.
 pub fn apply_result(panel: &mut Panel, response: &ServerMechanicResponse) -> bool {
     let Some(action) = panel.pending.take() else {
@@ -99,8 +105,11 @@ pub fn apply_result(panel: &mut Panel, response: &ServerMechanicResponse) -> boo
         CommandStatus::Accepted | CommandStatus::DuplicateReplay
     ) && let Ok(result) = decode_quick_loot_result(&response.payload)
     {
-        let looted = matches!(action, Action::LootAll | Action::Corpse(_));
-        if !matches!(action, Action::LootAll | Action::Corpse(_)) {
+        let looted = matches!(
+            action,
+            Action::LootAll | Action::Corpse(_) | Action::Item(_)
+        );
+        if !looted {
             if panel.confirmed.len() == 100 {
                 panel.confirmed.remove(0);
             }

@@ -231,6 +231,12 @@ pub(super) struct PreparedPlayers {
     final_player: Option<[u8; 16]>,
 }
 
+impl PreparedPlayers {
+    pub(super) fn frag_owners(&self) -> [Option<[u8; 16]>; 2] {
+        [self.final_player, self.most_damage.map(|id| *id.as_bytes())]
+    }
+}
+
 pub(super) async fn prepare_names(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     victim: CharacterId,

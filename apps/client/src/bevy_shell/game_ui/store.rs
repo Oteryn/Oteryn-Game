@@ -292,7 +292,7 @@ fn keyboard(
         }
     }
 }
-fn buy_enabled(panel: &StorePanel) -> bool {
+fn buy_enabled(panel: &StorePanel, requested_name: &str) -> bool {
     if !panel.selected || panel.pending || panel.gift.pending.is_some() {
         return false;
     }
@@ -302,6 +302,12 @@ fn buy_enabled(panel: &StorePanel) -> bool {
     let Some(offer) = quote.offers.first() else {
         return false;
     };
+    if offer.offer_key == oteryn_client_runtime::cui3::store::CHARACTER_NAME_CHANGE_OFFER
+        && (!panel.name_input_supported
+            || !matches!(&panel.name_input, Some((name, store::NameInputStatus::Valid)) if name == requested_name))
+    {
+        return false;
+    }
     let balance = match offer.currency.as_str() {
         "TIBIA_COIN" => Some(quote.total_coins),
         "COSMETIC_TOKEN" if panel.token_supported => panel.cosmetic_tokens,

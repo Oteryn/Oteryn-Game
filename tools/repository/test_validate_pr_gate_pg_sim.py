@@ -227,7 +227,7 @@ sudo() { echo "sudo $*"; }
           if [[ "$3" == list ]]; then
             printf '{"test-count":1,"rust-suites":{"dispatch":{}}}\\n'
           else
-            printf "%s\\n" "${OTERYN_DISPATCH_TEST_ARCHIVE-unset}" "${OTERYN_DISPATCH_PG_SHARD-unset}" "$@"
+            printf "%s\\n" "${OTERYN_DISPATCH_TEST_ARCHIVE-unset}" "${OTERYN_DISPATCH_PG_SHARD-unset}" "${OTERYN_DISPATCH_PG_UNITS-unset}" "$@"
           fi
         }
         """
@@ -240,16 +240,26 @@ sudo() { echo "sudo $*"; }
                 ("lib-1", "unset", "1/3", ["--lib"]),
                 ("lib-2", "unset", "2/3", ["--lib", "-E", dispatch]),
                 ("lib-3", "unset", "3/3", ["--lib", "-E", dispatch]),
+                ("lib-1", "unset", "1/4", ["--lib"]),
+                ("lib-2", "unset", "2/4", ["--lib", "-E", dispatch]),
+                ("lib-3", "unset", "3/4", ["--lib", "-E", dispatch]),
+                ("lib-4", "unset", "4/4", ["--lib", "-E", dispatch]),
                 ("lib", "common", "unset", ["--lib", "-E", f"not {dispatch}"]),
                 ("dispatch-1", "dedicated", "1/3", ["--test", "oteryn-gameplay-dispatch"]),
                 ("dispatch-2", "dedicated", "2/3", ["--test", "oteryn-gameplay-dispatch"]),
                 ("dispatch-3", "dedicated", "3/3", ["--test", "oteryn-gameplay-dispatch"]),
             ):
-                with self.subTest(mode=mode, role=role), tempfile.TemporaryDirectory() as directory:
+                with self.subTest(mode=mode, role=role, shard=shard), tempfile.TemporaryDirectory() as directory:
                     root = Path(directory)
                     (root / "nextest-bin").mkdir()
                     (root / "nextest-bin/cargo-nextest").touch()
+                    separate = shard.endswith("/4")
+                    if separate:
+                        checker = root / "tools/repository/check_dispatch_pg_shards.py"
+                        checker.parent.mkdir(parents=True)
+                        checker.write_text("--units-separate")
                     env = dict(os.environ, ARCHIVE=role, OTERYN_DISPATCH_PG_SHARD="9/9",
+                               OTERYN_DISPATCH_PG_UNITS="stale",
                                OTERYN_DISPATCH_TEST_ARCHIVE="stale",
                                RUNNER_TEMP=directory, RUNNER_OS="Linux", RUNNER_ARCH="X64",
                                RUST_SELECTION=json.dumps(dict(mode=mode, packages=["first", "second"])))
@@ -258,7 +268,7 @@ sudo() { echo "sudo $*"; }
                     result = subprocess.check_output(["bash", "-c", script], cwd=root, env=env, text=True)
                     archive = root / "rust-fast-archive" / role / "unit-tests.tar.zst"
                     self.assertEqual(result.splitlines(), [
-                        scope, shard, "+1.100.0", "nextest", "archive", "--locked", *packages, *args,
+                        scope, shard, "separate" if separate else "unset", "+1.100.0", "nextest", "archive", "--locked", *packages, *args,
                         "--archive-file", str(archive), "--zstd-level", "1",
                     ])
         for role in ("dispatch-1", "dispatch-2", "dispatch-3"):
@@ -299,6 +309,7 @@ sudo() { echo "sudo $*"; }
             ("none", "workspace", [], ["all"]),
             ("legacy", "workspace", [], [*old_roles, "bins"]),
             ("legacy", "packages", [dispatch], old_roles),
+            ("separate", "packages", [dispatch], [*old_roles, "lib-4"]),
             ("dedicated", "workspace", [], ["lib", *new_roles, "bins"]),
             ("dedicated", "packages", [dispatch], new_roles),
             ("dedicated", "packages", [dispatch, "binary"], [*new_roles, "bins"]),
@@ -314,6 +325,8 @@ sudo() { echo "sudo $*"; }
                         path = root / name
                         path.parent.mkdir(parents=True)
                         path.touch()
+                    if support == "separate":
+                        path.write_text("--units-separate")
                 dispatch_targets = [{"kind": ["lib"], "test": True}]
                 if support == "dedicated":
                     target = root / target_path

@@ -94,6 +94,25 @@ fn quick_loot_quiver_empty_postgres_refuses_without_cost() -> TestResult {
     })
 }
 #[test]
+fn quick_loot_quiver_postgres_uses_first_arrow_allowed_at_character_level() -> TestResult {
+    super::kill_reward_e2e_fixtures::scenario_thread::run("quick-quiver-level", || {
+        for at_required_level in [false, true] {
+            ranged_scenario(
+                3350,
+                4,
+                true,
+                100,
+                false,
+                false,
+                Some(10),
+                (15793, false, Some(at_required_level)),
+            )?;
+        }
+        Ok(())
+    })
+}
+
+#[test]
 fn quick_loot_quiver_replay_postgres_does_not_spend_twice() -> TestResult {
     super::kill_reward_e2e_fixtures::scenario_thread::run("quick-quiver-replay", || {
         scenario_with_quiver(3350, 4, true, 100, false, true, Some(10))
@@ -127,7 +146,7 @@ fn scenario_with_quiver(
         blocked,
         reconcile,
         quiver_slot,
-        (3447, false),
+        (3447, false, None),
     )
 }
 
@@ -153,7 +172,7 @@ fn scripted_arrow_postgres_black_skull_burst_spends_without_damage() -> TestResu
 
 fn scripted_arrow(projectile: u32, black: bool) -> TestResult {
     super::kill_reward_e2e_fixtures::scenario_thread::run("scripted-arrow", move || {
-        ranged_scenario(3350, 3, true, 100, false, false, None, (projectile, black))
+        ranged_scenario(3350, 3, true, 100, false, false, None, (projectile, black, None))
     })
 }
 
@@ -166,9 +185,9 @@ fn ranged_scenario(
     blocked: bool,
     reconcile: bool,
     quiver_slot: Option<i16>,
-    (projectile, black): (u32, bool),
+    (projectile, black, at_required_level): (u32, bool, Option<bool>),
 ) -> TestResult {
-    let scripted = projectile != 3447;
+    let scripted = matches!(projectile, 3448 | 3449 | 35901);
     let area = matches!(projectile, 3449 | 35901) && !black;
     let starter_element = match weapon {
         21348 => Some(("fire", ProjectV2RangedElement::Fire)),
@@ -213,6 +232,27 @@ fn ranged_scenario(
             );
         let active = controller.active().expect("activated generation");
         let native = active.native_gameplay().expect("native gameplay state");
+        let level = if let Some(at_required_level) = at_required_level {
+            use crate::content::ReferenceItemField::Known;
+            let ammo_policy = native
+                .item_policy_for_source_id(projectile)
+                .ok_or("quiver arrow policy")?;
+            let Known(requirements) = &ammo_policy.record().semantics.use_requirements else {
+                return Err("quiver arrow requirements".into());
+            };
+            let Known(required) = requirements.min_level else {
+                return Err("quiver arrow level requirement".into());
+            };
+            u32::from(
+                required
+                    .checked_sub(u16::from(!at_required_level))
+                    .ok_or("positive arrow level")?,
+            )
+        } else if scripted {
+            150
+        } else {
+            crate::gameplay_transport::actor_spell::tests::FACTS.level
+        };
         let room = pin.qualified_room().clone();
         // The Thalom entry start is a protection-zone cell, where no swing is legal: enter the
         // Channel on the open cell beside it instead (as the owner auto-attack tests do).
@@ -552,11 +592,7 @@ fn ranged_scenario(
                         session,
                         crate::spell::cast::CharacterCastFacts {
                             vocation: cast_vocation,
-                            level: if scripted {
-                                150
-                            } else {
-                                crate::gameplay_transport::actor_spell::tests::FACTS.level
-                            },
+                            level,
                             ..crate::gameplay_transport::actor_spell::tests::FACTS
                         },
                         (0, 0),
@@ -745,6 +781,27 @@ fn ranged_scenario(
                 },
                 "direct quiver entries"
             );
+        }
+        if let Some(at_required_level) = at_required_level {
+            owner.refresh_attack_weapon(actor, session).await;
+            owner.drain_auto_attacks().await;
+            for (seed, consumed) in [(71, at_required_level), (76, !at_required_level)] {
+                let quantity: i64 = sqlx::query_scalar(
+                    "SELECT quantity FROM game_item_instances WHERE item_instance_id=encode($1,'hex')::uuid",
+                )
+                .bind(id(seed).as_slice())
+                .fetch_one(&harness.pool)
+                .await?;
+                assert_eq!(
+                    quantity,
+                    i64::from(initial_ammo) - i64::from(consumed),
+                    "only the first eligible arrow stack pays for the swing at level {level}"
+                );
+            }
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            return harness.cleanup().await;
         }
         if let Some((primary, other)) = splash {
             use crate::foundation::DotElement;

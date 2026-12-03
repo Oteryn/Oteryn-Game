@@ -93,7 +93,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<Verdict> {
         WorldId::decode(&clients.world)?,
         ChannelId::decode(&clients.channel)?,
     )?;
-    let mut client = connect_world(clients, 0xd6).await?;
+    let mut client = connect_world_with_capability(clients, 0xd6, tr::CAPABILITY_CYCLOPEDIA_TRACKER_V1).await?;
     selected(&client)?;
     let (status, list) = call(&mut client, best, &change(tr::TrackerAction::Add, RAT)).await?;
     expect(
@@ -152,7 +152,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<Verdict> {
     }
     drop(client);
 
-    let mut fresh = connect_world(clients, 0xd7).await?;
+    let mut fresh = connect_world_with_capability(clients, 0xd7, tr::CAPABILITY_CYCLOPEDIA_TRACKER_V1).await?;
     let list = read(&mut fresh, best).await?;
     let after = kills(&list, RAT);
     // Leave the tracker as found.

@@ -1,0 +1,3165 @@
+{
+  "schema": "OTERYN_QUEST_DATA_RECONCILE/v1",
+  "quest_key": "oteryn:quest.feaster_of_souls_quest",
+  "resolutions": [
+    {
+      "hold": "reported_source_gap",
+      "target": "interactions_with_gaps",
+      "value": {
+        "entries": [
+          {
+            "interaction_id": "canary:interaction/feaster_of_souls/actions_bosses_killed",
+            "operands": [
+              "/rules/0/branch/0/when/unresolved",
+              "/unresolved/0"
+            ],
+            "semantics": {
+              "storage_by_boss": {
+                "the fear feaster": "FearFeasterKilled",
+                "the dread maiden": "DreadMaidenKilled",
+                "the unwelcome": "UnwelcomeKilled",
+                "the pale worm": "PaleWormKilled"
+              },
+              "operation": "Lowercase the dead creature name and look it up. When present, set the selected FeasterOfSouls storage to 1 for every damage-map player."
+            },
+            "additional_sources": [
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_bosses_killed.lua",
+                "line": 2
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_bosses_killed.lua",
+                "line": 3
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_bosses_killed.lua",
+                "line": 4
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_bosses_killed.lua",
+                "line": 5
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_bosses_killed.lua",
+                "line": 10
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_bosses_killed.lua",
+                "line": 14
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_bosses_killed.lua",
+                "line": 16
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data/libs/functions/functions.lua",
+                "line": 1075
+              }
+            ]
+          },
+          {
+            "interaction_id": "canary:interaction/feaster_of_souls/actions_entrances",
+            "operands": [
+              "/rules/0/otherwise/0/otherwise/0",
+              "/unresolved/0"
+            ],
+            "semantics": {
+              "routes": [
+                {
+                  "from": [
+                    32962,
+                    31497,
+                    7
+                  ],
+                  "to": [
+                    33647,
+                    31438,
+                    10
+                  ]
+                },
+                {
+                  "from": [
+                    32963,
+                    31497,
+                    7
+                  ],
+                  "to": [
+                    33647,
+                    31438,
+                    10
+                  ]
+                },
+                {
+                  "from": [
+                    32883,
+                    32518,
+                    7
+                  ],
+                  "to": [
+                    33613,
+                    31415,
+                    8
+                  ]
+                },
+                {
+                  "from": [
+                    32884,
+                    32518,
+                    7
+                  ],
+                  "to": [
+                    33613,
+                    31415,
+                    8
+                  ]
+                },
+                {
+                  "from": [
+                    32625,
+                    32076,
+                    7
+                  ],
+                  "to": [
+                    31914,
+                    32354,
+                    8
+                  ]
+                },
+                {
+                  "from": [
+                    32626,
+                    32076,
+                    7
+                  ],
+                  "to": [
+                    31914,
+                    32354,
+                    8
+                  ]
+                },
+                {
+                  "from": [
+                    33863,
+                    31854,
+                    9
+                  ],
+                  "to": [
+                    33602,
+                    31443,
+                    10
+                  ]
+                },
+                {
+                  "from": [
+                    33601,
+                    31441,
+                    10
+                  ],
+                  "to": [
+                    33861,
+                    31855,
+                    9
+                  ]
+                },
+                {
+                  "from": [
+                    31904,
+                    32346,
+                    9
+                  ],
+                  "to": [
+                    33573,
+                    31461,
+                    8
+                  ]
+                },
+                {
+                  "from": [
+                    33572,
+                    31459,
+                    8
+                  ],
+                  "to": [
+                    31904,
+                    32348,
+                    9
+                  ]
+                },
+                {
+                  "from": [
+                    33581,
+                    31465,
+                    9
+                  ],
+                  "to": [
+                    33887,
+                    31786,
+                    8
+                  ]
+                },
+                {
+                  "from": [
+                    33886,
+                    31784,
+                    8
+                  ],
+                  "to": [
+                    33581,
+                    31466,
+                    9
+                  ]
+                }
+              ],
+              "operation": "On player step-in with level at least 250, compare the stepped-on tile with every configured row and teleport to the matching destination. Below 250 return to the prior tile."
+            },
+            "additional_sources": [
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_entrances.lua",
+                "line": 2
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_entrances.lua",
+                "line": 3
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_entrances.lua",
+                "line": 4
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_entrances.lua",
+                "line": 5
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_entrances.lua",
+                "line": 6
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_entrances.lua",
+                "line": 7
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_entrances.lua",
+                "line": 8
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_entrances.lua",
+                "line": 9
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_entrances.lua",
+                "line": 10
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_entrances.lua",
+                "line": 11
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_entrances.lua",
+                "line": 12
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_entrances.lua",
+                "line": 13
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_entrances.lua",
+                "line": 22
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_entrances.lua",
+                "line": 24
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_entrances.lua",
+                "line": 29
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_entrances.lua",
+                "line": 30
+              }
+            ],
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/feaster_of_souls/actions_entrances.lua",
+              "line": 28
+            }
+          },
+          {
+            "interaction_id": "canary:interaction/feaster_of_souls/actions_portal_brain_head",
+            "operands": [
+              "/rules/0/branch/0/when/unresolved",
+              "/rules/0/otherwise/0/branch/0/when/unresolved",
+              "/rules/0/otherwise/0/branch/0/then/0",
+              "/rules/0/otherwise/0/otherwise/0/branch/0/when/unresolved",
+              "/rules/0/otherwise/0/otherwise/0/branch/0/then/0",
+              "/rules/0/otherwise/0/otherwise/0/otherwise/0/branch/0/when/unresolved",
+              "/rules/0/otherwise/0/otherwise/0/otherwise/0/branch/0/then/0",
+              "/rules/0/otherwise/0/otherwise/0/otherwise/0/otherwise/0/branch/0/when/unresolved",
+              "/rules/0/otherwise/0/otherwise/0/otherwise/0/otherwise/0/branch/0/then/0",
+              "/rules/0/otherwise/0/otherwise/0/otherwise/0/otherwise/0/otherwise/0",
+              "/unresolved/1"
+            ],
+            "semantics": {
+              "boss_name": "Brain Head",
+              "minimum_level": 250,
+              "zone_limit": 5,
+              "cooldown_seconds": 36000,
+              "exit": [
+                31971,
+                32325,
+                10
+              ],
+              "destination": [
+                31963,
+                32324,
+                10
+              ],
+              "operation": "Reject nonplayers immediately. Evaluate the level floor, then the encounter lock, then the player count using IgnoredByMonsters, then the stored cooldown minus current time. A failure teleports to the exit with push movement enabled. A passing entry teleports inside, sets the cooldown to now plus ten hours and refreshes the Bosstiary cooldown timer. The encounter sets its lock in the stage after the 30-second auto-advance and clears the lock on reset."
+            },
+            "additional_sources": [
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_portal_brain_head.lua",
+                "line": 2
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_portal_brain_head.lua",
+                "line": 3
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_portal_brain_head.lua",
+                "line": 4
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_portal_brain_head.lua",
+                "line": 5
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_portal_brain_head.lua",
+                "line": 6
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_portal_brain_head.lua",
+                "line": 53
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_portal_brain_head.lua",
+                "line": 56
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_portal_brain_head.lua",
+                "line": 81
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_portal_brain_head.lua",
+                "line": 86
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_portal_brain_head.lua",
+                "line": 102
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_portal_brain_head.lua",
+                "line": 103
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_portal_brain_head.lua",
+                "line": 108
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_portal_brain_head.lua",
+                "line": 109
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_portal_brain_head.lua",
+                "line": 114
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_portal_brain_head.lua",
+                "line": 115
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_portal_brain_head.lua",
+                "line": 120
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_portal_brain_head.lua",
+                "line": 121
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_portal_brain_head.lua",
+                "line": 122
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_portal_brain_head.lua",
+                "line": 128
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_portal_brain_head.lua",
+                "line": 130
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_portal_brain_head.lua",
+                "line": 131
+              }
+            ],
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/feaster_of_souls/actions_portal_brain_head.lua",
+              "line": 98
+            }
+          },
+          {
+            "interaction_id": "canary:interaction/feaster_of_souls/actions_portal_minis_feaster",
+            "operands": [
+              "/rules/0/branch/0/when/unresolved",
+              "/rules/0/otherwise/0",
+              "/rules/0/otherwise/11",
+              "/rules/0/otherwise/13",
+              "/unresolved/0",
+              "/unresolved/1",
+              "/unresolved/2",
+              "/unresolved/3",
+              "/unresolved/4",
+              "/unresolved/6",
+              "/unresolved/7",
+              "/unresolved/8",
+              "/unresolved/9",
+              "/unresolved/10",
+              "/unresolved/11"
+            ],
+            "semantics": {
+              "minimum_level": 250,
+              "cooldown_seconds": 72000,
+              "time_limit_ms": 600000,
+              "boss_portals": [
+                {
+                  "boss": "Irgix the Flimsy",
+                  "trigger": [
+                    33491,
+                    31398,
+                    8
+                  ],
+                  "destination": [
+                    33467,
+                    31405,
+                    8
+                  ],
+                  "spawn": [
+                    33467,
+                    31399,
+                    8
+                  ],
+                  "room": [
+                    [
+                      33460,
+                      31393,
+                      8
+                    ],
+                    [
+                      33474,
+                      31408,
+                      8
+                    ]
+                  ],
+                  "exit": [
+                    33493,
+                    31400,
+                    8
+                  ]
+                },
+                {
+                  "boss": "Unaz the Mean",
+                  "trigger": [
+                    33566,
+                    31475,
+                    8
+                  ],
+                  "destination": [
+                    33576,
+                    31494,
+                    8
+                  ],
+                  "spawn": [
+                    33565,
+                    31496,
+                    8
+                  ],
+                  "room": [
+                    [
+                      33558,
+                      31487,
+                      8
+                    ],
+                    [
+                      33582,
+                      31499,
+                      8
+                    ]
+                  ],
+                  "exit": [
+                    33563,
+                    31477,
+                    8
+                  ]
+                },
+                {
+                  "boss": "Vok The Freakish",
+                  "trigger": [
+                    33509,
+                    31450,
+                    9
+                  ],
+                  "destination": [
+                    33508,
+                    31494,
+                    9
+                  ],
+                  "spawn": [
+                    33508,
+                    31486,
+                    9
+                  ],
+                  "room": [
+                    [
+                      33501,
+                      31483,
+                      9
+                    ],
+                    [
+                      33515,
+                      31496,
+                      9
+                    ]
+                  ],
+                  "exit": [
+                    33509,
+                    31451,
+                    9
+                  ]
+                }
+              ],
+              "exits": [
+                {
+                  "from": [
+                    33467,
+                    31396,
+                    8
+                  ],
+                  "to": [
+                    33493,
+                    31400,
+                    8
+                  ]
+                },
+                {
+                  "from": [
+                    33562,
+                    31492,
+                    8
+                  ],
+                  "to": [
+                    33563,
+                    31477,
+                    8
+                  ]
+                },
+                {
+                  "from": [
+                    33505,
+                    31485,
+                    9
+                  ],
+                  "to": [
+                    33509,
+                    31451,
+                    9
+                  ]
+                }
+              ],
+              "operation": "Match the stepped-on tile after checking the entrant is a player. An exit-only row teleports out immediately. For a boss row, set the spectator range to the room, cache all same-floor creatures and set the removal destination to the row exit. Reject to the previous tile if any player is already inside, the level is too low, or canFightBoss fails. Remove cached monsters and attempt to spawn the boss. On success enter, set the cooldown and refresh the timer. After ten minutes clear the cache, scan the room for players only and move them to the row exit."
+            },
+            "additional_sources": [
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_portal_minis_feaster.lua",
+                "line": 3
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_portal_minis_feaster.lua",
+                "line": 8
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_portal_minis_feaster.lua",
+                "line": 11
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_portal_minis_feaster.lua",
+                "line": 14
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_portal_minis_feaster.lua",
+                "line": 17
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_portal_minis_feaster.lua",
+                "line": 22
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_portal_minis_feaster.lua",
+                "line": 25
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_portal_minis_feaster.lua",
+                "line": 28
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_portal_minis_feaster.lua",
+                "line": 31
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_portal_minis_feaster.lua",
+                "line": 36
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_portal_minis_feaster.lua",
+                "line": 39
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_portal_minis_feaster.lua",
+                "line": 42
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_portal_minis_feaster.lua",
+                "line": 45
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_portal_minis_feaster.lua",
+                "line": 49
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_portal_minis_feaster.lua",
+                "line": 53
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_portal_minis_feaster.lua",
+                "line": 60
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_portal_minis_feaster.lua",
+                "line": 64
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_portal_minis_feaster.lua",
+                "line": 66
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_portal_minis_feaster.lua",
+                "line": 71
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_portal_minis_feaster.lua",
+                "line": 72
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_portal_minis_feaster.lua",
+                "line": 73
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_portal_minis_feaster.lua",
+                "line": 74
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_portal_minis_feaster.lua",
+                "line": 75
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_portal_minis_feaster.lua",
+                "line": 81
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_portal_minis_feaster.lua",
+                "line": 87
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_portal_minis_feaster.lua",
+                "line": 93
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_portal_minis_feaster.lua",
+                "line": 94
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_portal_minis_feaster.lua",
+                "line": 98
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_portal_minis_feaster.lua",
+                "line": 100
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_portal_minis_feaster.lua",
+                "line": 101
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_portal_minis_feaster.lua",
+                "line": 102
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_portal_minis_feaster.lua",
+                "line": 103
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_portal_minis_feaster.lua",
+                "line": 104
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_portal_minis_feaster.lua",
+                "line": 105
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_portal_minis_feaster.lua",
+                "line": 106
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_portal_minis_feaster.lua",
+                "line": 107
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data/libs/functions/spectators.lua",
+                "line": 8
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data/libs/functions/spectators.lua",
+                "line": 20
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data/libs/functions/spectators.lua",
+                "line": 44
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data/libs/functions/spectators.lua",
+                "line": 52
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data/libs/functions/spectators.lua",
+                "line": 103
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data/libs/functions/spectators.lua",
+                "line": 113
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data/libs/functions/spectators.lua",
+                "line": 118
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data/libs/functions/spectators.lua",
+                "line": 127
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data/libs/functions/spectators.lua",
+                "line": 134
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data/libs/functions/spectators.lua",
+                "line": 140
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data/libs/functions/spectators.lua",
+                "line": 159
+              }
+            ],
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/feaster_of_souls/actions_portal_minis_feaster.lua",
+              "line": 63
+            }
+          },
+          {
+            "interaction_id": "canary:interaction/feaster_of_souls/actions_portal_pale_worm",
+            "operands": [
+              "/rules/0/otherwise/0/branch/0/when/unresolved",
+              "/unresolved/0"
+            ],
+            "semantics": {
+              "storage_flags": [
+                "FearFeasterKilled",
+                "DreadMaidenKilled",
+                "UnwelcomeKilled"
+              ],
+              "operation": "Build the missing-boss list by checking each listed storage for a value below zero. If the list is empty allow entry. Otherwise notify the player and teleport them to the previous position."
+            },
+            "additional_sources": [
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_portal_pale_worm.lua",
+                "line": 2
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_portal_pale_worm.lua",
+                "line": 3
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_portal_pale_worm.lua",
+                "line": 4
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_portal_pale_worm.lua",
+                "line": 15
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_portal_pale_worm.lua",
+                "line": 16
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_portal_pale_worm.lua",
+                "line": 19
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_portal_pale_worm.lua",
+                "line": 22
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_portal_pale_worm.lua",
+                "line": 23
+              }
+            ],
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/feaster_of_souls/actions_portal_pale_worm.lua",
+              "line": 14
+            }
+          },
+          {
+            "interaction_id": "canary:interaction/feaster_of_souls/actions_rock_entrance",
+            "operands": [
+              "/rules/0",
+              "/unresolved/0"
+            ],
+            "semantics": {
+              "routes": [
+                {
+                  "from": [
+                    33221,
+                    31703,
+                    7
+                  ],
+                  "to": [
+                    33876,
+                    31884,
+                    8
+                  ]
+                },
+                {
+                  "from": [
+                    33876,
+                    31883,
+                    8
+                  ],
+                  "to": [
+                    33220,
+                    31704,
+                    7
+                  ]
+                }
+              ],
+              "operation": "On use, compare the used item position with each click position in order. Teleport to the matching destination and return true after the first match."
+            },
+            "additional_sources": [
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_rock_entrance.lua",
+                "line": 2
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_rock_entrance.lua",
+                "line": 3
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_rock_entrance.lua",
+                "line": 9
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_rock_entrance.lua",
+                "line": 10
+              }
+            ],
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/feaster_of_souls/actions_rock_entrance.lua",
+              "line": 8
+            }
+          },
+          {
+            "interaction_id": "canary:interaction/feaster_of_souls/actions_slab",
+            "operands": [
+              "/rules/0/otherwise/0",
+              "/unresolved/0"
+            ],
+            "semantics": {
+              "routes": [
+                {
+                  "from": [
+                    33484,
+                    31435,
+                    8
+                  ],
+                  "to": [
+                    33483,
+                    31452,
+                    9
+                  ]
+                },
+                {
+                  "from": [
+                    33481,
+                    31452,
+                    9
+                  ],
+                  "to": [
+                    33486,
+                    31435,
+                    8
+                  ]
+                },
+                {
+                  "from": [
+                    33558,
+                    31467,
+                    9
+                  ],
+                  "to": [
+                    33573,
+                    31467,
+                    9
+                  ]
+                },
+                {
+                  "from": [
+                    33570,
+                    31467,
+                    9
+                  ],
+                  "to": [
+                    33555,
+                    31467,
+                    9
+                  ]
+                },
+                {
+                  "from": [
+                    33549,
+                    31440,
+                    9
+                  ],
+                  "to": [
+                    33537,
+                    31440,
+                    9
+                  ]
+                },
+                {
+                  "from": [
+                    33539,
+                    31440,
+                    9
+                  ],
+                  "to": [
+                    33550,
+                    31439,
+                    9
+                  ]
+                },
+                {
+                  "from": [
+                    33540,
+                    31411,
+                    9
+                  ],
+                  "to": [
+                    33528,
+                    31410,
+                    9
+                  ]
+                },
+                {
+                  "from": [
+                    33531,
+                    31410,
+                    9
+                  ],
+                  "to": [
+                    33541,
+                    31412,
+                    9
+                  ]
+                },
+                {
+                  "from": [
+                    33535,
+                    31444,
+                    8
+                  ],
+                  "to": [
+                    33546,
+                    31444,
+                    8
+                  ]
+                },
+                {
+                  "from": [
+                    33544,
+                    31444,
+                    8
+                  ],
+                  "to": [
+                    33533,
+                    31444,
+                    8
+                  ]
+                }
+              ],
+              "operation": "On player step-in compare the player position with the configured route positions. Teleport to the matching destination and return after the first match."
+            },
+            "additional_sources": [
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_slab.lua",
+                "line": 2
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_slab.lua",
+                "line": 3
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_slab.lua",
+                "line": 4
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_slab.lua",
+                "line": 5
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_slab.lua",
+                "line": 6
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_slab.lua",
+                "line": 7
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_slab.lua",
+                "line": 8
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_slab.lua",
+                "line": 9
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_slab.lua",
+                "line": 10
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_slab.lua",
+                "line": 11
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_slab.lua",
+                "line": 21
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_slab.lua",
+                "line": 22
+              }
+            ],
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/feaster_of_souls/actions_slab.lua",
+              "line": 20
+            }
+          },
+          {
+            "interaction_id": "canary:interaction/feaster_of_souls/creaturescripts_brother_worm_death",
+            "operands": [
+              "/unresolved/0",
+              "/unresolved/1",
+              "/unresolved/2",
+              "/unresolved/3"
+            ],
+            "semantics": {
+              "scan_radius_x": 30,
+              "scan_radius_y": 30,
+              "target_lowercase_name": "the unwelcome",
+              "operation": "Compute same-floor bounds from the death location plus or minus 30 on each axis. Scan x then y through the inclusive bounds, and each existing tile creature in order. On the first monster whose lowercased name is the unwelcome, subtract its maximum health, emit the effect and return."
+            },
+            "additional_sources": [
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/creaturescripts_brother_worm_death.lua",
+                "line": 4
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/creaturescripts_brother_worm_death.lua",
+                "line": 6
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/creaturescripts_brother_worm_death.lua",
+                "line": 7
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/creaturescripts_brother_worm_death.lua",
+                "line": 11
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/creaturescripts_brother_worm_death.lua",
+                "line": 14
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/creaturescripts_brother_worm_death.lua",
+                "line": 15
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/creaturescripts_brother_worm_death.lua",
+                "line": 16
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/creaturescripts_brother_worm_death.lua",
+                "line": 17
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/creaturescripts_brother_worm_death.lua",
+                "line": 18
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/creaturescripts_brother_worm_death.lua",
+                "line": 19
+              }
+            ],
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/feaster_of_souls/creaturescripts_brother_worm_death.lua",
+              "line": 10
+            }
+          },
+          {
+            "interaction_id": "canary:interaction/feaster_of_souls/creaturescripts_pale_worm_death",
+            "operands": [
+              "/unresolved/0",
+              "/unresolved/1",
+              "/unresolved/2",
+              "/unresolved/3",
+              "/unresolved/4"
+            ],
+            "semantics": {
+              "center": [
+                33805,
+                31504,
+                14
+              ],
+              "spectator_ranges": [
+                11,
+                11,
+                11,
+                11
+              ],
+              "outfit_ids": [
+                1271,
+                1270
+              ],
+              "achievement": "Beyonder",
+              "operation": "Visit same-floor spectators around the configured center, filtering to players. At PoltergeistOutfits.Received == -1, grant both base looks and set the storage to 1. The achievement is awarded to every player selected, regardless of that flag."
+            },
+            "additional_sources": [
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/creaturescripts_pale_worm_death.lua",
+                "line": 2
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/creaturescripts_pale_worm_death.lua",
+                "line": 3
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/creaturescripts_pale_worm_death.lua",
+                "line": 4
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/creaturescripts_pale_worm_death.lua",
+                "line": 10
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/creaturescripts_pale_worm_death.lua",
+                "line": 12
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/creaturescripts_pale_worm_death.lua",
+                "line": 13
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/creaturescripts_pale_worm_death.lua",
+                "line": 15
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/creaturescripts_pale_worm_death.lua",
+                "line": 16
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/creaturescripts_pale_worm_death.lua",
+                "line": 17
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/creaturescripts_pale_worm_death.lua",
+                "line": 19
+              }
+            ],
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/feaster_of_souls/creaturescripts_pale_worm_death.lua",
+              "line": 11
+            }
+          },
+          {
+            "interaction_id": "canary:interaction/feaster_of_souls/creaturescripts_wormling_death",
+            "operands": [
+              "/unresolved/0"
+            ],
+            "semantics": {
+              "area": "AREA_SQUARE1X1",
+              "effect": "CONST_ME_HITBYPOISON",
+              "damage": {
+                "type": "COMBAT_EARTHDAMAGE",
+                "arguments": [
+                  -750,
+                  -750
+                ]
+              },
+              "operation": "On death execute the configured combat with a numeric variant containing the dying creature ID. Its target-tile callback applies the damage only when the tile top creature is a player."
+            },
+            "additional_sources": [
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/creaturescripts_wormling_death.lua",
+                "line": 3
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/creaturescripts_wormling_death.lua",
+                "line": 4
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/creaturescripts_wormling_death.lua",
+                "line": 5
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/creaturescripts_wormling_death.lua",
+                "line": 8
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/creaturescripts_wormling_death.lua",
+                "line": 10
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/creaturescripts_wormling_death.lua",
+                "line": 13
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/creaturescripts_wormling_death.lua",
+                "line": 14
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/creaturescripts_wormling_death.lua",
+                "line": 19
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/creaturescripts_wormling_death.lua",
+                "line": 24
+              }
+            ],
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/feaster_of_souls/creaturescripts_wormling_death.lua",
+              "line": 26
+            }
+          }
+        ]
+      },
+      "source": {
+        "repository": "zimbadev/crystalserver",
+        "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+        "path": "data-global/scripts/quests/feaster_of_souls/actions_bosses_killed.lua",
+        "line": 11
+      }
+    },
+    {
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
+      "value": {
+        "entries": [
+          {
+            "interaction_id": "canary:interaction/feaster_of_souls/actions_bosses_killed",
+            "operands": [
+              "/rules/0/branch/0/when/unresolved",
+              "/unresolved/0"
+            ],
+            "semantics": {
+              "storage_by_boss": {
+                "the fear feaster": "FearFeasterKilled",
+                "the dread maiden": "DreadMaidenKilled",
+                "the unwelcome": "UnwelcomeKilled",
+                "the pale worm": "PaleWormKilled"
+              },
+              "operation": "Lowercase the dead creature name and look it up. When present, set the selected FeasterOfSouls storage to 1 for every damage-map player."
+            },
+            "additional_sources": [
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_bosses_killed.lua",
+                "line": 2
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_bosses_killed.lua",
+                "line": 3
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_bosses_killed.lua",
+                "line": 4
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_bosses_killed.lua",
+                "line": 5
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_bosses_killed.lua",
+                "line": 10
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_bosses_killed.lua",
+                "line": 14
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_bosses_killed.lua",
+                "line": 16
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data/libs/functions/functions.lua",
+                "line": 1075
+              }
+            ]
+          },
+          {
+            "interaction_id": "canary:interaction/feaster_of_souls/actions_entrances",
+            "operands": [
+              "/rules/0/otherwise/0/otherwise/0",
+              "/unresolved/0"
+            ],
+            "semantics": {
+              "routes": [
+                {
+                  "from": [
+                    32962,
+                    31497,
+                    7
+                  ],
+                  "to": [
+                    33647,
+                    31438,
+                    10
+                  ]
+                },
+                {
+                  "from": [
+                    32963,
+                    31497,
+                    7
+                  ],
+                  "to": [
+                    33647,
+                    31438,
+                    10
+                  ]
+                },
+                {
+                  "from": [
+                    32883,
+                    32518,
+                    7
+                  ],
+                  "to": [
+                    33613,
+                    31415,
+                    8
+                  ]
+                },
+                {
+                  "from": [
+                    32884,
+                    32518,
+                    7
+                  ],
+                  "to": [
+                    33613,
+                    31415,
+                    8
+                  ]
+                },
+                {
+                  "from": [
+                    32625,
+                    32076,
+                    7
+                  ],
+                  "to": [
+                    31914,
+                    32354,
+                    8
+                  ]
+                },
+                {
+                  "from": [
+                    32626,
+                    32076,
+                    7
+                  ],
+                  "to": [
+                    31914,
+                    32354,
+                    8
+                  ]
+                },
+                {
+                  "from": [
+                    33863,
+                    31854,
+                    9
+                  ],
+                  "to": [
+                    33602,
+                    31443,
+                    10
+                  ]
+                },
+                {
+                  "from": [
+                    33601,
+                    31441,
+                    10
+                  ],
+                  "to": [
+                    33861,
+                    31855,
+                    9
+                  ]
+                },
+                {
+                  "from": [
+                    31904,
+                    32346,
+                    9
+                  ],
+                  "to": [
+                    33573,
+                    31461,
+                    8
+                  ]
+                },
+                {
+                  "from": [
+                    33572,
+                    31459,
+                    8
+                  ],
+                  "to": [
+                    31904,
+                    32348,
+                    9
+                  ]
+                },
+                {
+                  "from": [
+                    33581,
+                    31465,
+                    9
+                  ],
+                  "to": [
+                    33887,
+                    31786,
+                    8
+                  ]
+                },
+                {
+                  "from": [
+                    33886,
+                    31784,
+                    8
+                  ],
+                  "to": [
+                    33581,
+                    31466,
+                    9
+                  ]
+                }
+              ],
+              "operation": "On player step-in with level at least 250, compare the stepped-on tile with every configured row and teleport to the matching destination. Below 250 return to the prior tile."
+            },
+            "additional_sources": [
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_entrances.lua",
+                "line": 2
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_entrances.lua",
+                "line": 3
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_entrances.lua",
+                "line": 4
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_entrances.lua",
+                "line": 5
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_entrances.lua",
+                "line": 6
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_entrances.lua",
+                "line": 7
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_entrances.lua",
+                "line": 8
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_entrances.lua",
+                "line": 9
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_entrances.lua",
+                "line": 10
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_entrances.lua",
+                "line": 11
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_entrances.lua",
+                "line": 12
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_entrances.lua",
+                "line": 13
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_entrances.lua",
+                "line": 22
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_entrances.lua",
+                "line": 24
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_entrances.lua",
+                "line": 29
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_entrances.lua",
+                "line": 30
+              }
+            ],
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/feaster_of_souls/actions_entrances.lua",
+              "line": 28
+            }
+          },
+          {
+            "interaction_id": "canary:interaction/feaster_of_souls/actions_portal_brain_head",
+            "operands": [
+              "/rules/0/branch/0/when/unresolved",
+              "/rules/0/otherwise/0/branch/0/when/unresolved",
+              "/rules/0/otherwise/0/branch/0/then/0",
+              "/rules/0/otherwise/0/otherwise/0/branch/0/when/unresolved",
+              "/rules/0/otherwise/0/otherwise/0/branch/0/then/0",
+              "/rules/0/otherwise/0/otherwise/0/otherwise/0/branch/0/when/unresolved",
+              "/rules/0/otherwise/0/otherwise/0/otherwise/0/branch/0/then/0",
+              "/rules/0/otherwise/0/otherwise/0/otherwise/0/otherwise/0/branch/0/when/unresolved",
+              "/rules/0/otherwise/0/otherwise/0/otherwise/0/otherwise/0/branch/0/then/0",
+              "/rules/0/otherwise/0/otherwise/0/otherwise/0/otherwise/0/otherwise/0",
+              "/unresolved/1"
+            ],
+            "semantics": {
+              "boss_name": "Brain Head",
+              "minimum_level": 250,
+              "zone_limit": 5,
+              "cooldown_seconds": 36000,
+              "exit": [
+                31971,
+                32325,
+                10
+              ],
+              "destination": [
+                31963,
+                32324,
+                10
+              ],
+              "operation": "Reject nonplayers immediately. Evaluate the level floor, then the encounter lock, then the player count using IgnoredByMonsters, then the stored cooldown minus current time. A failure teleports to the exit with push movement enabled. A passing entry teleports inside, sets the cooldown to now plus ten hours and refreshes the Bosstiary cooldown timer. The encounter sets its lock in the stage after the 30-second auto-advance and clears the lock on reset."
+            },
+            "additional_sources": [
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_portal_brain_head.lua",
+                "line": 2
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_portal_brain_head.lua",
+                "line": 3
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_portal_brain_head.lua",
+                "line": 4
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_portal_brain_head.lua",
+                "line": 5
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_portal_brain_head.lua",
+                "line": 6
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_portal_brain_head.lua",
+                "line": 53
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_portal_brain_head.lua",
+                "line": 56
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_portal_brain_head.lua",
+                "line": 81
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_portal_brain_head.lua",
+                "line": 86
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_portal_brain_head.lua",
+                "line": 102
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_portal_brain_head.lua",
+                "line": 103
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_portal_brain_head.lua",
+                "line": 108
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_portal_brain_head.lua",
+                "line": 109
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_portal_brain_head.lua",
+                "line": 114
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_portal_brain_head.lua",
+                "line": 115
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_portal_brain_head.lua",
+                "line": 120
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_portal_brain_head.lua",
+                "line": 121
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_portal_brain_head.lua",
+                "line": 122
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_portal_brain_head.lua",
+                "line": 128
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_portal_brain_head.lua",
+                "line": 130
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_portal_brain_head.lua",
+                "line": 131
+              }
+            ],
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/feaster_of_souls/actions_portal_brain_head.lua",
+              "line": 98
+            }
+          },
+          {
+            "interaction_id": "canary:interaction/feaster_of_souls/actions_portal_minis_feaster",
+            "operands": [
+              "/rules/0/branch/0/when/unresolved",
+              "/rules/0/otherwise/0",
+              "/rules/0/otherwise/11",
+              "/rules/0/otherwise/13",
+              "/unresolved/0",
+              "/unresolved/1",
+              "/unresolved/2",
+              "/unresolved/3",
+              "/unresolved/4",
+              "/unresolved/6",
+              "/unresolved/7",
+              "/unresolved/8",
+              "/unresolved/9",
+              "/unresolved/10",
+              "/unresolved/11"
+            ],
+            "semantics": {
+              "minimum_level": 250,
+              "cooldown_seconds": 72000,
+              "time_limit_ms": 600000,
+              "boss_portals": [
+                {
+                  "boss": "Irgix the Flimsy",
+                  "trigger": [
+                    33491,
+                    31398,
+                    8
+                  ],
+                  "destination": [
+                    33467,
+                    31405,
+                    8
+                  ],
+                  "spawn": [
+                    33467,
+                    31399,
+                    8
+                  ],
+                  "room": [
+                    [
+                      33460,
+                      31393,
+                      8
+                    ],
+                    [
+                      33474,
+                      31408,
+                      8
+                    ]
+                  ],
+                  "exit": [
+                    33493,
+                    31400,
+                    8
+                  ]
+                },
+                {
+                  "boss": "Unaz the Mean",
+                  "trigger": [
+                    33566,
+                    31475,
+                    8
+                  ],
+                  "destination": [
+                    33576,
+                    31494,
+                    8
+                  ],
+                  "spawn": [
+                    33565,
+                    31496,
+                    8
+                  ],
+                  "room": [
+                    [
+                      33558,
+                      31487,
+                      8
+                    ],
+                    [
+                      33582,
+                      31499,
+                      8
+                    ]
+                  ],
+                  "exit": [
+                    33563,
+                    31477,
+                    8
+                  ]
+                },
+                {
+                  "boss": "Vok The Freakish",
+                  "trigger": [
+                    33509,
+                    31450,
+                    9
+                  ],
+                  "destination": [
+                    33508,
+                    31494,
+                    9
+                  ],
+                  "spawn": [
+                    33508,
+                    31486,
+                    9
+                  ],
+                  "room": [
+                    [
+                      33501,
+                      31483,
+                      9
+                    ],
+                    [
+                      33515,
+                      31496,
+                      9
+                    ]
+                  ],
+                  "exit": [
+                    33509,
+                    31451,
+                    9
+                  ]
+                }
+              ],
+              "exits": [
+                {
+                  "from": [
+                    33467,
+                    31396,
+                    8
+                  ],
+                  "to": [
+                    33493,
+                    31400,
+                    8
+                  ]
+                },
+                {
+                  "from": [
+                    33562,
+                    31492,
+                    8
+                  ],
+                  "to": [
+                    33563,
+                    31477,
+                    8
+                  ]
+                },
+                {
+                  "from": [
+                    33505,
+                    31485,
+                    9
+                  ],
+                  "to": [
+                    33509,
+                    31451,
+                    9
+                  ]
+                }
+              ],
+              "operation": "Match the stepped-on tile after checking the entrant is a player. An exit-only row teleports out immediately. For a boss row, set the spectator range to the room, cache all same-floor creatures and set the removal destination to the row exit. Reject to the previous tile if any player is already inside, the level is too low, or canFightBoss fails. Remove cached monsters and attempt to spawn the boss. On success enter, set the cooldown and refresh the timer. After ten minutes clear the cache, scan the room for players only and move them to the row exit."
+            },
+            "additional_sources": [
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_portal_minis_feaster.lua",
+                "line": 3
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_portal_minis_feaster.lua",
+                "line": 8
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_portal_minis_feaster.lua",
+                "line": 11
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_portal_minis_feaster.lua",
+                "line": 14
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_portal_minis_feaster.lua",
+                "line": 17
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_portal_minis_feaster.lua",
+                "line": 22
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_portal_minis_feaster.lua",
+                "line": 25
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_portal_minis_feaster.lua",
+                "line": 28
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_portal_minis_feaster.lua",
+                "line": 31
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_portal_minis_feaster.lua",
+                "line": 36
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_portal_minis_feaster.lua",
+                "line": 39
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_portal_minis_feaster.lua",
+                "line": 42
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_portal_minis_feaster.lua",
+                "line": 45
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_portal_minis_feaster.lua",
+                "line": 49
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_portal_minis_feaster.lua",
+                "line": 53
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_portal_minis_feaster.lua",
+                "line": 60
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_portal_minis_feaster.lua",
+                "line": 64
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_portal_minis_feaster.lua",
+                "line": 66
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_portal_minis_feaster.lua",
+                "line": 71
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_portal_minis_feaster.lua",
+                "line": 72
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_portal_minis_feaster.lua",
+                "line": 73
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_portal_minis_feaster.lua",
+                "line": 74
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_portal_minis_feaster.lua",
+                "line": 75
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_portal_minis_feaster.lua",
+                "line": 81
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_portal_minis_feaster.lua",
+                "line": 87
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_portal_minis_feaster.lua",
+                "line": 93
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_portal_minis_feaster.lua",
+                "line": 94
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_portal_minis_feaster.lua",
+                "line": 98
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_portal_minis_feaster.lua",
+                "line": 100
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_portal_minis_feaster.lua",
+                "line": 101
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_portal_minis_feaster.lua",
+                "line": 102
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_portal_minis_feaster.lua",
+                "line": 103
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_portal_minis_feaster.lua",
+                "line": 104
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_portal_minis_feaster.lua",
+                "line": 105
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_portal_minis_feaster.lua",
+                "line": 106
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_portal_minis_feaster.lua",
+                "line": 107
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data/libs/functions/spectators.lua",
+                "line": 8
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data/libs/functions/spectators.lua",
+                "line": 20
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data/libs/functions/spectators.lua",
+                "line": 44
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data/libs/functions/spectators.lua",
+                "line": 52
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data/libs/functions/spectators.lua",
+                "line": 103
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data/libs/functions/spectators.lua",
+                "line": 113
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data/libs/functions/spectators.lua",
+                "line": 118
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data/libs/functions/spectators.lua",
+                "line": 127
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data/libs/functions/spectators.lua",
+                "line": 134
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data/libs/functions/spectators.lua",
+                "line": 140
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data/libs/functions/spectators.lua",
+                "line": 159
+              }
+            ],
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/feaster_of_souls/actions_portal_minis_feaster.lua",
+              "line": 63
+            }
+          },
+          {
+            "interaction_id": "canary:interaction/feaster_of_souls/actions_portal_pale_worm",
+            "operands": [
+              "/rules/0/otherwise/0/branch/0/when/unresolved",
+              "/unresolved/0"
+            ],
+            "semantics": {
+              "storage_flags": [
+                "FearFeasterKilled",
+                "DreadMaidenKilled",
+                "UnwelcomeKilled"
+              ],
+              "operation": "Build the missing-boss list by checking each listed storage for a value below zero. If the list is empty allow entry. Otherwise notify the player and teleport them to the previous position."
+            },
+            "additional_sources": [
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_portal_pale_worm.lua",
+                "line": 2
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_portal_pale_worm.lua",
+                "line": 3
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_portal_pale_worm.lua",
+                "line": 4
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_portal_pale_worm.lua",
+                "line": 15
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_portal_pale_worm.lua",
+                "line": 16
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_portal_pale_worm.lua",
+                "line": 19
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_portal_pale_worm.lua",
+                "line": 22
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_portal_pale_worm.lua",
+                "line": 23
+              }
+            ],
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/feaster_of_souls/actions_portal_pale_worm.lua",
+              "line": 14
+            }
+          },
+          {
+            "interaction_id": "canary:interaction/feaster_of_souls/actions_rock_entrance",
+            "operands": [
+              "/rules/0",
+              "/unresolved/0"
+            ],
+            "semantics": {
+              "routes": [
+                {
+                  "from": [
+                    33221,
+                    31703,
+                    7
+                  ],
+                  "to": [
+                    33876,
+                    31884,
+                    8
+                  ]
+                },
+                {
+                  "from": [
+                    33876,
+                    31883,
+                    8
+                  ],
+                  "to": [
+                    33220,
+                    31704,
+                    7
+                  ]
+                }
+              ],
+              "operation": "On use, compare the used item position with each click position in order. Teleport to the matching destination and return true after the first match."
+            },
+            "additional_sources": [
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_rock_entrance.lua",
+                "line": 2
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_rock_entrance.lua",
+                "line": 3
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_rock_entrance.lua",
+                "line": 9
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_rock_entrance.lua",
+                "line": 10
+              }
+            ],
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/feaster_of_souls/actions_rock_entrance.lua",
+              "line": 8
+            }
+          },
+          {
+            "interaction_id": "canary:interaction/feaster_of_souls/actions_slab",
+            "operands": [
+              "/rules/0/otherwise/0",
+              "/unresolved/0"
+            ],
+            "semantics": {
+              "routes": [
+                {
+                  "from": [
+                    33484,
+                    31435,
+                    8
+                  ],
+                  "to": [
+                    33483,
+                    31452,
+                    9
+                  ]
+                },
+                {
+                  "from": [
+                    33481,
+                    31452,
+                    9
+                  ],
+                  "to": [
+                    33486,
+                    31435,
+                    8
+                  ]
+                },
+                {
+                  "from": [
+                    33558,
+                    31467,
+                    9
+                  ],
+                  "to": [
+                    33573,
+                    31467,
+                    9
+                  ]
+                },
+                {
+                  "from": [
+                    33570,
+                    31467,
+                    9
+                  ],
+                  "to": [
+                    33555,
+                    31467,
+                    9
+                  ]
+                },
+                {
+                  "from": [
+                    33549,
+                    31440,
+                    9
+                  ],
+                  "to": [
+                    33537,
+                    31440,
+                    9
+                  ]
+                },
+                {
+                  "from": [
+                    33539,
+                    31440,
+                    9
+                  ],
+                  "to": [
+                    33550,
+                    31439,
+                    9
+                  ]
+                },
+                {
+                  "from": [
+                    33540,
+                    31411,
+                    9
+                  ],
+                  "to": [
+                    33528,
+                    31410,
+                    9
+                  ]
+                },
+                {
+                  "from": [
+                    33531,
+                    31410,
+                    9
+                  ],
+                  "to": [
+                    33541,
+                    31412,
+                    9
+                  ]
+                },
+                {
+                  "from": [
+                    33535,
+                    31444,
+                    8
+                  ],
+                  "to": [
+                    33546,
+                    31444,
+                    8
+                  ]
+                },
+                {
+                  "from": [
+                    33544,
+                    31444,
+                    8
+                  ],
+                  "to": [
+                    33533,
+                    31444,
+                    8
+                  ]
+                }
+              ],
+              "operation": "On player step-in compare the player position with the configured route positions. Teleport to the matching destination and return after the first match."
+            },
+            "additional_sources": [
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_slab.lua",
+                "line": 2
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_slab.lua",
+                "line": 3
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_slab.lua",
+                "line": 4
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_slab.lua",
+                "line": 5
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_slab.lua",
+                "line": 6
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_slab.lua",
+                "line": 7
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_slab.lua",
+                "line": 8
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_slab.lua",
+                "line": 9
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_slab.lua",
+                "line": 10
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_slab.lua",
+                "line": 11
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_slab.lua",
+                "line": 21
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/actions_slab.lua",
+                "line": 22
+              }
+            ],
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/feaster_of_souls/actions_slab.lua",
+              "line": 20
+            }
+          },
+          {
+            "interaction_id": "canary:interaction/feaster_of_souls/creaturescripts_brother_worm_death",
+            "operands": [
+              "/unresolved/0",
+              "/unresolved/1",
+              "/unresolved/2",
+              "/unresolved/3"
+            ],
+            "semantics": {
+              "scan_radius_x": 30,
+              "scan_radius_y": 30,
+              "target_lowercase_name": "the unwelcome",
+              "operation": "Compute same-floor bounds from the death location plus or minus 30 on each axis. Scan x then y through the inclusive bounds, and each existing tile creature in order. On the first monster whose lowercased name is the unwelcome, subtract its maximum health, emit the effect and return."
+            },
+            "additional_sources": [
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/creaturescripts_brother_worm_death.lua",
+                "line": 4
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/creaturescripts_brother_worm_death.lua",
+                "line": 6
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/creaturescripts_brother_worm_death.lua",
+                "line": 7
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/creaturescripts_brother_worm_death.lua",
+                "line": 11
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/creaturescripts_brother_worm_death.lua",
+                "line": 14
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/creaturescripts_brother_worm_death.lua",
+                "line": 15
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/creaturescripts_brother_worm_death.lua",
+                "line": 16
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/creaturescripts_brother_worm_death.lua",
+                "line": 17
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/creaturescripts_brother_worm_death.lua",
+                "line": 18
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/creaturescripts_brother_worm_death.lua",
+                "line": 19
+              }
+            ],
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/feaster_of_souls/creaturescripts_brother_worm_death.lua",
+              "line": 10
+            }
+          },
+          {
+            "interaction_id": "canary:interaction/feaster_of_souls/creaturescripts_pale_worm_death",
+            "operands": [
+              "/unresolved/0",
+              "/unresolved/1",
+              "/unresolved/2",
+              "/unresolved/3",
+              "/unresolved/4"
+            ],
+            "semantics": {
+              "center": [
+                33805,
+                31504,
+                14
+              ],
+              "spectator_ranges": [
+                11,
+                11,
+                11,
+                11
+              ],
+              "outfit_ids": [
+                1271,
+                1270
+              ],
+              "achievement": "Beyonder",
+              "operation": "Visit same-floor spectators around the configured center, filtering to players. At PoltergeistOutfits.Received == -1, grant both base looks and set the storage to 1. The achievement is awarded to every player selected, regardless of that flag."
+            },
+            "additional_sources": [
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/creaturescripts_pale_worm_death.lua",
+                "line": 2
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/creaturescripts_pale_worm_death.lua",
+                "line": 3
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/creaturescripts_pale_worm_death.lua",
+                "line": 4
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/creaturescripts_pale_worm_death.lua",
+                "line": 10
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/creaturescripts_pale_worm_death.lua",
+                "line": 12
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/creaturescripts_pale_worm_death.lua",
+                "line": 13
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/creaturescripts_pale_worm_death.lua",
+                "line": 15
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/creaturescripts_pale_worm_death.lua",
+                "line": 16
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/creaturescripts_pale_worm_death.lua",
+                "line": 17
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/creaturescripts_pale_worm_death.lua",
+                "line": 19
+              }
+            ],
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/feaster_of_souls/creaturescripts_pale_worm_death.lua",
+              "line": 11
+            }
+          },
+          {
+            "interaction_id": "canary:interaction/feaster_of_souls/creaturescripts_wormling_death",
+            "operands": [
+              "/unresolved/0"
+            ],
+            "semantics": {
+              "area": "AREA_SQUARE1X1",
+              "effect": "CONST_ME_HITBYPOISON",
+              "damage": {
+                "type": "COMBAT_EARTHDAMAGE",
+                "arguments": [
+                  -750,
+                  -750
+                ]
+              },
+              "operation": "On death execute the configured combat with a numeric variant containing the dying creature ID. Its target-tile callback applies the damage only when the tile top creature is a player."
+            },
+            "additional_sources": [
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/creaturescripts_wormling_death.lua",
+                "line": 3
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/creaturescripts_wormling_death.lua",
+                "line": 4
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/creaturescripts_wormling_death.lua",
+                "line": 5
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/creaturescripts_wormling_death.lua",
+                "line": 8
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/creaturescripts_wormling_death.lua",
+                "line": 10
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/creaturescripts_wormling_death.lua",
+                "line": 13
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/creaturescripts_wormling_death.lua",
+                "line": 14
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/creaturescripts_wormling_death.lua",
+                "line": 19
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/feaster_of_souls/creaturescripts_wormling_death.lua",
+                "line": 24
+              }
+            ],
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/feaster_of_souls/creaturescripts_wormling_death.lua",
+              "line": 26
+            }
+          }
+        ]
+      },
+      "source": {
+        "repository": "zimbadev/crystalserver",
+        "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+        "path": "data-global/scripts/quests/feaster_of_souls/actions_bosses_killed.lua",
+        "line": 11
+      }
+    }
+  ],
+  "unresolved": []
+}

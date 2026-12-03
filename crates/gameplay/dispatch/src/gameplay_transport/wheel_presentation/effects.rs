@@ -175,7 +175,7 @@ pub(super) fn node_lines(
         slots: WheelSlots::new(p).ok()?,
         current: true,
     };
-    configured(
+    let mut lines = configured(
         data,
         rules,
         &allocation,
@@ -186,7 +186,18 @@ pub(super) fn node_lines(
             premium: true,
         },
         None,
-    )
+    )?;
+    let rule = rules.slots().get(index)?;
+    let conviction = rules.vocation(vocation)?.convictions.get(index)?;
+    let progress =
+        oteryn_gameplay_progression::wheel::revelation_progress(points, rule.capacity, conviction);
+    if progress > u32::from(points) {
+        lines.push(format!(
+            "Domain Revelation progress: +{}",
+            progress - u32::from(points)
+        ));
+    }
+    Some(lines)
 }
 pub(super) fn revelation_lines(
     data: &WheelGemData,

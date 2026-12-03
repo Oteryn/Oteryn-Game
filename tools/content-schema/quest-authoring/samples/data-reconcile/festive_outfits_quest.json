@@ -1,0 +1,115 @@
+{
+  "schema": "OTERYN_QUEST_DATA_RECONCILE/v1",
+  "quest_key": "oteryn:quest.festive_outfits_quest",
+  "resolutions": [
+    {
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
+      "value": {
+        "entries": [
+          {
+            "coverage_check": "questlog/manifest.json#/source_checks/npc_only_quests/7",
+            "semantics": {
+              "outfit_ids": [
+                929,
+                931
+              ],
+              "add_ons": [
+                {
+                  "addon": 1,
+                  "keyword": "mask",
+                  "item_id": 25088,
+                  "consume": 3,
+                  "offer_topic": 2
+                },
+                {
+                  "addon": 2,
+                  "keyword": "feather",
+                  "item_id": 25089,
+                  "consume": 50,
+                  "offer_topic": 4
+                }
+              ],
+              "operation": "The addons offer checks First Dragon Feathers == 2, the corresponding FestiveOutfits addon storage == 1, and the item quantity. It tries masks first. The trade keyword requires the corresponding addon storage == 1. Successful removal grants the addon to both looks and sets the storage to 2. The trade clears the topic on either result. A yes at topic 2 opens topic 3, a yes at 3 sets Addon1 to 1, and a yes at 4 sets Addon2 to 1."
+            },
+            "additional_sources": [
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/npc/muriel.lua",
+                "line": 100
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/npc/muriel.lua",
+                "line": 103
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/npc/muriel.lua",
+                "line": 110
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/npc/muriel.lua",
+                "line": 111
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/npc/muriel.lua",
+                "line": 115
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/npc/muriel.lua",
+                "line": 121
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/npc/muriel.lua",
+                "line": 122
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/npc/muriel.lua",
+                "line": 126
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/npc/muriel.lua",
+                "line": 141
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/npc/muriel.lua",
+                "line": 144
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/npc/muriel.lua",
+                "line": 147
+              }
+            ]
+          }
+        ]
+      },
+      "source": {
+        "repository": "zimbadev/crystalserver",
+        "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+        "path": "data-global/npc/muriel.lua",
+        "line": 97
+      }
+    }
+  ],
+  "unresolved": []
+}

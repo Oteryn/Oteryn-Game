@@ -1,0 +1,85 @@
+{
+  "schema": "OTERYN_QUEST_DATA_RECONCILE/v1",
+  "quest_key": "oteryn:quest.skull_of_ratha",
+  "resolutions": [
+    {
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
+      "value": {
+        "chests": [
+          {
+            "unique_id": 6083,
+            "position": [
+              32845,
+              31917,
+              6
+            ],
+            "container_item_id": 2853,
+            "items": {
+              "3026": 1,
+              "3207": 1
+            },
+            "storage": "Storage.Quest.U7_6.ExplorerSociety.SkullOfRatha.Bag1",
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/startup/tables/chest.lua",
+              "line": 1216
+            }
+          },
+          {
+            "unique_id": 6084,
+            "position": [
+              32847,
+              31917,
+              6
+            ],
+            "container_item_id": 2853,
+            "items": {
+              "3012": 1,
+              "3097": 1
+            },
+            "storage": "Storage.Quest.U7_6.ExplorerSociety.SkullOfRatha.Bag2",
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/startup/tables/chest.lua",
+              "line": 1225
+            }
+          }
+        ],
+        "dialogue": {
+          "keyword": "skull of ratha",
+          "requires_bag1_storage": 1,
+          "confirmation_topic": 33,
+          "consume_item_id": 3207,
+          "consume_count": 1,
+          "set_bag1_storage": 2,
+          "confirmation_source": {
+            "repository": "zimbadev/crystalserver",
+            "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+            "path": "data-global/npc/mortimer.lua",
+            "line": 561
+          }
+        },
+        "shop": {
+          "buy_item_id": 3207,
+          "gold": 250,
+          "source": {
+            "repository": "zimbadev/crystalserver",
+            "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+            "path": "data-global/npc/mortimer.lua",
+            "line": 716
+          }
+        }
+      },
+      "source": {
+        "repository": "zimbadev/crystalserver",
+        "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+        "path": "data-global/npc/mortimer.lua",
+        "line": 609
+      }
+    }
+  ],
+  "unresolved": []
+}

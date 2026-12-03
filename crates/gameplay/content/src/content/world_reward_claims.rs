@@ -1423,6 +1423,33 @@ mod container_tests {
     }
 
     #[test]
+    fn sanctuary_of_the_lizard_god_legion_helmet_uses_the_dawnport_chest() {
+        let source = authored("kv.legiondawnport").expect("Legion Helmet source");
+        let parsed = candidate(source.as_object().expect("definition"), &|_| true)
+            .expect("decoded")
+            .expect("servable Legion Helmet claim");
+        assert_eq!(parsed.placements.len(), 1);
+        let placement = &parsed.placements[0];
+        // Crystal chest.lua UID 6006 uses Global z=8 (native floor -8).
+        assert_eq!(
+            placement.cell,
+            Some(BoundCell {
+                x: 32143,
+                y: 31910,
+                floor: -8,
+            })
+        );
+        assert_eq!(placement.crystal_unique_id, Some(6006));
+        assert_eq!(placement.appearance, 4240);
+        assert_eq!(placement.item.key().as_str(), "oteryn:item.tibia.i3374");
+        assert_eq!(placement.count, 1);
+        assert_eq!(
+            source["quest"]["key"],
+            "canary:quest/sanctuary_of_the_lizard_god"
+        );
+    }
+
+    #[test]
     fn owner_scope_excludes_dawnport_rewards_even_when_items_are_admitted() {
         for suffix in ["quest.key.id0010", "quest.u10_55.dawnport.torn_log_book"] {
             let definition = authored(suffix).expect("Dawnport source claim retained");
@@ -1518,6 +1545,19 @@ mod container_tests {
         );
         assert_eq!(power.placements[0].count, 1);
         assert_eq!(power.placements[0].root_charges_remaining, None);
+    }
+
+    #[test]
+    fn power_ring_quest_first_chest_resolves_to_the_global_ring() -> Result<(), String> {
+        let source = authored("kv.powerring1").ok_or("Power Ring Quest first box")?;
+        let claim = candidate(source.as_object().ok_or("claim definition")?, &|_| true)
+            .map_err(|error| format!("{error:?}"))?
+            .map_err(|reason| format!("{reason:?}"))?;
+        assert_eq!(claim.placements.len(), 1);
+        let placement = &claim.placements[0];
+        assert_eq!(placement.item.key().as_str(), "oteryn:item.tibia.i3050");
+        assert_eq!(placement.count, 1);
+        Ok(())
     }
 
     #[test]

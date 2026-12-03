@@ -92,6 +92,10 @@ fn snapshot(content: &NativeGameplayState, key: &str, slot: u8) -> EquipmentSnap
     }
 }
 
+pub(in crate::gameplay_transport) fn tier_proc_content() -> TestResult<NativeGameplayState> {
+    native(&input()?)
+}
+
 pub(in crate::gameplay_transport) fn momentum_equipment(
     tiered_helmet: bool,
 ) -> TestResult<EquippedOffence> {

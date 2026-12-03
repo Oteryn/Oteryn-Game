@@ -1,0 +1,729 @@
+{
+  "monster": {
+    "creature": {
+      "identity": {
+        "key": "oteryn:creature.hatebreeder",
+        "revision": "definition-r1"
+      },
+      "behavior": {
+        "family": "Behavior",
+        "key": "oteryn:behavior.hatebreeder",
+        "revision": "definition-r1"
+      },
+      "presentation": {
+        "family": "Presentation",
+        "key": "oteryn:presentation.hatebreeder",
+        "revision": "definition-r1"
+      },
+      "display_name": "Hatebreeder",
+      "stats": {
+        "max_health": 18000,
+        "experience": 10000,
+        "initial_health": 18000,
+        "speed": 110,
+        "armor": 0,
+        "defense": 0,
+        "critical_chance_percent": 0
+      },
+      "flags": {
+        "illusionable": false,
+        "attackable": true,
+        "health_hidden": false
+      },
+      "summoning": {
+        "summonable": false,
+        "convinceable": false,
+        "is_familiar": false
+      },
+      "resistances": [
+        {"damage_type": "physical", "reduction_percent": {"numerator": 10, "denominator": 1}},
+        {"damage_type": "earth", "reduction_percent": {"numerator": 100, "denominator": 1}},
+        {"damage_type": "fire", "reduction_percent": {"numerator": 30, "denominator": 1}},
+        {"damage_type": "death", "reduction_percent": {"numerator": 100, "denominator": 1}},
+        {"damage_type": "energy", "reduction_percent": {"numerator": 10, "denominator": 1}},
+        {"damage_type": "holy", "reduction_percent": {"numerator": 0, "denominator": 1}},
+        {"damage_type": "ice", "reduction_percent": {"numerator": 100, "denominator": 1}},
+        {"damage_type": "life_drain", "reduction_percent": {"numerator": 100, "denominator": 1}}
+      ],
+      "immunities": {
+        "conditions": [
+          "paralyze"
+        ],
+        "damage_types": []
+      },
+      "loot": {
+        "family": "Loot",
+        "key": "oteryn:loot.creature.hatebreeder",
+        "revision": "definition-r1"
+      },
+      "inspection": {
+        "description": "Hatebreeder"
+      },
+      "damage_reflection": [],
+      "healing_from_damage": [],
+      "bosstiary": {
+        "category": "nemesis",
+        "prowess_kills": 1,
+        "expertise_kills": 3,
+        "mastery_kills": 5,
+        "prowess_points": 10,
+        "expertise_points": 30,
+        "mastery_points": 60
+      }
+    },
+    "behavior": {
+      "identity": {
+        "key": "oteryn:behavior.hatebreeder",
+        "revision": "definition-r1"
+      },
+      "movement": {
+        "pushable": false,
+        "push_items": true,
+        "field_permissions": {
+          "energy": false,
+          "fire": true,
+          "poison": true
+        },
+        "can_walk": true,
+        "pass_through": false,
+        "push_creatures": false
+      },
+      "targeting": {
+        "sense_invisible": true,
+        "hostile": true,
+        "can_target": true,
+        "target_distance_tiles": 1,
+        "static_attack_chance_percent": 95,
+        "flee_health": 0
+      },
+      "attacks": [
+        {"ability": {"family": "Ability", "key": "oteryn:ability.creature.hatebreeder.ability-1", "revision": "definition-r1"}, "interval_ms": 2000, "chance_percent": 100},
+        {"ability": {"family": "Ability", "key": "oteryn:ability.creature.hatebreeder.ability-3", "revision": "definition-r1"}, "interval_ms": 2000, "chance_percent": 20},
+        {"ability": {"family": "Ability", "key": "oteryn:ability.creature.hatebreeder.ability-4", "revision": "definition-r1"}, "interval_ms": 2000, "chance_percent": 20},
+        {"ability": {"family": "Ability", "key": "oteryn:ability.creature.hatebreeder.ability-6", "revision": "definition-r1"}, "interval_ms": 2000, "chance_percent": 20}
+      ],
+      "defenses": [
+        {"ability": {"family": "Ability", "key": "oteryn:ability.creature.hatebreeder.ability-8", "revision": "definition-r1"}, "interval_ms": 2000, "chance_percent": 20}
+      ],
+      "event_bindings": []
+    },
+    "presentation": {
+      "identity": {
+        "key": "oteryn:presentation.hatebreeder",
+        "revision": "definition-r1"
+      },
+      "appearance": {
+        "asset_binding": "canary.appearance:outfit/351",
+        "palette_bindings": [],
+        "attachment_bindings": [],
+        "visual_effect_bindings": []
+      },
+      "light": {
+        "level": 4,
+        "color_binding": "canary.appearance:light-color/119"
+      },
+      "audio": {
+        "event_bindings": []
+      }
+    },
+    "loot": {
+      "identity": {
+        "key": "oteryn:loot.creature.hatebreeder",
+        "revision": "definition-r1"
+      },
+      "entries": [
+        {"item": {"family": "Item", "key": "oteryn:item.tibia.i3031", "revision": "definition-r1"}, "min_count": 1, "max_count": 262, "probability_percent": 0, "skip_later_same_item_after_success": false},
+        {"item": {"family": "Item", "key": "oteryn:item.tibia.i3035", "revision": "definition-r1"}, "min_count": 1, "max_count": 2, "probability_percent": 0, "skip_later_same_item_after_success": false},
+        {"item": {"family": "Item", "key": "oteryn:item.tibia.i7642", "revision": "definition-r1"}, "min_count": 1, "max_count": 5, "probability_percent": 0, "skip_later_same_item_after_success": false},
+        {"item": {"family": "Item", "key": "oteryn:item.tibia.i7643", "revision": "definition-r1"}, "min_count": 1, "max_count": 5, "probability_percent": 0, "skip_later_same_item_after_success": false},
+        {"item": {"family": "Item", "key": "oteryn:item.tibia.i239", "revision": "definition-r1"}, "min_count": 1, "max_count": 5, "probability_percent": 0, "skip_later_same_item_after_success": false},
+        {"item": {"family": "Item", "key": "oteryn:item.tibia.i6499", "revision": "definition-r1"}, "min_count": 1, "max_count": 1, "probability_percent": 0, "skip_later_same_item_after_success": false},
+        {"item": {"family": "Item", "key": "oteryn:item.tibia.i10450", "revision": "definition-r1"}, "min_count": 1, "max_count": 1, "probability_percent": 0, "skip_later_same_item_after_success": false},
+        {"item": {"family": "Item", "key": "oteryn:item.tibia.i10449", "revision": "definition-r1"}, "min_count": 1, "max_count": 1, "probability_percent": 0, "skip_later_same_item_after_success": false},
+        {"item": {"family": "Item", "key": "oteryn:item.tibia.i10386", "revision": "definition-r1"}, "min_count": 1, "max_count": 1, "probability_percent": 0, "skip_later_same_item_after_success": false},
+        {"item": {"family": "Item", "key": "oteryn:item.tibia.i10387", "revision": "definition-r1"}, "min_count": 1, "max_count": 1, "probability_percent": 0, "skip_later_same_item_after_success": false},
+        {"item": {"family": "Item", "key": "oteryn:item.tibia.i10451", "revision": "definition-r1"}, "min_count": 1, "max_count": 1, "probability_percent": 0, "skip_later_same_item_after_success": false},
+        {"item": {"family": "Item", "key": "oteryn:item.tibia.i10438", "revision": "definition-r1"}, "min_count": 1, "max_count": 1, "probability_percent": 0, "skip_later_same_item_after_success": false},
+        {"item": {"family": "Item", "key": "oteryn:item.tibia.i10323", "revision": "definition-r1"}, "min_count": 1, "max_count": 1, "probability_percent": 0, "skip_later_same_item_after_success": false},
+        {"item": {"family": "Item", "key": "oteryn:item.tibia.i10385", "revision": "definition-r1"}, "min_count": 1, "max_count": 1, "probability_percent": 0, "skip_later_same_item_after_success": false},
+        {"item": {"family": "Item", "key": "oteryn:item.tibia.i10384", "revision": "definition-r1"}, "min_count": 1, "max_count": 1, "probability_percent": 0, "skip_later_same_item_after_success": false},
+        {"item": {"family": "Item", "key": "oteryn:item.tibia.i10406", "revision": "definition-r1"}, "min_count": 1, "max_count": 1, "probability_percent": 0, "skip_later_same_item_after_success": false},
+        {"item": {"family": "Item", "key": "oteryn:item.tibia.i10392", "revision": "definition-r1"}, "min_count": 1, "max_count": 1, "probability_percent": 0, "skip_later_same_item_after_success": false},
+        {"item": {"family": "Item", "key": "oteryn:item.tibia.i10388", "revision": "definition-r1"}, "min_count": 1, "max_count": 1, "probability_percent": 0, "skip_later_same_item_after_success": false},
+        {"item": {"family": "Item", "key": "oteryn:item.tibia.i10390", "revision": "definition-r1"}, "min_count": 1, "max_count": 1, "probability_percent": 0, "skip_later_same_item_after_success": false},
+        {"item": {"family": "Item", "key": "oteryn:item.tibia.i11674", "revision": "definition-r1"}, "min_count": 1, "max_count": 1, "probability_percent": 0, "skip_later_same_item_after_success": false},
+        {"item": {"family": "Item", "key": "oteryn:item.tibia.i11692", "revision": "definition-r1"}, "min_count": 1, "max_count": 1, "probability_percent": 0, "skip_later_same_item_after_success": false},
+        {"item": {"family": "Item", "key": "oteryn:item.tibia.i50259", "revision": "definition-r1"}, "min_count": 1, "max_count": 1, "probability_percent": 0, "skip_later_same_item_after_success": false},
+        {"item": {"family": "Item", "key": "oteryn:item.tibia.i11691", "revision": "definition-r1"}, "min_count": 1, "max_count": 1, "probability_percent": 0, "skip_later_same_item_after_success": false}
+      ],
+      "algorithm": "IndependentBernoulli"
+    }
+  },
+  "dependencies": {
+    "abilities": [
+      {"identity": {"key": "oteryn:ability.creature.hatebreeder.ability-1", "revision": "definition-r1"}, "kind": "melee", "range_tiles": 1, "needs_target": true, "needs_direction": false, "effects": [{"family": "Effect", "key": "oteryn:effect.creature.hatebreeder.ability-1", "revision": "definition-r1"}]},
+      {"identity": {"key": "oteryn:ability.creature.hatebreeder.ability-3", "revision": "definition-r1"}, "kind": "spell", "range_tiles": 0, "needs_target": true, "needs_direction": false, "effects": [{"family": "Effect", "key": "oteryn:effect.creature.hatebreeder.ability-3", "revision": "definition-r1"}]},
+      {"identity": {"key": "oteryn:ability.creature.hatebreeder.ability-4", "revision": "definition-r1"}, "kind": "spell", "range_tiles": 0, "needs_target": false, "needs_direction": true, "effects": [{"family": "Effect", "key": "oteryn:effect.creature.hatebreeder.ability-4", "revision": "definition-r1"}]},
+      {"identity": {"key": "oteryn:ability.creature.hatebreeder.ability-6", "revision": "definition-r1"}, "kind": "spell", "range_tiles": 0, "needs_target": false, "needs_direction": false, "effects": [{"family": "Effect", "key": "oteryn:effect.creature.hatebreeder.ability-6", "revision": "definition-r1"}]},
+      {"identity": {"key": "oteryn:ability.creature.hatebreeder.ability-8", "revision": "definition-r1"}, "kind": "spell", "range_tiles": 0, "needs_target": false, "needs_direction": false, "effects": [{"family": "Effect", "key": "oteryn:effect.creature.hatebreeder.ability-8", "revision": "definition-r1"}]}
+    ],
+    "effects": [
+      {"identity": {"key": "oteryn:effect.creature.hatebreeder.ability-1", "revision": "definition-r1"}, "operation": "damage", "damage_type": "physical", "mitigated_by": ["armor", "shield"], "formula": {"family": "Formula", "key": "oteryn:formula.creature.hatebreeder.ability-1", "revision": "definition-r1"}},
+      {"identity": {"key": "oteryn:effect.creature.hatebreeder.ability-3", "revision": "definition-r1"}, "operation": "damage", "damage_type": "life_drain", "formula": {"family": "Formula", "key": "oteryn:formula.creature.hatebreeder.ability-3", "revision": "definition-r1"}},
+      {"identity": {"key": "oteryn:effect.creature.hatebreeder.ability-4", "revision": "definition-r1"}, "operation": "damage", "damage_type": "death", "formula": {"family": "Formula", "key": "oteryn:formula.creature.hatebreeder.ability-4", "revision": "definition-r1"}},
+      {"identity": {"key": "oteryn:effect.creature.hatebreeder.ability-6", "revision": "definition-r1"}, "operation": "damage", "damage_type": "death", "formula": {"family": "Formula", "key": "oteryn:formula.creature.hatebreeder.ability-6", "revision": "definition-r1"}},
+      {"identity": {"key": "oteryn:effect.creature.hatebreeder.ability-8", "revision": "definition-r1"}, "operation": "heal", "damage_type": "healing", "formula": {"family": "Formula", "key": "oteryn:formula.creature.hatebreeder.ability-8", "revision": "definition-r1"}}
+    ],
+    "formulas": [
+      {"identity": {"key": "oteryn:formula.creature.hatebreeder.ability-1", "revision": "definition-r1"}, "kind": "range", "magnitude": {"minimum": 0, "maximum": 850}},
+      {"identity": {"key": "oteryn:formula.creature.hatebreeder.ability-3", "revision": "definition-r1"}, "kind": "range", "magnitude": {"minimum": 200, "maximum": 315}},
+      {"identity": {"key": "oteryn:formula.creature.hatebreeder.ability-4", "revision": "definition-r1"}, "kind": "range", "magnitude": {"minimum": 220, "maximum": 450}},
+      {"identity": {"key": "oteryn:formula.creature.hatebreeder.ability-6", "revision": "definition-r1"}, "kind": "range", "magnitude": {"minimum": 350, "maximum": 505}},
+      {"identity": {"key": "oteryn:formula.creature.hatebreeder.ability-8", "revision": "definition-r1"}, "kind": "range", "magnitude": {"minimum": 2450, "maximum": 2535}}
+    ],
+    "documents": [],
+    "items": [],
+    "loot_tables": []
+  },
+  "observations": {
+    "client_staticdata": {
+      "table": "bosses",
+      "source_id": 678,
+      "source_index": 154,
+      "name": "Hatebreeder",
+      "source_path": "content/assets/files/staticdata-174bb6cf49114cde17fdc1a2e2a3dbdca5521dea086f670f8cbb04954ba1d3d8.dat",
+      "source_commit": "c48d322a189206c18c027335df843a7b16763c5d",
+      "imported_15_30_path": "imports/cipsoft-staticdata/bosses/bosses-00000-00249.json",
+      "staticdata_sha256": "f360fe32b5f73da3c7087ffc086b5715fe1534091337361fd1ebbe50650b39e8",
+      "look_type": 351,
+      "outfit_colors": {
+        "head": 0,
+        "body": 0,
+        "legs": 0,
+        "feet": 0
+      },
+      "addons": 0,
+      "look_hex": "08df02120808001000180020001800"
+    },
+    "race_id": 678,
+    "boss": true,
+    "abilities": [
+      {"name": "Melee", "source_line": 15, "stated_amount": "0-850"},
+      {"name": "Poisons", "source_line": 15, "stated_amount": "up to 110hp/turn", "element": "earth", "condition": "poisoned"},
+      {"name": "Life Drain", "source_line": 15, "stated_amount": "200-315", "element": "life drain"},
+      {"name": "Death Water Wave", "source_line": 15, "stated_amount": "220-450", "element": "death"},
+      {"name": "Cursing Death Hit", "source_line": 15, "stated_amount": "same as normal ghastly dragon", "element": "death", "condition": "cursed"},
+      {"name": "Death Ball on itself", "source_line": 15, "stated_amount": "350-505", "element": "death"},
+      {"name": "Paralyze", "source_line": 15, "condition": "slowed"},
+      {"name": "Frequent Self-Healing", "source_line": 15, "stated_amount": "2450-2535", "element": "healing"}
+    ],
+    "loot_status": "listed",
+    "loot_items": [
+      {"name": "Gold Coin", "source_line": 45, "item_ids": [3031], "stated_quantity": "1-262", "item_definition_paths": ["content/items/definitions/items-17500-17999.json"]},
+      {"name": "Platinum Coin", "source_line": 46, "item_ids": [3035], "stated_quantity": "1-2", "item_definition_paths": ["content/items/definitions/items-17500-17999.json"]},
+      {"name": "Great Spirit Potion", "source_line": 47, "item_ids": [7642], "stated_quantity": "1-5", "item_definition_paths": ["content/items/definitions/items-31500-31999.json"]},
+      {"name": "Ultimate Health Potion", "source_line": 48, "item_ids": [7643], "stated_quantity": "1-5", "item_definition_paths": ["content/items/definitions/items-31500-31999.json"]},
+      {"name": "Great Health Potion", "source_line": 49, "item_ids": [239], "stated_quantity": "1-5", "item_definition_paths": ["content/items/definitions/items-12500-12999.json"]},
+      {"name": "Demonic Essence", "source_line": 50, "item_ids": [6499], "item_definition_paths": ["content/items/definitions/items-30000-30499.json"]},
+      {"name": "Undead Heart", "source_line": 51, "item_ids": [10450], "item_definition_paths": ["content/items/definitions/items-00000-00499.json"]},
+      {"name": "Ghastly Dragon Head", "source_line": 52, "item_ids": [10449], "item_definition_paths": ["content/items/definitions/items-00000-00499.json"]},
+      {"name": "Zaoan Shoes", "source_line": 53, "item_ids": [10386], "item_definition_paths": ["content/items/definitions/items-00000-00499.json"]},
+      {"name": "Zaoan Legs", "source_line": 54, "item_ids": [10387], "item_definition_paths": ["content/items/definitions/items-00000-00499.json"]},
+      {"name": "Jade Hat", "source_line": 55, "item_ids": [10451], "item_definition_paths": ["content/items/definitions/items-00000-00499.json"]},
+      {"name": "Spellweaver's Robe", "source_line": 56, "item_ids": [10438], "item_definition_paths": ["content/items/definitions/items-00000-00499.json"]},
+      {"name": "Guardian Boots", "source_line": 57, "item_ids": [10323], "item_definition_paths": ["content/items/definitions/items-00000-00499.json"]},
+      {"name": "Zaoan Helmet", "source_line": 58, "item_ids": [10385], "item_definition_paths": ["content/items/definitions/items-00000-00499.json"]},
+      {"name": "Zaoan Armor", "source_line": 59, "item_ids": [10384], "item_definition_paths": ["content/items/definitions/items-00000-00499.json"]},
+      {"name": "Zaoan Halberd", "source_line": 60, "item_ids": [10406], "item_definition_paths": ["content/items/definitions/items-00000-00499.json"]},
+      {"name": "Twin Hooks", "source_line": 61, "item_ids": [10392], "item_definition_paths": ["content/items/definitions/items-00000-00499.json"]},
+      {"name": "Drakinata", "source_line": 62, "item_ids": [10388], "item_definition_paths": ["content/items/definitions/items-00000-00499.json"]},
+      {"name": "Zaoan Sword", "source_line": 63, "item_ids": [10390], "item_definition_paths": ["content/items/definitions/items-00000-00499.json"]},
+      {"name": "Cobra Crown", "source_line": 64, "item_ids": [11674], "item_definition_paths": ["content/items/definitions/items-01500-01999.json"]},
+      {"name": "Snake God's Sceptre", "source_line": 65, "item_ids": [11692], "item_definition_paths": ["content/items/definitions/items-01500-01999.json"]},
+      {"name": "Zaoan Monk Robe", "source_line": 66, "item_ids": [50259], "item_definition_paths": ["content/items/definitions/items-27500-27999.json"]},
+      {"name": "Snake God's Wristguard", "source_line": 67, "item_ids": [11691], "item_definition_paths": ["content/items/definitions/items-01500-01999.json"]}
+    ],
+    "crystal_donor": {
+      "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+      "path": "data-global/monster",
+      "same_creature_match": false
+    },
+    "completion": {
+      "defaulted_fields": 128,
+      "executable_abilities": [
+        "Melee",
+        "Life Drain",
+        "Death Water Wave",
+        "Death Ball on itself",
+        "Frequent Self-Healing"
+      ],
+      "evidence_only_abilities": [
+        "Poisons",
+        "Cursing Death Hit",
+        "Paralyze"
+      ],
+      "admission_qualified": false
+    }
+  },
+  "fandom_fields": {
+    "name": {
+      "value": "Hatebreeder",
+      "line": 2
+    },
+    "race_id": {
+      "value": "678",
+      "line": 37
+    },
+    "implemented": {
+      "value": "8.60",
+      "line": 36
+    },
+    "creatureclass": {
+      "value": "Reptiles",
+      "line": 9
+    },
+    "primarytype": {
+      "value": "Dragons",
+      "line": 10
+    },
+    "secondarytype": {
+      "value": "The Undead",
+      "line": 11
+    },
+    "spawntype": {
+      "value": "Raid",
+      "line": 13
+    },
+    "isboss": {
+      "value": "yes",
+      "line": 12
+    },
+    "bosstiaryclass": {
+      "value": "Nemesis",
+      "line": 14
+    },
+    "location": {
+      "value": "[[Razachai/Inner Sanctum|Razachai Inner Sanctum]], around {{Mapper Coords|129.74|121.125|14|8|text=here}} or {{Mapper Coords|129.20|121.113|14|8|text=here}}.",
+      "line": 43
+    },
+    "hp": {
+      "value": "18000",
+      "line": 3
+    },
+    "exp": {
+      "value": "10000",
+      "line": 4
+    },
+    "speed": {
+      "value": "",
+      "line": 41
+    },
+    "armor": {
+      "value": "?",
+      "line": 5
+    },
+    "summon": {
+      "value": "--",
+      "line": 6
+    },
+    "convince": {
+      "value": "--",
+      "line": 7
+    },
+    "illusionable": {
+      "value": "no",
+      "line": 8
+    },
+    "pushable": {
+      "value": "no",
+      "line": 19
+    },
+    "pushobjects": {
+      "value": "yes",
+      "line": 20
+    },
+    "walksaround": {
+      "value": "Energy",
+      "line": 21
+    },
+    "walksthrough": {
+      "value": "Fire, Poison",
+      "line": 22
+    },
+    "paraimmune": {
+      "value": "yes",
+      "line": 23
+    },
+    "senseinvis": {
+      "value": "yes",
+      "line": 24
+    },
+    "runsat": {
+      "value": "red",
+      "line": 39
+    },
+    "behaviour": {
+      "value": "Similar to a [[Ghastly Dragon]].",
+      "line": 40
+    },
+    "maxdmg": {
+      "value": "1800+",
+      "line": 16
+    },
+    "abilities": {
+      "value": "{{Ability List| {{Melee|0-850}}|{{Ability|Poisons|up to 110hp/turn|element=earth|condition=poisoned}}|{{Ability|[[Life Drain]]|200-315|element=life drain}}|{{Ability|Death Water Wave|220-450|element=death}}|{{Ability|Cursing Death Hit|same as normal ghastly dragon|element=death|condition=cursed}}|{{Ability|Death Ball on itself|350-505|element=death}}|{{Ability|[[Paralysis|Paralyze]]|element=|condition=slowed}}|{{Ability|Frequent [[Self-Healing]]|2450-2535|element=healing}} }}",
+      "line": 15
+    },
+    "lightradius": {
+      "value": "4",
+      "line": 18
+    },
+    "lightcolor": {
+      "value": "119",
+      "line": 17
+    },
+    "loot": {
+      "value": "{{Loot Table\n |{{Loot Item|1-262|Gold Coin}}\n |{{Loot Item|1-2|Platinum Coin}}\n |{{Loot Item|1-5|Great Spirit Potion}}\n |{{Loot Item|1-5|Ultimate Health Potion}}\n |{{Loot Item|1-5|Great Health Potion}}\n |{{Loot Item|Demonic Essence}}\n |{{Loot Item|Undead Heart}}\n |{{Loot Item|Ghastly Dragon Head}}\n |{{Loot Item|Zaoan Shoes}}\n |{{Loot Item|Zaoan Legs}}\n |{{Loot Item|Jade Hat}}\n |{{Loot Item|Spellweaver's Robe}}\n |{{Loot Item|Guardian Boots}}\n |{{Loot Item|Zaoan Helmet}}\n |{{Loot Item|Zaoan Armor}}\n |{{Loot Item|Zaoan Halberd}}\n |{{Loot Item|Twin Hooks}}\n |{{Loot Item|Drakinata}}\n |{{Loot Item|Zaoan Sword}}\n |{{Loot Item|Cobra Crown}}\n |{{Loot Item|Snake God's Sceptre}}\n |{{Loot Item|Zaoan Monk Robe}}\n |{{Loot Item|Snake God's Wristguard}}\n}}",
+      "line": 44
+    },
+    "physicalDmgMod": {
+      "value": "90%",
+      "line": 25
+    },
+    "earthDmgMod": {
+      "value": "0%",
+      "line": 26
+    },
+    "fireDmgMod": {
+      "value": "70%",
+      "line": 27
+    },
+    "deathDmgMod": {
+      "value": "0%",
+      "line": 28
+    },
+    "energyDmgMod": {
+      "value": "90%",
+      "line": 29
+    },
+    "holyDmgMod": {
+      "value": "100%",
+      "line": 30
+    },
+    "iceDmgMod": {
+      "value": "0%",
+      "line": 31
+    },
+    "hpDrainDmgMod": {
+      "value": "0%",
+      "line": 32
+    },
+    "drownDmgMod": {
+      "value": "100%?",
+      "line": 33
+    },
+    "healMod": {
+      "value": "100%?",
+      "line": 34
+    }
+  },
+  "manifest": {
+    "sources": [
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Hatebreeder", "page_id": 48214, "revision_id": 1181423, "content_sha256": "0c3e5dcd03772f22a2bc8b4e7d12cff9226559d068e59285d96a907fb8ccf24d"},
+      {"repository": "https://github.com/Oteryn/Oteryn-Game", "revision": "c48d322a189206c18c027335df843a7b16763c5d"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Gold Coin", "page_id": 2119, "revision_id": 1175624, "content_sha256": "e6991816b95fe9eb461a0ab384e40242eafe0aea3e83dd3659ab06f25325051e"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Platinum Coin", "page_id": 2828, "revision_id": 1113898, "content_sha256": "7dd36688e6b7130e609935e3bf84228673b6c73da350d0cee7590af940abb279"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Great Spirit Potion", "page_id": 23923, "revision_id": 1183259, "content_sha256": "3fdb30fa77f4a999e991aa0e5f0b65b1cc1be7e837b1aa1d590abeaa7e583f07"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Ultimate Health Potion", "page_id": 23924, "revision_id": 1183257, "content_sha256": "85db8bc156da14e016b48e4aae9ae45c729dad5203faef685da068bc6b32bdb2"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Great Health Potion", "page_id": 20058, "revision_id": 1183256, "content_sha256": "458f5c54d101d9950fb5a4c37242d089cff5d0b4f4345f4b78ab1ffa9807a112"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Demonic Essence", "page_id": 12245, "revision_id": 1114343, "content_sha256": "df5c295febc036c1f2a3cb8abc132fe606f650662d230ee4258d11d3101cb645"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Undead Heart", "page_id": 41935, "revision_id": 1017247, "content_sha256": "f0f80e6c90431e6e000d4b8332d2898572820661fa78d68902b49146e5884a32"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Ghastly Dragon Head", "page_id": 41912, "revision_id": 1202966, "content_sha256": "8a86ee4893b4c267e0cbe19e6df2b7430272483e0e1df5a06ffd42ca93558086"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Zaoan Shoes", "page_id": 41758, "revision_id": 1202746, "content_sha256": "c70282ae0424dbe0eeb413b960e36eaadeb37aae55ff835eaffe69078de125d7"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Zaoan Legs", "page_id": 42074, "revision_id": 1147680, "content_sha256": "27edd49a5dd0514fcd0ea434ba5cd9e205ab80e81c01a22ca533989ea7c7c2fc"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Jade Hat", "page_id": 41755, "revision_id": 1147690, "content_sha256": "7c0d24afb23549a01cd1ff0f86d5415d2ecf0bdcbc3db15a59192168c2ee1797"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Spellweaver's Robe", "page_id": 41822, "revision_id": 1202736, "content_sha256": "782929faea36e5b0f7688aa627995d9d2d54e7455fb7b0b485a2a3945bfbb5e1"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Guardian Boots", "page_id": 42185, "revision_id": 1147671, "content_sha256": "cb336a2cf58f873ba4479ff7c8cc9b9b88948f47910740b56da5b583f43b3bc2"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Zaoan Helmet", "page_id": 42160, "revision_id": 1147678, "content_sha256": "8e4fd27a8e178145acc4c4f7548d16679cc4b315add68f840388c8d2d583a63f"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Zaoan Armor", "page_id": 41831, "revision_id": 1202738, "content_sha256": "321e8daae91688c9aca43a906f52c11cba37446d4ea273da427d9f5bd71a6fed"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Zaoan Halberd", "page_id": 41753, "revision_id": 1147686, "content_sha256": "fd636aff820a76e9a02446fd8900af1697cacd2acdec250608622559da796b30"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Twin Hooks", "page_id": 42167, "revision_id": 1147685, "content_sha256": "cb0872e787e34a10d60f960462bd16d72bc107b26c09b001b4ce4e06d1f5ab8c"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Drakinata", "page_id": 42103, "revision_id": 1147681, "content_sha256": "f1e6b427dcd39020eb71cc9549ea75257c9fe9591dc52f250455eecc7422d9fd"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Zaoan Sword", "page_id": 42166, "revision_id": 1147683, "content_sha256": "88e0dac1ce9c0ed8dd56ad6362c71c76efcf2b9fc7853a57bd0f596858cb60fc"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Cobra Crown", "page_id": 47181, "revision_id": 1147698, "content_sha256": "8535e64e9c01e6076ffcb506f783674677b1de830f4716b751fc2fe2c4b7d21e"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Snake God's Sceptre", "page_id": 47665, "revision_id": 1147704, "content_sha256": "fbcb86d2b1a5913d7ef5d79d0e4bc6e2158ec4ee1f58c5aadeb9b0a93c67f1a2"},
+      {"repository": "https://github.com/Oteryn/Oteryn-Game", "revision": "2b59f53a31bf25a7de863a20ce16bcc29947fcc9"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Snake God's Wristguard", "page_id": 47084, "revision_id": 1190614, "content_sha256": "fbc53383baf2ed08abeace691505cf022b0b58a3704c6820d3e91d91eaf37c1f"}
+    ],
+    "entries": [
+      {"source_index": 1, "source_file": "content/assets/files/staticdata-174bb6cf49114cde17fdc1a2e2a3dbdca5521dea086f670f8cbb04954ba1d3d8.dat", "source_line": 1, "source_field": "bosses[source_id=678].name", "kind": "field", "status": "mapped", "resolution": "Exact current client name. Binary table row is identified by source_id.", "destination": "/monster/creature/display_name"},
+      {"source_index": 1, "source_file": "content/assets/files/staticdata-174bb6cf49114cde17fdc1a2e2a3dbdca5521dea086f670f8cbb04954ba1d3d8.dat", "source_line": 1, "source_field": "bosses[source_id=678].source_id", "kind": "field", "status": "metadata_only", "resolution": "Client race ID 678."},
+      {"source_index": 1, "source_file": "content/assets/files/staticdata-174bb6cf49114cde17fdc1a2e2a3dbdca5521dea086f670f8cbb04954ba1d3d8.dat", "source_line": 1, "source_field": "bosses[source_id=678].look", "kind": "field", "status": "mapped", "resolution": "Decoded client look and matched existing presentation asset bindings.", "destination": "/monster/presentation/appearance"},
+      {"source_index": 0, "source_file": "Hatebreeder", "source_line": 2, "source_field": "name", "kind": "field", "status": "metadata_only", "resolution": "Wiki name retained separately from the current client name."},
+      {"source_index": 0, "source_file": "Hatebreeder", "source_line": 37, "source_field": "race_id", "kind": "field", "status": "metadata_only", "resolution": "Archive race ID agrees with the current client row."},
+      {"source_index": 0, "source_file": "Hatebreeder", "source_line": 12, "source_field": "isboss", "kind": "field", "status": "metadata_only", "resolution": "Wiki boss classification. Reward system eligibility is a separate field."},
+      {"source_index": 0, "source_file": "Hatebreeder", "source_line": 36, "source_field": "implemented", "kind": "field", "status": "metadata_only", "resolution": "Retained in fandom_fields."},
+      {"source_index": 0, "source_file": "Hatebreeder", "source_line": 9, "source_field": "creatureclass", "kind": "field", "status": "metadata_only", "resolution": "Retained in fandom_fields."},
+      {"source_index": 0, "source_file": "Hatebreeder", "source_line": 10, "source_field": "primarytype", "kind": "field", "status": "metadata_only", "resolution": "Retained in fandom_fields."},
+      {"source_index": 0, "source_file": "Hatebreeder", "source_line": 13, "source_field": "spawntype", "kind": "field", "status": "metadata_only", "resolution": "Retained in fandom_fields."},
+      {"source_index": 0, "source_file": "Hatebreeder", "source_line": 43, "source_field": "location", "kind": "field", "status": "metadata_only", "resolution": "Retained in fandom_fields."},
+      {"source_index": 0, "source_file": "Hatebreeder", "source_line": 3, "source_field": "hp", "kind": "field", "status": "mapped", "resolution": "Transcribed from the infobox.", "destination": "/monster/creature/stats/max_health"},
+      {"source_index": 0, "source_file": "Hatebreeder", "source_line": 4, "source_field": "exp", "kind": "field", "status": "mapped", "resolution": "Transcribed from the infobox.", "destination": "/monster/creature/stats/experience"},
+      {"source_index": 0, "source_file": "Hatebreeder", "source_line": 8, "source_field": "illusionable", "kind": "field", "status": "mapped", "resolution": "Transcribed from the infobox.", "destination": "/monster/creature/flags/illusionable"},
+      {"source_index": 0, "source_file": "Hatebreeder", "source_line": 6, "source_field": "summon", "kind": "field", "status": "mapped", "resolution": "Explicit unavailable marker.", "destination": "/monster/creature/summoning/summonable"},
+      {"source_index": 0, "source_file": "Hatebreeder", "source_line": 7, "source_field": "convince", "kind": "field", "status": "mapped", "resolution": "Explicit unavailable marker.", "destination": "/monster/creature/summoning/convinceable"},
+      {"source_index": 0, "source_file": "Hatebreeder", "source_line": 25, "source_field": "physicalDmgMod", "kind": "field", "status": "mapped", "resolution": "Reduction equals 100 minus the stated incoming percentage.", "destination": "/monster/creature/resistances/0"},
+      {"source_index": 0, "source_file": "Hatebreeder", "source_line": 26, "source_field": "earthDmgMod", "kind": "field", "status": "mapped", "resolution": "Reduction equals 100 minus the stated incoming percentage.", "destination": "/monster/creature/resistances/1"},
+      {"source_index": 0, "source_file": "Hatebreeder", "source_line": 27, "source_field": "fireDmgMod", "kind": "field", "status": "mapped", "resolution": "Reduction equals 100 minus the stated incoming percentage.", "destination": "/monster/creature/resistances/2"},
+      {"source_index": 0, "source_file": "Hatebreeder", "source_line": 28, "source_field": "deathDmgMod", "kind": "field", "status": "mapped", "resolution": "Reduction equals 100 minus the stated incoming percentage.", "destination": "/monster/creature/resistances/3"},
+      {"source_index": 0, "source_file": "Hatebreeder", "source_line": 29, "source_field": "energyDmgMod", "kind": "field", "status": "mapped", "resolution": "Reduction equals 100 minus the stated incoming percentage.", "destination": "/monster/creature/resistances/4"},
+      {"source_index": 0, "source_file": "Hatebreeder", "source_line": 30, "source_field": "holyDmgMod", "kind": "field", "status": "mapped", "resolution": "Reduction equals 100 minus the stated incoming percentage.", "destination": "/monster/creature/resistances/5"},
+      {"source_index": 0, "source_file": "Hatebreeder", "source_line": 31, "source_field": "iceDmgMod", "kind": "field", "status": "mapped", "resolution": "Reduction equals 100 minus the stated incoming percentage.", "destination": "/monster/creature/resistances/6"},
+      {"source_index": 0, "source_file": "Hatebreeder", "source_line": 32, "source_field": "hpDrainDmgMod", "kind": "field", "status": "mapped", "resolution": "Reduction equals 100 minus the stated incoming percentage.", "destination": "/monster/creature/resistances/7"},
+      {"source_index": 0, "source_file": "Hatebreeder", "source_line": 23, "source_field": "paraimmune", "kind": "field", "status": "mapped", "resolution": "Transcribed from the infobox.", "destination": "/monster/creature/immunities/conditions/0"},
+      {"source_index": 0, "source_file": "Hatebreeder", "source_line": 19, "source_field": "pushable", "kind": "field", "status": "mapped", "resolution": "Transcribed from the infobox.", "destination": "/monster/behavior/movement/pushable"},
+      {"source_index": 0, "source_file": "Hatebreeder", "source_line": 20, "source_field": "pushobjects", "kind": "field", "status": "mapped", "resolution": "Transcribed from the infobox.", "destination": "/monster/behavior/movement/push_items"},
+      {"source_index": 0, "source_file": "Hatebreeder", "source_line": 24, "source_field": "senseinvis", "kind": "field", "status": "mapped", "resolution": "Transcribed from the infobox.", "destination": "/monster/behavior/targeting/sense_invisible"},
+      {"source_index": 0, "source_file": "Hatebreeder", "source_line": 21, "source_field": "walksaround", "kind": "field", "status": "mapped", "resolution": "Archive explicitly lists this field as walked through or avoided.", "destination": "/monster/behavior/movement/field_permissions/energy"},
+      {"source_index": 0, "source_file": "Hatebreeder", "source_line": 22, "source_field": "walksthrough", "kind": "field", "status": "mapped", "resolution": "Archive explicitly lists this field as walked through or avoided.", "destination": "/monster/behavior/movement/field_permissions/fire"},
+      {"source_index": 0, "source_file": "Hatebreeder", "source_line": 22, "source_field": "walksthrough", "kind": "field", "status": "mapped", "resolution": "Archive explicitly lists this field as walked through or avoided.", "destination": "/monster/behavior/movement/field_permissions/poison"},
+      {"source_index": 0, "source_file": "Hatebreeder", "source_line": 18, "source_field": "lightradius", "kind": "field", "status": "mapped", "resolution": "Transcribed from the infobox.", "destination": "/monster/presentation/light/level"},
+      {"source_index": 0, "source_file": "Hatebreeder", "source_line": 15, "source_field": "abilities", "kind": "field", "status": "metadata_only", "resolution": "Raw clauses retain stated scene geometry, summons and uncertain qualifiers."},
+      {"source_index": 0, "source_file": "Hatebreeder", "source_line": 2, "source_field": "name", "kind": "field", "status": "mapped", "resolution": "The archive states the proper name without a separate actualname or article.", "destination": "/monster/creature/inspection/description"},
+      {"source_index": 23, "source_file": "tools/content-schema/monster-authoring/wiki_authored.py", "source_line": 50, "source_field": "initial_health", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. The Wiki HP is a single full-health observation, so initialize at the authored maximum.", "destination": "/monster/creature/stats/initial_health"},
+      {"source_index": 0, "source_file": "Hatebreeder", "source_line": 3, "source_field": "hp", "kind": "field", "status": "mapped", "resolution": "The authored initial HP is derived from the stated full health.", "destination": "/monster/creature/stats/initial_health"},
+      {"source_index": 23, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 920, "source_field": "speed", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. Missing speed uses the pinned converter fallback.", "destination": "/monster/creature/stats/speed"},
+      {"source_index": 23, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 920, "source_field": "armor", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. Missing armor uses the pinned converter fallback.", "destination": "/monster/creature/stats/armor"},
+      {"source_index": 23, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 920, "source_field": "defense", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. Missing defense uses the pinned converter fallback.", "destination": "/monster/creature/stats/defense"},
+      {"source_index": 23, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 920, "source_field": "critical_chance_percent", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. Missing critical_chance_percent uses the pinned converter fallback.", "destination": "/monster/creature/stats/critical_chance_percent"},
+      {"source_index": 23, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 931, "source_field": "damage_reflection", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. The converter starts with an empty reflection list and requires typed entries to add reflection.", "destination": "/monster/creature/damage_reflection"},
+      {"source_index": 23, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 931, "source_field": "healing_from_damage", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. The converter starts with no healing-from-damage responses.", "destination": "/monster/creature/healing_from_damage"},
+      {"source_index": 23, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 802, "source_field": "damage_types", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. There is no separate explicit damage-immunity table. Exact 0% damage taken is represented by 100% reduction.", "destination": "/monster/creature/immunities/damage_types"},
+      {"source_index": 23, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 925, "source_field": "attackable", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. Missing attackable takes the converter default.", "destination": "/monster/creature/flags/attackable"},
+      {"source_index": 23, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 925, "source_field": "health_hidden", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. Missing health_hidden takes the converter default.", "destination": "/monster/creature/flags/health_hidden"},
+      {"source_index": 23, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 927, "source_field": "is_familiar", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. Missing is_familiar takes the converter default.", "destination": "/monster/creature/summoning/is_familiar"},
+      {"source_index": 0, "source_file": "Hatebreeder", "source_line": 14, "source_field": "bosstiaryclass", "kind": "field", "status": "mapped", "resolution": "Archive Bosstiary category.", "destination": "/monster/creature/bosstiary/category"},
+      {"source_index": 23, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 225, "source_field": "prowess_kills", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. Value derived from the stated Bosstiary rarity table.", "destination": "/monster/creature/bosstiary/prowess_kills"},
+      {"source_index": 23, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 225, "source_field": "expertise_kills", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. Value derived from the stated Bosstiary rarity table.", "destination": "/monster/creature/bosstiary/expertise_kills"},
+      {"source_index": 23, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 225, "source_field": "mastery_kills", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. Value derived from the stated Bosstiary rarity table.", "destination": "/monster/creature/bosstiary/mastery_kills"},
+      {"source_index": 23, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 225, "source_field": "prowess_points", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. Value derived from the stated Bosstiary rarity table.", "destination": "/monster/creature/bosstiary/prowess_points"},
+      {"source_index": 23, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 225, "source_field": "expertise_points", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. Value derived from the stated Bosstiary rarity table.", "destination": "/monster/creature/bosstiary/expertise_points"},
+      {"source_index": 23, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 225, "source_field": "mastery_points", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. Value derived from the stated Bosstiary rarity table.", "destination": "/monster/creature/bosstiary/mastery_points"},
+      {"source_index": 23, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1048, "source_field": "can_walk", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. Missing can_walk takes the converter default.", "destination": "/monster/behavior/movement/can_walk"},
+      {"source_index": 23, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1048, "source_field": "pass_through", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. Missing pass_through takes the converter default.", "destination": "/monster/behavior/movement/pass_through"},
+      {"source_index": 23, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1048, "source_field": "push_creatures", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. Missing push_creatures takes the converter default.", "destination": "/monster/behavior/movement/push_creatures"},
+      {"source_index": 23, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1052, "source_field": "hostile", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. Missing hostile takes the converter default.", "destination": "/monster/behavior/targeting/hostile"},
+      {"source_index": 23, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1052, "source_field": "can_target", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. Missing can_target takes the converter default.", "destination": "/monster/behavior/targeting/can_target"},
+      {"source_index": 23, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1052, "source_field": "target_distance_tiles", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. Missing target_distance_tiles takes the converter default.", "destination": "/monster/behavior/targeting/target_distance_tiles"},
+      {"source_index": 23, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1052, "source_field": "static_attack_chance_percent", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. Missing static_attack_chance_percent takes the converter default.", "destination": "/monster/behavior/targeting/static_attack_chance_percent"},
+      {"source_index": 23, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1052, "source_field": "flee_health", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. Absent numeric flee threshold uses runHealth 0. Qualitative red-health observations remain in fandom_fields.", "destination": "/monster/behavior/targeting/flee_health"},
+      {"source_index": 23, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1056, "source_field": "event_bindings", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. The converter starts with no registered event bindings.", "destination": "/monster/behavior/event_bindings"},
+      {"source_index": 23, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1142, "source_field": "visual_effect_bindings", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. No evidence of extra appearance bindings.", "destination": "/monster/presentation/appearance/visual_effect_bindings"},
+      {"source_index": 0, "source_file": "Hatebreeder", "source_line": 17, "source_field": "lightcolor", "kind": "field", "status": "mapped", "resolution": "Exact stated light colour retained as a source-scoped asset declaration.", "destination": "/monster/presentation/light/color_binding"},
+      {"source_index": 23, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1147, "source_field": "color_binding", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. Converter namespace for numeric light-colour bindings.", "destination": "/monster/presentation/light/color_binding"},
+      {"source_index": 23, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1142, "source_field": "event_bindings", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. The converter starts with no bound audio events.", "destination": "/monster/presentation/audio/event_bindings"},
+      {"source_index": 0, "source_file": "Hatebreeder", "source_line": 15, "source_field": "abilities.line.15.1", "kind": "field", "status": "mapped", "resolution": "Exact stated damage or heal bounds.", "destination": "/dependencies/formulas/0/magnitude"},
+      {"source_index": 23, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 2649, "source_field": "0", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. Native melee is a one-tile targeted physical hit.", "destination": "/dependencies/abilities/0"},
+      {"source_index": 23, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 2649, "source_field": "mitigated_by", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. Native melee checks armor and shield.", "destination": "/dependencies/effects/0/mitigated_by"},
+      {"source_index": 23, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 838, "source_field": "chance_percent", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. Melee is normalized to 100% chance.", "destination": "/monster/behavior/attacks/0/chance_percent"},
+      {"source_index": 0, "source_file": "Hatebreeder", "source_line": 15, "source_field": "abilities.line.15.1", "kind": "field", "status": "mapped", "resolution": "Typed operation and combat element from the named attack or spell.", "destination": "/dependencies/effects/0"},
+      {"source_index": 23, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 838, "source_field": "interval_ms", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. The converter uses 2000 ms when no cast interval is given.", "destination": "/monster/behavior/attacks/0/interval_ms"},
+      {"source_index": 0, "source_file": "Hatebreeder", "source_line": 15, "source_field": "abilities.line.15.2", "kind": "field", "status": "approved_omission", "resolution": "Source observation retained. D44 leaves mechanics without exact bounds, scheduling capacity, or sufficient typed effect parameters out of the executable projection."},
+      {"source_index": 23, "source_file": "tools/content-schema/monster-authoring/wiki_authored.py", "source_line": 173, "source_field": "abilities.line.15.2", "kind": "field", "status": "metadata_only", "resolution": "D44 precedent for source-evidenced spell mechanics omitted from executable authoring."},
+      {"source_index": 0, "source_file": "Hatebreeder", "source_line": 15, "source_field": "abilities.line.15.3", "kind": "field", "status": "mapped", "resolution": "Exact stated damage or heal bounds.", "destination": "/dependencies/formulas/1/magnitude"},
+      {"source_index": 23, "source_file": "tools/content-schema/monster-authoring/wiki_authored.py", "source_line": 100, "source_field": "chance_percent", "kind": "field", "status": "mapped", "resolution": "D44 wiki-authored baseline for imperfectly specified non-melee casts is 20%.", "destination": "/monster/behavior/attacks/1/chance_percent"},
+      {"source_index": 23, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 2692, "source_field": "1", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. Unspecified cast range uses zero. Explicit target and direction clues or exact scene range take precedence.", "destination": "/dependencies/abilities/1"},
+      {"source_index": 0, "source_file": "Hatebreeder", "source_line": 15, "source_field": "abilities.line.15.3", "kind": "field", "status": "mapped", "resolution": "Typed operation and combat element from the named attack or spell.", "destination": "/dependencies/effects/1"},
+      {"source_index": 23, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 838, "source_field": "interval_ms", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. The converter uses 2000 ms when no cast interval is given.", "destination": "/monster/behavior/attacks/1/interval_ms"},
+      {"source_index": 0, "source_file": "Hatebreeder", "source_line": 15, "source_field": "abilities.line.15.4", "kind": "field", "status": "mapped", "resolution": "Exact stated damage or heal bounds.", "destination": "/dependencies/formulas/2/magnitude"},
+      {"source_index": 23, "source_file": "tools/content-schema/monster-authoring/wiki_authored.py", "source_line": 100, "source_field": "chance_percent", "kind": "field", "status": "mapped", "resolution": "D44 wiki-authored baseline for imperfectly specified non-melee casts is 20%.", "destination": "/monster/behavior/attacks/2/chance_percent"},
+      {"source_index": 23, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 2692, "source_field": "2", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. Unspecified cast range uses zero. Explicit target and direction clues or exact scene range take precedence.", "destination": "/dependencies/abilities/2"},
+      {"source_index": 0, "source_file": "Hatebreeder", "source_line": 15, "source_field": "abilities.line.15.4", "kind": "field", "status": "mapped", "resolution": "Typed operation and combat element from the named attack or spell.", "destination": "/dependencies/effects/2"},
+      {"source_index": 23, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 838, "source_field": "interval_ms", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. The converter uses 2000 ms when no cast interval is given.", "destination": "/monster/behavior/attacks/2/interval_ms"},
+      {"source_index": 0, "source_file": "Hatebreeder", "source_line": 15, "source_field": "abilities.line.15.5", "kind": "field", "status": "approved_omission", "resolution": "Source observation retained. D44 leaves mechanics without exact bounds, scheduling capacity, or sufficient typed effect parameters out of the executable projection."},
+      {"source_index": 23, "source_file": "tools/content-schema/monster-authoring/wiki_authored.py", "source_line": 173, "source_field": "abilities.line.15.5", "kind": "field", "status": "metadata_only", "resolution": "D44 precedent for source-evidenced spell mechanics omitted from executable authoring."},
+      {"source_index": 0, "source_file": "Hatebreeder", "source_line": 15, "source_field": "abilities.line.15.6", "kind": "field", "status": "mapped", "resolution": "Exact stated damage or heal bounds.", "destination": "/dependencies/formulas/3/magnitude"},
+      {"source_index": 23, "source_file": "tools/content-schema/monster-authoring/wiki_authored.py", "source_line": 100, "source_field": "chance_percent", "kind": "field", "status": "mapped", "resolution": "D44 wiki-authored baseline for imperfectly specified non-melee casts is 20%.", "destination": "/monster/behavior/attacks/3/chance_percent"},
+      {"source_index": 23, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 2692, "source_field": "3", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. Unspecified cast range uses zero. Explicit target and direction clues or exact scene range take precedence.", "destination": "/dependencies/abilities/3"},
+      {"source_index": 0, "source_file": "Hatebreeder", "source_line": 15, "source_field": "abilities.line.15.6", "kind": "field", "status": "mapped", "resolution": "Typed operation and combat element from the named attack or spell.", "destination": "/dependencies/effects/3"},
+      {"source_index": 23, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 838, "source_field": "interval_ms", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. The converter uses 2000 ms when no cast interval is given.", "destination": "/monster/behavior/attacks/3/interval_ms"},
+      {"source_index": 0, "source_file": "Hatebreeder", "source_line": 15, "source_field": "abilities.line.15.7", "kind": "field", "status": "approved_omission", "resolution": "Source observation retained. D44 leaves mechanics without exact bounds, scheduling capacity, or sufficient typed effect parameters out of the executable projection."},
+      {"source_index": 23, "source_file": "tools/content-schema/monster-authoring/wiki_authored.py", "source_line": 173, "source_field": "abilities.line.15.7", "kind": "field", "status": "metadata_only", "resolution": "D44 precedent for source-evidenced spell mechanics omitted from executable authoring."},
+      {"source_index": 0, "source_file": "Hatebreeder", "source_line": 15, "source_field": "abilities.line.15.8", "kind": "field", "status": "mapped", "resolution": "Exact stated damage or heal bounds.", "destination": "/dependencies/formulas/4/magnitude"},
+      {"source_index": 23, "source_file": "tools/content-schema/monster-authoring/wiki_authored.py", "source_line": 100, "source_field": "chance_percent", "kind": "field", "status": "mapped", "resolution": "D44 wiki-authored baseline for imperfectly specified non-melee casts is 20%.", "destination": "/monster/behavior/defenses/0/chance_percent"},
+      {"source_index": 23, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 2692, "source_field": "4", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. Unspecified cast range uses zero. Explicit target and direction clues or exact scene range take precedence.", "destination": "/dependencies/abilities/4"},
+      {"source_index": 0, "source_file": "Hatebreeder", "source_line": 15, "source_field": "abilities.line.15.8", "kind": "field", "status": "mapped", "resolution": "Typed operation and combat element from the named attack or spell.", "destination": "/dependencies/effects/4"},
+      {"source_index": 23, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 838, "source_field": "interval_ms", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. The converter uses 2000 ms when no cast interval is given.", "destination": "/monster/behavior/defenses/0/interval_ms"},
+      {"source_index": 23, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1174, "source_field": "algorithm", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. The converter uses the independent Bernoulli loot table.", "destination": "/monster/loot/algorithm"},
+      {"source_index": 0, "source_file": "Hatebreeder", "source_line": 45, "source_field": "loot", "kind": "field", "status": "mapped", "resolution": "The archive lists this Item in the creature loot.", "destination": "/monster/loot/entries/0"},
+      {"source_index": 2, "source_file": "Gold Coin", "source_line": 5, "source_field": "itemid", "kind": "dependency", "status": "mapped", "resolution": "Archive ID resolves to an existing Item definition.", "destination": "/monster/loot/entries/0/item"},
+      {"source_index": 0, "source_file": "Hatebreeder", "source_line": 45, "source_field": "loot", "kind": "field", "status": "mapped", "resolution": "Exact published count or range bound.", "destination": "/monster/loot/entries/0/min_count"},
+      {"source_index": 0, "source_file": "Hatebreeder", "source_line": 45, "source_field": "loot", "kind": "field", "status": "mapped", "resolution": "Exact published count or range bound.", "destination": "/monster/loot/entries/0/max_count"},
+      {"source_index": 23, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 889, "source_field": "probability_percent", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. Missing numeric chance uses zero in the converter. The Wiki rarity, if present, remains source evidence.", "destination": "/monster/loot/entries/0/probability_percent"},
+      {"source_index": 23, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 889, "source_field": "skip_later_same_item_after_success", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. Unstated uniqueness uses false in the converter.", "destination": "/monster/loot/entries/0/skip_later_same_item_after_success"},
+      {"source_index": 0, "source_file": "Hatebreeder", "source_line": 46, "source_field": "loot", "kind": "field", "status": "mapped", "resolution": "The archive lists this Item in the creature loot.", "destination": "/monster/loot/entries/1"},
+      {"source_index": 3, "source_file": "Platinum Coin", "source_line": 6, "source_field": "itemid", "kind": "dependency", "status": "mapped", "resolution": "Archive ID resolves to an existing Item definition.", "destination": "/monster/loot/entries/1/item"},
+      {"source_index": 0, "source_file": "Hatebreeder", "source_line": 46, "source_field": "loot", "kind": "field", "status": "mapped", "resolution": "Exact published count or range bound.", "destination": "/monster/loot/entries/1/min_count"},
+      {"source_index": 0, "source_file": "Hatebreeder", "source_line": 46, "source_field": "loot", "kind": "field", "status": "mapped", "resolution": "Exact published count or range bound.", "destination": "/monster/loot/entries/1/max_count"},
+      {"source_index": 23, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 889, "source_field": "probability_percent", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. Missing numeric chance uses zero in the converter. The Wiki rarity, if present, remains source evidence.", "destination": "/monster/loot/entries/1/probability_percent"},
+      {"source_index": 23, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 889, "source_field": "skip_later_same_item_after_success", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. Unstated uniqueness uses false in the converter.", "destination": "/monster/loot/entries/1/skip_later_same_item_after_success"},
+      {"source_index": 0, "source_file": "Hatebreeder", "source_line": 47, "source_field": "loot", "kind": "field", "status": "mapped", "resolution": "The archive lists this Item in the creature loot.", "destination": "/monster/loot/entries/2"},
+      {"source_index": 4, "source_file": "Great Spirit Potion", "source_line": 6, "source_field": "itemid", "kind": "dependency", "status": "mapped", "resolution": "Archive ID resolves to an existing Item definition.", "destination": "/monster/loot/entries/2/item"},
+      {"source_index": 0, "source_file": "Hatebreeder", "source_line": 47, "source_field": "loot", "kind": "field", "status": "mapped", "resolution": "Exact published count or range bound.", "destination": "/monster/loot/entries/2/min_count"},
+      {"source_index": 0, "source_file": "Hatebreeder", "source_line": 47, "source_field": "loot", "kind": "field", "status": "mapped", "resolution": "Exact published count or range bound.", "destination": "/monster/loot/entries/2/max_count"},
+      {"source_index": 23, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 889, "source_field": "probability_percent", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. Missing numeric chance uses zero in the converter. The Wiki rarity, if present, remains source evidence.", "destination": "/monster/loot/entries/2/probability_percent"},
+      {"source_index": 23, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 889, "source_field": "skip_later_same_item_after_success", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. Unstated uniqueness uses false in the converter.", "destination": "/monster/loot/entries/2/skip_later_same_item_after_success"},
+      {"source_index": 0, "source_file": "Hatebreeder", "source_line": 48, "source_field": "loot", "kind": "field", "status": "mapped", "resolution": "The archive lists this Item in the creature loot.", "destination": "/monster/loot/entries/3"},
+      {"source_index": 5, "source_file": "Ultimate Health Potion", "source_line": 6, "source_field": "itemid", "kind": "dependency", "status": "mapped", "resolution": "Archive ID resolves to an existing Item definition.", "destination": "/monster/loot/entries/3/item"},
+      {"source_index": 0, "source_file": "Hatebreeder", "source_line": 48, "source_field": "loot", "kind": "field", "status": "mapped", "resolution": "Exact published count or range bound.", "destination": "/monster/loot/entries/3/min_count"},
+      {"source_index": 0, "source_file": "Hatebreeder", "source_line": 48, "source_field": "loot", "kind": "field", "status": "mapped", "resolution": "Exact published count or range bound.", "destination": "/monster/loot/entries/3/max_count"},
+      {"source_index": 23, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 889, "source_field": "probability_percent", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. Missing numeric chance uses zero in the converter. The Wiki rarity, if present, remains source evidence.", "destination": "/monster/loot/entries/3/probability_percent"},
+      {"source_index": 23, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 889, "source_field": "skip_later_same_item_after_success", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. Unstated uniqueness uses false in the converter.", "destination": "/monster/loot/entries/3/skip_later_same_item_after_success"},
+      {"source_index": 0, "source_file": "Hatebreeder", "source_line": 49, "source_field": "loot", "kind": "field", "status": "mapped", "resolution": "The archive lists this Item in the creature loot.", "destination": "/monster/loot/entries/4"},
+      {"source_index": 6, "source_file": "Great Health Potion", "source_line": 6, "source_field": "itemid", "kind": "dependency", "status": "mapped", "resolution": "Archive ID resolves to an existing Item definition.", "destination": "/monster/loot/entries/4/item"},
+      {"source_index": 0, "source_file": "Hatebreeder", "source_line": 49, "source_field": "loot", "kind": "field", "status": "mapped", "resolution": "Exact published count or range bound.", "destination": "/monster/loot/entries/4/min_count"},
+      {"source_index": 0, "source_file": "Hatebreeder", "source_line": 49, "source_field": "loot", "kind": "field", "status": "mapped", "resolution": "Exact published count or range bound.", "destination": "/monster/loot/entries/4/max_count"},
+      {"source_index": 23, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 889, "source_field": "probability_percent", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. Missing numeric chance uses zero in the converter. The Wiki rarity, if present, remains source evidence.", "destination": "/monster/loot/entries/4/probability_percent"},
+      {"source_index": 23, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 889, "source_field": "skip_later_same_item_after_success", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. Unstated uniqueness uses false in the converter.", "destination": "/monster/loot/entries/4/skip_later_same_item_after_success"},
+      {"source_index": 0, "source_file": "Hatebreeder", "source_line": 50, "source_field": "loot", "kind": "field", "status": "mapped", "resolution": "The archive lists this Item in the creature loot.", "destination": "/monster/loot/entries/5"},
+      {"source_index": 7, "source_file": "Demonic Essence", "source_line": 5, "source_field": "itemid", "kind": "dependency", "status": "mapped", "resolution": "Archive ID resolves to an existing Item definition.", "destination": "/monster/loot/entries/5/item"},
+      {"source_index": 23, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 889, "source_field": "min_count", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. No exact quantity stated. The converter defaults each count to one.", "destination": "/monster/loot/entries/5/min_count"},
+      {"source_index": 23, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 889, "source_field": "max_count", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. No exact quantity stated. The converter defaults each count to one.", "destination": "/monster/loot/entries/5/max_count"},
+      {"source_index": 23, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 889, "source_field": "probability_percent", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. Missing numeric chance uses zero in the converter. The Wiki rarity, if present, remains source evidence.", "destination": "/monster/loot/entries/5/probability_percent"},
+      {"source_index": 23, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 889, "source_field": "skip_later_same_item_after_success", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. Unstated uniqueness uses false in the converter.", "destination": "/monster/loot/entries/5/skip_later_same_item_after_success"},
+      {"source_index": 0, "source_file": "Hatebreeder", "source_line": 51, "source_field": "loot", "kind": "field", "status": "mapped", "resolution": "The archive lists this Item in the creature loot.", "destination": "/monster/loot/entries/6"},
+      {"source_index": 8, "source_file": "Undead Heart", "source_line": 6, "source_field": "itemid", "kind": "dependency", "status": "mapped", "resolution": "Archive ID resolves to an existing Item definition.", "destination": "/monster/loot/entries/6/item"},
+      {"source_index": 23, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 889, "source_field": "min_count", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. No exact quantity stated. The converter defaults each count to one.", "destination": "/monster/loot/entries/6/min_count"},
+      {"source_index": 23, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 889, "source_field": "max_count", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. No exact quantity stated. The converter defaults each count to one.", "destination": "/monster/loot/entries/6/max_count"},
+      {"source_index": 23, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 889, "source_field": "probability_percent", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. Missing numeric chance uses zero in the converter. The Wiki rarity, if present, remains source evidence.", "destination": "/monster/loot/entries/6/probability_percent"},
+      {"source_index": 23, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 889, "source_field": "skip_later_same_item_after_success", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. Unstated uniqueness uses false in the converter.", "destination": "/monster/loot/entries/6/skip_later_same_item_after_success"},
+      {"source_index": 0, "source_file": "Hatebreeder", "source_line": 52, "source_field": "loot", "kind": "field", "status": "mapped", "resolution": "The archive lists this Item in the creature loot.", "destination": "/monster/loot/entries/7"},
+      {"source_index": 9, "source_file": "Ghastly Dragon Head", "source_line": 6, "source_field": "itemid", "kind": "dependency", "status": "mapped", "resolution": "Archive ID resolves to an existing Item definition.", "destination": "/monster/loot/entries/7/item"},
+      {"source_index": 23, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 889, "source_field": "min_count", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. No exact quantity stated. The converter defaults each count to one.", "destination": "/monster/loot/entries/7/min_count"},
+      {"source_index": 23, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 889, "source_field": "max_count", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. No exact quantity stated. The converter defaults each count to one.", "destination": "/monster/loot/entries/7/max_count"},
+      {"source_index": 23, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 889, "source_field": "probability_percent", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. Missing numeric chance uses zero in the converter. The Wiki rarity, if present, remains source evidence.", "destination": "/monster/loot/entries/7/probability_percent"},
+      {"source_index": 23, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 889, "source_field": "skip_later_same_item_after_success", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. Unstated uniqueness uses false in the converter.", "destination": "/monster/loot/entries/7/skip_later_same_item_after_success"},
+      {"source_index": 0, "source_file": "Hatebreeder", "source_line": 53, "source_field": "loot", "kind": "field", "status": "mapped", "resolution": "The archive lists this Item in the creature loot.", "destination": "/monster/loot/entries/8"},
+      {"source_index": 10, "source_file": "Zaoan Shoes", "source_line": 5, "source_field": "itemid", "kind": "dependency", "status": "mapped", "resolution": "Archive ID resolves to an existing Item definition.", "destination": "/monster/loot/entries/8/item"},
+      {"source_index": 23, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 889, "source_field": "min_count", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. No exact quantity stated. The converter defaults each count to one.", "destination": "/monster/loot/entries/8/min_count"},
+      {"source_index": 23, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 889, "source_field": "max_count", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. No exact quantity stated. The converter defaults each count to one.", "destination": "/monster/loot/entries/8/max_count"},
+      {"source_index": 23, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 889, "source_field": "probability_percent", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. Missing numeric chance uses zero in the converter. The Wiki rarity, if present, remains source evidence.", "destination": "/monster/loot/entries/8/probability_percent"},
+      {"source_index": 23, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 889, "source_field": "skip_later_same_item_after_success", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. Unstated uniqueness uses false in the converter.", "destination": "/monster/loot/entries/8/skip_later_same_item_after_success"},
+      {"source_index": 0, "source_file": "Hatebreeder", "source_line": 54, "source_field": "loot", "kind": "field", "status": "mapped", "resolution": "The archive lists this Item in the creature loot.", "destination": "/monster/loot/entries/9"},
+      {"source_index": 11, "source_file": "Zaoan Legs", "source_line": 5, "source_field": "itemid", "kind": "dependency", "status": "mapped", "resolution": "Archive ID resolves to an existing Item definition.", "destination": "/monster/loot/entries/9/item"},
+      {"source_index": 23, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 889, "source_field": "min_count", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. No exact quantity stated. The converter defaults each count to one.", "destination": "/monster/loot/entries/9/min_count"},
+      {"source_index": 23, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 889, "source_field": "max_count", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. No exact quantity stated. The converter defaults each count to one.", "destination": "/monster/loot/entries/9/max_count"},
+      {"source_index": 23, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 889, "source_field": "probability_percent", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. Missing numeric chance uses zero in the converter. The Wiki rarity, if present, remains source evidence.", "destination": "/monster/loot/entries/9/probability_percent"},
+      {"source_index": 23, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 889, "source_field": "skip_later_same_item_after_success", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. Unstated uniqueness uses false in the converter.", "destination": "/monster/loot/entries/9/skip_later_same_item_after_success"},
+      {"source_index": 0, "source_file": "Hatebreeder", "source_line": 55, "source_field": "loot", "kind": "field", "status": "mapped", "resolution": "The archive lists this Item in the creature loot.", "destination": "/monster/loot/entries/10"},
+      {"source_index": 12, "source_file": "Jade Hat", "source_line": 6, "source_field": "itemid", "kind": "dependency", "status": "mapped", "resolution": "Archive ID resolves to an existing Item definition.", "destination": "/monster/loot/entries/10/item"},
+      {"source_index": 23, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 889, "source_field": "min_count", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. No exact quantity stated. The converter defaults each count to one.", "destination": "/monster/loot/entries/10/min_count"},
+      {"source_index": 23, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 889, "source_field": "max_count", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. No exact quantity stated. The converter defaults each count to one.", "destination": "/monster/loot/entries/10/max_count"},
+      {"source_index": 23, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 889, "source_field": "probability_percent", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. Missing numeric chance uses zero in the converter. The Wiki rarity, if present, remains source evidence.", "destination": "/monster/loot/entries/10/probability_percent"},
+      {"source_index": 23, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 889, "source_field": "skip_later_same_item_after_success", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. Unstated uniqueness uses false in the converter.", "destination": "/monster/loot/entries/10/skip_later_same_item_after_success"},
+      {"source_index": 0, "source_file": "Hatebreeder", "source_line": 56, "source_field": "loot", "kind": "field", "status": "mapped", "resolution": "The archive lists this Item in the creature loot.", "destination": "/monster/loot/entries/11"},
+      {"source_index": 13, "source_file": "Spellweaver's Robe", "source_line": 6, "source_field": "itemid", "kind": "dependency", "status": "mapped", "resolution": "Archive ID resolves to an existing Item definition.", "destination": "/monster/loot/entries/11/item"},
+      {"source_index": 23, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 889, "source_field": "min_count", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. No exact quantity stated. The converter defaults each count to one.", "destination": "/monster/loot/entries/11/min_count"},
+      {"source_index": 23, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 889, "source_field": "max_count", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. No exact quantity stated. The converter defaults each count to one.", "destination": "/monster/loot/entries/11/max_count"},
+      {"source_index": 23, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 889, "source_field": "probability_percent", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. Missing numeric chance uses zero in the converter. The Wiki rarity, if present, remains source evidence.", "destination": "/monster/loot/entries/11/probability_percent"},
+      {"source_index": 23, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 889, "source_field": "skip_later_same_item_after_success", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. Unstated uniqueness uses false in the converter.", "destination": "/monster/loot/entries/11/skip_later_same_item_after_success"},
+      {"source_index": 0, "source_file": "Hatebreeder", "source_line": 57, "source_field": "loot", "kind": "field", "status": "mapped", "resolution": "The archive lists this Item in the creature loot.", "destination": "/monster/loot/entries/12"},
+      {"source_index": 14, "source_file": "Guardian Boots", "source_line": 5, "source_field": "itemid", "kind": "dependency", "status": "mapped", "resolution": "Archive ID resolves to an existing Item definition.", "destination": "/monster/loot/entries/12/item"},
+      {"source_index": 23, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 889, "source_field": "min_count", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. No exact quantity stated. The converter defaults each count to one.", "destination": "/monster/loot/entries/12/min_count"},
+      {"source_index": 23, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 889, "source_field": "max_count", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. No exact quantity stated. The converter defaults each count to one.", "destination": "/monster/loot/entries/12/max_count"},
+      {"source_index": 23, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 889, "source_field": "probability_percent", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. Missing numeric chance uses zero in the converter. The Wiki rarity, if present, remains source evidence.", "destination": "/monster/loot/entries/12/probability_percent"},
+      {"source_index": 23, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 889, "source_field": "skip_later_same_item_after_success", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. Unstated uniqueness uses false in the converter.", "destination": "/monster/loot/entries/12/skip_later_same_item_after_success"},
+      {"source_index": 0, "source_file": "Hatebreeder", "source_line": 58, "source_field": "loot", "kind": "field", "status": "mapped", "resolution": "The archive lists this Item in the creature loot.", "destination": "/monster/loot/entries/13"},
+      {"source_index": 15, "source_file": "Zaoan Helmet", "source_line": 6, "source_field": "itemid", "kind": "dependency", "status": "mapped", "resolution": "Archive ID resolves to an existing Item definition.", "destination": "/monster/loot/entries/13/item"},
+      {"source_index": 23, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 889, "source_field": "min_count", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. No exact quantity stated. The converter defaults each count to one.", "destination": "/monster/loot/entries/13/min_count"},
+      {"source_index": 23, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 889, "source_field": "max_count", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. No exact quantity stated. The converter defaults each count to one.", "destination": "/monster/loot/entries/13/max_count"},
+      {"source_index": 23, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 889, "source_field": "probability_percent", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. Missing numeric chance uses zero in the converter. The Wiki rarity, if present, remains source evidence.", "destination": "/monster/loot/entries/13/probability_percent"},
+      {"source_index": 23, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 889, "source_field": "skip_later_same_item_after_success", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. Unstated uniqueness uses false in the converter.", "destination": "/monster/loot/entries/13/skip_later_same_item_after_success"},
+      {"source_index": 0, "source_file": "Hatebreeder", "source_line": 59, "source_field": "loot", "kind": "field", "status": "mapped", "resolution": "The archive lists this Item in the creature loot.", "destination": "/monster/loot/entries/14"},
+      {"source_index": 16, "source_file": "Zaoan Armor", "source_line": 6, "source_field": "itemid", "kind": "dependency", "status": "mapped", "resolution": "Archive ID resolves to an existing Item definition.", "destination": "/monster/loot/entries/14/item"},
+      {"source_index": 23, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 889, "source_field": "min_count", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. No exact quantity stated. The converter defaults each count to one.", "destination": "/monster/loot/entries/14/min_count"},
+      {"source_index": 23, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 889, "source_field": "max_count", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. No exact quantity stated. The converter defaults each count to one.", "destination": "/monster/loot/entries/14/max_count"},
+      {"source_index": 23, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 889, "source_field": "probability_percent", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. Missing numeric chance uses zero in the converter. The Wiki rarity, if present, remains source evidence.", "destination": "/monster/loot/entries/14/probability_percent"},
+      {"source_index": 23, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 889, "source_field": "skip_later_same_item_after_success", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. Unstated uniqueness uses false in the converter.", "destination": "/monster/loot/entries/14/skip_later_same_item_after_success"},
+      {"source_index": 0, "source_file": "Hatebreeder", "source_line": 60, "source_field": "loot", "kind": "field", "status": "mapped", "resolution": "The archive lists this Item in the creature loot.", "destination": "/monster/loot/entries/15"},
+      {"source_index": 17, "source_file": "Zaoan Halberd", "source_line": 6, "source_field": "itemid", "kind": "dependency", "status": "mapped", "resolution": "Archive ID resolves to an existing Item definition.", "destination": "/monster/loot/entries/15/item"},
+      {"source_index": 23, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 889, "source_field": "min_count", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. No exact quantity stated. The converter defaults each count to one.", "destination": "/monster/loot/entries/15/min_count"},
+      {"source_index": 23, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 889, "source_field": "max_count", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. No exact quantity stated. The converter defaults each count to one.", "destination": "/monster/loot/entries/15/max_count"},
+      {"source_index": 23, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 889, "source_field": "probability_percent", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. Missing numeric chance uses zero in the converter. The Wiki rarity, if present, remains source evidence.", "destination": "/monster/loot/entries/15/probability_percent"},
+      {"source_index": 23, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 889, "source_field": "skip_later_same_item_after_success", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. Unstated uniqueness uses false in the converter.", "destination": "/monster/loot/entries/15/skip_later_same_item_after_success"},
+      {"source_index": 0, "source_file": "Hatebreeder", "source_line": 61, "source_field": "loot", "kind": "field", "status": "mapped", "resolution": "The archive lists this Item in the creature loot.", "destination": "/monster/loot/entries/16"},
+      {"source_index": 18, "source_file": "Twin Hooks", "source_line": 5, "source_field": "itemid", "kind": "dependency", "status": "mapped", "resolution": "Archive ID resolves to an existing Item definition.", "destination": "/monster/loot/entries/16/item"},
+      {"source_index": 23, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 889, "source_field": "min_count", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. No exact quantity stated. The converter defaults each count to one.", "destination": "/monster/loot/entries/16/min_count"},
+      {"source_index": 23, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 889, "source_field": "max_count", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. No exact quantity stated. The converter defaults each count to one.", "destination": "/monster/loot/entries/16/max_count"},
+      {"source_index": 23, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 889, "source_field": "probability_percent", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. Missing numeric chance uses zero in the converter. The Wiki rarity, if present, remains source evidence.", "destination": "/monster/loot/entries/16/probability_percent"},
+      {"source_index": 23, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 889, "source_field": "skip_later_same_item_after_success", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. Unstated uniqueness uses false in the converter.", "destination": "/monster/loot/entries/16/skip_later_same_item_after_success"},
+      {"source_index": 0, "source_file": "Hatebreeder", "source_line": 62, "source_field": "loot", "kind": "field", "status": "mapped", "resolution": "The archive lists this Item in the creature loot.", "destination": "/monster/loot/entries/17"},
+      {"source_index": 19, "source_file": "Drakinata", "source_line": 6, "source_field": "itemid", "kind": "dependency", "status": "mapped", "resolution": "Archive ID resolves to an existing Item definition.", "destination": "/monster/loot/entries/17/item"},
+      {"source_index": 23, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 889, "source_field": "min_count", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. No exact quantity stated. The converter defaults each count to one.", "destination": "/monster/loot/entries/17/min_count"},
+      {"source_index": 23, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 889, "source_field": "max_count", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. No exact quantity stated. The converter defaults each count to one.", "destination": "/monster/loot/entries/17/max_count"},
+      {"source_index": 23, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 889, "source_field": "probability_percent", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. Missing numeric chance uses zero in the converter. The Wiki rarity, if present, remains source evidence.", "destination": "/monster/loot/entries/17/probability_percent"},
+      {"source_index": 23, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 889, "source_field": "skip_later_same_item_after_success", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. Unstated uniqueness uses false in the converter.", "destination": "/monster/loot/entries/17/skip_later_same_item_after_success"},
+      {"source_index": 0, "source_file": "Hatebreeder", "source_line": 63, "source_field": "loot", "kind": "field", "status": "mapped", "resolution": "The archive lists this Item in the creature loot.", "destination": "/monster/loot/entries/18"},
+      {"source_index": 20, "source_file": "Zaoan Sword", "source_line": 6, "source_field": "itemid", "kind": "dependency", "status": "mapped", "resolution": "Archive ID resolves to an existing Item definition.", "destination": "/monster/loot/entries/18/item"},
+      {"source_index": 23, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 889, "source_field": "min_count", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. No exact quantity stated. The converter defaults each count to one.", "destination": "/monster/loot/entries/18/min_count"},
+      {"source_index": 23, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 889, "source_field": "max_count", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. No exact quantity stated. The converter defaults each count to one.", "destination": "/monster/loot/entries/18/max_count"},
+      {"source_index": 23, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 889, "source_field": "probability_percent", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. Missing numeric chance uses zero in the converter. The Wiki rarity, if present, remains source evidence.", "destination": "/monster/loot/entries/18/probability_percent"},
+      {"source_index": 23, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 889, "source_field": "skip_later_same_item_after_success", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. Unstated uniqueness uses false in the converter.", "destination": "/monster/loot/entries/18/skip_later_same_item_after_success"},
+      {"source_index": 0, "source_file": "Hatebreeder", "source_line": 64, "source_field": "loot", "kind": "field", "status": "mapped", "resolution": "The archive lists this Item in the creature loot.", "destination": "/monster/loot/entries/19"},
+      {"source_index": 21, "source_file": "Cobra Crown", "source_line": 6, "source_field": "itemid", "kind": "dependency", "status": "mapped", "resolution": "Archive ID resolves to an existing Item definition.", "destination": "/monster/loot/entries/19/item"},
+      {"source_index": 23, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 889, "source_field": "min_count", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. No exact quantity stated. The converter defaults each count to one.", "destination": "/monster/loot/entries/19/min_count"},
+      {"source_index": 23, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 889, "source_field": "max_count", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. No exact quantity stated. The converter defaults each count to one.", "destination": "/monster/loot/entries/19/max_count"},
+      {"source_index": 23, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 889, "source_field": "probability_percent", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. Missing numeric chance uses zero in the converter. The Wiki rarity, if present, remains source evidence.", "destination": "/monster/loot/entries/19/probability_percent"},
+      {"source_index": 23, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 889, "source_field": "skip_later_same_item_after_success", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. Unstated uniqueness uses false in the converter.", "destination": "/monster/loot/entries/19/skip_later_same_item_after_success"},
+      {"source_index": 0, "source_file": "Hatebreeder", "source_line": 65, "source_field": "loot", "kind": "field", "status": "mapped", "resolution": "The archive lists this Item in the creature loot.", "destination": "/monster/loot/entries/20"},
+      {"source_index": 22, "source_file": "Snake God's Sceptre", "source_line": 6, "source_field": "itemid", "kind": "dependency", "status": "mapped", "resolution": "Archive ID resolves to an existing Item definition.", "destination": "/monster/loot/entries/20/item"},
+      {"source_index": 23, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 889, "source_field": "min_count", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. No exact quantity stated. The converter defaults each count to one.", "destination": "/monster/loot/entries/20/min_count"},
+      {"source_index": 23, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 889, "source_field": "max_count", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. No exact quantity stated. The converter defaults each count to one.", "destination": "/monster/loot/entries/20/max_count"},
+      {"source_index": 23, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 889, "source_field": "probability_percent", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. Missing numeric chance uses zero in the converter. The Wiki rarity, if present, remains source evidence.", "destination": "/monster/loot/entries/20/probability_percent"},
+      {"source_index": 23, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 889, "source_field": "skip_later_same_item_after_success", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. Unstated uniqueness uses false in the converter.", "destination": "/monster/loot/entries/20/skip_later_same_item_after_success"},
+      {"source_index": 0, "source_file": "Hatebreeder", "source_line": 66, "source_field": "loot", "kind": "field", "status": "mapped", "resolution": "The archive lists this Item in the creature loot.", "destination": "/monster/loot/entries/21"},
+      {"source_index": 23, "source_file": "content/items/definitions/items-27500-27999.json", "source_line": 1, "source_field": "records[definition.identity.key=oteryn:item.tibia.i50259]", "kind": "dependency", "status": "mapped", "resolution": "Unique exact item name in the Item index. Its Wiki itemid is empty.", "destination": "/monster/loot/entries/21/item"},
+      {"source_index": 23, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 889, "source_field": "min_count", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. No exact quantity stated. The converter defaults each count to one.", "destination": "/monster/loot/entries/21/min_count"},
+      {"source_index": 23, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 889, "source_field": "max_count", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. No exact quantity stated. The converter defaults each count to one.", "destination": "/monster/loot/entries/21/max_count"},
+      {"source_index": 23, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 889, "source_field": "probability_percent", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. Missing numeric chance uses zero in the converter. The Wiki rarity, if present, remains source evidence.", "destination": "/monster/loot/entries/21/probability_percent"},
+      {"source_index": 23, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 889, "source_field": "skip_later_same_item_after_success", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. Unstated uniqueness uses false in the converter.", "destination": "/monster/loot/entries/21/skip_later_same_item_after_success"},
+      {"source_index": 0, "source_file": "Hatebreeder", "source_line": 67, "source_field": "loot", "kind": "field", "status": "mapped", "resolution": "The archive lists this Item in the creature loot.", "destination": "/monster/loot/entries/22"},
+      {"source_index": 24, "source_file": "Snake God's Wristguard", "source_line": 6, "source_field": "itemid", "kind": "dependency", "status": "mapped", "resolution": "Archive ID resolves to an existing Item definition.", "destination": "/monster/loot/entries/22/item"},
+      {"source_index": 23, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 889, "source_field": "min_count", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. No exact quantity stated. The converter defaults each count to one.", "destination": "/monster/loot/entries/22/min_count"},
+      {"source_index": 23, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 889, "source_field": "max_count", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. No exact quantity stated. The converter defaults each count to one.", "destination": "/monster/loot/entries/22/max_count"},
+      {"source_index": 23, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 889, "source_field": "probability_percent", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. Missing numeric chance uses zero in the converter. The Wiki rarity, if present, remains source evidence.", "destination": "/monster/loot/entries/22/probability_percent"},
+      {"source_index": 23, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 889, "source_field": "skip_later_same_item_after_success", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. Unstated uniqueness uses false in the converter.", "destination": "/monster/loot/entries/22/skip_later_same_item_after_success"}
+    ]
+  },
+  "catalog": {
+    "definitions": [
+      {"family": "Item", "key": "oteryn:item.tibia.i3031", "revision": "definition-r1"},
+      {"family": "Item", "key": "oteryn:item.tibia.i3035", "revision": "definition-r1"},
+      {"family": "Item", "key": "oteryn:item.tibia.i7642", "revision": "definition-r1"},
+      {"family": "Item", "key": "oteryn:item.tibia.i7643", "revision": "definition-r1"},
+      {"family": "Item", "key": "oteryn:item.tibia.i239", "revision": "definition-r1"},
+      {"family": "Item", "key": "oteryn:item.tibia.i6499", "revision": "definition-r1"},
+      {"family": "Item", "key": "oteryn:item.tibia.i10450", "revision": "definition-r1"},
+      {"family": "Item", "key": "oteryn:item.tibia.i10449", "revision": "definition-r1"},
+      {"family": "Item", "key": "oteryn:item.tibia.i10386", "revision": "definition-r1"},
+      {"family": "Item", "key": "oteryn:item.tibia.i10387", "revision": "definition-r1"},
+      {"family": "Item", "key": "oteryn:item.tibia.i10451", "revision": "definition-r1"},
+      {"family": "Item", "key": "oteryn:item.tibia.i10438", "revision": "definition-r1"},
+      {"family": "Item", "key": "oteryn:item.tibia.i10323", "revision": "definition-r1"},
+      {"family": "Item", "key": "oteryn:item.tibia.i10385", "revision": "definition-r1"},
+      {"family": "Item", "key": "oteryn:item.tibia.i10384", "revision": "definition-r1"},
+      {"family": "Item", "key": "oteryn:item.tibia.i10406", "revision": "definition-r1"},
+      {"family": "Item", "key": "oteryn:item.tibia.i10392", "revision": "definition-r1"},
+      {"family": "Item", "key": "oteryn:item.tibia.i10388", "revision": "definition-r1"},
+      {"family": "Item", "key": "oteryn:item.tibia.i10390", "revision": "definition-r1"},
+      {"family": "Item", "key": "oteryn:item.tibia.i11674", "revision": "definition-r1"},
+      {"family": "Item", "key": "oteryn:item.tibia.i11692", "revision": "definition-r1"},
+      {"family": "Item", "key": "oteryn:item.tibia.i50259", "revision": "definition-r1"},
+      {"family": "Item", "key": "oteryn:item.tibia.i11691", "revision": "definition-r1"}
+    ],
+    "assets": [
+      "canary.appearance:light-color/119",
+      "canary.appearance:outfit/351"
+    ]
+  }
+}
