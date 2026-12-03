@@ -4536,7 +4536,11 @@ mod tests {
                 .expect("clock")
                 .as_nanos()
         ));
-        std::fs::create_dir(&directory).expect("fixture directory");
+        use std::os::unix::fs::DirBuilderExt;
+        std::fs::DirBuilder::new()
+            .mode(0o700)
+            .create(&directory)
+            .expect("fixture directory");
         let path = directory.join("runtime-status.pem");
         std::fs::write(&path, pem("CERTIFICATE", evidence.cert.der().as_ref()))
             .expect("original certificate");
