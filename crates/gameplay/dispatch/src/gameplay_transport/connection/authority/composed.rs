@@ -1076,7 +1076,7 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         command: connection::UseCommand,
         request: item_move::LoopMove,
     ) -> item_move::LoopMoveResult {
-        loop_move::move_loop_item(self, actor, command, request).await
+        loop_move::move_loop_item_with_house_capacity(self, actor, command, request, false).await
     }
 
     /// Carried or reachable proven direct Ground container (capability 14).

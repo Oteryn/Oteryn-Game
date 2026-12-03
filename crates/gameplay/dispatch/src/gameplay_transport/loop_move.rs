@@ -1119,13 +1119,16 @@ pub(super) fn retryable_move_error(error: &crate::durability::DurabilityError) -
     )
 }
 
+#[cfg(test)]
 pub(super) async fn move_loop_item(
     admission: &ComposedFreshAdmission<'_, '_, '_>,
     actor: ExactActorRef,
     command: UseCommand,
     request: LoopMove,
 ) -> LoopMoveResult {
-    move_loop_item_with_house_capacity(admission, actor, command, request, false).await
+    move_loop_item_with_receipt_owner(admission, actor, command, request, false)
+        .await
+        .0
 }
 
 pub(super) async fn move_loop_item_with_house_capacity(
@@ -1135,43 +1138,54 @@ pub(super) async fn move_loop_item_with_house_capacity(
     request: LoopMove,
     house_capacity_v2: bool,
 ) -> LoopMoveResult {
+    let (result, receipt_owner) =
+        move_loop_item_with_receipt_owner(admission, actor, command, request, house_capacity_v2)
+            .await;
+    if result == LoopMoveResult::Committed
+        && receipt_owner == LoopMoveReceiptOwner::Inventory
+        && !super::quest_collections::after_move(admission, actor, command).await
+    {
+        // Keep Command 9 pending until recovery observes the committed move.
+        return LoopMoveResult::Unknown;
+    }
+    result
+}
+
+#[derive(PartialEq, Eq)]
+enum LoopMoveReceiptOwner {
+    Inventory,
+    House,
+    Mail,
+}
+
+async fn move_loop_item_with_receipt_owner(
+    admission: &ComposedFreshAdmission<'_, '_, '_>,
+    actor: ExactActorRef,
+    command: UseCommand,
+    request: LoopMove,
+    house_capacity_v2: bool,
+) -> (LoopMoveResult, LoopMoveReceiptOwner) {
     use crate::durability::DurabilityError;
     let budget = super::AdmissionRetryBudget::for_command(admission.root);
     let result = budget
         .retry_durability("item_loop_move", || async {
+            let mut receipt_owner = LoopMoveReceiptOwner::Inventory;
             match Box::pin(move_loop_item_attempt(
                 admission,
                 actor,
                 command,
                 request,
                 house_capacity_v2,
+                &mut receipt_owner,
             ))
             .await
             {
                 LoopMoveResult::Busy => Err(DurabilityError::RootUnavailable),
-                result => Ok(result),
+                result => Ok((result, receipt_owner)),
             }
         })
         .await;
-    result.unwrap_or(LoopMoveResult::Busy)
-}
-
-async fn observe_committed_move(
-    admission: &ComposedFreshAdmission<'_, '_, '_>,
-    actor: ExactActorRef,
-    command: UseCommand,
-    result: LoopMoveResult,
-) -> LoopMoveResult {
-    if result == LoopMoveResult::Committed
-        && !Box::pin(super::quest_collections::after_move(
-            admission, actor, command,
-        ))
-        .await
-    {
-        // Keep the Command 9 reservation until recovery can observe the durable move.
-        return LoopMoveResult::Unknown;
-    }
-    result
+    result.unwrap_or((LoopMoveResult::Busy, LoopMoveReceiptOwner::Inventory))
 }
 
 #[cfg(test)]
@@ -1189,6 +1203,7 @@ async fn move_loop_item_attempt(
     command: UseCommand,
     request: LoopMove,
     house_capacity_v2: bool,
+    receipt_owner: &mut LoopMoveReceiptOwner,
 ) -> LoopMoveResult {
     let refused = LoopMoveResult::Refused;
     // Lock order (SPELL-LOCK-2 §1.2): the lane before any Channel guard; the move is a key-33
@@ -1220,7 +1235,7 @@ async fn move_loop_item_attempt(
         .house_actor_state(actor, command.game_session_id)
         .is_ok();
     if named_house {
-        // The House owner proves exact custody and writes its own loop receipt.
+        *receipt_owner = LoopMoveReceiptOwner::House;
         return house_container::move_item(
             admission,
             actor,
@@ -1240,8 +1255,7 @@ async fn move_loop_item_attempt(
                 .browse_fields
                 .committed_move(request.item, None);
         }
-        drop(permit);
-        return observe_committed_move(admission, actor, command, result).await;
+        return result;
     }
     let (item, inbox_entry) = match request.item {
         ItemKey::Instance(item) => (item, false),
@@ -1312,15 +1326,13 @@ async fn move_loop_item_attempt(
                 item,
             )
             .await;
-        drop(permit);
-        let outcome = match result {
+        return match result {
             Ok(Ok(DepotSearchRetrieval::NotFound)) => refused(LoopMoveRefusal::Stale),
             Ok(Ok(DepotSearchRetrieval::Retrieved(0))) => refused(LoopMoveRefusal::NoRoom),
             Ok(Ok(DepotSearchRetrieval::Retrieved(_))) => LoopMoveResult::Committed,
             Ok(Err(error)) => refused(error),
             Err(_) => LoopMoveResult::Unknown,
         };
-        return observe_committed_move(admission, actor, command, outcome).await;
     }
     drop(permit);
     // The overlay is read outside the lane. Ground moves recheck its epoch
@@ -1479,8 +1491,7 @@ async fn move_loop_item_attempt(
                 && let Some(posted) =
                     super::mail::post_moved(admission, fence, command_ref, item, mailbox).await
             {
-                // Posting removes carried custody. Mail owns the receipt and no
-                // collection predicate needs to observe the outgoing item.
+                *receipt_owner = LoopMoveReceiptOwner::Mail;
                 drop(permit);
                 return posted;
             }
@@ -1558,7 +1569,7 @@ async fn move_loop_item_attempt(
         if result == refused(LoopMoveRefusal::Stale) && !ground_current() {
             return LoopMoveResult::Busy;
         }
-        return observe_committed_move(admission, actor, command, result).await;
+        return result;
     };
     let seed_target = if seed_target.is_some() {
         match admission
@@ -1826,8 +1837,7 @@ async fn move_loop_item_attempt(
         .lock()
         .await
         .forget_weapon(actor, command.game_session_id);
-    let result = loop_move_commit_result(committed, teleport_hops.is_some());
-    observe_committed_move(admission, actor, command, result).await
+    loop_move_commit_result(committed, teleport_hops.is_some())
 }
 
 fn loop_move_commit_result(
