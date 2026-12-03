@@ -8,7 +8,7 @@ from authored_world_contacts import install
 ROOT = Path(__file__).resolve().parents[2]
 
 
-class RadiantCrossingsTest(unittest.TestCase):
+class AuthoredWorldContactsTest(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
@@ -86,6 +86,41 @@ class RadiantCrossingsTest(unittest.TestCase):
         self.assertNotIn("keywords", dialogue)
         self.assertEqual(contact["services"], [])
         self.assertNotIn("oteryn:npc.neris_vale", by_key)
+
+    def test_replay_accepts_native_zella_dialogue_and_refuses_a_foreign_overlay(self):
+        install(ROOT, self.world)
+        document = json.loads(self.declarations.read_bytes())
+        native_dialogue = {
+            "kind": "Dialogue",
+            "identity": {
+                "key": "oteryn:dialogue.npc.zella_fenwick",
+                "revision": "definition-r1",
+            },
+            "greet": [
+                "I keep the yard's signal book. Ask about the {lantern} if you can spare a moment."
+            ],
+            "farewell": ["Keep to the path."],
+            "walkaway": ["Mind the lantern."],
+            "fields": [],
+        }
+        index, = [
+            i for i, row in enumerate(document["records"])
+            if row["identity"] == native_dialogue["identity"]
+        ]
+        document["records"][index] = native_dialogue
+        self.declarations.write_text(json.dumps(document))
+        canonical = self.declarations.read_bytes(), self.reference.read_bytes()
+        install(ROOT, self.world)
+        self.assertEqual(canonical, (self.declarations.read_bytes(), self.reference.read_bytes()))
+
+        native_dialogue["keywords"] = [
+            {"key": "foreign", "triggers": ["foreign"], "reply": ["Foreign overlay."]}
+        ]
+        self.declarations.write_text(json.dumps(document))
+        foreign = self.declarations.read_bytes(), self.reference.read_bytes()
+        with self.assertRaisesRegex(ValueError, "oteryn:dialogue.npc.zella_fenwick:.*conflicts"):
+            install(ROOT, self.world)
+        self.assertEqual(foreign, (self.declarations.read_bytes(), self.reference.read_bytes()))
 
     def test_existing_service_cannot_be_replaced(self):
         self.declarations.write_text(

@@ -1287,7 +1287,11 @@ impl NpcTalkBook {
                         Some(line)
                     } else if dark_messages.is_some() {
                         Some(dark_trails::WALKAWAY.into())
-                    } else if rune_shop || reference.key == MORDECAI || valentina {
+                    } else if rune_shop
+                        || reference.key == MORDECAI
+                        || valentina
+                        || reference.key == "oteryn:npc.zella_fenwick"
+                    {
                         npc.bank_dialogue
                             .as_ref()
                             .and_then(|dialogue| dialogue.walkaway.first().cloned())

@@ -936,14 +936,29 @@ fn repository_package_recaptures_and_rewrites_without_identity_or_layer_drift() 
             ProjectV2Declaration::Npc {
                 identity,
                 presentation,
-                behavior: Some(_),
+                behavior,
+                dialogue,
                 ..
             } => {
-                presentation.is_some()
-                    || matches!(
-                        identity.key.as_str(),
-                        "oteryn:npc.hagor" | "oteryn:npc.a_sleeping_dragon"
-                    )
+                if matches!(
+                    identity.key.as_str(),
+                    "oteryn:npc.arden_cole" | "oteryn:npc.mira_sedge" | "oteryn:npc.zella_fenwick"
+                ) {
+                    behavior.is_none()
+                        && presentation.as_ref().is_some_and(|reference| {
+                            reference.family == ProjectV2Family::Presentation
+                        })
+                        && dialogue
+                            .as_ref()
+                            .is_some_and(|reference| reference.family == ProjectV2Family::Dialogue)
+                } else {
+                    behavior.is_some()
+                        && (presentation.is_some()
+                            || matches!(
+                                identity.key.as_str(),
+                                "oteryn:npc.hagor" | "oteryn:npc.a_sleeping_dragon"
+                            ))
+                }
             }
             ProjectV2Declaration::Dialogue {
                 identity, fields, ..

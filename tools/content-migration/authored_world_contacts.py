@@ -51,6 +51,8 @@ def rows(path):
             }
         ],
     }
+    # Match native Dialogue serialization: empty message lists and absent
+    # optional fields such as keywords are omitted from canonical rows.
     speech = {
         "kind": "Dialogue",
         "identity": dialogue,

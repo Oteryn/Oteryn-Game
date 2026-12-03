@@ -12,6 +12,16 @@ fn model() -> Result<NpcServiceModel, String> {
 }
 
 #[test]
+fn lantern_contact_uses_distinct_farewell_and_walkaway() -> Result<(), String> {
+    let key = "oteryn:npc.zella_fenwick";
+    let book = NpcTalkBook::from_model_with_native_quests(&model()?, &[key]);
+    let entry = book.get(key).ok_or("Zella missing from NPC talk book")?;
+    assert_eq!(entry.farewell(), "Keep to the path.");
+    assert_eq!(entry.walkaway_for("Adventurer"), "Mind the lantern.");
+    Ok(())
+}
+
+#[test]
 fn placed_c16_rune_shops_retain_their_catalogue_offers() -> Result<(), String> {
     let book = NpcTalkBook::from_model(&model()?);
     for (npc, item) in [
