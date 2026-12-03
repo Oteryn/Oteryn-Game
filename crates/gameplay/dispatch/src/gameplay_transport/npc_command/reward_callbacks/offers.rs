@@ -186,7 +186,7 @@ mod tests {
         sources.push(include_str!(
             "../../../../../../../content/quests/npc-offers/shaman-outfits.json"
         ));
-        let composed = parse(&sources).ok_or("train 9 offer catalogue exceeds its budget")?;
+        let composed = parse(&sources, &[]).ok_or("train 9 offer catalogue exceeds its budget")?;
         let live = embedded().ok_or("registered quest offers")?;
         assert!(composed.offers.len() > live.offers.len());
         Ok(())

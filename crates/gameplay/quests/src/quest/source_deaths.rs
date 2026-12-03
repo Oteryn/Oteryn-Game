@@ -269,6 +269,8 @@ fn load_documents(entries: &[(&str, &str)]) -> Result<Vec<Document>, String> {
         schema: 1,
         runtime_enabled: true,
         quest: "oteryn:quest.the_gravedigger_of_drefia_quest".into(),
+        _inputs: IgnoredAny,
+        _scope: IgnoredAny,
         rules: vec![Rule {
             creature: "oteryn:creature.necromancer_servant".into(),
             creature_aliases: Vec::new(),
@@ -289,6 +291,8 @@ fn load_documents(entries: &[(&str, &str)]) -> Result<Vec<Document>, String> {
             top_damage_party: false,
             define_transition: false,
             epoch_tracks: None,
+            _sources: IgnoredAny,
+            _chosen_stage: IgnoredAny,
             quest: String::new(),
         }],
         tracks: Vec::new(),
@@ -297,6 +301,8 @@ fn load_documents(entries: &[(&str, &str)]) -> Result<Vec<Document>, String> {
         schema: 1,
         runtime_enabled: true,
         quest: ROOKIE_GUARD_QUEST.into(),
+        _inputs: IgnoredAny,
+        _scope: IgnoredAny,
         rules: vec![Rule {
             creature: "oteryn:creature.rat".into(),
             creature_aliases: Vec::new(),
@@ -330,6 +336,8 @@ fn load_documents(entries: &[(&str, &str)]) -> Result<Vec<Document>, String> {
             top_damage_party: true,
             define_transition: true,
             epoch_tracks: Some(vec![ROOKIE_GUARD_MISSION.into()]),
+            _sources: IgnoredAny,
+            _chosen_stage: IgnoredAny,
             quest: String::new(),
         }],
         tracks: Vec::new(),
@@ -349,6 +357,8 @@ fn dark_trails_deaths() -> Document {
         schema: 1,
         runtime_enabled: true,
         quest: dark_trails::QUEST.into(),
+        _inputs: IgnoredAny,
+        _scope: IgnoredAny,
         rules: [
             (
                 "death_priest_shargon",
@@ -379,6 +389,8 @@ fn dark_trails_deaths() -> Document {
             top_damage_party: party,
             define_transition: true,
             epoch_tracks: None,
+            _sources: IgnoredAny,
+            _chosen_stage: IgnoredAny,
             quest: String::new(),
         })
         .collect(),
@@ -424,6 +436,8 @@ fn feaster_of_souls_deaths() -> Document {
                 top_damage_party: false,
                 define_transition: true,
                 epoch_tracks: None,
+                _sources: IgnoredAny,
+                _chosen_stage: IgnoredAny,
                 quest: String::new(),
             },
         )
@@ -433,6 +447,8 @@ fn feaster_of_souls_deaths() -> Document {
         schema: 1,
         runtime_enabled: true,
         quest: "oteryn:quest.feaster_of_souls_quest".into(),
+        _inputs: IgnoredAny,
+        _scope: IgnoredAny,
         rules,
         tracks,
     }
@@ -443,6 +459,8 @@ fn kilmaresh_demon_deaths() -> Document {
         schema: 1,
         runtime_enabled: true,
         quest: "oteryn:quest.kilmaresh_quest".into(),
+        _inputs: IgnoredAny,
+        _scope: IgnoredAny,
         rules: ["bragrumol", "mozradek", "xogixath"]
             .into_iter()
             .map(|boss| Rule {
@@ -467,6 +485,8 @@ fn kilmaresh_demon_deaths() -> Document {
                 top_damage_party: false,
                 define_transition: false,
                 epoch_tracks: None,
+                _sources: IgnoredAny,
+                _chosen_stage: IgnoredAny,
                 quest: String::new(),
             })
             .collect(),
@@ -519,6 +539,8 @@ fn liquid_black_deaths() -> Document {
                     define_transition: true,
                     // Another boss can raise the shared stage while this death is queued.
                     epoch_tracks: Some(vec![flag]),
+                    _sources: IgnoredAny,
+                    _chosen_stage: IgnoredAny,
                     quest: String::new(),
                 },
             )
@@ -528,6 +550,8 @@ fn liquid_black_deaths() -> Document {
         schema: 1,
         runtime_enabled: true,
         quest: "oteryn:quest.liquid_black_quest".into(),
+        _inputs: IgnoredAny,
+        _scope: IgnoredAny,
         rules,
         tracks,
     }
