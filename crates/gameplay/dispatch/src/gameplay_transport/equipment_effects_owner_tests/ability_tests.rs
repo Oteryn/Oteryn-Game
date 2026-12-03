@@ -1247,6 +1247,54 @@ fn equipment_effects_owner_pinned_production_speed_matches_all_raw_attributes() 
             .ok_or("missing raid corpse profile")?;
         assert_eq!(record.attributes.speed_bonus, Some(0), "{key}");
     }
+    let itemcap: serde_json::Value = serde_json::from_str(include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../../docs/agents/evidence/ITEMCAP-2026-12-03-outcomes.json"
+    )))?;
+    let itemcap_outcomes = itemcap["outcomes"]
+        .as_object()
+        .ok_or("ITEMCAP per-Item outcomes")?;
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+    let item_index: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(root.join("content/items/index.json"))?)?;
+    let mut itemcap_equipment = std::collections::BTreeMap::new();
+    // ITEMCAP retains the canonical Item's equipment facts. The Item shards
+    // supply the expected equipment field independently of the native provider.
+    for shard in item_index["shards"].as_array().ok_or("Item shards")? {
+        let path = shard.as_str().ok_or("Item shard path")?;
+        let shard: serde_json::Value = serde_json::from_slice(&std::fs::read(root.join(path))?)?;
+        for row in shard["records"].as_array().ok_or("Item shard records")? {
+            let definition = &row["definition"];
+            let key = definition["identity"]["key"].as_str().ok_or("Item key")?;
+            if itemcap_outcomes
+                .get(key)
+                .and_then(serde_json::Value::as_str)
+                != Some("admitted")
+            {
+                continue;
+            }
+            assert_eq!(definition["materializable"].as_bool(), Some(true), "{key}");
+            let equipment = definition["semantics"]["equipment"]["state"].as_str() == Some("KNOWN");
+            assert!(
+                itemcap_equipment
+                    .insert(key.to_owned(), equipment)
+                    .is_none(),
+                "{key}"
+            );
+        }
+    }
+    assert_eq!(
+        itemcap_equipment
+            .keys()
+            .map(String::as_str)
+            .collect::<std::collections::BTreeSet<_>>(),
+        itemcap_outcomes
+            .iter()
+            .filter(|(_, outcome)| outcome.as_str() == Some("admitted"))
+            .map(|(key, _)| key.as_str())
+            .collect::<std::collections::BTreeSet<_>>(),
+    );
+
     let content = native(&input)?;
     let mut unknown_speed = std::collections::BTreeSet::new();
     let diary = profiles
@@ -1293,10 +1341,19 @@ fn equipment_effects_owner_pinned_production_speed_matches_all_raw_attributes() 
                 ));
                 assert!(record.admission.materializable);
             } else {
-                assert!(!matches!(
-                    record.semantics.equipment,
-                    ReferenceItemField::Known(_)
-                ));
+                let key = &record.production_definition.production_key;
+                let expected_equipment = itemcap_equipment.get(key).copied();
+                assert_eq!(
+                    matches!(record.semantics.equipment, ReferenceItemField::Known(_)),
+                    expected_equipment.unwrap_or(false),
+                    "{key}"
+                );
+                if let Some(has_equipment) = expected_equipment {
+                    assert!(record.admission.materializable, "{key}");
+                    if has_equipment {
+                        assert_eq!(sum, Some(0), "{key}");
+                    }
+                }
             }
             unknown_speed.insert(record.production_definition.production_key.clone());
         }
@@ -1398,6 +1455,8 @@ fn equipment_effects_owner_pinned_production_speed_matches_all_raw_attributes() 
         )
         // The three jammed Secret Agent forms have a timer but no equipment speed.
         .chain([9595, 9597, 9599].map(|id| format!("oteryn:item.tibia.i{id}")))
+        // ITEMCAP portable admissions carry no qualified speed.
+        .chain(itemcap_equipment.into_keys())
         // BEGIN GENERATED KNOWN SPEED EXCLUSIONS
         .filter(|key| ![
             "oteryn:item.tibia.i173",

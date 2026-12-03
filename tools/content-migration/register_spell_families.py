@@ -2244,6 +2244,13 @@ def _outputs(
             for identifier in (49529, 49885, 49886, 49887)
         },
     )
+    # Add the closed, source-qualified portable cohort before the normal native
+    # provider encoding and before finalising the corresponding Reference rows.
+    import itemcap_portable_profiles
+
+    itemcap_portable_profiles.admit(
+        root, generated, item_path, provider_order, spell_import.canonical_bytes
+    )
     # SRX-1 keeps the historical single-line provider byte-identical. The loader
     # composes only the changed records from a separately pinned small supplement.
     import srx1_profile_updates

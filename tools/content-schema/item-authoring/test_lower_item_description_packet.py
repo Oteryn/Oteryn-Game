@@ -14,9 +14,11 @@ class Descriptions(unittest.TestCase):
         cls.historical = json.loads(
             (lane.ROOT / cls.proof["historical_source"]["path"]).read_text()
         )
-        cls.definitions, cls.owners, _, cls.indexed, cls.pages = lane.names.load_inputs(
+        definitions, cls.owners, _, cls.indexed, cls.pages = lane.names.load_inputs(
             lane.ROOT, cls.proof
         )
+        # The description promotion sees the headers before ITEMCAP applies custody.
+        cls.definitions = lane.pre_overlay_definitions(lane.ROOT, definitions)
 
     def fixture(self):
         source = copy.deepcopy(self.proof["records"][0])
