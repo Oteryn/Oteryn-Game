@@ -572,6 +572,7 @@ impl Bank {
         let nightmare = format!("A sandstorm travels through Darama, leading to isles full of deadly creatures inside a nightmare. {nightmare}");
         let mut expected = vec![
             bank_robbery::BOARD_LINE,
+            "Granary Watch: defeat rats anywhere on this world before the next save. Cleared 0/3.",
             "A fiery fury gate has opened near one of the major cities somewhere in Tibia.",
             "The full moon has a strange impact on the island of Grimvale. The small forest there seems darker, filled with nightly howls.",
             &nightmare,
