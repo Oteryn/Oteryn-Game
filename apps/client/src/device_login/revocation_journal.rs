@@ -7,7 +7,9 @@ use std::{path::Path, sync::Mutex};
 type ResolveVault = dyn Fn(&str) -> Arc<dyn vault::Vault> + Send + Sync;
 const PREFIX: &str = "revoke-credential-";
 #[cfg(target_os = "linux")]
-const SIGN_OUT_SLOT: &str = "sign-out-";
+mod sign_out;
+#[cfg(target_os = "linux")]
+use sign_out::{intent_lock, sign_out_lock, slot_digest, slot_lock_name};
 
 #[derive(Default)]
 struct ProcessCredential {
@@ -143,10 +145,10 @@ impl Journal {
         let Some(folder) = &self.folder else {
             return Ok(false);
         };
+        let _intent = intent_lock(folder)?;
         let (_publication, deferred) = sign_out_lock(folder)?;
         for credential in credentials {
-            let reference = sign_out_reference(credential, deferred);
-            self.publish_reference(folder, &reference, credential.expose().as_bytes(), false)?;
+            self.publish_sign_out(folder, credential, deferred, false)?;
         }
         Ok(deferred)
     }
@@ -174,20 +176,13 @@ impl Journal {
             return Ok(false);
         };
         #[cfg(target_os = "linux")]
-        let (_publication, reference) = if process_only {
-            let (lock, deferred) = sign_out_lock(folder)?;
-            (lock, sign_out_reference(credential, deferred))
-        } else {
-            (
-                publication_lock(folder)?,
-                credential_reference(credential.expose()),
-            )
-        };
-        #[cfg(not(target_os = "linux"))]
-        let (_publication, reference) = (
-            publication_lock(folder)?,
-            credential_reference(credential.expose()),
-        );
+        if process_only {
+            let _intent = intent_lock(folder)?;
+            let (_publication, deferred) = sign_out_lock(folder)?;
+            return self.publish_sign_out(folder, credential, deferred, true);
+        }
+        let _publication = publication_lock(folder)?;
+        let reference = credential_reference(credential.expose());
         self.publish_reference(folder, &reference, bytes, process_only)
     }
 
@@ -251,6 +246,8 @@ impl Journal {
             .map_err(|_| storage_error())?
             .pending
             .clone();
+        #[cfg(target_os = "linux")]
+        let mut seen = std::collections::HashSet::new();
         for credential in pending {
             client
                 .revoke_device(&credential, CancellationToken::new())
@@ -260,6 +257,12 @@ impl Journal {
                 .map_err(|_| storage_error())?
                 .pending
                 .retain(|item| item != &credential);
+            #[cfg(target_os = "linux")]
+            {
+                let digest = credential_reference(credential.expose());
+                self.acknowledge_slots(&digest)?;
+                seen.insert(digest);
+            }
         }
         let Some(folder) = &self.folder else {
             return Ok(());
@@ -298,8 +301,14 @@ impl Journal {
             {
                 continue;
             }
+            #[cfg(target_os = "linux")]
+            if !seen.insert(slot_digest(reference).to_owned()) {
+                continue;
+            }
             self.replay_reference(
                 client,
+                #[cfg(target_os = "linux")]
+                folder,
                 #[cfg(not(target_os = "linux"))]
                 &entry.path(),
                 reference,
@@ -314,13 +323,14 @@ impl Journal {
     async fn replay_reference(
         &self,
         client: &NativeLoginClient,
+        #[cfg(target_os = "linux")] folder: &Path,
         #[cfg(not(target_os = "linux"))] marker: &Path,
         reference: &str,
         #[cfg(target_os = "linux")] ending_family: Option<&str>,
     ) -> Result<(), NativeLoginError> {
         let digest = reference;
         #[cfg(target_os = "linux")]
-        let digest = reference.strip_prefix(SIGN_OUT_SLOT).unwrap_or(digest);
+        let digest = slot_digest(digest);
         if digest.len() != 64 || !digest.bytes().all(|byte| byte.is_ascii_hexdigit()) {
             return Err(storage_error());
         }
@@ -334,6 +344,12 @@ impl Journal {
                 return Err(storage_error());
             }
         }
+        #[cfg(target_os = "linux")]
+        let Some(slot) = sign_out::replay_slot(folder, digest)? else {
+            return Ok(());
+        };
+        #[cfg(target_os = "linux")]
+        let reference = slot.as_str();
         let vault = (self.resolve)(reference);
         let bytes = vault
             .read()
@@ -362,6 +378,9 @@ impl Journal {
         client
             .revoke_device(&credential, CancellationToken::new())
             .await?;
+        #[cfg(target_os = "linux")]
+        return self.acknowledge_slots(digest);
+        #[cfg(not(target_os = "linux"))]
         self.discard_reference(reference, false)
     }
 
@@ -465,13 +484,10 @@ impl Journal {
             return Ok(());
         };
         let marker = folder.join(format!("{PREFIX}{reference}"));
+        #[cfg(not(target_os = "linux"))]
         let lock_name = "revocations";
         #[cfg(target_os = "linux")]
-        let lock_name = if reference.starts_with(SIGN_OUT_SLOT) {
-            "revocations-sign-out"
-        } else {
-            lock_name
-        };
+        let lock_name = slot_lock_name(reference);
         let _publication =
             crate::atomic_file::lock(&folder.join(lock_name)).map_err(|_| storage_error())?;
         let marked = marker.try_exists().map_err(|_| storage_error())?;
@@ -495,31 +511,6 @@ impl Journal {
 
 fn publication_lock(folder: &Path) -> Result<std::fs::File, NativeLoginError> {
     crate::atomic_file::try_lock(&folder.join("revocations")).map_err(|_| storage_error())
-}
-
-#[cfg(target_os = "linux")]
-fn sign_out_lock(folder: &Path) -> Result<(std::fs::File, bool), NativeLoginError> {
-    match crate::atomic_file::try_lock(&folder.join("revocations")) {
-        Ok(lock) => Ok((lock, false)),
-        Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
-            // A retired-item clear can outlive begin's deadline. Publish in
-            // a separate keyring slot so that clear cannot erase this intent.
-            let lock = crate::atomic_file::try_lock(&folder.join("revocations-sign-out"))
-                .map_err(|_| storage_error())?;
-            Ok((lock, true))
-        }
-        Err(_) => Err(storage_error()),
-    }
-}
-
-#[cfg(target_os = "linux")]
-fn sign_out_reference(credential: &DeviceCredential, deferred: bool) -> String {
-    let digest = credential_reference(credential.expose());
-    if deferred {
-        format!("{SIGN_OUT_SLOT}{digest}")
-    } else {
-        digest
-    }
 }
 
 pub(super) fn sync_directory(path: &Path) -> Result<(), NativeLoginError> {
