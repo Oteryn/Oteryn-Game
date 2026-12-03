@@ -139,8 +139,12 @@ pub(super) fn scenario_run(epochs: u64, seasonal: Option<&str>, consumers: bool,
         deps.room = room.clone();
         if consumers || native_deaths.is_some() {
             deps.combat_room = Some(room.clone());
-            // Native death cases retain whole cohorts before draining them; include the player.
-            let capacity = if native_deaths.is_some() { 16 } else { 3 };
+            // Ordinary rat deaths retain their actor slots until respawn. Include the player.
+            let capacity = if native_deaths.is_some() {
+                16
+            } else {
+                1 + usize::from(super::qworld_fixtures::consumers::RAT_COUNT)
+            };
             planned_world_reset_fixtures::reset_fixture::set_runtime_with_capacity(
                 &mut deps, world, channel, &pin, epochs + 1, capacity,
             )?;

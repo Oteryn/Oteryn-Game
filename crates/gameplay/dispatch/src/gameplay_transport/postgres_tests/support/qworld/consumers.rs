@@ -10,6 +10,8 @@ use oteryn_gameplay_quests::quest::{
     QuestComparison, QuestEffect, QuestEffectKind, QuestStateCatalogue, QuestTrack, QuestTransition,
 };
 
+pub(crate) const RAT_COUNT: u16 = 4;
+
 #[allow(
     clippy::too_many_arguments,
     reason = "The fixture passes independent owner, actor and occurrence proofs explicitly."
@@ -138,7 +140,7 @@ pub(crate) async fn qualify(
     )
     .await?;
     let mut combat_clock = owner.owner_now();
-    for death in 1_u16..=4 {
+    for death in 1..=RAT_COUNT {
         let rat = {
             let mut runtime = owner.runtime.lock().await;
             runtime
@@ -152,7 +154,7 @@ pub(crate) async fn qualify(
                         floor: -7,
                     },
                 )
-                .map_err(debug)?;
+                .map_err(|error| format!("spawn QWorld rat {death}: {error:?}"))?;
             let creature = runtime
                 .visible_entities()
                 .creatures
@@ -253,8 +255,8 @@ pub(crate) async fn qualify(
         .bind(world.as_bytes().as_slice()).bind(epoch.to_string()).bind(key).fetch_one(&h.pool).await?;
         assert_eq!(
             count,
-            i64::from(death),
-            "sealed death replay must not increment twice"
+            i64::from(death.min(2)),
+            "the cull counter saturates at its goal and sealed death replay cannot increment it twice"
         );
         assert_eq!(
             h.root.world_change_active(world, key).await?,
