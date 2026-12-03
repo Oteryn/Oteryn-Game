@@ -15,6 +15,8 @@ pub enum CombatCommand {
     Modes(oteryn_session::FightModes),
     /// Cast the 1-based spell-book entry, aimed at the attack target when there is one.
     Cast(NonZeroU32),
+    /// Center the spell on the authoritative current caster tile.
+    CastSelfOrigin(NonZeroU32),
     /// Cast along facing, optionally turning first and waiting for the server's acceptance.
     CastFacing {
         spell: NonZeroU32,
@@ -69,6 +71,20 @@ pub async fn run_combat<S: SessionStream>(
         CombatCommand::Stop => crate::attack::stop(session).await,
         CombatCommand::Modes(modes) => crate::attack::modes(session, modes).await,
         CombatCommand::Cast(spell) => run_cast(session, feedback, spell).await,
+        CombatCommand::CastSelfOrigin(spell) => {
+            let disposition =
+                if session.is_selected(oteryn_session::CAPABILITY_SPELL_SELF_ORIGIN_V1) {
+                    session
+                        .cast_spell(spell, oteryn_session::SpellTarget::SelfOrigin, false)
+                        .await?
+                        .disposition
+                } else {
+                    SpellCastDisposition::Rejected
+                };
+            feedback.record(disposition);
+            Ok(CombatReport::Cast(disposition))
+        }
+
         CombatCommand::CastFacing { spell, direction } => {
             cast_facing(session, feedback, spell, direction).await
         }

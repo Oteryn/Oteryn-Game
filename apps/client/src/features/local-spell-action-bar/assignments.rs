@@ -26,18 +26,20 @@ pub enum PassiveAbility {
 pub enum SpellAim {
     Facing,
     Cursor,
+    SelfOrigin,
     #[default]
     Target,
 }
 impl SpellAim {
     /// Dialog order of "Target Options".
-    pub const ALL: [Self; 3] = [Self::Target, Self::Facing, Self::Cursor];
+    pub const ALL: [Self; 4] = [Self::Target, Self::Facing, Self::Cursor, Self::SelfOrigin];
     pub fn option(self) -> oteryn_client_ui::spell_action_bar::TargetOption {
         use oteryn_client_ui::spell_action_bar::TargetOption;
         match self {
             Self::Target => TargetOption::TowardsTarget,
             Self::Facing => TargetOption::FacingDirection,
             Self::Cursor => TargetOption::TowardsCursor,
+            Self::SelfOrigin => TargetOption::SelfOrigin,
         }
     }
 }
@@ -95,7 +97,8 @@ mod cursor_direction_tests {
             [
                 "Cast towards target",
                 "Cast in facing direction",
-                "Cast towards cursor position"
+                "Cast towards cursor position",
+                "Center on my tile"
             ]
         );
     }
@@ -347,7 +350,24 @@ fn activate_action(
             ) && entry.available
                 && let Some(index) = NonZeroU32::new(entry.cast_index)
             {
-                if fallback.is_none() && parameterless_cast_selected(mailbox, &entry.words) {
+                if aim == SpellAim::SelfOrigin
+                    && !matches!(
+                        entry.words.as_str(),
+                        "exevo mort ora"
+                            | "exori dir san"
+                            | "exevo tempo mas san"
+                            | "exori dir moe"
+                            | "exori mas amp pug"
+                    )
+                {
+                    mailbox.spell_bar.feedback =
+                        "This spell cannot be centered on your tile.".into();
+                    return;
+                }
+                if aim != SpellAim::SelfOrigin
+                    && fallback.is_none()
+                    && parameterless_cast_selected(mailbox, &entry.words)
+                {
                     send_parameter_cast(mailbox, commands, index, None);
                     return;
                 }

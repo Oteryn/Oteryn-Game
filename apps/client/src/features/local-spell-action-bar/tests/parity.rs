@@ -851,3 +851,56 @@ fn multiaction_editor_rejects_changed_origin_scope() {
     assert!(!crate::play::feature_local_spell_action_bar::view::editor_active(&mailbox, 0));
     assert!(crate::play::feature_local_spell_action_bar::view::editor_active(&mailbox, 1));
 }
+
+#[test]
+fn self_origin_hotkey_queues_only_supported_available_spells() -> Result<(), Box<dyn std::error::Error>> {
+    use crate::play::{BarAction, SpellAim};
+    use oteryn_session::spell_catalog::*;
+    let (link, mut commands, outbox) = play_channel();
+    let mut view = view()?;
+    for (name, words, available, allowed) in [
+        ("Divine Barrage", "exori dir san", true, true),
+        ("Divine Barrage", "exori dir san", false, false),
+        ("Light", "utevo lux", true, false),
+    ] {
+        let entry = SpellCatalogEntry {
+            cast_index: 71,
+            name: name.into(),
+            words: words.into(),
+            level: 1,
+            mana: 1,
+            mana_percent: false,
+            soul: 0,
+            learned: false,
+            available,
+            cooldown_groups: vec![],
+            rune_item: None,
+        };
+        outbox.spell_catalog_initialize(
+            true,
+            Some(encode_catalog(&[entry]).map_err(|error| format!("{error:?}"))?),
+        )?;
+        assert!(link.assign_bar_action(
+            0,
+            BarAction::Spell {
+                name: name.into(),
+                words: words.into(),
+                aim: SpellAim::SelfOrigin,
+            }
+        ));
+        view.cast(NonZeroU32::MIN);
+        view.tick(&link).map_err(|_| "tick")?;
+        if allowed {
+            assert_eq!(
+                commands.try_recv()?,
+                crate::combat_input::PlayCommand::Combat(
+                    crate::combat_input::CombatCommand::CastSelfOrigin(
+                        std::num::NonZeroU32::new(71).ok_or("spell index")?,
+                    ),
+                ),
+            );
+        }
+        assert!(commands.try_recv().is_err());
+    }
+    Ok(())
+}
