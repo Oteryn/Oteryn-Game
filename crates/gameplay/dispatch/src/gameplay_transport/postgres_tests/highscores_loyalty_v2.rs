@@ -17,7 +17,9 @@ use oteryn_protocol_oteryn::highscores_catalogue as catalogue;
 use oteryn_protocol_oteryn::highscores_loyalty::{
     CAPABILITY_HIGHSCORES_LOYALTY_V1, CAPABILITY_HIGHSCORES_LOYALTY_V2 as V2, LOYALTY_CATEGORY,
 };
-use oteryn_protocol_oteryn::{CommandStatus, decode_command_result, decode_wire_envelope};
+use oteryn_protocol_oteryn::{
+    CommandStatus, FoundationProtocolError, decode_command_result, decode_wire_envelope,
+};
 
 const V2_ONLY: &[u32] = &[CAPABILITY_HIGHSCORES_V1, catalogue::CAPABILITY, V2];
 const FIRST_LOYALTY_PAGE: HighscoresQuery = HighscoresQuery {
@@ -361,8 +363,39 @@ async fn check_withdrawal(
     assert_eq!(updated.rows_affected(), 1);
     tx.commit().await?;
 
-    let after = read_v2_page(owner, &mut admitted, 3, next).await?;
-    assert_eq!(after.snapshot_id, first.snapshot_id);
+    let payload = wire::encode_highscores_query(next).map_err(debug)?;
+    let frame = exchange_frame(
+        owner,
+        &mut admitted,
+        3,
+        COMMAND_TYPE_HIGHSCORES_QUERY_V1,
+        &payload,
+    )
+    .await?;
+    let envelope = decode_wire_envelope(&frame).map_err(debug)?;
+    let stale = decode_command_result(envelope.payload()).map_err(debug)?;
+    assert_eq!(
+        (stale.status, stale.error_code, stale.payload.is_empty()),
+        (
+            CommandStatus::Rejected,
+            FoundationProtocolError::SnapshotExpired.code(),
+            true,
+        )
+    );
+
+    let refreshed = read_v2_page(owner, &mut admitted, 4, FIRST_LOYALTY_PAGE).await?;
+    assert_ne!(refreshed.snapshot_id, first.snapshot_id);
+    let after = read_v2_page(
+        owner,
+        &mut admitted,
+        5,
+        HighscoresQuery {
+            snapshot_id: refreshed.snapshot_id,
+            ..next
+        },
+    )
+    .await?;
+    assert_eq!(after.snapshot_id, refreshed.snapshot_id);
     assert_eq!(after.computed_at, first.computed_at);
     assert_eq!(after.page, 2);
     assert_eq!(after.rows.len(), 50);

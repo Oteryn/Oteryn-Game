@@ -19,6 +19,7 @@ use super::{DurabilityError, DurabilityRoot};
 use crate::foundation::{CharacterId, GameSessionId, WorldId};
 use oteryn_gameplay_progression::ranking::{LOYALTY_WORLD_ROWS_MAX, ranked_loyalty_lists};
 use ranking::{RankingRow, ranked_lists};
+use sha2::{Digest, Sha256};
 use sqlx::{Connection, Postgres, Row, Transaction, pool::PoolConnection, postgres::PgRow};
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -453,7 +454,7 @@ impl DurabilityRoot {
         token: u64,
         asking: Option<GameSessionId>,
     ) -> Result<SnapshotPage> {
-        if token != 0 && (token & LOYALTY_V2_TOKEN_BIT == 0 || token == LOYALTY_V2_TOKEN_BIT) {
+        if token != 0 && token & LOYALTY_V2_TOKEN_BIT == 0 {
             return Err(SnapshotError::SnapshotExpired);
         }
         if page == 0
@@ -1233,31 +1234,58 @@ fn stored_row(row: PgRow) -> Result<SnapshotRow> {
         ),
     })
 }
-async fn retained_snapshot(
+async fn retained_snapshots(
     tx: &mut Transaction<'_, Postgres>,
     world: WorldId,
     category: u8,
     requested: u64,
     filter: Option<i32>,
-) -> Result<(SnapshotInfo, String)> {
-    let wanted = i64::try_from(requested).map_err(|_| SnapshotError::SnapshotExpired)?;
-    let row = sqlx::query("SELECT s.snapshot_id,s.computed_at_ms,split_part(s.source_cut,$4,1) AS source_cut,CASE WHEN $5=0 THEN '' ELSE split_part(split_part(s.source_cut,$4,2),chr(10),$5) END AS loyalty_v2 FROM game_world_highscore_snapshots s JOIN game_world_highscore_heads h USING(world_id,category) WHERE s.world_id=encode($1,'hex')::uuid AND s.category=$2 AND s.snapshot_id=CASE WHEN $3=0 THEN h.current_snapshot_id ELSE $3 END AND s.snapshot_id IN(h.current_snapshot_id,h.previous_snapshot_id)")
-        .bind(world.as_bytes().as_slice()).bind(i32::from(category)).bind(wanted).bind(LOYALTY_V2_CUT_SEPARATOR).bind(filter.map_or(0, |filter| filter + 1)).fetch_optional(&mut **tx).await?;
-    let Some(row) = row else {
+) -> Result<Vec<(SnapshotInfo, String)>> {
+    // V2 tokens depend on live visibility, so a continuation checks both retained cuts.
+    let (wanted, include_previous) = if filter.is_some() {
+        (0, requested != 0)
+    } else {
+        (
+            i64::try_from(requested).map_err(|_| SnapshotError::SnapshotExpired)?,
+            false,
+        )
+    };
+    let rows = sqlx::query(
+        "SELECT s.snapshot_id,s.computed_at_ms,split_part(s.source_cut,$4,1) AS source_cut,
+                CASE WHEN $5=0 THEN '' ELSE split_part(split_part(s.source_cut,$4,2),chr(10),$5) END AS loyalty_v2
+         FROM game_world_highscore_snapshots s JOIN game_world_highscore_heads h USING(world_id,category)
+         WHERE s.world_id=encode($1,'hex')::uuid AND s.category=$2
+           AND s.snapshot_id IN (h.current_snapshot_id,h.previous_snapshot_id)
+           AND ($6 OR s.snapshot_id=CASE WHEN $3=0 THEN h.current_snapshot_id ELSE $3 END)
+         ORDER BY (s.snapshot_id=h.current_snapshot_id) DESC",
+    )
+    .bind(world.as_bytes().as_slice())
+    .bind(i32::from(category))
+    .bind(wanted)
+    .bind(LOYALTY_V2_CUT_SEPARATOR)
+    .bind(filter.map_or(0, |filter| filter + 1))
+    .bind(include_previous)
+    .fetch_all(&mut **tx)
+    .await?;
+    if rows.is_empty() {
         return Err(if requested == 0 {
             DurabilityError::Unavailable.into()
         } else {
             SnapshotError::SnapshotExpired
         });
-    };
-    let id: i64 = row.try_get("snapshot_id")?;
-    let snapshot = SnapshotInfo {
-        snapshot_id: u64::try_from(id).map_err(|_| corrupt())?,
-        category,
-        computed_at_ms: row.try_get("computed_at_ms")?,
-        source_cut: row.try_get("source_cut")?,
-    };
-    Ok((snapshot, row.try_get("loyalty_v2")?))
+    }
+    rows.into_iter()
+        .map(|row| {
+            let id: i64 = row.try_get("snapshot_id")?;
+            let snapshot = SnapshotInfo {
+                snapshot_id: u64::try_from(id).map_err(|_| corrupt())?,
+                category,
+                computed_at_ms: row.try_get("computed_at_ms")?,
+                source_cut: row.try_get("source_cut")?,
+            };
+            Ok((snapshot, row.try_get("loyalty_v2")?))
+        })
+        .collect()
 }
 
 async fn read_loyalty_v2_in_transaction(
@@ -1268,26 +1296,34 @@ async fn read_loyalty_v2_in_transaction(
     token: u64,
     asking: Option<GameSessionId>,
 ) -> Result<SnapshotPage> {
-    let (mut snapshot, rows) = retained_snapshot(
-        tx,
-        world,
-        LOYALTY_CATEGORY,
-        token & !LOYALTY_V2_TOKEN_BIT,
-        Some(filter),
-    )
-    .await?;
-    if rows.is_empty() {
-        return Err(if token == 0 {
-            DurabilityError::Unavailable.into()
-        } else {
-            SnapshotError::SnapshotExpired
-        });
+    let candidates = retained_snapshots(tx, world, LOYALTY_CATEGORY, token, Some(filter)).await?;
+    for (snapshot, rows) in candidates {
+        if rows.is_empty() {
+            continue;
+        }
+        let rows: Vec<LoyaltyV2Row> = serde_json::from_str(&rows).map_err(|_| corrupt())?;
+        if rows.len() > LOYALTY_WORLD_ROWS_MAX {
+            return Err(corrupt());
+        }
+        let visible = visible_loyalty_v2_rows(tx, world, &rows, asking).await?;
+        match loyalty_v2_page(snapshot, rows, &visible, page, token, filter) {
+            Err(SnapshotError::SnapshotExpired) => continue,
+            result => return result,
+        }
     }
-    snapshot.snapshot_id |= LOYALTY_V2_TOKEN_BIT;
-    let rows: Vec<LoyaltyV2Row> = serde_json::from_str(&rows).map_err(|_| corrupt())?;
-    if rows.len() > LOYALTY_WORLD_ROWS_MAX {
-        return Err(corrupt());
-    }
+    Err(if token == 0 {
+        DurabilityError::Unavailable.into()
+    } else {
+        SnapshotError::SnapshotExpired
+    })
+}
+
+async fn visible_loyalty_v2_rows(
+    tx: &mut Transaction<'_, Postgres>,
+    world: WorldId,
+    rows: &[LoyaltyV2Row],
+    asking: Option<GameSessionId>,
+) -> Result<BTreeMap<Vec<u8>, bool>> {
     // Recheck visibility and custody without replacing representatives or recomputing rank.
     // Foreign World views carry no asking session, even for a multi-World account.
     let ids = rows
@@ -1298,7 +1334,7 @@ async fn read_loyalty_v2_in_transaction(
         .iter()
         .map(|row| row.account_id.as_str())
         .collect::<Vec<_>>();
-    let visible: BTreeMap<Vec<u8>, bool> = sqlx::query_as(
+    Ok(sqlx::query_as(
         "SELECT uuid_send(r.character_id), EXISTS(
              SELECT 1 FROM game_durability_reconnect_sessions s
              JOIN game_character_roots me ON me.character_id=s.character_id AND me.account_id=s.account_id
@@ -1311,7 +1347,32 @@ async fn read_loyalty_v2_in_transaction(
     )
     .bind(&ids).bind(&accounts).bind(world.as_bytes().as_slice())
     .bind(asking.as_ref().map(|id| id.as_bytes().as_slice()))
-    .fetch_all(&mut **tx).await?.into_iter().collect();
+    .fetch_all(&mut **tx).await?.into_iter().collect())
+}
+
+fn loyalty_v2_page(
+    mut snapshot: SnapshotInfo,
+    rows: Vec<LoyaltyV2Row>,
+    visible: &BTreeMap<Vec<u8>, bool>,
+    page: u32,
+    token: u64,
+    filter: i32,
+) -> Result<SnapshotPage> {
+    // The cut fixes order. Live membership must also match before applying the page offset.
+    // Own-account flags depend on the viewer and do not affect the list's membership.
+    let mut digest = Sha256::new();
+    digest.update(snapshot.snapshot_id.to_be_bytes());
+    digest.update(filter.to_be_bytes());
+    for character_id in visible.keys() {
+        digest.update(character_id);
+    }
+    let digest = digest.finalize();
+    snapshot.snapshot_id =
+        u64::from_be_bytes(std::array::from_fn(|index| digest[index])) | LOYALTY_V2_TOKEN_BIT;
+    if token != 0 && token != snapshot.snapshot_id {
+        return Err(SnapshotError::SnapshotExpired);
+    }
+
     let width = PAGE_ROWS as usize;
     let start = (page as usize - 1) * width;
     let mut page_rows = Vec::new();
@@ -1357,7 +1418,10 @@ async fn read_in_transaction(
     requested: u64,
     character: CharacterId,
 ) -> Result<SnapshotPage> {
-    let (snapshot, _) = retained_snapshot(tx, world, category, requested, None).await?;
+    let (snapshot, _) = retained_snapshots(tx, world, category, requested, None)
+        .await?
+        .pop()
+        .ok_or_else(corrupt)?;
     let id = i64::try_from(snapshot.snapshot_id).map_err(|_| corrupt())?;
     let start = i64::from(page - 1) * i64::try_from(PAGE_ROWS).map_err(|_| corrupt())?;
     let end = start + i64::try_from(PAGE_ROWS).map_err(|_| corrupt())?;
@@ -1401,8 +1465,9 @@ async fn read_in_transaction(
 #[cfg(test)]
 mod category_set_tests {
     use super::{
-        BOSS_POINTS_CATEGORY, DROME_ROTATION_MS, LOYALTY_CATEGORY, SNAPSHOT_INTERVAL_MS, Source,
-        loyalty_sources, materialize, next_refresh_delay, served_category,
+        BOSS_POINTS_CATEGORY, DROME_ROTATION_MS, LOYALTY_CATEGORY, LOYALTY_V2_TOKEN_BIT,
+        LoyaltyV2Row, PAGE_ROWS, SNAPSHOT_INTERVAL_MS, SnapshotError, SnapshotInfo, Source,
+        loyalty_sources, loyalty_v2_page, materialize, next_refresh_delay, served_category,
     };
     use crate::foundation::CharacterId;
     use std::collections::BTreeMap;
@@ -1442,6 +1507,74 @@ mod category_set_tests {
     fn character(tag: u8) -> Result<CharacterId, String> {
         CharacterId::decode(&[1, 0x90, 0, 0, 0, tag, 0x70, 0, 0x80, 0, 0, 0, 0, 0, 0, tag])
             .map_err(|e| format!("{e:?}"))
+    }
+
+    #[test]
+    fn loyalty_v2_withdrawal_expires_pagination_token() -> Result<(), String> {
+        let first_on_next_page = character(PAGE_ROWS as u8 + 1)?;
+        let snapshot = SnapshotInfo {
+            snapshot_id: 1,
+            category: LOYALTY_CATEGORY,
+            computed_at_ms: 0,
+            source_cut: "test".into(),
+        };
+        let rows = (1..=PAGE_ROWS as u8 + 2)
+            .map(|position| {
+                Ok(LoyaltyV2Row {
+                    account_id: format!("account {position}"),
+                    character_id: *character(position)?.as_bytes(),
+                    rank: u64::from(position),
+                    name: format!("Player {position}"),
+                    vocation: "knight".into(),
+                    level: 8,
+                    points: PAGE_ROWS + 3 - u64::from(position),
+                })
+            })
+            .collect::<Result<Vec<_>, String>>()?;
+        let mut visible = rows
+            .iter()
+            .map(|row| {
+                (
+                    row.character_id.to_vec(),
+                    &row.character_id == first_on_next_page.as_bytes(),
+                )
+            })
+            .collect::<BTreeMap<_, _>>();
+        let stored = serde_json::to_string(&rows).map_err(|e| e.to_string())?;
+
+        let first = loyalty_v2_page(snapshot.clone(), rows, &visible, 1, 0, 0)
+            .map_err(|e| format!("{e:?}"))?;
+        assert_eq!(first.rows.len(), PAGE_ROWS as usize);
+        assert!(first.has_more);
+        let token = first.snapshot.snapshot_id;
+        assert_ne!(token & LOYALTY_V2_TOKEN_BIT, 0);
+        let rows = serde_json::from_str(&stored).map_err(|e| e.to_string())?;
+        let next = loyalty_v2_page(snapshot.clone(), rows, &visible, 2, token, 0)
+            .map_err(|e| format!("{e:?}"))?;
+        assert_eq!(
+            next.rows.first().map(|row| (row.rank, row.character_id)),
+            Some((PAGE_ROWS + 1, first_on_next_page))
+        );
+
+        let withdrawn = first.rows[0].character_id;
+        assert!(visible.remove(withdrawn.as_bytes().as_slice()).is_some());
+
+        let rows = serde_json::from_str(&stored).map_err(|e| e.to_string())?;
+        let stale = loyalty_v2_page(snapshot.clone(), rows, &visible, 2, token, 0);
+        assert!(
+            matches!(stale, Err(SnapshotError::SnapshotExpired)),
+            "{stale:?}"
+        );
+
+        let rows = serde_json::from_str(&stored).map_err(|e| e.to_string())?;
+        let refreshed =
+            loyalty_v2_page(snapshot, rows, &visible, 1, 0, 0).map_err(|e| format!("{e:?}"))?;
+        assert_ne!(refreshed.snapshot.snapshot_id, token);
+        assert_eq!(refreshed.rows.len(), PAGE_ROWS as usize);
+        assert!(refreshed.has_more);
+        assert_eq!(refreshed.own_page, Some(1));
+        assert_eq!(refreshed.own_row.as_ref(), refreshed.rows.last());
+        Ok(())
     }
 
     #[test]
