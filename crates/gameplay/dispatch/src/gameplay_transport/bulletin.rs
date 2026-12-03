@@ -1,6 +1,6 @@
 //! Explicit local operator publication; no web identity, distribution or gameplay authority.
 use oteryn_gameplay_node_files::secure_file::{
-    FileClass, FileError, effective_uid, open_state_directory, read_in,
+    FileClass, FileError, effective_uid, open_read_directory, read_in,
 };
 use serde_json::Value;
 use std::{
@@ -59,7 +59,7 @@ impl BulletinSource {
                     // successful open is pinned. A missing directory can appear later.
                     if directory.get().is_none() {
                         directory
-                            .set(open_state_directory(&parent, owner).ok()?)
+                            .set(open_read_directory(&parent, owner).ok()?)
                             .ok()?;
                     }
                     let bytes = read_in(

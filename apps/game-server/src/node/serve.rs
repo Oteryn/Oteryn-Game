@@ -10,6 +10,7 @@
 
 mod audit_collector;
 mod channel_boot;
+mod journal_worker;
 mod public_house_catalogue;
 mod qualification_fixture;
 #[cfg(test)]
@@ -496,8 +497,7 @@ struct Material {
     gameplay_key: PrivateKeyDer<'static>,
     evidence: FreshEvidenceSource,
     intents: ProducerDescriptor,
-    evidence_client_leaf: CertificateDer<'static>,
-    bootstrap_client_leaf: Option<CertificateDer<'static>>,
+    platform_client_leaves: Vec<CertificateDer<'static>>,
     store: ProducerDescriptor,
     /// Runtime-status identity and declared epoch; `None` disables reporting.
     runtime_status: Option<(std::sync::Arc<RuntimeStatusDescriptor>, u64)>,
@@ -532,6 +532,13 @@ fn private_key(key: &'static str, pem: &[u8]) -> Result<PrivateKeyDer<'static>, 
     PrivateKeyDer::from_pem_slice(pem).map_err(|_| invalid(key))
 }
 
+fn platform_client_leaf(
+    chain: &[CertificateDer<'static>],
+    key: &'static str,
+) -> Result<CertificateDer<'static>, BootError> {
+    chain.first().cloned().ok_or_else(|| invalid(key))
+}
+
 fn leaf_spki(chain: &[CertificateDer<'_>]) -> Option<Vec<u8>> {
     chain
         .first()
@@ -558,15 +565,16 @@ fn store_descriptor(
     roots: &[CertificateDer<'static>],
     gameplay_chain: &[CertificateDer<'static>],
     secret: impl Fn(&'static str, &Path, usize) -> Result<Vec<u8>, StartupError>,
-) -> Result<ProducerDescriptor, BootError> {
+) -> Result<(ProducerDescriptor, Option<CertificateDer<'static>>), BootError> {
     let platform = &config.platform;
     let Some(store) = &platform.store else {
-        return Ok(evidence.clone());
+        return Ok((evidence.clone(), None));
     };
     let read_chain = |key, path: &Path| {
         certificates(&secret(key, path, MAX_PEM_BYTES)?).map_err(|_| invalid(key))
     };
     let chain = read_chain(STORE_CLIENT_CERTIFICATE, &store.client_certificate_file)?;
+    let leaf = platform_client_leaf(&chain, STORE_CLIENT_CERTIFICATE)?;
     let key = private_key(
         "platform.store.client_key_file",
         &secret(
@@ -609,6 +617,7 @@ fn store_descriptor(
         chain,
         key,
     )
+    .map(|descriptor| (descriptor, Some(leaf)))
     .map_err(|_| invalid("platform.store"))
 }
 
@@ -695,10 +704,10 @@ fn load(config_path: &Path) -> Result<Material, BootError> {
         MAX_PEM_BYTES,
     )?)
     .map_err(|_| invalid("platform.client_certificate_file"))?;
-    let evidence_client_leaf = client
-        .first()
-        .cloned()
-        .ok_or_else(|| invalid("platform.client_certificate_file"))?;
+    let mut platform_client_leaves = vec![platform_client_leaf(
+        &client,
+        "platform.client_certificate_file",
+    )?];
     let client_key = private_key(
         "platform.client_key_file",
         &secret(
@@ -729,6 +738,10 @@ fn load(config_path: &Path) -> Result<Material, BootError> {
                 MAX_PEM_BYTES,
             )?)
             .map_err(|_| invalid("platform.runtime_status.client_certificate_file"))?;
+            platform_client_leaves.push(platform_client_leaf(
+                &chain,
+                "platform.runtime_status.client_certificate_file",
+            )?);
             let key = private_key(
                 "platform.runtime_status.client_key_file",
                 &secret(
@@ -759,6 +772,10 @@ fn load(config_path: &Path) -> Result<Material, BootError> {
                 MAX_PEM_BYTES,
             )?)
             .map_err(|_| invalid("platform.account_characters.client_certificate_file"))?;
+            platform_client_leaves.push(platform_client_leaf(
+                &chain,
+                "platform.account_characters.client_certificate_file",
+            )?);
             let key = private_key(
                 "platform.account_characters.client_key_file",
                 &secret(
@@ -803,6 +820,10 @@ fn load(config_path: &Path) -> Result<Material, BootError> {
                 "platform.character_commands.client_certificate_file",
                 &commands.client_certificate_file,
             )?;
+            platform_client_leaves.push(platform_client_leaf(
+                &own,
+                "platform.character_commands.client_certificate_file",
+            )?);
             let key = private_key(
                 "platform.character_commands.client_key_file",
                 &secret(
@@ -894,6 +915,10 @@ fn load(config_path: &Path) -> Result<Material, BootError> {
                     }
                 }
                 let others: Vec<_> = other_chains.iter().map(Vec::as_slice).collect();
+                platform_client_leaves.push(platform_client_leaf(
+                    &own,
+                    "platform.character_services.client_certificate_file",
+                )?);
                 let service_descriptor =
                     crate::native_admission_source::character_services_projection::Descriptor::new(
                         endpoint.clone(),
@@ -931,6 +956,10 @@ fn load(config_path: &Path) -> Result<Material, BootError> {
                 "platform.bazaar.client_certificate_file",
                 &bazaar.client_certificate_file,
             )?;
+            platform_client_leaves.push(platform_client_leaf(
+                &own,
+                "platform.bazaar.client_certificate_file",
+            )?);
             let key = private_key(
                 "platform.bazaar.client_key_file",
                 &secret(
@@ -996,6 +1025,10 @@ fn load(config_path: &Path) -> Result<Material, BootError> {
                 "platform.public_projections.client_certificate_file",
                 &public.client_certificate_file,
             )?;
+            platform_client_leaves.push(platform_client_leaf(
+                &own,
+                "platform.public_projections.client_certificate_file",
+            )?);
             let key = private_key(
                 "platform.public_projections.client_key_file",
                 &secret(
@@ -1080,17 +1113,18 @@ fn load(config_path: &Path) -> Result<Material, BootError> {
             (chain, key)
         }
     };
-    let bootstrap_client_leaf = if platform.bootstrap_intents.is_some() {
-        Some(
-            intent_chain
-                .first()
-                .cloned()
-                .ok_or_else(|| invalid("platform.bootstrap_intents.client_certificate_file"))?,
-        )
-    } else {
-        None
-    };
-    let store = store_descriptor(
+    if platform.bootstrap_intents.is_some() {
+        platform_client_leaves.push(platform_client_leaf(
+            &intent_chain,
+            "platform.bootstrap_intents.client_certificate_file",
+        )?);
+    }
+    platform_client_leaves.extend(
+        world_event_outcomes
+            .iter()
+            .filter_map(|material| material.client_leaf.clone()),
+    );
+    let (store, store_leaf) = store_descriptor(
         &config,
         &evidence,
         &endpoint,
@@ -1098,6 +1132,7 @@ fn load(config_path: &Path) -> Result<Material, BootError> {
         &gameplay_chain,
         secret,
     )?;
+    platform_client_leaves.extend(store_leaf);
     let intents = ProducerDescriptor::new(
         CHARACTER_BOOTSTRAP_INTENT_ISSUER.into(),
         endpoint,
@@ -1151,8 +1186,7 @@ fn load(config_path: &Path) -> Result<Material, BootError> {
         store,
         evidence: FreshEvidenceSource::new(evidence),
         intents,
-        evidence_client_leaf,
-        bootstrap_client_leaf,
+        platform_client_leaves,
         runtime_status,
         account_characters: std::sync::Mutex::new(account_characters),
         character_commands: std::sync::Mutex::new(character_commands),
@@ -3834,52 +3868,55 @@ fn platform_client_identities(
     Ok(identities)
 }
 
-fn platform_client_leaves(material: &Material) -> Result<Vec<CertificateDer<'static>>, BootError> {
-    platform_client_identity_paths(&material.config)
-        .into_iter()
-        .map(|(key, path)| match key {
-            "platform.client_certificate_file" => Ok(material.evidence_client_leaf.clone()),
-            "platform.bootstrap_intents.client_certificate_file" => material
-                .bootstrap_client_leaf
-                .clone()
-                .ok_or_else(|| invalid(key)),
-            _ => certificates(&read_file(
-                key,
-                path,
-                FileClass::Secret,
-                effective_uid(),
-                MAX_PEM_BYTES,
-            )?)
-            .ok()
-            .and_then(|chain| chain.into_iter().next())
-            .ok_or_else(|| invalid(key)),
-        })
-        .collect()
-}
-
-fn check_prepared_stream_identities(
+pub(crate) fn check_prepared_stream_identities<'leaf>(
     pullers: &[StreamPuller],
-    load_native: impl FnOnce() -> Result<Vec<CertificateDer<'static>>, BootError>,
-) -> Result<(), BootError> {
-    let mut identities = pullers
-        .iter()
-        .filter_map(StreamPuller::prepared_security_identity)
-        .peekable();
-    if identities.peek().is_none() {
-        return Ok(());
-    }
-    let native = load_native()?;
-    for (key, leaf) in identities {
-        if native.contains(leaf) {
-            return Err(invalid(key));
+    native: impl IntoIterator<Item = &'leaf CertificateDer<'static>>,
+) -> Result<(), crate::premium::client::ClientConfigError> {
+    use oteryn_gameplay_social::platform_streams::LOYALTY_IDENTITY_VAR;
+    let mut loyalty_conflict = None;
+    for leaf in native {
+        for puller in pullers {
+            let (key, prepared) = puller.prepared_identity();
+            if leaf == prepared {
+                let error = crate::premium::client::ClientConfigError::Invalid(key);
+                if key != LOYALTY_IDENTITY_VAR {
+                    return Err(error);
+                }
+                loyalty_conflict = Some(error);
+            }
         }
     }
-    Ok(())
+    loyalty_conflict.map_or(Ok(()), Err)
 }
 
-fn security_stream_startup(
+pub(crate) fn prepare_platform_stream_clients<'leaf>(
+    lookup: impl Fn(&str) -> Option<std::ffi::OsString>,
+    native: impl IntoIterator<Item = &'leaf CertificateDer<'static>>,
+) -> Result<
+    (
+        Option<crate::premium::client::PremiumSnapshotClient>,
+        Vec<StreamPuller>,
+    ),
+    BootError,
+> {
+    let prepared_premium = oteryn_gameplay_social::platform_streams::prepare_premium_snapshot(
+        &lookup,
+    )
+    .unwrap_or_else(|error| {
+        event(&format!(
+            "event=premium_snapshot_client_disabled reason={error}"
+        ));
+        None
+    });
+    let premium_leaf = prepared_premium.as_ref().map(|(_, leaf)| leaf.as_str());
+    let stream_pullers = security_stream_startup(lookup, premium_leaf, native)?;
+    Ok((prepared_premium.map(|(client, _)| client), stream_pullers))
+}
+
+pub(crate) fn security_stream_startup<'leaf>(
     lookup: impl Fn(&str) -> Option<std::ffi::OsString>,
     premium_leaf: Option<&str>,
+    native: impl IntoIterator<Item = &'leaf CertificateDer<'static>>,
 ) -> Result<Vec<oteryn_gameplay_social::platform_streams::StreamPuller>, BootError> {
     use oteryn_gameplay_social::platform_streams::{
         SANCTIONS_ENABLED_VAR, SECURITY_REVOCATIONS_ENABLED_VAR, StreamPuller, enabled,
@@ -3891,7 +3928,7 @@ fn security_stream_startup(
         lookup(SECURITY_REVOCATIONS_ENABLED_VAR),
     )
     .map_err(|_| invalid(SECURITY_REVOCATIONS_ENABLED_VAR))?;
-    match StreamPuller::from_startup_lookup(
+    match StreamPuller::from_startup_lookup_with_native(
         lookup,
         |error| {
             event(&format!(
@@ -3899,6 +3936,7 @@ fn security_stream_startup(
             ))
         },
         premium_leaf,
+        |pullers| check_prepared_stream_identities(pullers, native),
     ) {
         Ok(pullers) => Ok(pullers),
         Err(crate::premium::client::ClientConfigError::Invalid(key))
@@ -3986,20 +4024,14 @@ async fn boot_and_serve(
     signalled: &CancellationToken,
 ) -> Result<(), BootError> {
     let config = &material.config;
-    let prepared_premium =
-        oteryn_gameplay_social::platform_streams::prepare_premium_snapshot(|key| {
-            std::env::var_os(key)
-        })
-        .unwrap_or_else(|error| {
-            event(&format!(
-                "event=premium_snapshot_client_disabled reason={error}"
-            ));
-            None
-        });
-    let premium_leaf = prepared_premium.as_ref().map(|(_, leaf)| leaf.as_str());
-    let stream_pullers = security_stream_startup(|key| std::env::var_os(key), premium_leaf)?;
-    let premium_client = prepared_premium.map(|(client, _)| client);
-    check_prepared_stream_identities(&stream_pullers, || platform_client_leaves(material))?;
+    let journal = journal_worker::prepare(config, &material.gameplay_chain);
+    let (premium_client, stream_pullers) = prepare_platform_stream_clients(
+        |key| std::env::var_os(key),
+        material
+            .platform_client_leaves
+            .iter()
+            .chain(journal.iter().map(|publication| &publication.leaf)),
+    )?;
     let profile_b_clients = profile_b_startup(
         |key| std::env::var_os(key),
         || platform_client_identities(config),
@@ -4361,6 +4393,7 @@ async fn boot_and_serve(
         listener_config,
         owners,
         material,
+        journal,
         readiness: &readiness,
         reporter,
         shutdown: &shutdown,
@@ -4422,11 +4455,12 @@ mod tests {
         use oteryn_gameplay_social::platform_streams::{
             LOYALTY_ENABLED_VAR, SANCTIONS_ENABLED_VAR, SECURITY_REVOCATIONS_ENABLED_VAR,
         };
-        assert!(security_stream_startup(|_| None, None).is_ok());
+        assert!(security_stream_startup(|_| None, None, []).is_ok());
         assert!(
             security_stream_startup(
                 |key| { (key == LOYALTY_ENABLED_VAR).then(|| std::ffi::OsString::from("true")) },
-                None
+                None,
+                []
             )
             .is_ok()
         );
@@ -4434,7 +4468,8 @@ mod tests {
             assert!(
                 security_stream_startup(
                     |key| { (key == enabled).then(|| std::ffi::OsString::from("true")) },
-                    None
+                    None,
+                    []
                 )
                 .is_err()
             );
@@ -4479,31 +4514,119 @@ mod tests {
                 PlatformStream::SecurityRevocations,
                 SECURITY_REVOCATION_IDENTITY_VAR,
             ),
+            (PlatformStream::Loyalty, LOYALTY_IDENTITY_VAR),
         ] {
             for identity in [&evidence, &bootstrap] {
                 let prepared = prepare(stream, var, identity);
                 assert!(matches!(
-                    check_prepared_stream_identities(&[prepared], || Ok(native.to_vec())),
-                    Err(BootError::Startup(StartupError::Invalid { key })) if key == var
+                    check_prepared_stream_identities(&[prepared], &native),
+                    Err(crate::premium::client::ClientConfigError::Invalid(key)) if key == var
                 ));
             }
             let prepared = prepare(stream, var, &distinct);
-            assert!(
-                check_prepared_stream_identities(std::slice::from_ref(&prepared), || {
-                    Ok(vec![native[0].clone()])
-                })
-                .is_ok()
-            );
-            assert!(matches!(
-                check_prepared_stream_identities(&[prepared], || Err(invalid("inventory"))),
-                Err(BootError::Startup(StartupError::Invalid {
-                    key: "inventory"
-                }))
-            ));
+            assert!(check_prepared_stream_identities(&[prepared], &native).is_ok());
         }
-        assert!(check_prepared_stream_identities(&[], || Err(invalid("inventory"))).is_ok());
+        assert!(check_prepared_stream_identities(&[], &native).is_ok());
+
+        let directory = std::env::temp_dir().join(format!(
+            "oteryn-prepared-native-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .expect("clock")
+                .as_nanos()
+        ));
+        std::fs::create_dir(&directory).expect("fixture directory");
+        let path = directory.join("runtime-status.pem");
+        std::fs::write(&path, pem("CERTIFICATE", evidence.cert.der().as_ref()))
+            .expect("original certificate");
+        let chain = certificates(&std::fs::read(&path).expect("read original certificate"))
+            .expect("parse original certificate");
+        let leaf = platform_client_leaf(&chain, "runtime-status").expect("runtime status leaf");
+        let _status = RuntimeStatusDescriptor::new(
+            ("localhost".into(), 443),
+            "localhost".into(),
+            vec![distinct.cert.der().clone()],
+            chain,
+            private_key(
+                "fixture",
+                &pem("PRIVATE KEY", &evidence.signing_key.serialize_der()),
+            )
+            .expect("runtime status private key"),
+            &[],
+        )
+        .expect("prepare runtime status descriptor");
+        std::fs::write(&path, pem("CERTIFICATE", distinct.cert.der().as_ref()))
+            .expect("rotate the file after descriptor construction");
+        let later_leaf = platform_client_leaf(
+            &certificates(&std::fs::read(&path).expect("read rotated certificate"))
+                .expect("parse rotated certificate"),
+            "runtime-status",
+        )
+        .expect("rotated runtime status leaf");
+        use oteryn_gameplay_social::platform_streams::{
+            LOYALTY_ENABLED_VAR, SANCTIONS_ENABLED_VAR, STREAMS_PLATFORM_CA_VAR, STREAMS_URL_VAR,
+        };
+        use std::{collections::HashMap, ffi::OsString, os::unix::fs::PermissionsExt};
+        let write_identity = |name, pair: &rcgen::CertifiedKey<rcgen::KeyPair>| {
+            let path = directory.join(name);
+            let mut identity = pem("CERTIFICATE", pair.cert.der().as_ref());
+            identity.extend(pem("PRIVATE KEY", &pair.signing_key.serialize_der()));
+            std::fs::write(&path, identity).expect("write fixture identity");
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600))
+                .expect("fixture identity permissions");
+            path.into_os_string()
+        };
+        let sanctions_file = write_identity("sanctions.pem", &evidence);
+        let loyalty_file = write_identity("loyalty.pem", &bootstrap);
+        let ca_file = directory.join("ca.pem");
+        std::fs::write(&ca_file, &ca).expect("write fixture CA");
+        std::fs::set_permissions(&ca_file, std::fs::Permissions::from_mode(0o600))
+            .expect("fixture CA permissions");
+        let mut env = HashMap::from([
+            (SANCTIONS_ENABLED_VAR, OsString::from("true")),
+            (SANCTION_IDENTITY_VAR, sanctions_file),
+            (LOYALTY_ENABLED_VAR, OsString::from("true")),
+            (LOYALTY_IDENTITY_VAR, loyalty_file),
+            (STREAMS_URL_VAR, OsString::from("https://localhost")),
+            (STREAMS_PLATFORM_CA_VAR, ca_file.into_os_string()),
+        ]);
+        let premium_leaf = base64::engine::general_purpose::STANDARD.encode(bootstrap.cert.der());
+        assert!(matches!(
+            security_stream_startup(|key| env.get(key).cloned(), Some(&premium_leaf), []),
+            Err(BootError::Startup(StartupError::Invalid {
+                key: LOYALTY_IDENTITY_VAR
+            }))
+        ));
+        assert!(matches!(
+            security_stream_startup(|key| env.get(key).cloned(), Some(&premium_leaf), [&leaf]),
+            Err(BootError::Startup(StartupError::Invalid {
+                key: SANCTION_IDENTITY_VAR
+            }))
+        ));
+
+        env.insert(
+            LOYALTY_IDENTITY_VAR,
+            directory.join("missing.pem").into_os_string(),
+        );
+        assert_eq!(
+            security_stream_startup(|key| env.get(key).cloned(), None, [])
+                .expect("malformed optional client leaves the required puller intact")
+                .len(),
+            1
+        );
+        std::fs::remove_dir_all(&directory).expect("remove fixture files");
+
         let loyalty = prepare(PlatformStream::Loyalty, LOYALTY_IDENTITY_VAR, &evidence);
-        assert!(check_prepared_stream_identities(&[loyalty], || Err(invalid("inventory"))).is_ok());
+        assert!(
+            check_prepared_stream_identities(std::slice::from_ref(&loyalty), [&later_leaf]).is_ok()
+        );
+        assert!(matches!(
+            check_prepared_stream_identities(&[loyalty], [&leaf]),
+            Err(crate::premium::client::ClientConfigError::Invalid(
+                LOYALTY_IDENTITY_VAR
+            ))
+        ));
     }
 
     #[test]
@@ -5020,6 +5143,7 @@ assignment_epoch = 1
                 .ok_or(StartupError::Invalid { key: config_key })
             },
         )
+        .map(|(descriptor, _)| descriptor)
     }
 
     #[test]
@@ -5947,12 +6071,13 @@ assignment_epoch = 1
         let publication = boot
             .find("readiness.publish(true,")
             .expect("ready publication");
-        let premium_preflight = boot
-            .find("let prepared_premium =")
-            .expect("preflight prepares the optional Premium snapshot client");
         let stream_preflight = boot
-            .find("let stream_pullers = security_stream_startup(")
-            .expect("preflight retains prepared clients");
+            .find("prepare_platform_stream_clients(")
+            .expect("preflight prepares Premium and stream clients");
+        let journal_preflight = boot
+            .find("journal_worker::prepare(config, &material.gameplay_chain)")
+            .expect("preflight prepares Journal with the serving chain");
+        assert!(boot.contains(".chain(journal.iter().map(|publication| &publication.leaf))"));
         let stream_spawn = boot
             .find("spawn_platform_streams(root, stream_pullers)")
             .expect("node starts the prepared clients");
@@ -5960,14 +6085,13 @@ assignment_epoch = 1
             .find("supervision::supervise(")
             .expect("serving owns the spawned tasks");
         assert!(
-            premium_preflight < stream_preflight
+            journal_preflight < stream_preflight
                 && stream_preflight < publication
                 && publication < stream_spawn
                 && stream_spawn < supervisor
         );
         for loader in [
-            "security_stream_startup(",
-            "check_prepared_stream_identities(",
+            "prepare_platform_stream_clients(",
             "CastRuntimeConfig::from_env(",
             "CoinClient::configured()",
         ] {

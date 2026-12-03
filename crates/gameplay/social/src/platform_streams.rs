@@ -413,7 +413,7 @@ pub struct StreamPuller {
     stream: PlatformStream,
     http: reqwest::Client,
     endpoint: reqwest::Url,
-    security_identity: Option<(&'static str, CertificateDer<'static>)>,
+    identity: (&'static str, CertificateDer<'static>),
 }
 
 impl StreamPuller {
@@ -439,27 +439,22 @@ impl StreamPuller {
         let endpoint = origin
             .join(path)
             .map_err(|_| ClientConfigError::Invalid(STREAMS_URL_VAR))?;
-        let security_identity = match stream {
-            PlatformStream::Sanctions | PlatformStream::SecurityRevocations => Some((
-                identity_var,
-                CertificateDer::from_pem_slice(&config.identity_pem)
-                    .map_err(|_| ClientConfigError::Invalid(identity_var))?,
-            )),
-            PlatformStream::Loyalty => None,
-        };
+        let identity = (
+            identity_var,
+            CertificateDer::from_pem_slice(&config.identity_pem)
+                .map_err(|_| ClientConfigError::Invalid(identity_var))?,
+        );
         Ok(Self {
             stream,
             http,
             endpoint,
-            security_identity,
+            identity,
         })
     }
 
-    /// The public leaf from the PEM already used to prepare a security stream's client.
-    pub fn prepared_security_identity(&self) -> Option<(&'static str, &CertificateDer<'static>)> {
-        self.security_identity
-            .as_ref()
-            .map(|(key, leaf)| (*key, leaf))
+    /// The public leaf from the PEM already used to prepare this stream's client.
+    pub fn prepared_identity(&self) -> (&'static str, &CertificateDer<'static>) {
+        (self.identity.0, &self.identity.1)
     }
 
     /// The pullers the environment enables; none when all variables are unset or `false`.
@@ -471,15 +466,20 @@ impl StreamPuller {
     pub fn from_lookup(
         lookup: impl Fn(&str) -> Option<std::ffi::OsString>,
     ) -> Result<Vec<Self>, ClientConfigError> {
-        Self::load(&lookup, None, || match lookup(IDENTITY_VAR) {
-            Some(path) => crate::premium::client::read_platform_pem(
-                Some(path),
-                IDENTITY_VAR,
-                oteryn_gameplay_node_files::secure_file::FileClass::Secret,
-            )
-            .map(|pem| leaf_certificate(&pem)),
-            None => Ok(None),
-        })
+        Self::load(
+            &lookup,
+            None,
+            |_| Ok(()),
+            || match lookup(IDENTITY_VAR) {
+                Some(path) => crate::premium::client::read_platform_pem(
+                    Some(path),
+                    IDENTITY_VAR,
+                    oteryn_gameplay_node_files::secure_file::FileClass::Secret,
+                )
+                .map(|pem| leaf_certificate(&pem)),
+                None => Ok(None),
+            },
+        )
     }
 
     /// Keep mandatory security streams independent of unusable Loyalty configuration.
@@ -489,12 +489,25 @@ impl StreamPuller {
         loyalty_unavailable: impl Fn(ClientConfigError),
         premium_leaf: Option<&str>,
     ) -> Result<Vec<Self>, ClientConfigError> {
-        Self::load(lookup, Some(&loyalty_unavailable), || Ok(premium_leaf))
+        Self::from_startup_lookup_with_native(lookup, loyalty_unavailable, premium_leaf, |_| Ok(()))
+    }
+
+    /// Check other prepared clients before evaluating the stream and Premium identity pairs.
+    pub fn from_startup_lookup_with_native(
+        lookup: impl Fn(&str) -> Option<std::ffi::OsString>,
+        loyalty_unavailable: impl Fn(ClientConfigError),
+        premium_leaf: Option<&str>,
+        check_native: impl FnOnce(&[Self]) -> Result<(), ClientConfigError>,
+    ) -> Result<Vec<Self>, ClientConfigError> {
+        Self::load(lookup, Some(&loyalty_unavailable), check_native, || {
+            Ok(premium_leaf)
+        })
     }
 
     fn load<P: AsRef<str>>(
         lookup: impl Fn(&str) -> Option<std::ffi::OsString>,
         loyalty_unavailable: Option<&dyn Fn(ClientConfigError)>,
+        check_native: impl FnOnce(&[Self]) -> Result<(), ClientConfigError>,
         premium_leaf: impl FnOnce() -> Result<Option<P>, ClientConfigError>,
     ) -> Result<Vec<Self>, ClientConfigError> {
         let mut streams = Vec::new();
@@ -572,6 +585,7 @@ impl StreamPuller {
                 Err(error) => return Err(error),
             }
         }
+        check_native(&pullers)?;
         check_identity_leaves(
             &identities
                 .iter()
