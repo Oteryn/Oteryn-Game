@@ -101,7 +101,7 @@ fn r4_d07_swamp_fever_collection_is_scoped_to_ottokars_current_save() -> TestRes
                     MovementLocalPosition {
                         x: i32::from(position.x) - 1,
                         y: i32::from(position.y),
-                        floor: i16::from(position.floor),
+                        floor: -i16::from(position.floor),
                     },
                 )
                 .map_err(debug)?;
