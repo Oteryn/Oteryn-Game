@@ -4,7 +4,7 @@
 CREATE TABLE game_mimar_pickup_origins (
     item_instance_id UUID PRIMARY KEY REFERENCES game_item_instances(item_instance_id),
     world_id UUID NOT NULL,
-    channel_id UUID,
+    channel_id UUID NOT NULL,
     source_kind SMALLINT NOT NULL CHECK (source_kind IN (3,5)),
     observed_at_ms BIGINT NOT NULL CHECK (observed_at_ms > 0),
     created_xact_id XID8 NOT NULL
@@ -29,27 +29,35 @@ BEGIN
             ('Item','oteryn:item.tibia.i54267','definition-r1') AND i.quantity=1 AND i.lifecycle=1)
         OR EXISTS (SELECT 1 FROM game_spell_item_temporal_schedules WHERE item_instance_id=OLD.item_instance_id)
         OR EXISTS (SELECT 1 FROM game_mimar_preexisting_pickups WHERE item_instance_id=OLD.item_instance_id)
-    THEN RETURN NULL; END IF;
+    THEN RETURN OLD; END IF;
     IF TG_TABLE_NAME='game_item_ground_locations' THEN
         source := 3;
         IF OLD.scope_kind=1 THEN channel := OLD.channel_id; END IF;
     ELSE
         source := 5;
         SELECT g.channel_id INTO channel FROM game_item_ground_locations g
-         WHERE g.item_instance_id=OLD.parent_item_instance_id AND g.world_id=OLD.world_id AND g.scope_kind=1;
+         WHERE g.world_id=OLD.world_id AND g.scope_kind=1
+           AND g.item_instance_id=CASE WHEN TG_TABLE_NAME='game_item_nested_entries'
+               THEN (SELECT c.corpse FROM game_corpse_loot_origin(OLD.item_instance_id,OLD.world_id) c)
+               ELSE OLD.parent_item_instance_id END;
     END IF;
+    IF channel IS NULL THEN RETURN OLD; END IF;
     INSERT INTO game_mimar_pickup_origins VALUES (OLD.item_instance_id,OLD.world_id,channel,source,
         floor(extract(epoch FROM clock_timestamp())*1000)::BIGINT,pg_current_xact_id())
     ON CONFLICT (item_instance_id) DO UPDATE SET world_id=EXCLUDED.world_id,channel_id=EXCLUDED.channel_id,
         source_kind=EXCLUDED.source_kind,observed_at_ms=EXCLUDED.observed_at_ms,created_xact_id=EXCLUDED.created_xact_id;
-    RETURN NULL;
+    RETURN OLD;
 END $$;
 CREATE TRIGGER game_mimar_capture_ground AFTER DELETE ON game_item_ground_locations
     FOR EACH ROW EXECUTE FUNCTION game_mimar_capture_pickup_origin();
 CREATE TRIGGER game_mimar_capture_corpse AFTER DELETE ON game_item_corpse_container_entries
     FOR EACH ROW EXECUTE FUNCTION game_mimar_capture_pickup_origin();
 
--- Install both removal triggers before the snapshot. Their DDL locks fence
+-- Nested Quick Loot resolves its corpse through the edge being deleted.
+CREATE TRIGGER game_mimar_capture_nested BEFORE DELETE ON game_item_nested_entries
+    FOR EACH ROW EXECUTE FUNCTION game_mimar_capture_pickup_origin();
+
+-- Install the removal triggers before the snapshot. Their DDL locks fence
 -- concurrent pickups throughout this migration transaction.
 INSERT INTO game_mimar_preexisting_pickups
 SELECT i.item_instance_id FROM game_item_instances i
@@ -88,7 +96,7 @@ LANGUAGE sql STABLE STRICT SET search_path=pg_catalog,public,pg_temp AS $$
         SELECT o.*,i.state_revision,game_mimar_backpack_owner(i.item_instance_id) AS character_id
         FROM game_mimar_pickup_origins o JOIN game_item_instances i USING(item_instance_id,world_id)
         WHERE o.item_instance_id=p_item AND o.created_xact_id=pg_current_xact_id()
-          AND o.channel_id IS NOT NULL AND i.last_transaction_id=p_transaction AND i.quantity=1 AND i.lifecycle=1
+          AND i.last_transaction_id=p_transaction AND i.quantity=1 AND i.lifecycle=1
           -- Existing carried crystals have no dependable historical deletion clock.
           -- A later pickup cannot turn a previous whole pickup into a fresh timer.
           AND NOT EXISTS (SELECT 1 FROM game_mimar_preexisting_pickups old WHERE old.item_instance_id=p_item)
@@ -171,47 +179,6 @@ END $$;
 CREATE CONSTRAINT TRIGGER game_mimar_require_first_move AFTER INSERT OR UPDATE ON game_mimar_pickup_origins
     DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION game_mimar_require_first_move();
 
--- Check the final root after a move of either the crystal or an ancestor.
--- A bag can change its owner without updating any of its descendants' rows.
-CREATE FUNCTION game_mimar_check_armed_custody() RETURNS TRIGGER
-LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public,pg_temp AS $$
-BEGIN
-    IF NOT EXISTS (SELECT 1 FROM game_mimar_pickup_origins) THEN RETURN NULL; END IF;
-    IF EXISTS (
-        WITH RECURSIVE tree(item,depth) AS (
-            SELECT OLD.item_instance_id,0
-            UNION ALL
-            SELECT edge.item_instance_id,tree.depth+1 FROM tree
-            CROSS JOIN LATERAL (
-                SELECT e.item_instance_id FROM game_item_container_entries e WHERE e.parent_item_instance_id=tree.item
-                UNION ALL
-                SELECT n.item_instance_id FROM game_item_nested_entries n WHERE n.parent_item_instance_id=tree.item
-            ) edge WHERE tree.depth<8
-        )
-        SELECT 1 FROM tree JOIN game_mimar_pickup_origins o ON o.item_instance_id=tree.item
-        JOIN game_spell_item_temporal_schedules s USING(item_instance_id)
-        JOIN game_item_instances i USING(item_instance_id)
-        WHERE s.definition_production_key='oteryn:item.tibia.i54267' AND i.lifecycle=1
-          AND game_mimar_backpack_owner(i.item_instance_id) IS NULL
-          AND NOT EXISTS (SELECT 1 FROM game_item_ground_locations g WHERE g.item_instance_id=i.item_instance_id
-              AND g.scope_kind=1 AND g.world_id=i.world_id AND g.channel_id IS NOT NULL)
-          AND NOT EXISTS (SELECT 1 FROM game_temple_scroll_custody(i.item_instance_id) k
-              WHERE k.kind=2 AND k.stored AND k.channel_id IS NOT NULL AND k.character_id IS NULL)
-    ) THEN
-        RAISE EXCEPTION 'armed crystal requires an ordinary backpack or Channel Ground' USING ERRCODE='23514';
-    END IF;
-    RETURN NULL;
-END $$;
-CREATE CONSTRAINT TRIGGER game_mimar_armed_ground AFTER DELETE OR UPDATE ON game_item_ground_locations
-    DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION game_mimar_check_armed_custody();
-CREATE CONSTRAINT TRIGGER game_mimar_armed_main AFTER DELETE OR UPDATE ON game_item_container_entries
-    DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION game_mimar_check_armed_custody();
-CREATE CONSTRAINT TRIGGER game_mimar_armed_nested AFTER DELETE OR UPDATE ON game_item_nested_entries
-    DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION game_mimar_check_armed_custody();
-CREATE CONSTRAINT TRIGGER game_mimar_armed_backpack AFTER DELETE OR UPDATE ON game_item_container_slots
-    DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION game_mimar_check_armed_custody();
-REVOKE ALL ON FUNCTION game_mimar_check_armed_custody() FROM PUBLIC;
-
 DO $migration$
 DECLARE body TEXT; old TEXT; addition TEXT; patch RECORD;
 BEGIN
@@ -230,6 +197,24 @@ BEGIN
         RAISE EXCEPTION 'crystal deadline lacks its exact first pickup' USING ERRCODE='23514';
     END IF;
 $proof$||old);
+    -- A ground stack keeps the generation of its placement after takeover.
+    -- The outer predicate still proves the exact current assignment and stack.
+    body:=pg_get_functiondef('game_event_item_timer_ground_current(uuid,uuid,uuid,numeric,bigint)'::regprocedure);
+    old:='OR EXISTS(SELECT 1 FROM game_spell_item_temporal_schedules p JOIN game_item_consume_transform_records r';
+    IF (length(body)-length(replace(body,old,'')))/length(old)<>1 THEN RAISE EXCEPTION 'missing Ground timer source proof'; END IF;
+    EXECUTE replace(body,old,$proof$
+     OR EXISTS(SELECT 1 FROM game_spell_item_temporal_schedules s
+          JOIN game_mimar_pickup_origins o USING(item_instance_id,created_xact_id)
+          JOIN game_item_instances i USING(item_instance_id,world_id)
+          WHERE s.item_instance_id=p_item AND o.world_id=p_world AND a.scope_kind=1 AND g.scope_kind=1
+            AND g.runtime_scope_ownership_generation<p_generation
+            AND (s.definition_family,s.definition_production_key,s.definition_revision)=
+                ('Item','oteryn:item.tibia.i54267','definition-r1')
+            AND (i.definition_family,i.definition_production_key,i.definition_revision_ref)=
+                (s.definition_family,s.definition_production_key,s.definition_revision)
+            AND num_nonnulls(s.target_family,s.target_production_key,s.target_revision)=0
+            AND s.duration_millis=30000 AND s.expires_at_unix_ms=o.observed_at_ms+30000)
+     $proof$||old);
     FOR patch IN SELECT * FROM (VALUES
         ('game_item_loop_line_admit()', ' IN (''oteryn:item.tibia.i4837'',''oteryn:item.tibia.i12804'')'),
         ('game_temple_scroll_capture(game_item_instances,uuid)', ' NOT IN (''oteryn:item.tibia.i25718'',''oteryn:item.tibia.i4837'',''oteryn:item.tibia.i12804'')'),

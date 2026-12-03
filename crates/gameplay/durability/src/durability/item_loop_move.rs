@@ -2054,7 +2054,8 @@ async fn apply_loop_move_with_source_policy<C: ItemLoopContent>(
             }
         }
     }
-    if definition.production_key == first_move_decay::MIMAR_CRYSTAL_KEY
+    if matches!(scope, RuntimeScopeRefV1::Channel { .. })
+        && definition.production_key == first_move_decay::MIMAR_CRYSTAL_KEY
         && matches!(source, SourceKind::Ground | SourceKind::Corpse)
         && quantity == 1
         && !partial

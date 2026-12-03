@@ -125,10 +125,117 @@ async fn case(admin: String) -> TestResult {
     assert_eq!(replay, result);
     assert_eq!(schedules(&h, crystal).await?, armed, "replay cannot rearm");
     eprintln!("MIMAR_FIRST_MOVE POSTGRES_CASE_COMPLETED native_pickup_and_replay");
+
+    drop_crystal(&owner, admitted, crystal_id).await?;
+    let (world, channel, generation, stack): (sqlx::types::Uuid, sqlx::types::Uuid, String, i64) =
+        sqlx::query_as(
+            "SELECT world_id, channel_id, runtime_scope_ownership_generation::text, stack_ordinal
+             FROM game_item_ground_locations WHERE item_instance_id=$1",
+        )
+        .bind(crystal)
+        .fetch_one(&h.pool)
+        .await?;
+    assert_eq!(
+        schedules(&h, crystal).await?,
+        armed,
+        "dropping cannot rearm"
+    );
+
+    let successor = super::corpse_decay_fixtures::restart_channel_owner(&mut owner, &h).await?;
+    let successor_generation = successor.scope_generation().get();
+    assert_eq!(successor_generation, generation.parse::<u64>()? + 1);
+    let accepted: (bool, bool, bool) = sqlx::query_as(
+        "SELECT game_event_item_timer_ground_current($1,$2,$3,$4::text::numeric,$6),
+                game_event_item_timer_ground_current($1,$2,$3,$4::text::numeric,$6+1),
+                game_event_item_timer_ground_current($1,$2,$3,$5::text::numeric,$6)",
+    )
+    .bind(crystal)
+    .bind(world)
+    .bind(channel)
+    .bind(successor_generation.to_string())
+    .bind(generation)
+    .bind(stack)
+    .fetch_one(&h.pool)
+    .await?;
+    assert_eq!(
+        accepted,
+        (true, false, false),
+        "exact successor Ground custody"
+    );
+    assert_eq!(schedules(&h, crystal).await?, armed, "handoff cannot rearm");
+    eprintln!("MIMAR_FIRST_MOVE POSTGRES_CASE_COMPLETED ground_owner_handoff");
     drop(owner);
     drop(authority);
     drop(seal);
     h.cleanup().await
+}
+
+async fn drop_crystal(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+    crystal: [u8; 16],
+) -> TestResult {
+    use crate::gameplay_transport::item_move::{ItemMoveStep, item_move};
+    use crate::gameplay_transport::item_view::{ItemKey, SessionItemView};
+    use oteryn_protocol_oteryn::item_view::{
+        ItemMoveDestination, ItemMoveIntent, ItemMoveOutcome, ItemMoveSelection, WorldTilePosition,
+        encode_item_move_intent_for,
+    };
+
+    let actor = admitted.runtime_actor.ok_or("crystal holder")?;
+    let session = admitted.game_session_id;
+    let mut view = SessionItemView::resume(Default::default())
+        .with_map_view()
+        .with_equip_drop();
+    let snapshot = owner
+        .observe_character_inventory(actor, session)
+        .await
+        .ok_or("inventory")?;
+    view.snapshot(snapshot, None).map_err(debug)?;
+    let source = view
+        .table()
+        .handle(&ItemKey::Instance(crystal))
+        .ok_or("carried crystal")?;
+    let at = owner
+        .runtime
+        .lock()
+        .await
+        .read_actor_position(actor)
+        .map_err(debug)?
+        .position();
+    let selection = ItemMoveSelection {
+        equip_drop: true,
+        world_interaction: true,
+        ..Default::default()
+    };
+    let payload = encode_item_move_intent_for(
+        &ItemMoveIntent {
+            source,
+            destination: ItemMoveDestination::Ground(WorldTilePosition {
+                x: at.x,
+                y: at.y,
+                floor: at.floor,
+            }),
+        },
+        selection,
+    )
+    .map_err(debug)?;
+    let fence = owner
+        .current_quest_fence(session)
+        .await
+        .map_err(debug)?
+        .ok_or("drop item fence")?;
+    let command = UseCommand {
+        game_session_id: session,
+        command_id: PICKUP + 1,
+        item_fence: Some(fence.item_fence()),
+    };
+    let result = item_move(owner, actor, command, &payload, selection, false, &mut view).await;
+    assert!(
+        matches!(result, ItemMoveStep::Result(ItemMoveOutcome::Moved, _)),
+        "crystal drop: {result:?}"
+    );
+    Ok(())
 }
 
 async fn quick_loot(

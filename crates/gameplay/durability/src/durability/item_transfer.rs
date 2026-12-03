@@ -2047,7 +2047,8 @@ async fn apply_transfer(
             return Err(DurabilityError::InvalidStoredState);
         }
     }
-    if source.item.definition.production_key == first_move_decay::MIMAR_CRYSTAL_KEY
+    if matches!(permit.runtime_scope(), RuntimeScopeRefV1::Channel { .. })
+        && source.item.definition.production_key == first_move_decay::MIMAR_CRYSTAL_KEY
         && before == 1
         && matches!(admitted.plan, TransferPlan::NewEntry { .. })
     {
