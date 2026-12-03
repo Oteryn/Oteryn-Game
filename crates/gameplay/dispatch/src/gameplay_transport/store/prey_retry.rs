@@ -38,6 +38,9 @@ async fn recover_pending(
             .ok()?,
         None => None,
     };
+    // A linked replacement ID keeps the World it was linked in; a World transfer
+    // does not move it. The original's retained state is checked below in this World.
+    let relink = linked.is_none();
     let pending = match linked {
         Some(purchase) => Some(purchase),
         None => owner
@@ -49,7 +52,7 @@ async fn recover_pending(
     let Some(pending) = pending else {
         return Some(Resume::Fresh);
     };
-    if pending.character_id != *character.as_bytes() || pending.world_id != world {
+    if pending.character_id != *character.as_bytes() || (relink && pending.world_id != world) {
         return None;
     }
 
@@ -90,7 +93,7 @@ async fn recover_pending(
         return Some(Resume::Fresh);
     };
     // Preserve the same outcome if the reply to this replacement ID is also lost.
-    if let Some(retry) = retry {
+    if let Some(retry) = retry.filter(|_| relink) {
         owner
             .root
             .record_store_purchase_retry(

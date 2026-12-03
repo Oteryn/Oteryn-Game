@@ -13,7 +13,9 @@ use crate::durability::runtime_scope_assignment::{
     AssignmentCommand, AssignmentOutcome, AssignmentRequest, ControlActor, OperationKey,
     RuntimeScopeAssignmentWriter,
 };
-use crate::durability::store::PurchaseRequest;
+use crate::durability::store::{
+    PreyStoreProduct, PurchaseRequest, PurchaseRequestState, StoreDurabilityError,
+};
 use crate::foundation::admission_authority_publication::{
     AdmissionAuthorityGuardKeyV1 as Key, AdmissionAuthorityGuardStateV1 as State,
     AdmissionAuthorityPublicationV1,
@@ -33,6 +35,8 @@ use oteryn_protocol_oteryn::{CommandStatus, store as wire};
 use std::sync::{Arc, Mutex};
 
 const COMMAND: &str = "TransferCharacterWorld";
+const SLOT_BINDING: &str = "world transfer Permanent Prey Slot binding";
+const SLOT_ANSWER: &str = r#"{"order_id":"01890a5d-ac96-774b-bcce-b302099a8057","operation_ids":["01890a5d-ac96-774b-bcce-b302099a8058"],"result":"ACCEPTED"}"#;
 
 #[derive(Clone, Copy)]
 enum Case {
@@ -514,6 +518,48 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
             .fetch_one(&h.pool)
             .await?;
             assert_eq!(stored, (Some(uuid(from.as_bytes())), 1, 0));
+            // The buyer replays the original request from the destination World.
+            let journal = |account: [u8; 16], binding: &[u8]| PurchaseRequest {
+                purchase_request_id: id(232),
+                account_id: account,
+                character_id: *domain_character.as_bytes(),
+                binding: binding.to_vec(),
+            };
+            let replay = |request| {
+                h.root.read_prey_store_purchase(
+                    &authority,
+                    &h.node,
+                    fence,
+                    request,
+                    PreyStoreProduct::PermanentSlot,
+                )
+            };
+            let replayed = replay(journal(id(40), SLOT_BINDING.as_bytes()))
+                .await
+                .map_err(debug)?;
+            assert!(
+                matches!(&replayed, Some(PurchaseRequestState::Answered(answer))
+                    if answer.as_slice() == SLOT_ANSWER.as_bytes()),
+                "{replayed:?}"
+            );
+            for other in [journal(id(40), b"other payload"), journal(id(44), SLOT_BINDING.as_bytes())] {
+                let refused = replay(other).await;
+                assert!(
+                    matches!(refused, Err(StoreDurabilityError::ConflictingBinding)),
+                    "{refused:?}"
+                );
+            }
+            let after: (Option<String>, i64, i64, i64) = sqlx::query_as(
+                "SELECT (SELECT world_id::text FROM game_prey_expansion_purchases WHERE slot_account_id IS NOT NULL),
+                        (SELECT count(*) FROM game_account_prey_unlocks WHERE world_id=$1::uuid AND target=3),
+                        (SELECT count(*) FROM game_account_prey_unlocks WHERE world_id=$2::uuid),
+                        (SELECT count(*) FROM store_delivery_receipts WHERE entitlement_key='permanent-prey-slot')",
+            )
+            .bind(uuid(from.as_bytes()))
+            .bind(uuid(world.as_bytes()))
+            .fetch_one(&h.pool)
+            .await?;
+            assert_eq!(after, (Some(uuid(from.as_bytes())), 1, 0, 1));
         }
         Case::RefusedPrey => {
             let reserved: i64 =
@@ -926,11 +972,13 @@ async fn seed(h: &Harness, case: Case) -> TestResult {
                 .await?;
         }
         Case::SlotStays => {
-            sqlx::raw_sql(
+            // The accepted answer and its receipt are what a later replay returns.
+            // Only constants are formatted into this statement.
+            sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
                 "WITH buyer AS (SELECT character_id,world_id,account_id FROM game_character_roots),
                  purchase AS (
                      INSERT INTO store_purchase_requests(purchase_request_id,account_id,character_id,binding_digest,state,answer)
-                     SELECT uuidv7(),account_id,character_id,decode(repeat('01',32),'hex'),2,convert_to('{}','UTF8')
+                     SELECT '{}'::uuid,account_id,character_id,sha256('{SLOT_BINDING}'::bytea),2,convert_to('{SLOT_ANSWER}','UTF8')
                      FROM buyer RETURNING purchase_request_id AS id
                  ), slot AS (
                      INSERT INTO game_prey_expansion_purchases(character_id,purchase_id,world_id,slot_account_id)
@@ -950,7 +998,8 @@ async fn seed(h: &Harness, case: Case) -> TestResult {
                  INSERT INTO game_account_prey_unlocks
                      (account_id,world_id,unlock_kind,target,source,claiming_character_id,store_operation_id)
                  SELECT account_id,world_id,'PREY_SLOT_PERMANENT',3,'STORE_CLAIM',character_id,operation_id FROM receipt",
-            )
+                uuid(&id(232)),
+            )))
             .execute(&mut *tx)
             .await?;
         }
