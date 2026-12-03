@@ -24,6 +24,8 @@ pub(super) struct Journal {
     remembered: Arc<dyn vault::Vault>,
     #[cfg(target_os = "linux")]
     retired_items: Mutex<Vec<String>>,
+    #[cfg(target_os = "linux")]
+    retired_retry: Arc<tokio::sync::Mutex<()>>,
 }
 
 impl Journal {
@@ -56,6 +58,8 @@ impl Journal {
             remembered: Arc::new(vault::Unavailable),
             #[cfg(target_os = "linux")]
             retired_items: Mutex::default(),
+            #[cfg(target_os = "linux")]
+            retired_retry: Arc::default(),
         }
     }
 
@@ -168,7 +172,7 @@ impl Journal {
     }
 
     pub(super) async fn replay(
-        &self,
+        self: &Arc<Self>,
         client: &NativeLoginClient,
         deferred: &[DeviceCredential],
     ) -> Result<(), NativeLoginError> {
@@ -184,7 +188,7 @@ impl Journal {
     /// The caller has staged the active credential as an unconditional revocation.
     #[cfg(target_os = "linux")]
     pub(super) async fn replay_sign_out(
-        &self,
+        self: &Arc<Self>,
         client: &NativeLoginClient,
         family: &str,
     ) -> Result<(), NativeLoginError> {
@@ -194,7 +198,7 @@ impl Journal {
     }
 
     async fn replay_entries(
-        &self,
+        self: &Arc<Self>,
         client: &NativeLoginClient,
         deferred: &[DeviceCredential],
         #[cfg(target_os = "linux")] ending_family: Option<&str>,
@@ -219,7 +223,7 @@ impl Journal {
             return Ok(());
         };
         #[cfg(target_os = "linux")]
-        self.retry_retired_items();
+        self.retry_retired_items().await?;
         #[cfg(target_os = "linux")]
         let deferred_rotation = {
             let process = self.process.lock().map_err(|_| storage_error())?;
@@ -366,12 +370,41 @@ impl Journal {
     }
 
     #[cfg(target_os = "linux")]
-    fn retry_retired_items(&self) {
-        let mut pending = self
+    async fn retry_retired_items(self: &Arc<Self>) -> Result<(), NativeLoginError> {
+        // A timed-out replay can leave one clear running. Wait asynchronously
+        // for that worker before starting another retry of the same queue.
+        let retry = self.retired_retry.clone().lock_owned().await;
+        if self
             .retired_items
             .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        pending.retain(|reference| self.discard_reference(reference, true).is_err());
+            .map_err(|_| storage_error())?
+            .is_empty()
+        {
+            return Ok(());
+        }
+        let (replay, _keep_alive) = tokio::sync::oneshot::channel::<()>();
+        let journal = self.clone();
+        tokio::task::spawn_blocking(move || {
+            let _retry = retry;
+            let mut pending = std::mem::take(
+                &mut *journal
+                    .retired_items
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner),
+            );
+            // A synchronous clear can finish after the caller's deadline.
+            // Leave failed and unattempted clears queued for the next pass.
+            pending.retain(|reference| {
+                replay.is_closed() || journal.discard_reference(reference, true).is_err()
+            });
+            journal
+                .retired_items
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .extend(pending);
+        })
+        .await
+        .map_err(|_| storage_error())
     }
 
     pub(super) fn discard(&self, credential: &DeviceCredential) -> Result<(), NativeLoginError> {
