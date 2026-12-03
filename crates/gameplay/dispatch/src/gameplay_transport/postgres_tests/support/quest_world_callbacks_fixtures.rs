@@ -174,6 +174,10 @@ pub(super) async fn offering(
     input_item(owner, fence, offering, n, false).await
 }
 
+pub(super) const fn input_item_transfer_ordinal(n: u64) -> u64 {
+    1000 + n * 10
+}
+
 pub(super) async fn input_item(
     owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
     fence: crate::durability::item_transfer::CurrentCharacterItemFence,
@@ -271,7 +275,7 @@ pub(super) async fn input_item(
     let command = |offset| -> TestResult<_> {
         Ok(crate::foundation::CommandRef::new(
             fence.game_session_id,
-            crate::foundation::CommandId::new(1000 + n * 10 + offset)
+            crate::foundation::CommandId::new(input_item_transfer_ordinal(n) + offset)
                 .map_err(|error| format!("input item n={n} at line {}: {error:?}", line!()))?,
         ))
     };

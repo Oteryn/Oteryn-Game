@@ -1058,10 +1058,14 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
 
     async fn committed_loop_move(
         &self,
-        _actor: ExactActorRef,
+        actor: ExactActorRef,
         command: connection::UseCommand,
     ) -> Option<item_move::LoopMoveReplay> {
-        loop_move::committed_loop_move(self, command).await
+        let replay = loop_move::committed_loop_move(self, command).await;
+        if replay == Some(item_move::LoopMoveReplay::Moved) {
+            quest_collections::after_move(self, actor, command).await;
+        }
+        replay
     }
 
     async fn move_loop_item(
@@ -2449,13 +2453,17 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
     /// have committed for the session.
     async fn committed_item_move(
         &self,
-        _actor: ExactActorRef,
+        actor: ExactActorRef,
         command: connection::UseCommand,
     ) -> Result<
         Option<crate::durability::item_transfer::CommittedItemTransfer>,
         crate::durability::item_transfer::ItemTransferError,
     > {
-        self.read_committed_item_move(_actor, command).await
+        let replay = self.read_committed_item_move(actor, command).await?;
+        if replay.is_some() {
+            quest_collections::after_move(self, actor, command).await;
+        }
+        Ok(replay)
     }
 
     /// READ-WRITE-1a: read a visible base placement without materializing it.
@@ -2514,7 +2522,10 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
             item_ref_admission::take_corpse_entry(self, actor, command, corpse, entry).await;
         if matches!(
             result,
-            Ok(crate::durability::item_transfer::ItemTransferOutcome::Committed(_))
+            Ok(
+                crate::durability::item_transfer::ItemTransferOutcome::Committed(_)
+                    | crate::durability::item_transfer::ItemTransferOutcome::AlreadyCommitted(_)
+            )
         ) {
             quest_collections::after_move(self, actor, command).await;
         }

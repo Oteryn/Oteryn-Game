@@ -3,9 +3,11 @@ use super::fixture::{Harness, debug, id, run};
 use super::{Dependencies, TestResult, prepare_current_session};
 use crate::content::native_gameplay::test_support::activated_with_loot_tables;
 use crate::foundation::{ChannelContentPin, MovementLocalPosition, WorldId};
-use crate::gameplay_transport::connection::{FirstEntryOutcome, UseCommand};
+use crate::gameplay_transport::connection::{
+    FirstEntryOutcome, FreshAdmissionAuthority, UseCommand,
+};
 use oteryn_gameplay_quests::quest::{
-    authored_bindings::Trigger, loader::load_embedded_quest_state,
+    authored_bindings::Trigger, loader::load_embedded_quest_state, world_callbacks::Offering,
 };
 use std::sync::Arc;
 
@@ -124,8 +126,14 @@ fn r4_d07_swamp_fever_collection_is_scoped_to_ottokars_current_save() -> TestRes
                 .fetch_one(&h.pool)
                 .await
             };
-            add_pouches(&h, &pouches.item, 1, pouches.count - 1).await?;
-            observe_collection(&owner, &admitted, 8001).await?;
+            super::item_look_fixtures::seed_main_backpack(&h, &[]).await?;
+            let mut pickup = Offering {
+                position,
+                item: pouches.item.clone(),
+                count: pouches.count - 1,
+            };
+            let first = pickup_without_observer(&owner, &admitted, &pickup, 8001).await?;
+            replay_pickup(&owner, &admitted, first).await?;
             assert_eq!(
                 collection_receipts().await?,
                 0,
@@ -143,20 +151,30 @@ fn r4_d07_swamp_fever_collection_is_scoped_to_ottokars_current_save() -> TestRes
             )
             .await?;
             assert!(reply.iter().any(|line| line.contains("medicine pouches")));
-            observe_collection(&owner, &admitted, 8004).await?;
+            replay_pickup(&owner, &admitted, first).await?;
             assert_eq!(
                 collection_receipts().await?,
                 0,
                 "a short batch cannot advance"
             );
 
-            add_pouches(&h, &pouches.item, pouches.count, pouches.count).await?;
-            for ordinal in [8005, 8005, 8006] {
-                observe_collection(&owner, &admitted, ordinal).await?;
-            }
-            assert_eq!(collection_receipts().await?, 1);
+            pickup.count = 1;
+            let fifth = pickup_without_observer(&owner, &admitted, &pickup, 8005).await?;
+            assert_eq!(
+                collection_receipts().await?,
+                0,
+                "pickup acknowledgement was lost"
+            );
+            replay_pickup(&owner, &admitted, fifth).await?;
+            assert_eq!(
+                collection_receipts().await?,
+                1,
+                "the first replay observes the committed fifth pouch"
+            );
+            replay_pickup(&owner, &admitted, fifth).await?;
+            assert_eq!(collection_receipts().await?, 1, "replay remains idempotent");
             let carried: i64 = sqlx::query_scalar(
-                "SELECT count(*) FROM game_item_container_entries e
+                "SELECT coalesce(sum(i.quantity), 0)::bigint FROM game_item_container_entries e
                  JOIN game_item_instances i USING(item_instance_id)
                  WHERE i.definition_production_key=$1 AND i.lifecycle=1",
             )
@@ -174,7 +192,9 @@ fn r4_d07_swamp_fever_collection_is_scoped_to_ottokars_current_save() -> TestRes
             owner
                 .refresh_quest_session(admitted.game_session_id, false)
                 .await;
-            observe_collection(&owner, &admitted, 8007).await?;
+            pickup.item = "oteryn:item.tibia.i3035".into();
+            let next_save = pickup_without_observer(&owner, &admitted, &pickup, 8007).await?;
+            replay_pickup(&owner, &admitted, next_save).await?;
             assert_eq!(
                 collection_receipts().await?,
                 1,
@@ -188,7 +208,8 @@ fn r4_d07_swamp_fever_collection_is_scoped_to_ottokars_current_save() -> TestRes
                 "swamp fever",
             )
             .await?;
-            observe_collection(&owner, &admitted, 8009).await?;
+            let next_open = pickup_without_observer(&owner, &admitted, &pickup, 8009).await?;
+            replay_pickup(&owner, &admitted, next_open).await?;
             assert_eq!(collection_receipts().await?, 2);
 
             drop(seal);
@@ -197,61 +218,42 @@ fn r4_d07_swamp_fever_collection_is_scoped_to_ottokars_current_save() -> TestRes
     })
 }
 
-async fn observe_collection(
+async fn pickup_without_observer(
     owner: &super::ComposedFreshAdmission<'_, '_, '_>,
     admitted: &super::AdmittedSession,
-    command_id: u64,
-) -> TestResult {
+    item: &Offering,
+    seed: u64,
+) -> TestResult<UseCommand> {
+    use super::quest_world_callbacks_fixtures::{input_item, input_item_transfer_ordinal};
+
     let session = admitted.game_session_id;
     let fence = owner
         .current_quest_fence(session)
         .await
         .map_err(debug)?
-        .ok_or("quest fence")?;
-    crate::gameplay_transport::quest_collections::after_move(
-        owner,
-        admitted.runtime_actor.ok_or("actor")?,
-        UseCommand {
-            game_session_id: session,
-            command_id,
-            item_fence: Some(fence.item_fence()),
-        },
-    )
-    .await;
-    Ok(())
+        .ok_or("quest fence")?
+        .item_fence();
+    // Commit at the durable owner without reaching the composed acknowledgement.
+    input_item(owner, fence, item, seed, true).await?;
+    Ok(UseCommand {
+        game_session_id: session,
+        command_id: input_item_transfer_ordinal(seed),
+        item_fence: Some(fence),
+    })
 }
 
-async fn add_pouches(h: &Harness, item: &str, start: u16, count: u16) -> TestResult {
-    let mut tx = h.pool.begin().await?;
-    sqlx::query("SET LOCAL session_replication_role=replica")
-        .execute(&mut *tx)
-        .await?;
-    if start == 1 {
-        sqlx::raw_sql(sqlx::AssertSqlSafe(
-            crate::durability::item_fee_burn::test_support::item(
-                200,
-                "oteryn:item.tibia.i2854",
-                "definition-r1",
-                1,
-            ),
-        ))
-        .execute(&mut *tx)
-        .await?;
-        sqlx::query("INSERT INTO game_item_container_slots(character_id,item_instance_id,world_id,placed_transaction_id) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,encode($3,'hex')::uuid,encode($4,'hex')::uuid)")
-            .bind(id(41).as_slice()).bind(id(200).as_slice()).bind(id(42).as_slice()).bind(id(245).as_slice())
-            .execute(&mut *tx).await?;
-    }
-    for ordinal in start..=count {
-        let seed = 200 + u8::try_from(ordinal)?;
-        sqlx::raw_sql(sqlx::AssertSqlSafe(
-            crate::durability::item_fee_burn::test_support::item(seed, item, "definition-r1", 1),
-        ))
-        .execute(&mut *tx)
-        .await?;
-        sqlx::query("INSERT INTO game_item_container_entries(character_id,parent_item_instance_id,item_instance_id,world_id,placement_ordinal,placed_transaction_id) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,encode($3,'hex')::uuid,encode($4,'hex')::uuid,$5::bigint,encode($6,'hex')::uuid)")
-            .bind(id(41).as_slice()).bind(id(200).as_slice()).bind(id(seed).as_slice()).bind(id(42).as_slice())
-            .bind(i64::from(ordinal)).bind(id(246).as_slice()).execute(&mut *tx).await?;
-    }
-    tx.commit().await?;
+async fn replay_pickup(
+    owner: &super::ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &super::AdmittedSession,
+    command: UseCommand,
+) -> TestResult {
+    let receipt = owner
+        .committed_item_move(admitted.runtime_actor.ok_or("actor")?, command)
+        .await
+        .map_err(debug)?;
+    assert!(
+        receipt.is_some(),
+        "replay must prove the original pickup committed"
+    );
     Ok(())
 }
