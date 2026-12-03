@@ -607,9 +607,13 @@ pub(super) async fn wire_move(
     };
     let client = async {
         let (mut destination, mut source) = (None, None);
+        let mut original_move = None;
+        let mut last_applied_server_sequence = 0;
         loop {
             let raw = read_frame(&mut client).await?;
             let envelope = decode_wire_envelope(&raw).map_err(debug)?;
+            last_applied_server_sequence =
+                last_applied_server_sequence.max(envelope.server_sequence());
             if envelope.message_type() == MessageType::SnapshotCommit {
                 break;
             }
@@ -648,6 +652,8 @@ pub(super) async fn wire_move(
                 Err(error) => return Err(error.into()),
             };
             let envelope = decode_wire_envelope(&raw).map_err(debug)?;
+            last_applied_server_sequence =
+                last_applied_server_sequence.max(envelope.server_sequence());
             if envelope.message_type() != MessageType::CommandResult {
                 continue;
             }
@@ -672,6 +678,7 @@ pub(super) async fn wire_move(
                     &send(MOVE, item::COMMAND_TYPE_ITEM_MOVE_INTENT, &payload)?,
                 )
                 .await?;
+                original_move = Some(payload);
             } else {
                 assert_eq!(reply.command_id, MOVE);
                 assert!(fault.is_none(), "the interrupted Move must await recovery");
@@ -680,13 +687,13 @@ pub(super) async fn wire_move(
             }
         }
         client.shutdown().await?;
-        Ok::<_, Box<dyn std::error::Error>>(())
+        Ok::<_, Box<dyn std::error::Error>>((original_move, last_applied_server_sequence))
     };
     let (end, result) = tokio::time::timeout(std::time::Duration::from_secs(12), async {
         tokio::join!(server, client)
     })
     .await?;
-    result?;
+    let (original_move, last_applied_server_sequence) = result?;
     let crate::gameplay_transport::connection::ConnectionEnd::AdmittedThenDisconnected(current) =
         end
     else {
@@ -701,7 +708,7 @@ pub(super) async fn wire_move(
             .is_some_and(|activity| activity >= sent)
     );
     if let Some(fault) = fault {
-        use super::super::item_mutation_receipt::recover;
+        use super::super::item_mutation_receipt::resume_replay_move;
         use crate::foundation::{CommandId, CommandRef};
         use crate::gameplay_transport::connection::ControlLossResult;
         let reference = CommandRef::new(
@@ -727,7 +734,15 @@ pub(super) async fn wire_move(
                 .control_loss
                 .is_some()
         );
-        let (recovered, reply) = recover(owner, current, reference).await?;
+        let original_move = original_move.ok_or("original House Move payload")?;
+        let (recovered, reply) = resume_replay_move(
+            owner,
+            current,
+            reference,
+            &original_move,
+            last_applied_server_sequence,
+        )
+        .await?;
         assert_eq!(recovered.continuity.next_command_id, MOVE + 1);
         let expected = match fault {
             HouseMoveCommitFault::LostResponse => item::ItemMoveOutcome::Moved,

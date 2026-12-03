@@ -417,7 +417,14 @@ fn scenario_with_premium(
         super::reset();
         let world_id = crate::foundation::WorldId::decode(&id(42)).map_err(debug)?;
         assert_eq!(harness.root.active_world_reset_epoch(world_id).await?, None);
-        prepare_current_session(&harness).await?;
+        let recovery = if mode == Mode::Mail {
+            let source = super::house_transfer_fixtures::RecoverySource::start(&harness).await?;
+            super::house_transfer_fixtures::prepare_owned_session(&harness).await?;
+            Some(source)
+        } else {
+            prepare_current_session(&harness).await?;
+            None
+        };
         let seal = harness.recovery.seal_current().map_err(debug)?;
         let authority = harness
             .root
@@ -678,6 +685,9 @@ fn scenario_with_premium(
                 Some(harness.root.clone()),
             );
         let mut owner = deps.owner(&harness, &authority);
+        if let Some(recovery) = &recovery {
+            owner.evidence = &recovery.evidence;
+        }
         owner.active_generation = Some(generation);
         owner.movement_cells = (&cells).into();
         let session = deps.admitted.game_session_id;

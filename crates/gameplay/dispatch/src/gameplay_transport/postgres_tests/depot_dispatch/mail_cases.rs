@@ -124,14 +124,21 @@ pub(super) async fn exercise(
     assert_eq!(state(pool, letter).await?, carried);
     // The addressed letter is stamped into the recipient's Inbox once.
     set_text(pool, letter, &format!("{name}\nThais")).await?;
-    let letter_command = if mode == Mode::Mail {
+    let (letter_command, current) = if mode == Mode::Mail {
         recover_mailbox_post(owner, admitted, pool, to(8)).await?
     } else {
         assert_eq!(
             owner.move_loop_item(actor, command(505), to(8)).await,
             LoopMoveResult::Committed
         );
-        505
+        (505, admitted)
+    };
+    admitted = current;
+    let fence = admitted.item_fence.ok_or("current sender fence")?;
+    let command = |command_id| UseCommand {
+        game_session_id: admitted.game_session_id,
+        command_id,
+        item_fence: Some(fence),
     };
     let posted = (String::from("oteryn:item.tibia.i3506"), 1, 1);
     assert_eq!(state(pool, letter).await?, posted);
@@ -338,12 +345,14 @@ async fn recover_mailbox_post(
     mut admitted: crate::gameplay_transport::connection::AdmittedSession,
     pool: &sqlx::PgPool,
     request: LoopMove,
-) -> TestResult<u64> {
-    use super::super::item_mutation_receipt::recover;
+) -> TestResult<(u64, crate::gameplay_transport::connection::AdmittedSession)> {
+    use super::super::item_mutation_receipt::resume_replay_move;
+    use crate::durability::mail::MailPostReplay;
     use crate::foundation::{CommandId, CommandRef};
     use crate::gameplay_transport::{
-        connection::{ConnectionEnd, serve_admitted},
+        connection::{ConnectionEnd, ControlLossResult, serve_admitted},
         mail::MAILBOX_MOVE_RESPONSE_WITHHELD,
+        session_ingress::{ItemMutationReceipt, UseReceipt},
         tcp_tls::{read_frame, write_frame},
     };
     use oteryn_protocol_oteryn::{
@@ -388,9 +397,12 @@ async fn recover_mailbox_post(
     };
     let driving = async {
         let (mut source, mut destination) = (None, None);
+        let mut last_applied_server_sequence = 0;
         loop {
             let frame = read_frame(&mut client).await?;
             let envelope = decode_wire_envelope(&frame).map_err(debug)?;
+            last_applied_server_sequence =
+                last_applied_server_sequence.max(envelope.server_sequence());
             if envelope.message_type() == MessageType::SnapshotCommit {
                 break;
             }
@@ -451,22 +463,27 @@ async fn recover_mailbox_post(
         write_frame(&mut client, &frame).await?;
         loop {
             match read_frame(&mut client).await {
-                Ok(frame) => assert_ne!(
-                    decode_wire_envelope(&frame).map_err(debug)?.message_type(),
-                    MessageType::CommandResult,
-                    "the interrupted Mail Move must await recovery"
-                ),
+                Ok(frame) => {
+                    let envelope = decode_wire_envelope(&frame).map_err(debug)?;
+                    last_applied_server_sequence =
+                        last_applied_server_sequence.max(envelope.server_sequence());
+                    assert_ne!(
+                        envelope.message_type(),
+                        MessageType::CommandResult,
+                        "the interrupted Mail Move must await recovery"
+                    );
+                }
                 Err(error) if error.kind() == std::io::ErrorKind::UnexpectedEof => break,
                 Err(error) => return Err(error.into()),
             }
         }
-        Ok::<_, Box<dyn std::error::Error>>(())
+        Ok::<_, Box<dyn std::error::Error>>((wire, last_applied_server_sequence))
     };
     let ((end, committed), result) = tokio::time::timeout(std::time::Duration::from_secs(30), async {
         tokio::join!(serving, driving)
     })
     .await?;
-    result?;
+    let (wire, last_applied_server_sequence) = result?;
     let ConnectionEnd::AdmittedThenDisconnected(lost) = end else {
         return Err(format!("Mail Move connection ended with {end:?}").into());
     };
@@ -474,6 +491,53 @@ async fn recover_mailbox_post(
     assert_eq!(lost.game_session_id, reference.game_session_id());
     assert_eq!(lost.continuity.next_command_id, command_id);
     super::super::maintain_ready(owner.root).await?;
+
+    assert_eq!(
+        owner
+            .lose_control_for_cause(lost, std::time::Duration::ZERO, None)
+            .await,
+        ControlLossResult::Recorded
+    );
+    let fence = lost.item_fence.ok_or("original sender fence")?;
+    let (pending, _, UseReceipt::ItemMutation(marker)) = owner
+        .states
+        .command_ingress
+        .pending_use_receipt(lost.game_session_id)
+        .flatten()
+        .ok_or("original Mail reservation")?
+    else {
+        return Err("original Mail mutation marker".into());
+    };
+    assert_eq!(pending, reference);
+    let ItemMutationReceipt::MailboxPost { item, mailbox } = marker.as_ref() else {
+        return Err("original Mail posting intent".into());
+    };
+    assert_eq!(request.item, ItemKey::Instance(*item));
+    let read_receipt = async |command| {
+        owner
+            .root
+            .read_admitted_mail_post_receipt(
+                owner.character,
+                owner.holder,
+                fence,
+                command,
+                *item,
+                *mailbox,
+            )
+            .await
+    };
+    let absent = CommandRef::new(
+        lost.game_session_id,
+        CommandId::new(command_id + 1).map_err(debug)?,
+    );
+    assert_eq!(read_receipt(reference).await?, Some(MailPostReplay::Posted));
+    assert_eq!(read_receipt(absent).await?, Some(MailPostReplay::Absent));
+    let mut stale = lost;
+    let mut stale_fence = fence;
+    stale_fence.character_lease_generation += 1;
+    stale.item_fence = Some(stale_fence);
+    assert!(owner.recover_pending_use_receipt(&stale).await.is_none());
+    assert!(owner.states.command_ingress.pending_reconciliation(reference));
 
     sqlx::query("ALTER TABLE game_mail_operations RENAME TO fixture_mail_operations_unavailable")
         .execute(pool)
@@ -490,14 +554,15 @@ async fn recover_mailbox_post(
             .pending_reconciliation(reference)
     );
 
-    let (recovered, reply) = recover(owner, lost, reference).await?;
+    let (recovered, reply) =
+        resume_replay_move(owner, lost, reference, &wire, last_applied_server_sequence).await?;
     assert_eq!(recovered.continuity.next_command_id, command_id + 1);
     assert_eq!(
         items::decode_item_move_result(&reply).map_err(debug)?,
         items::ItemMoveOutcome::Moved
     );
     eprintln!("MAILBOX_MOVE_RECEIPT_PG committed post recovered through its original reservation");
-    Ok(command_id)
+    Ok((command_id, recovered))
 }
 
 async fn recover_inbox_withdrawal(
