@@ -111,10 +111,22 @@ pub(super) async fn exercise(
         let map = owner.bundle_map().ok_or("courtyard map")?;
         let key = oteryn_world_bundle::bundle::placement_key(DIAL.floor, DIAL.x, DIAL.y, 1)
             .ok_or("sundial northeast corner")?;
-        assert!(
-            map.facts
-                .quest_callback_matches(key, None, None, Some(8320))
-        );
+        let catalogue = owner
+            .quest_catalogue
+            .as_ref()
+            .ok_or("courtyard catalogue")?;
+        let callback =
+            oteryn_gameplay_quests::quest::world_callbacks::resolved_callbacks(catalogue)?
+                .iter()
+                .find(|callback| {
+                    callback.key == "oteryn:quest-callback/authored-courtyard-sightline-inspect"
+                })
+                .ok_or("courtyard inspect callback")?;
+        // The pinned sundial is a bare palette entry. Match it through the same
+        // native selector that qualifies the USE command.
+        assert!(crate::gameplay_transport::quest_callbacks::matches(
+            map, callback, key
+        ));
         let mut placement = map.overlay.base().digest().to_vec();
         placement.extend_from_slice(&key.to_be_bytes());
         WorldObjectTarget {
