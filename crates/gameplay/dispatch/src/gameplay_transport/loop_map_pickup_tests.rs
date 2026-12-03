@@ -1208,7 +1208,10 @@ async fn refuse_ground_drop_checkout(
         .holder_waiter()
         .ok_or("competing holder waiter")?;
     gate.commit().await?;
-    assert_eq!(operation.await, ItemMoveStep::Retry);
+    assert_eq!(
+        operation.await,
+        ItemMoveStep::Result(ItemMoveOutcome::Stale, vec![])
+    );
     drop(waiter);
     super::maintain_ready(owner.root).await
 }
