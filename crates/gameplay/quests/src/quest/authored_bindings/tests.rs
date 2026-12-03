@@ -218,3 +218,97 @@ fn attached_stage_completion_matches_the_durable_callback_plan() -> Result<(), S
     );
     Ok(())
 }
+
+#[test]
+fn drift_watch_progress_and_reward_require_each_prior_stage_once() -> Result<(), String> {
+    use crate::quest::{QuestRefusal, loader::load_embedded_quest_state, reward_callbacks};
+    use std::collections::BTreeMap;
+
+    const QUEST: &str = "oteryn:quest.authored.drift_watch";
+    const WHISTLE: &str = "oteryn:item.tibia.i5786";
+    const NERIS: &str = "oteryn:npc.neris_vale";
+    let loaded = load_embedded_quest_state("drift-watch-test").map_err(|e| format!("{e:?}"))?;
+    let catalogue = loaded.catalogue();
+    let callbacks = reward_callbacks::resolved_callbacks(catalogue)?;
+    let [start, observe, report] = ["start", "observe", "report"].map(|stage| {
+        let key = format!("oteryn:quest-reward/drift-watch-{stage}");
+        callbacks.iter().find(|callback| callback.key == key)
+    });
+    let (start, observe, report) = (
+        start.ok_or("start")?,
+        observe.ok_or("observation")?,
+        report.ok_or("report")?,
+    );
+    assert!(native_dialogue_npcs()?.iter().any(|key| key == NERIS));
+    assert_eq!(start.npc, NERIS);
+    assert_eq!(start.keywords, ["survey"]);
+    assert_eq!(
+        start
+            .give
+            .as_ref()
+            .map(|reward| (reward.item.as_str(), reward.count)),
+        Some((WHISTLE, 1))
+    );
+    assert_eq!(observe.carried_item.as_deref(), Some(WHISTLE));
+    assert_eq!(
+        observe.creature_target.as_deref(),
+        Some("oteryn:creature.rat")
+    );
+    assert!(!observe.fresh_corpse);
+    assert!(!observe.capture_creature);
+    assert_eq!(observe.take.len(), 1);
+    assert_eq!(observe.take[0].item, WHISTLE);
+    assert_eq!(observe.take[0].count, 1);
+    assert_eq!(
+        callbacks
+            .iter()
+            .filter(|callback| callback.carried_item.as_deref() == Some(WHISTLE))
+            .count(),
+        1
+    );
+    assert_eq!(report.npc, NERIS);
+    assert_eq!(report.keywords, ["survey report"]);
+    assert_eq!(
+        report
+            .give
+            .as_ref()
+            .map(|reward| (reward.item.as_str(), reward.count)),
+        Some(("oteryn:item.tibia.i3031", 12))
+    );
+    assert!(catalogue.definition_hash(QUEST).is_some());
+
+    let transitions = [start, observe, report].map(|callback| catalogue.transition(&callback.key));
+    let [Some(start), Some(observe), Some(report)] = transitions else {
+        return Err("unregistered Drift Watch transition".into());
+    };
+    let mut stored = BTreeMap::new();
+    for (phase, transition) in [start, observe, report].into_iter().enumerate() {
+        for other in [start, observe, report]
+            .into_iter()
+            .filter(|other| other.key != transition.key)
+        {
+            assert_eq!(
+                catalogue.evaluate(other, &stored, 0),
+                Err(QuestRefusal::StageMismatch)
+            );
+        }
+        assert_eq!(transition.completes, phase == 2);
+        let changes = catalogue
+            .evaluate(transition, &stored, 0)
+            .map_err(|e| format!("{e:?}"))?;
+        let [change] = changes.as_slice() else {
+            return Err("expected one phase write".into());
+        };
+        assert_eq!(change.after - change.before, 1);
+        stored.insert(change.track.clone(), change.after);
+        assert_eq!(
+            catalogue.evaluate(transition, &stored, 0),
+            Err(QuestRefusal::StageMismatch)
+        );
+    }
+    assert_eq!(
+        stored.get("oteryn:quest-progress/drift-watch/phase"),
+        Some(&3)
+    );
+    Ok(())
+}
