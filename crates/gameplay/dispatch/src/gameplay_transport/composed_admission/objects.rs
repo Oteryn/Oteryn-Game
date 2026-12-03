@@ -347,20 +347,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 underwater(map, snapshot.position()),
             );
             self.states.chat.close_out_of_range(&runtime, session);
+            // Pinned at the commit, under the same owner turn as the movement.
+            let doorway = self.departed_doorway(expected.position());
             drop((spell_states, runtime));
             if self
-                .close_departed_door(
-                    permit,
-                    actor,
-                    session,
-                    expected.position(),
-                    snapshot.revision(),
-                )
+                .close_departed_door(permit, actor, session, doorway, snapshot.revision())
                 .await
                 .is_err()
             {
                 // The movement stays committed; its close is settled after the lane.
-                self.defer_departed_door(actor, session, expected.position(), snapshot)
+                self.defer_departed_door(actor, session, doorway, snapshot)
                     .await;
             }
             return outcome(UseDisposition::Committed);

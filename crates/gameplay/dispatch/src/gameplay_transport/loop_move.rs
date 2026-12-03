@@ -2191,8 +2191,18 @@ pub(super) async fn relocate_source_item(
             LoopMoveResult::Committed
         }
         Ok(Err(reason)) => LoopMoveResult::Refused(reason),
+        // The holder checkout was refused: nothing was issued; queue in the holder FIFO.
+        Err(crate::durability::DurabilityError::RootUnavailable) => LoopMoveResult::Busy,
         Err(error) if retryable_move_error(&error) => LoopMoveResult::Retry,
         Err(_) => LoopMoveResult::Unknown,
+    }
+}
+
+/// A lane-held read that met a busy holder flags its enclosing attempt, which then
+/// retries outside the lane through the holder FIFO instead of reading it as absent.
+fn flag_holder_busy(error: crate::durability::DurabilityError) {
+    if matches!(error, crate::durability::DurabilityError::RootUnavailable) {
+        let _ = super::NO_HOLDER_WAIT.try_with(|blocked| blocked.set(true));
     }
 }
 
@@ -2320,6 +2330,7 @@ async fn observe_loop_container(
         .root
         .read_item_loop_container(admission.character, fence.character_id, container)
         .await
+        .map_err(flag_holder_busy)
         .ok()?;
     let is_carried = carried.is_some();
     let mut browse_parent = None;
@@ -2359,6 +2370,7 @@ async fn observe_loop_container(
             .root
             .read_item_loop_ground_container_root(admission.character, fence, container)
             .await
+            .map_err(flag_holder_busy)
             .ok()?
         else {
             return Some(ContainerObservation::Gone);

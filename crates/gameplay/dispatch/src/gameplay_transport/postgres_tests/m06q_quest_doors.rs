@@ -109,6 +109,40 @@ fn m06_holder_fifo_door_use_releases_lane_when_departed_door_holder_is_busy() ->
 }
 
 #[test]
+fn m06_holder_fifo_deferred_door_close_spares_a_reopened_door() -> TestResult {
+    let Ok(_admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+        return Ok(());
+    };
+    closing_case(
+        false,
+        false,
+        DoorInterleave::DirectUse(DirectUse::DoorReopened),
+        false,
+    )
+}
+
+#[test]
+fn m06_holder_fifo_resume_takes_over_deferred_door_close() -> TestResult {
+    let Ok(_admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+        return Ok(());
+    };
+    closing_case(
+        false,
+        false,
+        DoorInterleave::DirectUse(DirectUse::DoorResumed),
+        false,
+    )
+}
+
+#[test]
+fn m06_holder_fifo_step_releases_ticket_while_boss_publication_waits() -> TestResult {
+    let Ok(_admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+        return Ok(());
+    };
+    closing_case(false, false, DoorInterleave::BossPublication, false)
+}
+
+#[test]
 fn m06_holder_fifo_rope_climb_releases_lane_when_departed_door_holder_is_busy() -> TestResult {
     let Ok(_admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
         return Ok(());
@@ -163,6 +197,10 @@ fn m06_holder_fifo_step_keeps_turn_during_retained_trade_checkout() -> TestResul
 #[derive(Clone, Copy)]
 enum DirectUse {
     Door,
+    /// The departed door is closed and reopened while its close waits for the holder.
+    DoorReopened,
+    /// The connection is lost while the close waits; a same-session resume settles it.
+    DoorResumed,
     Rope,
     /// The holder is busy before the rope USE reads anything.
     RopeQueued,
@@ -174,6 +212,8 @@ enum DoorInterleave {
     Revision,
     BusyHolder(DoorContention),
     DirectUse(DirectUse),
+    /// A STEP queued behind a busy holder then waits for a boss publication.
+    BossPublication,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -398,7 +438,7 @@ fn scenario(
         if let DoorInterleave::DirectUse(direct) = interleave {
             let sector = data.sectors.first_mut().ok_or("door sector")?;
             match direct {
-                DirectUse::Door => {
+                DirectUse::Door | DirectUse::DoorReopened | DirectUse::DoorResumed => {
                     let mut adjacent = sector
                         .tiles
                         .iter()
@@ -640,6 +680,13 @@ fn scenario(
                 .revision(crate::map::boot::tests::door_key()),
             1
         );
+        if matches!(interleave, DoorInterleave::BossPublication) {
+            step_queued_behind_boss_publication(&owner, deps.actor, fence).await?;
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            return harness.cleanup().await;
+        }
         if let DoorInterleave::DirectUse(direct) = interleave {
             owner.clock_origin -= crate::gameplay_transport::map_door::WORLD_ACTION_COOLDOWN;
             direct_use_with_busy_door(
@@ -650,6 +697,7 @@ fn scenario(
                 &map,
                 station_pos,
                 direct,
+                next,
             )
             .await?;
             drop(owner);
@@ -1322,6 +1370,10 @@ fn scenario(
     })
 }
 
+#[allow(
+    clippy::too_many_arguments,
+    reason = "test driver keeps each busy-door scenario input explicit"
+)]
 async fn direct_use_with_busy_door(
     owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
     harness: &Harness,
@@ -1330,6 +1382,7 @@ async fn direct_use_with_busy_door(
     map: &crate::map::boot::BundleWorld,
     doorway: crate::map::overlay::TilePos,
     direct: DirectUse,
+    admitted: crate::gameplay_transport::connection::AdmittedSession,
 ) -> TestResult {
     use crate::durability::DurabilityRoot;
     use crate::gameplay_transport::{
@@ -1359,7 +1412,9 @@ async fn direct_use_with_busy_door(
             .and_then(|native| native.item_index())
             .ok_or("item index")?;
         let (target_tile, ordinal) = match direct {
-            DirectUse::Door => (crate::map::overlay::TilePos { x: 5, ..doorway }, 1),
+            DirectUse::Door | DirectUse::DoorReopened | DirectUse::DoorResumed => {
+                (crate::map::overlay::TilePos { x: 5, ..doorway }, 1)
+            }
             DirectUse::Rope | DirectUse::RopeQueued => (doorway, 0),
         };
         let mut placement = map.base().digest().to_vec();
@@ -1373,7 +1428,7 @@ async fn direct_use_with_busy_door(
             expected_revision: 0,
         };
         let outcome = match direct {
-            DirectUse::Door => {
+            DirectUse::Door | DirectUse::DoorReopened | DirectUse::DoorResumed => {
                 owner
                     .use_bundle_door(
                         actor,
@@ -1415,7 +1470,7 @@ async fn direct_use_with_busy_door(
     let use_departure = DurabilityRoot::with_holder_owner(
         HOLDER_TICKET_REGISTERED.scope(Arc::clone(&registered), use_departure),
     );
-    tokio::pin!(use_departure);
+    let mut use_departure = Box::pin(use_departure);
     if matches!(direct, DirectUse::RopeQueued) {
         tokio::select! {
             () = entered.0.notified() => {}
@@ -1505,6 +1560,52 @@ async fn direct_use_with_busy_door(
     );
     assert!(map.enterable(doorway));
     assert!(owner.states.step_publications.contains(actor, fence.game_session_id));
+    let key = crate::map::boot::tests::door_key();
+    if matches!(direct, DirectUse::DoorReopened) {
+        // Another actor closes and reopens the doorway: a new revision the close never saw.
+        let _runtime = owner.runtime.lock().await;
+        let doors = map.facts().doors();
+        let revision = doors.revision(key);
+        for expected in [revision, revision + 1] {
+            assert!(matches!(
+                doors.toggle(key, expected, false, u32::MAX, true),
+                Some(crate::map::door::DoorUse::Toggled { .. })
+            ));
+        }
+        assert!(map.enterable(doorway));
+    }
+    if matches!(direct, DirectUse::DoorResumed) {
+        // The connection drops while the close waits for the holder; the same session
+        // resumes on a new transport generation and must still close the doorway.
+        drop(use_departure);
+        holder.run(|_, _| Box::pin(async { Ok(()) })).await?;
+        assert!(map.enterable(doorway));
+        let session = fence.game_session_id;
+        let predecessor = owner
+            .states
+            .spell_states
+            .lock()
+            .await
+            .cooldown_transport_generation(actor, session);
+        let mut resumed = admitted;
+        resumed.continuity.connection_generation = predecessor + 1;
+        owner
+            .restore_committed_resume(
+                resumed,
+                crate::foundation::ControlLossEpochRefV1::new(1).map_err(debug)?,
+                false,
+                predecessor,
+            )
+            .await
+            .map_err(debug)?;
+        assert!(owner.settle_step_publications(actor, session).await);
+        assert!(
+            !map.enterable(doorway),
+            "the resumed session dropped its departed-door close"
+        );
+        assert!(!owner.states.step_publications.contains(actor, session));
+        return Ok(());
+    }
     // Release the queued retry's barrier before it reaches it.
     barrier.1.notify_one();
     holder.run(|_, _| Box::pin(async { Ok(()) })).await?;
@@ -1519,7 +1620,7 @@ async fn direct_use_with_busy_door(
             .map_err(debug)?
             .position(),
         match direct {
-            DirectUse::Door => MovementLocalPosition {
+            DirectUse::Door | DirectUse::DoorReopened | DirectUse::DoorResumed => MovementLocalPosition {
                 x: 5,
                 y: 0,
                 floor: 7
@@ -1531,11 +1632,74 @@ async fn direct_use_with_busy_door(
             },
         },
     );
-    assert!(
-        !map.enterable(doorway),
-        "the committed USE left its departed door open"
+    assert_eq!(
+        map.enterable(doorway),
+        matches!(direct, DirectUse::DoorReopened),
+        "the deferred close acts on the committed doorway revision only"
     );
     assert!(!owner.states.step_publications.contains(actor, fence.game_session_id));
+    Ok(())
+}
+
+async fn step_queued_behind_boss_publication(
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    actor: crate::foundation::ExactActorRef,
+    fence: crate::durability::item_transfer::CurrentCharacterItemFence,
+) -> TestResult {
+    use crate::durability::{DurabilityError, DurabilityRoot};
+    use crate::gameplay_transport::{COMMAND_HOLDER_WINDOW, HOLDER_TICKET_REGISTERED};
+    use oteryn_protocol_oteryn::world_spatial::{StepDirection, StepDisposition};
+    use std::sync::Arc;
+    use tokio::sync::Notify;
+
+    let session = fence.game_session_id;
+    let publication = owner.hold_source_boss_publication(session);
+    // A retained trade makes the STEP's lane entry meet the busy holder and queue.
+    let holder =
+        tokio::time::timeout(COMMAND_HOLDER_WINDOW, owner.root.issue_ready_semantic_pass())
+            .await??;
+    let mut trade_fence = fence;
+    trade_fence.character_id = crate::domain::CharacterId::from_bytes(id(73)).map_err(debug)?;
+    trade_fence.game_session_id =
+        crate::foundation::GameSessionId::decode(&id(84)).map_err(debug)?;
+    let binding = owner.runtime.lock().await.binding();
+    owner
+        .states
+        .player_trades
+        .retain_test_request(binding, trade_fence)?;
+    assert!(matches!(
+        owner.try_spell_lane_permit().await,
+        Err(DurabilityError::RootUnavailable)
+    ));
+    let registered = Arc::new(Notify::new());
+    let step = DurabilityRoot::with_holder_owner(HOLDER_TICKET_REGISTERED.scope(
+        Arc::clone(&registered),
+        owner.paced_step(actor, session, StepDirection::West),
+    ));
+    tokio::pin!(step);
+    tokio::select! {
+        biased;
+        result = &mut step => return Err(format!("STEP ended before queueing behind the holder: {result:?}").into()),
+        () = registered.notified() => {}
+    }
+    owner
+        .states
+        .player_trades
+        .remove_test_request(trade_fence.game_session_id)?;
+    holder.run(|_, _| Box::pin(async { Ok(()) })).await?;
+    // The STEP now holds the FIFO turn and finds the boss publication pending. The
+    // publication needs the holder to finish: the waiting STEP must not keep its ticket.
+    let publisher = tokio::select! {
+        biased;
+        result = &mut step => return Err(format!(
+            "STEP kept its holder ticket while waiting for the boss publication: {result:?}"
+        ).into()),
+        pass = owner.root.issue_ready_semantic_pass() => pass?,
+    };
+    publisher.run(|_, _| Box::pin(async { Ok(()) })).await?;
+    drop(publication);
+    let (outcome, _) = step.await;
+    assert_eq!(outcome.disposition, StepDisposition::Moved);
     Ok(())
 }
 

@@ -41,8 +41,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         let budget = crate::gameplay_transport::AdmissionRetryBudget::for_command(self.root);
         loop {
+            let mut pulled = None;
             match self
-                .use_rope_tool_once(actor, command, intent, source, target)
+                .use_rope_tool_once(actor, command, intent, source, target, &mut pulled)
                 .await
             {
                 Err(RopeUseError::HolderBusy(busy)) => {
@@ -54,10 +55,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     }
                 }
                 Ok(Some(outcome)) if outcome.disposition == UseDisposition::Committed => {
-                    // A departed-door close deferred by a busy holder settles here.
+                    // A departed-door close deferred by a busy holder settles here, the
+                    // pulled player's included: each gets its own holder FIFO ticket.
                     let _ = self
                         .settle_step_publications(actor, command.game_session_id)
                         .await;
+                    if let Some((pulled, session)) = pulled {
+                        let _ = self.settle_step_publications(pulled, session).await;
+                    }
                     return Ok(Some(outcome));
                 }
                 result => return result,
@@ -72,6 +77,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         intent: &UseIntent,
         source: Option<ItemKey>,
         target: Option<ItemKey>,
+        pulled: &mut Option<(ExactActorRef, crate::foundation::GameSessionId)>,
     ) -> Result<Option<UseOutcome>, RopeUseError> {
         use crate::durability::DurabilityError;
         let busy = || RopeUseError::HolderBusy(crate::gameplay_transport::HolderBusy);
@@ -200,10 +206,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 let encoded = oteryn_protocol_oteryn::world_object::encode_item_use_intent(intent)
                     .map_err(|_| RopeUseError::Preflight)?;
                 return self
-                    .commit_agent_jam(&permit, command, tool, encoded)
+                    .commit_agent_jam_checked(&permit, command, tool, encoded)
                     .await
                     .map(Some)
-                    .map_err(|_| RopeUseError::OutcomeUnknown);
+                    .map_err(|busy| {
+                        busy.map_or(RopeUseError::OutcomeUnknown, RopeUseError::HolderBusy)
+                    });
             }
             RopeTurn::Hole { spot, placement } => {
                 match pull::pull(
@@ -231,17 +239,19 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             .read_actor_position(actor)
                             .ok()
                             .filter(|at| at.revision() == revision);
+                        let doorway = self.departed_doorway(origin);
                         drop((states, runtime));
                         if self
-                            .close_departed_door(&permit, actor, session, origin, revision)
+                            .close_departed_door(&permit, actor, session, doorway, revision)
                             .await
                             .is_err()
                             && let Some(committed) = committed
                         {
-                            // The pulled player's own drain settles it through the FIFO.
-                            self.defer_departed_door(actor, session, origin, committed)
+                            // Settled after the lane, under the pulled player's own key.
+                            self.defer_departed_door(actor, session, doorway, committed)
                                 .await;
                         }
+                        *pulled = Some((actor, session));
                         UseDisposition::Committed
                     }
                     Ok(pull::Pull::Item {
@@ -298,15 +308,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .read_actor_position(actor)
                     .ok()
                     .filter(|at| at.revision() == revision);
+                let doorway = self.departed_doorway(origin);
                 drop((states, runtime));
                 if self
-                    .close_departed_door(&permit, actor, command.game_session_id, origin, revision)
+                    .close_departed_door(&permit, actor, command.game_session_id, doorway, revision)
                     .await
                     .is_err()
                     && let Some(committed) = committed
                 {
                     // Keyed by the committed climb; settled after the lane is released.
-                    self.defer_departed_door(actor, command.game_session_id, origin, committed)
+                    self.defer_departed_door(actor, command.game_session_id, doorway, committed)
                         .await;
                 }
                 UseDisposition::Committed

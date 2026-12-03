@@ -12,6 +12,13 @@ fn outcome(disposition: UseDisposition) -> UseOutcome {
     }
 }
 
+#[cfg(test)]
+tokio::task_local! {
+    /// Parks a Secret Agent jam just before its durable commit checks out the holder.
+    pub(in crate::gameplay_transport) static AGENT_JAM_BARRIER:
+        std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>;
+}
+
 impl ComposedFreshAdmission<'_, '_, '_> {
     /// The consume/transform owner binds the jam to the original command and
     /// writes the replacement, recovery timer, and achievement together.
@@ -22,21 +29,40 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         tool: [u8; 16],
         intent: Vec<u8>,
     ) -> Result<UseOutcome, ()> {
-        let fence = command.item_fence.ok_or(())?;
+        self.commit_agent_jam_checked(permit, command, tool, intent)
+            .await
+            .map_err(|_| ())
+    }
+
+    /// [`Self::commit_agent_jam`], keeping a busy holder apart from an unknown outcome: a
+    /// holder checkout that was refused issued nothing, so the command is retried whole.
+    pub(in crate::gameplay_transport) async fn commit_agent_jam_checked(
+        &self,
+        permit: &crate::durability::spell_owner_commit::SpellLanePermit,
+        command: UseCommand,
+        tool: [u8; 16],
+        intent: Vec<u8>,
+    ) -> Result<UseOutcome, Option<crate::gameplay_transport::HolderBusy>> {
+        let fence = command.item_fence.ok_or(None)?;
         let native = self
             .active_generation
             .and_then(crate::content::ActiveGeneration::native_gameplay)
-            .ok_or(())?;
+            .ok_or(None)?;
         let request = crate::durability::consume_transform::ConsumeTransformRequest {
             command: CommandRef::new(
                 command.game_session_id,
-                CommandId::new(command.command_id).map_err(|_| ())?,
+                CommandId::new(command.command_id).map_err(|_| None)?,
             ),
             source: tool,
             target: None,
             intent,
         };
         let content = NativeItemWeights(native).for_admission(self);
+        #[cfg(test)]
+        if let Ok(barrier) = AGENT_JAM_BARRIER.try_with(std::sync::Arc::clone) {
+            barrier.0.notify_one();
+            barrier.1.notified().await;
+        }
         let receipt = self
             .root
             .jam_secret_agent_tool(
@@ -49,7 +75,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 &content,
             )
             .await
-            .map_err(|_| ())?;
+            .map_err(|error| {
+                matches!(error, crate::durability::DurabilityError::RootUnavailable)
+                    .then_some(crate::gameplay_transport::HolderBusy)
+            })?;
         let Some(receipt) = receipt else {
             return Ok(outcome(UseDisposition::Rejected));
         };

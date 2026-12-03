@@ -800,7 +800,59 @@ tokio::task_local! {
         std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>;
 }
 
+/// The most doors one doorway tile carries in a pinned close.
+const DOORWAY_DOORS: usize = 4;
+
+/// M06-CLOSE: the doorway a committed movement departed, as it read at that commit: its
+/// position and the revision of each door on it. A close, immediate or deferred, acts on
+/// this identity only; a door toggled since keeps its later state.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(in crate::gameplay_transport) struct DepartedDoorway {
+    pub(in crate::gameplay_transport) origin: MovementLocalPosition,
+    doors: [Option<(u64, u64)>; DOORWAY_DOORS],
+}
+
+impl DepartedDoorway {
+    fn revision(&self, key: u64) -> Option<u64> {
+        self.doors
+            .iter()
+            .flatten()
+            .find(|(door, _)| *door == key)
+            .map(|(_, revision)| *revision)
+    }
+}
+
 impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
+    /// Pins the doorway at `origin` at the movement's commit. A tile with more doors than a
+    /// pin holds pins none of them, so its close declines instead of guessing.
+    pub(in crate::gameplay_transport) fn departed_doorway(
+        &self,
+        origin: MovementLocalPosition,
+    ) -> DepartedDoorway {
+        let mut doorway = DepartedDoorway {
+            origin,
+            doors: [None; DOORWAY_DOORS],
+        };
+        let Some((map, entries)) = self
+            .bundle_map()
+            .and_then(|map| Some((map, tile_entries(map, origin)?)))
+        else {
+            return doorway;
+        };
+        let mut doors = entries
+            .entries
+            .iter()
+            .filter(|(key, _)| map.facts.doors().contains(*key))
+            .map(|(key, _)| Some((*key, map.facts.doors().revision(*key))));
+        for slot in &mut doorway.doors {
+            *slot = doors.next().flatten();
+        }
+        if doors.next().is_some() {
+            doorway.doors = [None; DOORWAY_DOORS];
+        }
+        doorway
+    }
+
     /// M06-CLOSE: finish durable item moves before toggling the vacated door.
     /// The caller owns the lane. A staged STEP can retry after releasing it,
     /// and a direct USE can keep the committed movement and decline cleanup.
@@ -809,13 +861,13 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
         permit: &crate::durability::spell_owner_commit::SpellLanePermit,
         actor: ExactActorRef,
         session: GameSessionId,
-        origin: MovementLocalPosition,
+        doorway: DepartedDoorway,
         movement_revision: u64,
     ) -> Result<(), crate::gameplay_transport::HolderBusy> {
         use crate::gameplay_transport::NO_HOLDER_WAIT;
         NO_HOLDER_WAIT
             .scope(std::cell::Cell::new(false), async {
-                self.close_departed_door_once(permit, actor, session, origin, movement_revision)
+                self.close_departed_door_once(permit, actor, session, doorway, movement_revision)
                     .await;
                 if NO_HOLDER_WAIT.with(std::cell::Cell::get) {
                     Err(crate::gameplay_transport::HolderBusy)
@@ -831,10 +883,11 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
         permit: &crate::durability::spell_owner_commit::SpellLanePermit,
         actor: ExactActorRef,
         session: GameSessionId,
-        origin: MovementLocalPosition,
+        doorway: DepartedDoorway,
         movement_revision: u64,
     ) {
         use crate::gameplay_transport::{connection::UseCommand, item_view::ItemKey, loop_move};
+        let origin = doorway.origin;
         use crate::map::door::{DoorStepOut, DoorTileItem, door_step_out};
         use crate::map::overlay::AddedItem;
         let (Some(map), Some(position)) = (self.bundle_map(), tile_position(origin)) else {
@@ -847,7 +900,8 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
             .entries
             .iter()
             .filter(|(key, facts)| {
-                map.facts.doors().contains(*key)
+                // A door toggled since the departure is not this close's to change.
+                doorway.revision(*key) == Some(map.facts.doors().revision(*key))
                     && matches!(
                         door_step_out::<ItemKey>(facts.appearance_id, position, false, true, &[]),
                         DoorStepOut::Close { .. }
@@ -962,7 +1016,14 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
             }
         }
         for (key, facts) in doors {
-            let revision = map.facts.doors().revision(key);
+            // The revision pinned at the commit, never the door as it reads now.
+            let Some(revision) = doorway
+                .revision(key)
+                .filter(|pinned| map.facts.doors().revision(key) == *pinned)
+            else {
+                // Toggled since the departure: that later state is not this close's to change.
+                continue;
+            };
             let DoorStepOut::Close {
                 item_moves,
                 closed_id: _,

@@ -180,6 +180,8 @@ pub(super) async fn move_map_item(
     {
         Ok(Ok(())) => {}
         Ok(Err(reason)) => return refused(reason),
+        // The preflight's holder checkout was refused before the MINT: queue in the FIFO.
+        Err(crate::durability::DurabilityError::RootUnavailable) => return LoopMoveResult::Busy,
         Err(error) if retryable_move_error(&error) => return LoopMoveResult::Retry,
         Err(_) => return LoopMoveResult::Unknown,
     }

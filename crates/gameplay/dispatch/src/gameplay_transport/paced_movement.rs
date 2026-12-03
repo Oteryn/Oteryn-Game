@@ -71,7 +71,7 @@ fn snowbunny_progress_operation(
     })
 }
 
-use crate::foundation::{MovementLocalPosition, MovementPositionSnapshot};
+use crate::foundation::MovementPositionSnapshot;
 
 #[derive(Default)]
 pub(super) struct StepPublications {
@@ -100,6 +100,29 @@ impl StepPublications {
             pending.retain(|step| step.session != session);
         }
     }
+
+    /// A same-session resume takes over the character session's pending door closes: a
+    /// close is keyed by actor and character session, never by the transport it began on.
+    /// Its other phases belonged to the replaced transport and are dropped as before.
+    /// The caller holds the spell states that carry `generation`, so no drain interleaves.
+    pub(super) fn resume(&self, actor: ExactActorRef, session: GameSessionId, generation: u64) {
+        let Ok(mut pending) = self.pending.lock() else {
+            return;
+        };
+        for step in pending
+            .iter_mut()
+            .filter(|step| step.actor == actor && step.session == session)
+        {
+            if step.generation != generation
+                && step.phase <= StepCallback::Door
+                && step.doorway.is_some()
+            {
+                step.kind = PublicationKind::DepartedDoor;
+                step.phase = StepCallback::Door;
+                step.generation = generation;
+            }
+        }
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -111,6 +134,8 @@ struct PendingStepPublication {
     translated: MovementPositionSnapshot,
     at: MovementPositionSnapshot,
     kind: PublicationKind,
+    /// The departed doorway as it read at the commit; its close acts on this identity only.
+    doorway: Option<special_movement::DepartedDoorway>,
     now: u64,
     optional_pvp: Option<bool>,
     snow_origin: bool,
@@ -121,10 +146,11 @@ struct PendingStepPublication {
 enum PublicationKind {
     Step(StepDirection),
     /// A USE's departed-door close deferred by a busy holder; it has no later phase.
-    DepartedDoor(MovementLocalPosition),
+    DepartedDoor,
 }
 
-#[derive(Clone, Copy, Eq, PartialEq)]
+/// The phases in drain order.
+#[derive(Clone, Copy, Eq, PartialEq, Ord, PartialOrd)]
 pub(super) enum StepCallback {
     Local,
     RottenMovement,
@@ -223,6 +249,9 @@ impl StepPublication<'_> {
             translated,
             at: translated,
             kind: PublicationKind::Step(self.direction),
+            doorway: self
+                .origin
+                .map(|origin| owner.departed_doorway(origin.position())),
             now: self.now,
             optional_pvp: self.optional_pvp,
             snow_origin: self.snow_origin,
@@ -400,6 +429,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             drop(permit);
             if !publishing {
                 break;
+            }
+            // Publication may need the holder to reconcile its receipt: never hold a
+            // FIFO ticket ahead of it while waiting, as the movement loop below does.
+            if let Some(retry) = &mut lane_retry {
+                drop(retry.waiter.take());
             }
             if !self.wait_source_boss_publication(session).await {
                 operator_event("event=step_rejected_source_boss_publication");
@@ -963,7 +997,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         &self,
         actor: ExactActorRef,
         session: GameSessionId,
-        origin: MovementLocalPosition,
+        doorway: special_movement::DepartedDoorway,
         committed: MovementPositionSnapshot,
     ) {
         let generation = self
@@ -979,7 +1013,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             origin: None,
             translated: committed,
             at: committed,
-            kind: PublicationKind::DepartedDoor(origin),
+            kind: PublicationKind::DepartedDoor,
+            doorway: Some(doorway),
             now: self.owner_now().get(),
             optional_pvp: None,
             snow_origin: false,
@@ -1169,17 +1204,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     }
                     StepCallback::Door => {
                         let permit = self.spell_lane_permit().await?;
-                        let departed = match step.kind {
-                            PublicationKind::Step(_) => step.origin.map(|at| at.position()),
-                            PublicationKind::DepartedDoor(origin) => Some(origin),
-                        };
-                        if let Some(origin) = departed
+                        if let Some(doorway) = step.doorway
                             && self
                                 .close_departed_door(
                                     &permit,
                                     actor,
                                     session,
-                                    origin,
+                                    doorway,
                                     step.translated.revision(),
                                 )
                                 .await
@@ -1190,7 +1221,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         }
                         match step.kind {
                             PublicationKind::Step(_) => StepCallback::Citizen,
-                            PublicationKind::DepartedDoor(_) => StepCallback::Done,
+                            PublicationKind::DepartedDoor => StepCallback::Done,
                         }
                     }
                     StepCallback::Citizen => {

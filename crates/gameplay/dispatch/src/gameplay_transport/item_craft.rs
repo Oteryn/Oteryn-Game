@@ -27,7 +27,7 @@ mod harvest;
 mod planting;
 pub(super) mod rope;
 mod skinning;
-mod terrain;
+pub(super) mod terrain;
 
 #[cfg(test)]
 tokio::task_local! {

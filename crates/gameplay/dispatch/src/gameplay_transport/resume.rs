@@ -1300,6 +1300,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             // before the resumed actor's first command. An actor without spell state has none.
             let mut states = self.states.spell_states.lock().await;
             states.replace_cooldown_transport(actor, session_id, successor);
+            // M06-CLOSE: the resumed transport takes over the session's pending door closes.
+            self.states.step_publications.resume(
+                actor,
+                session_id,
+                states.cooldown_transport_generation(actor, session_id),
+            );
             if house_resume {
                 let _ = states.resume_house(&runtime, actor, session_id, self.owner_now());
                 false

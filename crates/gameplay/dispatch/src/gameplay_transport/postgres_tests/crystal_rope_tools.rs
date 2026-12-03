@@ -74,6 +74,11 @@ fn secret_agent_jams_award_bad_timing_and_send_feedback() -> TestResult {
     agent_rope_case(super::vertical_move_fixtures::RopeUse::Jam)
 }
 
+#[test]
+fn secret_agent_jam_queues_behind_a_busy_holder() -> TestResult {
+    agent_rope_case(super::vertical_move_fixtures::RopeUse::JamBusy)
+}
+
 fn agent_rope_case(action: super::vertical_move_fixtures::RopeUse) -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
