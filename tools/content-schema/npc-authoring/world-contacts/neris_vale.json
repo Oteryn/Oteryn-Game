@@ -1,0 +1,149 @@
+{
+  "schema": "OTERYN_DRIFT_WATCH_WORLD_CONTACT/v1",
+  "declarations": [
+    {
+      "kind": "NPC",
+      "identity": {
+        "key": "oteryn:npc.neris_vale",
+        "revision": "definition-r1"
+      },
+      "presentation": {
+        "family": "Presentation",
+        "key": "oteryn:presentation.npc.neris_vale",
+        "revision": "definition-r1"
+      },
+      "behavior": {
+        "family": "Behavior",
+        "key": "oteryn:behavior.npc.neris_vale",
+        "revision": "definition-r1"
+      },
+      "dialogue": {
+        "family": "Dialogue",
+        "key": "oteryn:dialogue.npc.neris_vale",
+        "revision": "definition-r1"
+      },
+      "services": [],
+      "fields": [
+        {
+          "field_path": "oteryn:source.npc.display_name",
+          "value": {
+            "type": "Text",
+            "value": "Neris Vale"
+          }
+        }
+      ]
+    },
+    {
+      "kind": "Dialogue",
+      "identity": {
+        "key": "oteryn:dialogue.npc.neris_vale",
+        "revision": "definition-r1"
+      },
+      "greet": [
+        "Hello! I am keeping a drift watch. Ask me about the survey if you can spare a moment."
+      ],
+      "farewell": [
+        "Keep an eye on the snow."
+      ],
+      "walkaway": [
+        "Watch your footing."
+      ],
+      "keywords": [
+        {
+          "key": "job",
+          "triggers": [
+            "job"
+          ],
+          "reply": [
+            "I check where the deep snow has covered the small animals’ trails. Ask me about the survey."
+          ]
+        }
+      ],
+      "fields": []
+    }
+  ],
+  "profiles": [
+    {
+      "target": {
+        "family": "Presentation",
+        "key": "oteryn:presentation.npc.neris_vale",
+        "revision": "definition-r1"
+      },
+      "data": {
+        "kind": "Presentation",
+        "profile": {
+          "asset_binding": "canary.appearance:outfit/136",
+          "palette_bindings": [
+            {
+              "slot": "Head",
+              "asset_binding": "canary.appearance:palette/23"
+            },
+            {
+              "slot": "Body",
+              "asset_binding": "canary.appearance:palette/95"
+            },
+            {
+              "slot": "Legs",
+              "asset_binding": "canary.appearance:palette/76"
+            },
+            {
+              "slot": "Feet",
+              "asset_binding": "canary.appearance:palette/39"
+            }
+          ],
+          "light_level": 0
+        }
+      }
+    },
+    {
+      "target": {
+        "family": "Behavior",
+        "key": "oteryn:behavior.npc.neris_vale",
+        "revision": "definition-r1"
+      },
+      "data": {
+        "kind": "Behavior",
+        "profile": {
+          "movement": {
+            "can_walk": false,
+            "pass_through": false,
+            "pushable": false,
+            "push_items": false,
+            "push_creatures": false,
+            "walks_on_energy": false,
+            "walks_on_fire": false,
+            "walks_on_poison": false
+          },
+          "targeting": {
+            "hostile": false,
+            "can_target": false,
+            "sense_invisible": false,
+            "target_distance_tiles": 0,
+            "static_attack_chance_ppm": 0,
+            "flee_health": 0
+          }
+        }
+      }
+    }
+  ],
+  "references": [
+    {
+      "kind": "Generic",
+      "identity": {
+        "family": "Behavior",
+        "key": "oteryn:behavior.npc.neris_vale",
+        "revision": "definition-r1"
+      },
+      "client_projection": "ServerOnly"
+    },
+    {
+      "kind": "Generic",
+      "identity": {
+        "family": "Presentation",
+        "key": "oteryn:presentation.npc.neris_vale",
+        "revision": "definition-r1"
+      },
+      "client_projection": "ClientSafe"
+    }
+  ]
+}

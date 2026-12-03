@@ -111,6 +111,7 @@ def complete_world_project(
     from crystal_spawn_creatures import install as install_spawn_creatures
     from ctgap_creature_admission import DIRECTORIES as CTGAP_DIRECTORIES
     from ctgap_creature_admission import install as install_ctgap_creatures
+    from drift_watch_world_authoring import install as install_drift_watch
     from questpc7_thaian_authoring import _install_documents
     from regenerate_content import source_cohort_extent
     from travel_route_corrections import project_routes
@@ -170,6 +171,8 @@ def complete_world_project(
             refresh(repo_root, staging_root)
             if (repo_root / CTGAP_DIRECTORIES[0]).is_dir():
                 install_ctgap_creatures(repo_root, staging_root)
+            if install_drift_watch(repo_root, staging_root):
+                refresh(repo_root, staging_root)
         authored_extent = source_cohort_extent(staging_root)
         # Native capture enforces the existing bounded source limits before serialization.
         output_args = ["--output-root", str(output_root)]
