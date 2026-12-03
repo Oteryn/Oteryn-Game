@@ -1,10 +1,204 @@
-//! Platform Store over the real node; reference: `client_e2e/store.rs`.
+//! Platform Store purchase and delivery over the real node.
 use super::*;
-pub(super) async fn store(_client: &mut oteryn_dev_client::DevClientSession) -> TestResult<()> {
-    // serve.rs composes StoreClient and selects 154 on the node, but node_boot/run.sh pins
-    // Platform 3bc2d0e9, which has no Store API. Its wp5_s3b nginx proxy also exposes only
-    // native-evidence and character-bootstrap-intents/read. A selected Game capability
-    // cannot supply the missing Platform balance route required by catalogue_page.
-    evidence("mechanic=store skipped=pinned_platform_has_no_store_api");
+use oteryn_dev_client::DevClientSession;
+use oteryn_protocol_oteryn::store as wire;
+
+async fn command(
+    client: &mut DevClientSession,
+    kind: u32,
+    payload: Result<Vec<u8>, wire::StoreWireError>,
+) -> TestResult<Vec<u8>> {
+    let payload = payload.map_err(|error| format!("store command {kind} encode: {error:?}"))?;
+    let reply = client
+        .session_mut()
+        .gated_command(wire::CAPABILITY_STORE_V1, kind, &payload)
+        .await?;
+    if reply.status != CommandStatus::Accepted {
+        return Err(format!(
+            "store command {kind} status={:?} command_id={}",
+            reply.status, reply.command_id
+        )
+        .into());
+    }
+    Ok(reply.payload)
+}
+
+async fn catalogue(
+    client: &mut DevClientSession,
+    category: &str,
+) -> TestResult<wire::StoreCataloguePage> {
+    let bytes = command(
+        client,
+        wire::COMMAND_TYPE_STORE_CATALOGUE_PAGE,
+        wire::encode_catalogue_request(&wire::StoreCatalogueRequest {
+            category: category.into(),
+            page_cursor: String::new(),
+        }),
+    )
+    .await?;
+    wire::decode_catalogue_page(&bytes)
+        .map_err(|error| format!("store catalogue decode: {error:?}").into())
+}
+
+async fn purchase_journal_stage(url: &str, request_id: &[u8; 16]) -> &'static str {
+    let lookup = async {
+        let mut db = sqlx::PgConnection::connect(url).await?;
+        sqlx::query_scalar::<_, i16>(
+            "SELECT state FROM store_purchase_requests WHERE purchase_request_id = $1::uuid",
+        )
+        .bind(uuid_text(request_id))
+        .fetch_optional(&mut db)
+        .await
+    };
+    match tokio::time::timeout(Duration::from_secs(2), lookup).await {
+        Ok(Ok(None)) => "absent",
+        Ok(Ok(Some(1))) => "sent",
+        Ok(Ok(Some(2))) => "answered",
+        _ => "unknown",
+    }
+}
+
+pub(super) async fn store(
+    client: &mut DevClientSession,
+    url: &str,
+    world_bundle: bool,
+) -> TestResult {
+    // The entry-room fixture has no native item definitions. A blessing uses the
+    // same Store debit and receipt path, with a character entitlement as its effect.
+    let (category, offer_key) = if world_bundle {
+        ("consumables.exercise-weapons", "store:exercise-sword")
+    } else {
+        ("consumables.blessings", "store:blessing:twist_of_fate")
+    };
+    let page = catalogue(client, category).await?;
+    let offer = page
+        .offers
+        .iter()
+        .find(|offer| offer.offer_key == offer_key)
+        .ok_or_else(|| format!("store catalogue missing {offer_key}"))?;
+    let remaining = page
+        .total_coins
+        .checked_sub(offer.price)
+        .filter(|_| offer.price > 0 && offer.currency == "TIBIA_COIN")
+        .ok_or_else(|| {
+            format!(
+                "store invalid quote {offer:?}, balance={}",
+                page.total_coins
+            )
+        })?;
+    evidence(&format!(
+        "mechanic=store step=catalogue category={category} offers={} balance={} price={}",
+        page.offers.len(),
+        page.total_coins,
+        offer.price
+    ));
+
+    // This journey submits exactly one purchase per admitted session.
+    let request_id = *client.join_snapshot().game_session_id.as_bytes();
+    let purchase = command(
+        client,
+        wire::COMMAND_TYPE_STORE_PURCHASE,
+        wire::encode_purchase_request(&wire::StorePurchaseRequest {
+            purchase_request_id: request_id,
+            offer_key: offer.offer_key.clone(),
+            catalog_revision: page.catalog_revision.clone(),
+            price: offer.price,
+            currency: offer.currency.clone(),
+            requested_name: None,
+        }),
+    )
+    .await;
+    let bytes = match purchase {
+        Ok(bytes) => bytes,
+        Err(error) => {
+            let stage = purchase_journal_stage(url, &request_id).await;
+            return Err(format!(
+                "store purchase offer={offer_key} journal={stage} failed: {error}"
+            )
+            .into());
+        }
+    };
+    let result = wire::decode_purchase_result(&bytes)
+        .map_err(|error| format!("store purchase decode: {error:?}"))?;
+    let (wire::StorePurchaseCode::Accepted, Some(order), Some(operation)) =
+        (result.code, result.order_id, result.operation_id)
+    else {
+        return Err(format!("store purchase refused: {result:?}").into());
+    };
+    let order_id = uuid_text(&order);
+    let operation_id = uuid_text(&operation);
+    evidence(&format!(
+        "mechanic=store step=purchase order={order_id} operation={operation_id} offer={offer_key}"
+    ));
+
+    let after = catalogue(client, category).await?;
+    if after.total_coins != remaining || after.catalog_revision != page.catalog_revision {
+        return Err(format!(
+            "store expected balance={remaining} revision={}, observed balance={} revision={}",
+            page.catalog_revision, after.total_coins, after.catalog_revision
+        )
+        .into());
+    }
+    let bytes = command(
+        client,
+        wire::COMMAND_TYPE_STORE_HISTORY_PAGE,
+        wire::encode_coin_history_request(&wire::StoreHistoryRequest {
+            page_cursor: String::new(),
+        }),
+    )
+    .await?;
+    let history = wire::decode_coin_history_page(&bytes)
+        .map_err(|error| format!("store history decode: {error:?}"))?;
+    let debit = -i64::try_from(offer.price)?;
+    if !history.entries.iter().any(|row| {
+        row.order_id == Some(order)
+            && row.kind == "STORE_PURCHASE"
+            && row.currency == "COINS"
+            && row.available_delta == debit
+            && row.reserved_delta == 0
+            && row.offer_key.as_deref() == Some(offer_key)
+            && row.quantity == Some(1)
+    }) {
+        return Err(format!("store history missing matching debit for order={order_id}").into());
+    }
+    evidence(&format!(
+        "mechanic=store step=debit order={order_id} balance={remaining} delta={debit}"
+    ));
+
+    // Accepted requires the Game effect to commit. Independently require the
+    // matching outbox entry to acknowledge successful Platform publication.
+    let mut db = sqlx::PgConnection::connect(url).await?;
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+    tokio::time::timeout_at(deadline, async {
+        loop {
+            let (acknowledged, item, entitlement): (bool, Option<String>, Option<String>) =
+                sqlx::query_as(
+                    "SELECT o.acknowledged_at IS NOT NULL, i.definition_production_key, r.entitlement_key
+                     FROM store_delivery_receipts r JOIN store_receipt_outbox o USING (operation_id)
+                     LEFT JOIN game_item_instances i USING (item_instance_id)
+                     WHERE r.operation_id = $1::uuid AND r.result = 'COMMITTED'
+                       AND r.purchase_request_id IS NOT DISTINCT FROM $2::uuid",
+                )
+                .bind(&operation_id)
+                .bind((!world_bundle).then(|| uuid_text(&request_id)))
+                .fetch_one(&mut db)
+                .await?;
+            if item.as_deref() != world_bundle.then_some("oteryn:item.tibia.i28552")
+                || entitlement.as_deref()
+                    != (!world_bundle).then_some("store-blessing:oteryn:blessing.twist_of_fate")
+            {
+                return Err(format!("store unexpected delivery for operation={operation_id}").into());
+            }
+            if acknowledged {
+                return Ok::<(), Box<dyn std::error::Error>>(());
+            }
+            client.service_liveness(Duration::from_millis(100)).await?;
+        }
+    })
+    .await
+    .map_err(|_| format!("store receipt acknowledgement timed out for operation={operation_id}"))??;
+    evidence(&format!(
+        "mechanic=store step=delivery operation={operation_id} receipt=acknowledged"
+    ));
     Ok(())
 }
