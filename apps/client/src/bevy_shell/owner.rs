@@ -352,10 +352,8 @@ impl HostOwner {
             }
         }
         #[cfg(target_os = "linux")]
-        if self
-            .entry
-            .as_ref()
-            .is_some_and(Reentry::take_storage_notice)
+        if let Some(entry) = &self.entry
+            && entry.take_storage_notice()
         {
             let message = tr!(
                 "Secure credential storage is unavailable. You will stay signed in only while Oteryn is running."
