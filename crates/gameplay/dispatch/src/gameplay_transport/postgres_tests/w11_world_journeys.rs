@@ -297,6 +297,10 @@ async fn journey(admin: String, chain: &[(Room, &str)], soul_war: bool) -> TestR
             // including Bakragore's fenced essence snapshot.
             super::srx3_activity_source_fixture::drive_native_cycle(&view).await?;
         }
+        let malice_clock = (kind == Room::GoshnarsMalice).then(|| NativeOwnerClock::new(&view));
+        if let Some(clock) = &malice_clock {
+            assert_malice_cage_cycle(&view, key, clock).await?;
+        }
         let greed_clock = (kind == Room::GoshnarsGreed).then(|| NativeOwnerClock::new(&view));
         if let Some(clock) = &greed_clock {
             open_greed(&view, &admitted, clock, &mut next_combat_id).await?;
@@ -458,6 +462,66 @@ async fn await_creature(
     })
     .await
     .map_err(|_| format!("native actor did not appear: {key}"))?
+}
+
+async fn assert_malice_cage_cycle(
+    view: &ComposedFreshAdmission<'_, '_, '_>,
+    key: &str,
+    clock: &NativeOwnerClock<'_>,
+) -> TestResult {
+    use super::srx3_native_source_cast_fixtures::settle_monster_melee_at;
+    const CAGE: &str = "oteryn:creature.soul_cage";
+
+    let now = view.owner_now().get();
+    settle_monster_melee_at(view, now).await?;
+    let boss = live_creature(view, key).await.ok_or("published Malice")?;
+    let due = async || {
+        view.states
+            .spell_states
+            .lock()
+            .await
+            .soul_war_callbacks
+            .malice
+            .as_ref()
+            .and_then(|malice| malice.next_due_ms())
+            .and_then(|millis| millis.checked_mul(1_000))
+            .ok_or("published Malice Cage deadline")
+    };
+    let spawn = due().await?;
+    let before_spawn = spawn.checked_sub(1).ok_or("before Cage deadline")?;
+    assert!(
+        before_spawn >= now,
+        "newly entered Malice must schedule a future Cage"
+    );
+    clock.set(before_spawn);
+    settle_monster_melee_at(view, before_spawn).await?;
+    assert!(live_creature(view, CAGE).await.is_none());
+
+    clock.set(spawn);
+    settle_monster_melee_at(view, spawn).await?;
+    let cage = live_creature(view, CAGE)
+        .await
+        .ok_or("published Soul Cage")?;
+    assert_eq!(cage.runtime_scope(), boss.runtime_scope());
+    let reflection = async || {
+        view.runtime
+            .lock()
+            .await
+            .soul_war_reflection(boss, "death")
+            .map_err(debug)
+    };
+    assert_eq!(reflection().await?, 0);
+    let remove = due().await?;
+    assert_eq!(remove.checked_sub(spawn), Some(40_000_000));
+
+    clock.set(remove);
+    settle_monster_melee_at(view, remove).await?;
+    assert!(live_creature(view, CAGE).await.is_none());
+    assert_eq!(reflection().await?, 10);
+    settle_monster_melee_at(view, remove).await?;
+    assert_eq!(reflection().await?, 10);
+    eprintln!("W11_WORLD_SOUL_MALICE_CAGE_CYCLE_CHECKED");
+    Ok(())
 }
 
 async fn open_greed(
