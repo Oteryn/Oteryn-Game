@@ -135,6 +135,18 @@ pub(super) async fn observe(
     })
 }
 
+#[cfg(test)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(in crate::gameplay_transport) enum HouseMoveCommitFault {
+    LostResponse,
+    Rollback,
+}
+
+#[cfg(test)]
+tokio::task_local! {
+    pub(in crate::gameplay_transport) static HOUSE_MOVE_COMMIT_FAULT: HouseMoveCommitFault;
+}
+
 pub(super) async fn move_item(
     admission: &ComposedFreshAdmission<'_, '_, '_>,
     actor: ExactActorRef,
@@ -184,29 +196,46 @@ pub(super) async fn move_item(
     let Ok(id) = crate::foundation::CommandId::new(command.command_id) else {
         return refused(LoopMoveRefusal::Rejected);
     };
+    let command_ref = crate::foundation::CommandRef::new(command.game_session_id, id);
+    admission.mark_item_mutation(
+        command_ref,
+        super::super::session_ingress::ItemMutationReceipt::HouseMove(context.house().clone()),
+    );
     let weights = super::super::item_ref_admission::NativeItemWeights(native)
         .for_pickup(admission, fence.game_session_id);
-    let result = admission
-        .root
-        .commit_house_item_loop_move_at(
-            permit,
-            admission.character,
-            admission.holder,
-            &context,
-            crate::foundation::CommandRef::new(command.game_session_id, id),
-            &weights,
-            LoopMoveRequest {
-                item,
-                count: request.count,
-                pickup_cell: None,
-                destination,
-            },
-            house_capacity_v2,
-            // Capability 510: the placed entry takes the requested slot in the same transaction.
-            request.slot,
-        )
-        .await
-        .checkout_outcome();
+    let write = admission.root.commit_house_item_loop_move_at(
+        permit,
+        admission.character,
+        admission.holder,
+        &context,
+        command_ref,
+        &weights,
+        LoopMoveRequest {
+            item,
+            count: request.count,
+            pickup_cell: None,
+            destination,
+        },
+        house_capacity_v2,
+        // Capability 510: the placed entry takes the requested slot in the same transaction.
+        request.slot,
+    );
+    #[cfg(test)]
+    let write = async {
+        match HOUSE_MOVE_COMMIT_FAULT.try_with(|fault| *fault) {
+            Ok(HouseMoveCommitFault::LostResponse) => {
+                crate::durability::with_stalled_commit_response(write)
+                    .await
+                    .0
+            }
+            Ok(HouseMoveCommitFault::Rollback) => {
+                let armed = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
+                crate::durability::with_commit_transport_loss(armed, write).await
+            }
+            Err(_) => write.await,
+        }
+    };
+    let result = write.await.checkout_outcome();
     if matches!(result, CheckoutOutcome::Acquired(Ok(_))) {
         admission
             .states

@@ -78,9 +78,73 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         reference: CommandRef,
         fence: crate::durability::item_transfer::CurrentCharacterItemFence,
         receipt: &ItemMutationReceipt,
+        lost: &AdmittedSession,
     ) -> Option<()> {
         let ingress = &self.states.command_ingress;
         let (disposition, reply) = match receipt {
+            ItemMutationReceipt::Move => {
+                return self.recover_item_move(lost, reference, fence).await;
+            }
+            ItemMutationReceipt::HouseMove(house) => {
+                use crate::durability::consume_transform::HouseReceiptContext;
+                use crate::durability::item_loop_move::LoopMoveReplay;
+                use oteryn_protocol_oteryn::item_view::ItemMoveOutcome;
+
+                let current = {
+                    let runtime = self.runtime.lock().await;
+                    HouseReceiptContext::from_native_owner(
+                        &runtime,
+                        lost.runtime_actor?,
+                        reference.game_session_id(),
+                        fence,
+                    )
+                    .ok()?
+                };
+                if current.house() != house {
+                    return None;
+                }
+                let replay = self
+                    .root
+                    .read_house_item_loop_move_receipt(
+                        self.character,
+                        self.holder,
+                        &current,
+                        reference,
+                    )
+                    .await
+                    .ok()??;
+                let outcome = match replay {
+                    LoopMoveReplay::Moved => ItemMoveOutcome::Moved,
+                    LoopMoveReplay::Absent | LoopMoveReplay::Conflicting => {
+                        ItemMoveOutcome::Rejected
+                    }
+                };
+                return ingress.complete_item_move(reference, outcome);
+            }
+            ItemMutationReceipt::MailboxPost { item, mailbox } => {
+                use crate::durability::mail::MailPostReplay;
+                use oteryn_protocol_oteryn::item_view::ItemMoveOutcome;
+
+                let replay = self
+                    .root
+                    .read_admitted_mail_post_receipt(
+                        self.character,
+                        self.holder,
+                        fence,
+                        reference,
+                        *item,
+                        *mailbox,
+                    )
+                    .await
+                    .ok()??;
+                let outcome = match replay {
+                    MailPostReplay::Posted => ItemMoveOutcome::Moved,
+                    MailPostReplay::Absent | MailPostReplay::Conflicting => {
+                        ItemMoveOutcome::Rejected
+                    }
+                };
+                return ingress.complete_item_move(reference, outcome);
+            }
             ItemMutationReceipt::ChannelRotation { intent, reply, .. } => (
                 self.root
                     .read_channel_rotation_receipt(self.character, fence, reference, intent.clone())
@@ -135,7 +199,21 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     Some(DepotSearchRetrieval::NotFound) => ItemMoveOutcome::Stale,
                     None => ItemMoveOutcome::Rejected,
                 };
-                return ingress.complete_inbox_withdrawal(reference, outcome);
+                if outcome == ItemMoveOutcome::Moved
+                    && !super::quest_collections::after_move(
+                        self,
+                        lost.runtime_actor?,
+                        UseCommand {
+                            game_session_id: reference.game_session_id(),
+                            command_id: reference.command_id().get(),
+                            item_fence: Some(fence),
+                        },
+                    )
+                    .await
+                {
+                    return None;
+                }
+                return ingress.complete_item_move(reference, outcome);
             }
         };
         ingress.complete_rotation(reference, disposition, reply)?;
@@ -150,12 +228,57 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         Some(())
     }
 
+    async fn recover_item_move(
+        &self,
+        lost: &AdmittedSession,
+        reference: CommandRef,
+        fence: crate::durability::item_transfer::CurrentCharacterItemFence,
+    ) -> Option<()> {
+        let actor = lost.runtime_actor?;
+        let command = UseCommand {
+            game_session_id: reference.game_session_id(),
+            command_id: reference.command_id().get(),
+            item_fence: Some(fence),
+        };
+        use super::item_move::{EquipmentMoveReplay, LoopMoveReplay};
+        let collection = if self
+            .read_committed_item_move(actor, command)
+            .await
+            .ok()?
+            .is_some()
+        {
+            true
+        } else {
+            // Match live Command 9: transfer, equipment, then the inventory loop.
+            match super::equipment_move::committed_equipment_move(self, actor, command).await? {
+                EquipmentMoveReplay::Moved => false,
+                EquipmentMoveReplay::Conflicting => return Some(()),
+                EquipmentMoveReplay::Absent => {
+                    match super::loop_move::committed_loop_move(self, command).await? {
+                        LoopMoveReplay::Moved => true,
+                        LoopMoveReplay::Absent | LoopMoveReplay::Conflicting => return Some(()),
+                    }
+                }
+            }
+        };
+        // Resume has not advanced either generation. The original owner and immutable
+        // move receipt still satisfy the ordinary durable collection fence.
+        if collection && !super::quest_collections::after_move(self, actor, command).await {
+            return None;
+        }
+        self.states.command_ingress.complete_item_move(
+            reference,
+            oteryn_protocol_oteryn::item_view::ItemMoveOutcome::Moved,
+        )
+    }
+
     pub(super) fn record_crystal_outcome(&self, command: UseCommand, disposition: UseDisposition) {
         self.mark_use_receipt(command, Some(UseReceipt::CrystalOutcome(disposition)));
     }
 
-    /// The lost entry carries the original scope. Receipt probes do not need
-    /// a live item handle and cannot start a new write or grant control.
+    /// Recover the original command in its retained loss scope. Live admission
+    /// verifies replacement authority first, since a proven Move can finish
+    /// its pending quest collection. Recovery does not grant control.
     pub(super) async fn recover_pending_use_receipt(&self, lost: &AdmittedSession) -> Option<()> {
         let ingress = &self.states.command_ingress;
         let Some((reference, wire, receipt)) = ingress.pending_use_receipt(lost.game_session_id)?
@@ -167,7 +290,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return Some(());
         }
         if let UseReceipt::ItemMutation(mutation) = &receipt {
-            return self.recover_item_mutation(reference, fence, mutation).await;
+            return self
+                .recover_item_mutation(reference, fence, mutation, lost)
+                .await;
         }
         let actor = lost.runtime_actor?;
         let intent =
