@@ -5,6 +5,7 @@ use crate::gameplay_transport::{
     forge_world_open::selected as forge_world_open_selected, hotkey_equip::RejectionStage,
 };
 use oteryn_protocol_oteryn::{
+    ClientCommandView,
     chat::{COMMAND_TYPE_CHAT_INTENT, ChatDisposition},
     forge_world_open::{COMMAND_TYPE_FORGE_WORLD_OPEN, Request as ForgeWorldOpenRequest},
 };
@@ -251,15 +252,8 @@ where
         if input_permit.is_none() {
             return Err(ServeEnd::Disconnected);
         }
-        match Box::pin(crate::gameplay_transport::detect_parked_command(
-            routing::item_move::replay(
-                authority,
-                session.actor,
-                &mut session.admitted,
-                command,
-                &mut session.item_view,
-                &mut session.container_views,
-            ),
+        match crate::gameplay_transport::detect_parked_command(replay_parked_item(
+            authority, session, command,
         ))
         .await
         {
@@ -489,13 +483,13 @@ where
             route::StepAction::Dispatch(dispatch) => dispatch,
         }
     } else {
-        match crate::gameplay_transport::detect_parked_command(Box::pin(route::execute(
+        match crate::gameplay_transport::detect_parked_command(registered_route(
             stream,
             authority,
             session,
             command,
             &mut outcome,
-        )))
+        ))
         .await
         {
             Ok(dispatch) => dispatch?,
@@ -548,8 +542,12 @@ where
                 }
                 // Exactly one retry of the original CommandId and bytes. Source identity,
                 // custody, reach, capacity and fences are read by the existing route.
-                dispatch = match crate::gameplay_transport::detect_parked_command(Box::pin(
-                    route::execute(stream, authority, session, command, &mut outcome),
+                dispatch = match crate::gameplay_transport::detect_parked_command(registered_route(
+                    stream,
+                    authority,
+                    session,
+                    command,
+                    &mut outcome,
                 ))
                 .await
                 {
@@ -682,6 +680,31 @@ where
         .ok_or(ServeEnd::Disconnected)?;
     }
     Ok(())
+}
+
+fn replay_parked_item<'a, A: FreshAdmissionAuthority>(
+    authority: &'a A,
+    session: &'a mut ServeState,
+    command: ClientCommandView<'a>,
+) -> impl std::future::Future<Output = Result<Option<Dispatch>, ()>> + 'a {
+    Box::pin(routing::item_move::replay(
+        authority,
+        session.actor,
+        &mut session.admitted,
+        command,
+        &mut session.item_view,
+        &mut session.container_views,
+    ))
+}
+
+fn registered_route<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissionAuthority>(
+    stream: &'a mut S,
+    authority: &'a A,
+    session: &'a mut ServeState,
+    command: ClientCommandView<'a>,
+    outcome: &'a mut CommandOutcome,
+) -> impl std::future::Future<Output = Result<Dispatch, ServeEnd>> + 'a {
+    Box::pin(route::execute(stream, authority, session, command, outcome))
 }
 
 async fn refuse_forge_before_input(
