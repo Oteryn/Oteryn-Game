@@ -172,17 +172,57 @@ fn r4_d07_swamp_fever_collection_is_scoped_to_ottokars_current_save() -> TestRes
             );
 
             pickup.count = 1;
-            let fifth = pickup_without_observer(&owner, &admitted, &pickup, 8005).await?;
+            let (pending_stream, reference) = {
+                use oteryn_protocol_oteryn::item_view as items;
+                let wire = items::encode_item_move_intent(&items::ItemMoveIntent {
+                    source: std::num::NonZeroU64::MIN,
+                    destination: items::ItemMoveDestination::MainBackpack,
+                })
+                .map_err(debug)?;
+                super::item_mutation_receipt::reserve(&owner, &admitted, &wire)?
+            };
+            owner.mark_item_mutation(
+                reference,
+                crate::gameplay_transport::session_ingress::ItemMutationReceipt::Move,
+            );
+            let fifth = {
+                let fence = owner
+                    .current_quest_fence(admitted.game_session_id)
+                    .await
+                    .map_err(debug)?
+                    .ok_or("quest fence")?
+                    .item_fence();
+                let ordinal = reference.command_id().get();
+                super::quest_world_callbacks_fixtures::input_item_with_transfer_ordinal(
+                    &owner, fence, &pickup, 8005, true, ordinal,
+                )
+                .await?;
+                UseCommand {
+                    game_session_id: admitted.game_session_id,
+                    command_id: ordinal,
+                    item_fence: Some(fence),
+                }
+            };
+            drop(pending_stream);
             assert_eq!(
                 collection_receipts().await?,
                 0,
                 "pickup acknowledgement was lost"
             );
-            replay_pickup(&owner, &admitted, fifth).await?;
+            let mut lost = admitted;
+            lost.item_fence = fifth.item_fence;
+            let (_, payload) =
+                super::item_mutation_receipt::recover(&owner, lost, reference).await?;
+            let result = oteryn_protocol_oteryn::item_view::decode_item_move_result(&payload)
+                .map_err(debug)?;
+            assert_eq!(
+                result,
+                oteryn_protocol_oteryn::item_view::ItemMoveOutcome::Moved
+            );
             assert_eq!(
                 collection_receipts().await?,
                 1,
-                "the first replay observes the committed fifth pouch"
+                "receipt recovery observes the fifth pouch before restoring the stream"
             );
             replay_pickup(&owner, &admitted, fifth).await?;
             assert_eq!(collection_receipts().await?, 1, "replay remains idempotent");
