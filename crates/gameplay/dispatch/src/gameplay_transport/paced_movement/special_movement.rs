@@ -253,6 +253,18 @@ fn movement_policy_outcome(policy: CheckoutResult<bool>) -> Result<Option<bool>,
     }
 }
 
+pub(in crate::gameplay_transport) fn command_movement_policy<T>(
+    policy: Result<Option<T>, HolderBusy>,
+) -> Option<T> {
+    match policy {
+        Ok(policy) => policy,
+        Err(busy) => {
+            crate::gameplay_transport::park_command(busy);
+            None
+        }
+    }
+}
+
 impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
     /// Sample the fenced World policy before taking the movement runtime/state guards.
     /// STEP only observes this policy. Its transaction proves the session
@@ -484,16 +496,10 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
         crate::durability::spell_owner_commit::SpellLanePermit,
         Option<bool>,
     )> {
-        match self
-            .queued_special_movement_policy(actor, session, refresh_locks)
-            .await
-        {
-            Ok(policy) => policy,
-            Err(busy) => {
-                crate::gameplay_transport::park_command(busy);
-                None
-            }
-        }
+        command_movement_policy(
+            self.queued_special_movement_policy(actor, session, refresh_locks)
+                .await,
+        )
     }
 
     pub(in crate::gameplay_transport) async fn add_snowbunny_progress(
@@ -1345,6 +1351,17 @@ pub(in crate::gameplay_transport) fn door_east_enterable(
 mod tests {
     use super::*;
     use oteryn_gameplay_domain::domain::condition::ConditionValues;
+
+    #[tokio::test]
+    async fn jaw_trap_busy_is_queued_instead_of_rejected() {
+        let result = crate::gameplay_transport::detect_parked_command(async {
+            let policy = command_movement_policy::<()>(Err(HolderBusy));
+            assert!(policy.is_none());
+            crate::movement::MovementError::Blocked
+        })
+        .await;
+        assert!(matches!(result, Err(HolderBusy)));
+    }
 
     // Exercise the same bundle projection and actor owner as committed paced movement.
     fn movement_case(

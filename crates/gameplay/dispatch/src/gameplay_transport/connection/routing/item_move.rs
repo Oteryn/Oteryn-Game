@@ -134,9 +134,8 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
                         Dispatch::ItemMove(outcome, Vec::new(), Some(detail))
                     }
                     ItemMoveStep::HolderBusy(busy) => Dispatch::Retry(busy),
-                    ItemMoveStep::Retry | ItemMoveStep::Disconnect => {
-                        return None;
-                    }
+                    ItemMoveStep::Retry => Dispatch::Retry(transport::HolderBusy),
+                    ItemMoveStep::Disconnect => return None,
                 }
             }
             None => Dispatch::Unregistered,

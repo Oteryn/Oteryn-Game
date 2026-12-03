@@ -211,3 +211,19 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         outcome.unwrap_or_else(|_| Some(UseOutcome::rejected()))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    #[tokio::test]
+    async fn dropdown_busy_is_queued_instead_of_rejected() {
+        let result = crate::gameplay_transport::detect_parked_command(async {
+            let policy = crate::gameplay_transport::paced_movement::special_movement::command_movement_policy::<()>(
+                Err(crate::gameplay_transport::HolderBusy),
+            );
+            assert!(policy.is_none());
+            oteryn_protocol_oteryn::world_object::UseDisposition::Rejected
+        })
+        .await;
+        assert!(matches!(result, Err(crate::gameplay_transport::HolderBusy)));
+    }
+}

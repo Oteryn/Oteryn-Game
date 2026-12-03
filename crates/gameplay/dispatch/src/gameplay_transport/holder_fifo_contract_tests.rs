@@ -147,6 +147,126 @@ const CHECKOUT_ROUTES: [(&str, &str); 10] = [
     ),
 ];
 
+/// Command 9 and movement-policy consumers whose holder-FIFO exhaustion must
+/// remain a retry/park outcome. Keeping these as `include_str!` inputs makes
+/// the contract cover the exact source even when the wider source walk below
+/// excludes a test-shaped or newly nested path.
+const FIFO_CONSUMERS: [(&str, &str); 9] = [
+    ("equipment_move.rs", include_str!("equipment_move.rs")),
+    (
+        "loop_move/house_container.rs",
+        include_str!("loop_move/house_container.rs"),
+    ),
+    ("item_move.rs", include_str!("item_move.rs")),
+    ("loop_map_pickup.rs", include_str!("loop_map_pickup.rs")),
+    ("loop_move.rs", include_str!("loop_move.rs")),
+    (
+        "composed_admission/objects.rs",
+        include_str!("composed_admission/objects.rs"),
+    ),
+    (
+        "composed_admission/objects/dropdown.rs",
+        include_str!("composed_admission/objects/dropdown.rs"),
+    ),
+    (
+        "quest_callbacks/rafzane_elevator.rs",
+        include_str!("quest_callbacks/rafzane_elevator.rs"),
+    ),
+    (
+        "paced_movement/special_movement.rs",
+        include_str!("paced_movement/special_movement.rs"),
+    ),
+];
+
+/// Untyped holder checkouts retained by durability for callers that have not
+/// migrated to `CheckoutResult`. Dispatch must use the typed counterparts.
+const LEGACY_UNTYPED_CHECKOUTS: [&str; 4] = [
+    "try_acquire_ready",
+    "try_issue_background_semantic_pass",
+    "try_issue_semantic_pass",
+    "try_issue_semantic_pass_by",
+];
+
+fn source_line(source: &str, offset: usize) -> usize {
+    source[..offset]
+        .bytes()
+        .filter(|byte| *byte == b'\n')
+        .count()
+        + 1
+}
+
+fn fifo_source_violations(name: &str, source: &str) -> Vec<String> {
+    let mut violations = Vec::new();
+    for legacy in LEGACY_UNTYPED_CHECKOUTS {
+        for (offset, _) in source.match_indices(&format!(".{legacy}(")) {
+            violations.push(format!(
+                "{name}:{}: legacy untyped checkout `{legacy}`",
+                source_line(source, offset)
+            ));
+        }
+    }
+
+    let code = compact_code(source);
+    for offset in swallowed_checkout_offsets(&code, true) {
+        violations.push(format!(
+            "{name}: compact source byte {offset}: checkout/HolderBusy erased with map_err(|_| ..), Err(_), or .ok()"
+        ));
+    }
+
+    // A typed busy arm may preserve the busy value, park the command, or
+    // return the existing retry/busy outcome. It may never become the terminal
+    // transport outcomes named here. Limit inspection to the arm body so
+    // unrelated validation refusals in the same function are not allow-listed.
+    for marker in ["CheckoutOutcome::Busy", "HolderBusy("] {
+        for (offset, _) in code.match_indices(marker) {
+            let tail = &code[offset..];
+            let Some(arrow) = tail.find("=>") else {
+                continue;
+            };
+            // A constructor in an expression is not a match pattern.
+            if tail[..arrow].contains([';', '{', '}']) {
+                continue;
+            }
+            let body = &tail[arrow + 2..];
+            let mut depth = 0_i32;
+            let end = body
+                .char_indices()
+                .find_map(|(at, token)| match token {
+                    '(' | '[' | '{' => {
+                        depth += 1;
+                        None
+                    }
+                    ')' | ']' | '}' if depth > 0 => {
+                        depth -= 1;
+                        None
+                    }
+                    ',' if depth == 0 => Some(at),
+                    _ => None,
+                })
+                .unwrap_or(body.len());
+            let arm = &body[..end];
+            if ["Disconnect", "Rejected", "rejected()"]
+                .iter()
+                .any(|terminal| arm.contains(terminal))
+            {
+                violations.push(format!(
+                    "{name}: compact source byte {offset}: FIFO exhaustion becomes disconnect/reject"
+                ));
+            }
+        }
+    }
+    violations
+}
+
+#[test]
+fn command_nine_and_movement_fifo_exhaustion_stays_parked_or_retryable() {
+    let violations: Vec<_> = FIFO_CONSUMERS
+        .into_iter()
+        .flat_map(|(name, source)| fifo_source_violations(name, source))
+        .collect();
+    assert!(violations.is_empty(), "{violations:#?}");
+}
+
 /// Holder checkouts whose error must reach `checkout_outcome` before it is dropped.
 const CHECKOUT_CALLS: [&str; 10] = [
     ".commit_agent_jam(",
@@ -215,7 +335,7 @@ fn swallowed_checkout_offsets(code: &str, check_legacy: bool) -> Vec<usize> {
         };
         let tail = &args[arg_end + 1..];
         let tail = tail.strip_prefix(".await").unwrap_or(tail);
-        if tail.starts_with(".map_err(|_|())") {
+        if tail.starts_with(".map_err(|_|") || tail.starts_with(".ok()") {
             violations.push(offset);
         }
         let direct_match = code[..offset].rfind("match").is_some_and(|start| {
@@ -225,22 +345,8 @@ fn swallowed_checkout_offsets(code: &str, check_legacy: bool) -> Vec<usize> {
             && tail.starts_with('{')
             && let Some(end) = closing_delimiter(tail, '{', '}')
         {
-            for (offset, arm) in tail[..end].match_indices("Err(_)=>") {
-                let start = offset + arm.len();
-                let body = tail[start..end].trim_start_matches('{');
-                let body = body.strip_prefix("return").unwrap_or(body);
-                let result = body
-                    .split(|token: char| {
-                        !token.is_ascii_alphanumeric() && token != '_' && token != ':'
-                    })
-                    .next()
-                    .unwrap_or_default();
-                if matches!(
-                    result.rsplit("::").next(),
-                    Some("Unknown" | "Rejected" | "Disconnect" | "Done")
-                ) {
-                    violations.push(offset);
-                }
+            for (offset, _) in tail[..end].match_indices("Err(_)=>") {
+                violations.push(offset);
             }
         }
     }
@@ -294,6 +400,18 @@ fn source_guard_detects_both_checkout_error_erasures() {
         1
     );
     assert_eq!(swallowed_checkout_offsets(&compact_code("match root.read_corpse_schedule_page().await { Err(_) => return LoopMoveResult::Unknown, Ok(value) => value } "), true).len(), 1);
+    assert_eq!(
+        swallowed_checkout_offsets(
+            &compact_code("root.checkout_cursor().await.map_err(|_| Refused)"),
+            false
+        )
+        .len(),
+        1
+    );
+    assert_eq!(
+        swallowed_checkout_offsets(&compact_code("root.checkout_cursor().await.ok()"), false).len(),
+        1
+    );
     assert!(swallowed_checkout_offsets(&compact_code("match root.checkout_cursor().await.checkout_outcome() { CheckoutOutcome::Busy(busy) => return Err(busy), CheckoutOutcome::Failed(_) => return LoopMoveResult::Unknown } "), false).is_empty());
 }
 

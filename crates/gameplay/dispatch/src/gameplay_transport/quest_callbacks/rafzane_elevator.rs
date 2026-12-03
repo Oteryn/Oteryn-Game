@@ -190,6 +190,19 @@ mod tests {
     use std::future::Future;
     use std::task::Poll;
 
+    #[tokio::test]
+    async fn rafzane_elevator_busy_is_queued_instead_of_rejected() {
+        let result = crate::gameplay_transport::detect_parked_command(async {
+            let policy = crate::gameplay_transport::paced_movement::special_movement::command_movement_policy::<()>(
+                Err(crate::gameplay_transport::HolderBusy),
+            );
+            assert!(policy.is_none());
+            oteryn_protocol_oteryn::world_object::UseDisposition::Rejected
+        })
+        .await;
+        assert!(matches!(result, Err(crate::gameplay_transport::HolderBusy)));
+    }
+
     #[test]
     fn rafzane_elevator_waits_without_holding_either_owner() -> Result<(), String> {
         tokio::runtime::Builder::new_current_thread()
