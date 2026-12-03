@@ -194,10 +194,23 @@ async fn journey(h: &Harness) -> TestResult {
         .chat
         .admit(session, "Expedition Explorer", owner.owner_now());
     owner.states.chat.set_npc_service(session);
+    let fence = owner
+        .current_quest_fence(session)
+        .await
+        .map_err(|()| "current expedition fence")?
+        .ok_or("live expedition session")?;
+    let lease = crate::foundation::CharacterLease::new(
+        crate::foundation::CharacterId::decode(fence.character_id.as_bytes()).map_err(debug)?,
+        fence.character_lease_generation,
+    )
+    .map_err(debug)?;
     let [arden, mira] = {
         let mut runtime = deps.runtime.lock().await;
         runtime
             .initialize_first_entry_position(deps.actor)
+            .map_err(debug)?;
+        runtime
+            .bind_attacker_lease(deps.actor, session, lease)
             .map_err(debug)?;
         for cell in [QUAY, RADIANT]
             .into_iter()
