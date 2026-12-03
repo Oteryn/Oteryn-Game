@@ -86,11 +86,11 @@ W17 evidence updates. It closes five look mappings and the Thais battle mask;
 `runtime_admission` remains false. Goblin milk is already implemented as subtype
 9; Phantom slot eight remains unresolved. See [the evidence packet](../../evidence/w11-w17-source-recovery-20261123/README.md).
 
-The inherited Moonsilver Crystals implementation is preserved in an isolated
-working checkout and remains AUTHORING. Continuation tests reproduced missing
-expiry inside Ground containers and escapes through mail/House custody. Those
-fixes and their independent review are in progress. Earlier four-case runtime
-results are not represented as validation of this new runtime candidate.
+The Moonsilver Crystal deadline passed the native PostgreSQL 18.6 scenario on
+`ee22f731` and merged into staging as `84992a02`. The Soul War journey and boss
+phase evidence have separate version boundaries. The remaining source gaps
+cover the full encounters and entry activation.
+[Crystal PR](https://github.com/Oteryn/Oteryn-Game/pull/3733) · [Evidence packet](../../evidence/w11-w17-source-recovery-20261123/README.md)
 
 ## Publication route
 
@@ -108,9 +108,9 @@ Each checkpoint is separately bounded; the live PR records exact SHA and checks.
 - [x] Verify existing Goblin milk without a duplicate override.
 - [x] Qualify the W17 source importer and retained witnesses.
 - [x] Publish the initial documentation packet in draft PR #3459.
-- [ ] Publish and verify this source checkpoint on the returned remote head.
-- [ ] Publish the bounded crystal-lifetime implementation after fresh real-owner
-  PostgreSQL checks, formatting/compilation and independent review.
+- [x] Publish and verify the source checkpoint on the returned remote head.
+- [x] Publish and verify the bounded crystal-lifetime implementation on staging
+  after native PostgreSQL qualification and independent review.
 - [ ] Recover remaining field-level facts before claiming complete encounters.
 
 ## Runtime recovery requirements
@@ -118,8 +118,9 @@ Each checkpoint is separately bounded; the live PR records exact SHA and checks.
 First successful movement must bind the immutable source policy and a
 same-transaction receipt. Failure/replay cannot start or reset the timer.
 Expiry must prove current Content, exact custody, current scope/generation and
-real session authority, then remove the Item once. Ground ancestry, House/mail
-refusal and the House PREPARE-to-COMMIT pickup race require negative tests.
+real session authority, then remove the Item once. The native regression checks
+Ground handoff, Depot expiry and private Instance isolation. Separate SQL
+rehearsals check direct Inbox, Depot, House and corpse custody.
 The donor first-move/30-second policy is `OTS_HYPOTHESIS_ONLY` for Global and
 must not be confused with the boss vulnerability duration.
 
@@ -139,8 +140,8 @@ status: implementing
 branch: chatgpt/w11-w17-source-recovery-20261123
 head_sha: null
 pr: 3459
-last_progress: Verified source checkpoint ready; independent workers validate remaining Item runtime fixes
+last_progress: Verified W17 source importer and staged Mimar item deadline
 blocker: Encounter source gaps remain explicit and public admission disabled
 owner_action_required: null
-next_action: Publish source checkpoint, finish runtime tests and review, then publish the runtime successor
+next_action: Obtain remaining encounter evidence and qualify the affected native gameplay paths
 ```

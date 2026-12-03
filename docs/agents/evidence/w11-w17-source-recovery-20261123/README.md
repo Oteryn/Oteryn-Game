@@ -10,7 +10,7 @@ The live PR records each published head and its exact validation.
 | --- | --- | --- |
 | W11 Soul War | Crystal and the inspected original-author revision retain seven Phantom coordinates followed by bare `Pos`. Alternate generic spawn lists do not establish Phantom slot eight. | The eighth initial coordinate and intended Global cardinality remain UNKNOWN. Preserve `unresolved_phantom: Some(8)`. |
 | W15b Goblin Temple | Existing authoring selects UID 6119, item 2874, quantity 1, milk subtype 9. Crystal's tuple supplies subtype 1, which means water. | Preserve the existing reconciliation. No duplicate override is introduced. |
-| W16 Mimar Haffar | The evidence packet recovers the two-cannon loop and separates the standalone fight from the later Phosphorus rematch. | Complete entry, actor schedules and the precise vulnerability timer remain unqualified. A bounded crystal-lifetime implementation is under separate validation and is not included in this checkpoint. |
+| W16 Mimar Haffar | The evidence packet recovers the two-cannon loop and separates the standalone fight from the later Phosphorus rematch. | Complete entry, actor schedules and the precise vulnerability timer remain unqualified. Oteryn’s crystal lifetime passed native PostgreSQL qualification and [#3733](https://github.com/Oteryn/Oteryn-Game/pull/3733) merged to staging. |
 | W17 Tibiadrome | Five appearance mappings and the 252-cell Thais battle mask are recovered. The reproducible source importer is included in this checkpoint. Existing owners already contain substantial wave policy. | Executable creature profiles, attack clocks/masks, native admission and exact historical wave-skip thresholds remain incomplete. Public admission stays disabled. |
 
 Detailed provenance and limitations:
@@ -64,4 +64,4 @@ explicitly separate from measured source facts.
 
 No mechanics ledger is marked DONE. This checkpoint does not enable a public
 Mimar or Tibiadrome entry, guess the Phantom coordinate, or qualify a complete
-boss encounter. Runtime work is published in a later verified commit.
+boss encounter. See the [Soul War coverage update](w11-w15b.md#oteryn-verification-update) and the [Mimar item verification](w16.md#oteryn-item-verification).
