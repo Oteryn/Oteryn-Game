@@ -124,13 +124,13 @@ The CLI reports the hold list against the regenerated shards.
 python tools/content-schema/item-authoring/lower_global_item_admissions.py --list-ids
 ```
 
-| Cohort | CTGAP baseline | Pre-ITEMCAP | After FIX1 | Delta from baseline |
+| Cohort | CTGAP baseline | Pre-ITEMCAP | After CIFIX1 | Delta from baseline |
 | --- | ---: | ---: | ---: | ---: |
-| Canonical materializable definitions | 1,159 | 4,897 | 6,094 | +4,935 |
-| Canonical held definitions | 32,980 | 29,242 | 28,045 | −4,935 |
-| Held definitions in the Global capture | 5,271 | 1,564 | 548 | −4,723 |
-| Archive IDs without materializable definitions | 12,834 | 9,129 | 7,983 | −4,851 |
-| Gap IDs present in Global | 5,301 | 1,622 | 624 | −4,677 |
+| Canonical materializable definitions | 1,159 | 4,897 | 6,093 | +4,934 |
+| Canonical held definitions | 32,980 | 29,242 | 28,046 | −4,934 |
+| Held definitions in the Global capture | 5,271 | 1,564 | 549 | −4,722 |
+| Archive IDs without materializable definitions | 12,834 | 9,129 | 7,984 | −4,850 |
+| Gap IDs present in Global | 5,301 | 1,622 | 625 | −4,676 |
 
 The staging overlap recount reads 13,905 distinct numbers from English Object
 infobox `itemid` fields. The earlier archive classification used 13,901 IDs.
@@ -149,23 +149,23 @@ preserves native container, blocking, text and use facts.
 | --- | ---: | --- |
 | Terrain or WorldObject owner | 21,460 | Keep existing routing. A portable variant needs its own identity and custody evidence. |
 | Nonportable appearance outside existing routes | 5,744 | Preserve map or nonportable ownership. A custody change needs a qualifying appearance. |
-| Portable appearance without a native profile | 624 | Register an exact native profile and resolve specialized instance requirements where present. |
+| Portable appearance without a native profile | 625 | Register an exact native profile and resolve specialized instance requirements where present. |
 | Sealed navigation-only header | 42 | Requalify the navigation proof with the owning taxonomy producer. |
 | Sealed owner row or header | 152 | Requalify the affected row or header with its existing owner. |
 | Existing native profile lacks inventory admission | 1 | Resolve its owner and legal destinations. |
 | Retained Reference physical facts conflict | 21 | Reconcile the retained facts with source-backed native custody. |
 | Retained Reference stack facts conflict | 1 | Resolve the stack conflict with the owning source. |
 
-The 624 missing native profiles include 359 with Global weights, 76
+The 625 missing native profiles include 360 with Global weights, 76
 additional IDs with explicit Crystal XML weight, and 189 without weight in
-either source. There are 570 with an exact Crystal identity binding. The
+either source. There are 571 with an exact Crystal identity binding. The
 54 without that binding need a separate accepted identity route. In the initial
 1,829-row census, flags and XML identified 27 containers, 12 charged Items,
 390 timed or transforming forms, 2 fluid Items and 441 equipment profiles.
 Those counts overlap and identify which instance or behavior owner must qualify
-the remaining facts. All 4,935 newly materializable Items have native profiles.
-ITEMCAP raises `MAX_ITEM_RECORDS` from 10,818 to 12,639. After FIX1 the
-composition has 12,015 distinct identities, including 11,788 materializable native profiles.
+the remaining facts. All 4,934 newly materializable Items have native profiles.
+ITEMCAP raises `MAX_ITEM_RECORDS` from 10,818 to 12,639. After CIFIX1 the
+composition has 12,014 distinct identities, including 11,787 materializable native profiles.
 The separate Item section byte limit is 24 MiB. The loader enforces both bounds
 after composition includes the supplements.
 [ITEMCAP outcomes](ITEMCAP-2026-12-03.md#outcomes) · [Native profile cap](../../../crates/gameplay/content/src/content/native_gameplay.rs#L92-L103) · [Profile count check](../../../crates/gameplay/content/src/content/native_gameplay.rs#L1387-L1395) · [Resource qualification contract](../../architecture/OTERYN_WORLD_PROJECT_SOURCE_PROFILE_V2_NATIVE_ENTRY_QUALIFICATION_AMENDMENT_01.md#6-resource-and-executable-release-gates)
@@ -215,7 +215,7 @@ and consumer source owners qualify their donor facts, before serializing the
 published Item provider and composing the SRX-1 overlay. Nine already-profiled
 Items passed the Reference writer's rule in that weight replay. The staging
 Reference Item census had 4,897 materializable definitions before ITEMCAP.
-The census after FIX1 has 6,094. The six Explorer
+The census after CIFIX1 has 6,093. The six Explorer
 Society samples retain their authored callback headers, which accounts for
 the increase from 146 to 152 owner holds. All 15
 weights below come directly from the corresponding `basic.Weight` on the
@@ -251,8 +251,8 @@ only in their input digests. [Loot stack default](../../../crates/gameplay/conte
 ## Capacity for portable candidates
 
 Before ITEMCAP, the composed Item provider used 10,818 of 10,818 slots
-under a 20 MiB Item section limit. After FIX1 the provider uses 12,015 of
-12,639 slots, leaving 624 slots for the 624 remaining candidates under
+under a 20 MiB Item section limit. After CIFIX1 the provider uses 12,014 of
+12,639 slots, leaving 625 slots for the 625 remaining candidates under
 the record bound. The Item section limit is 24 MiB. Each future
 admission still requires exact identity and custody proofs and must fit
 the separate section byte limit.

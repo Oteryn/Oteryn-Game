@@ -19,8 +19,8 @@ class ItemcapPortableProfilesTests(unittest.TestCase):
 
     def test_closed_cohort_replays_exact_identities_and_core_custody(self):
         self.assertEqual(len(self.outcomes), 1821)
-        self.assertEqual(len(self.profiles), 1197)
-        self.assertEqual(len(self.outcomes) - len(self.profiles), 624)
+        self.assertEqual(len(self.profiles), 1196)
+        self.assertEqual(len(self.outcomes) - len(self.profiles), 625)
         definitions = {
             row["identity"]["key"]: row
             for row in itemcap.definitions(itemcap.ROOT, self.profiles)
@@ -75,6 +75,17 @@ class ItemcapPortableProfilesTests(unittest.TestCase):
                 self.assertNotIn("type", facts[item])
                 self.assertFalse(itemcap.has_flags(appearances[item]["flags"], "container"))
                 self.assertEqual(self.outcomes[f"{itemcap.PREFIX}{item}"], "unqualified_container_role")
+
+    def test_retained_extra_slot_cannot_bypass_eligibility(self):
+        key = f"{itemcap.PREFIX}9098"
+        (definition,) = itemcap.definitions(itemcap.ROOT, {key})
+        (pattern,) = itemcap.known_value(
+            itemcap.group_value(definition, "equipment"), "patterns"
+        )
+        self.assertEqual(itemcap.known_value(pattern, "primary_slot"), "EXTRA")
+        self.assertIsNone(itemcap.known_value(pattern, "level"))
+        self.assertIsNone(itemcap.known_value(pattern, "vocations"))
+        self.assertEqual(self.outcomes[key], "unqualified_equipment_eligibility")
 
     def test_pinned_action_subjects_need_an_independent_owner(self):
         packet = itemcap.read(itemcap.ROOT / itemcap.PACKET)

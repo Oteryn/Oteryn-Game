@@ -293,10 +293,10 @@ def profile(
     else:
         temporal = NA
 
+    patterns = known_value(group_value(definition, "equipment"), "patterns")
     if has_flags(flags, "clothes", "ammo", "dual_wielding", "skillwheel_gem"):
         # Equip admission requires retained slot and eligibility facts. An
         # appearance layer or a partial Wiki pattern grants no equip policy.
-        patterns = known_value(group_value(definition, "equipment"), "patterns")
         required = (
             "primary_slot",
             "additional_reserved_slots",
@@ -313,6 +313,14 @@ def profile(
             )
         ):
             return None, "equipment_or_script_owner"
+    # Retained Reference patterns can expose an equip slot independently of
+    # the appearance flags, including the Extra slot on the black candle.
+    if any(
+        known_value(pattern, "primary_slot") is not None
+        and any(known_value(pattern, field) is None for field in ("level", "vocations"))
+        for pattern in patterns or ()
+    ):
+        return None, "unqualified_equipment_eligibility"
 
     charges = semantics.get("charges", UNKNOWN)
     if "charges" in facts:

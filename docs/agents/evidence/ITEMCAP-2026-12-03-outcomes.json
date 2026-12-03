@@ -1,6 +1,6 @@
 {
   "counts": {
-    "admitted": 1197,
+    "admitted": 1196,
     "crystal_portability_conflict": 1,
     "equipment_or_script_owner": 192,
     "external_action_owner": 44,
@@ -14,6 +14,7 @@
     "typed_item_owner": 26,
     "unqualified_container_role": 4,
     "unqualified_decay_target": 4,
+    "unqualified_equipment_eligibility": 1,
     "unsupported_crystal_rule": 7
   },
   "outcomes": {
@@ -1765,7 +1766,7 @@
     "oteryn:item.tibia.i9077": "external_action_owner",
     "oteryn:item.tibia.i9078": "external_action_owner",
     "oteryn:item.tibia.i908": "temporal_or_transform_owner",
-    "oteryn:item.tibia.i9098": "admitted",
+    "oteryn:item.tibia.i9098": "unqualified_equipment_eligibility",
     "oteryn:item.tibia.i9099": "equipment_or_script_owner",
     "oteryn:item.tibia.i9107": "admitted",
     "oteryn:item.tibia.i9112": "admitted",
@@ -1839,5 +1840,5 @@
     "oteryn:item.tibia.i9802": "equipment_or_script_owner",
     "oteryn:item.tibia.i9803": "equipment_or_script_owner"
   },
-  "profiles_sha256": "17d8dae735836453863f2c7390aaf27e52800efd6f65623ba722c53fa04adef6"
+  "profiles_sha256": "61be0e4d406d916d0a3032de6357d080639f14e9927ba13c43724bb03f79a000"
 }
