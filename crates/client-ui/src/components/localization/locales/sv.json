@@ -1,4 +1,5 @@
 {
+ "Center on my tile": "Centrera på min ruta",
  "Update the Oteryn Linux package at {manual_download_url}, then sign in again.": "Uppdatera Oteryns Linux-paket på {manual_download_url} och logga in igen.",
  "Update the Oteryn Linux package, then sign in again.": "Uppdatera Oteryns Linux-paket och logga in igen.",
  "Secure credential storage is unavailable. You will stay signed in only while Oteryn is running.": "Säker lagring av inloggningsuppgifter är inte tillgänglig. Du förblir inloggad bara så länge Oteryn körs.",

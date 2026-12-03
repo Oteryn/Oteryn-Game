@@ -123,19 +123,29 @@ fn crosshair_spells_postgres_paladin_barrages_accept_held_player_in_both_encodin
     )
 }
 
+const MONK: Plan = Plan {
+    tag: "crosshair_monk",
+    vocation: "monk",
+    // Level 120 needs 27_393_800 experience.
+    experience: 30_000_000,
+    // A FIST weapon with a known attack: Thousand Fist Blows reads attack_skill.
+    weapon: "oteryn:item.tibia.i50157",
+    spells: &[("candidate:spell/thousand_fist_blows", 120, 145)],
+};
+
 #[test]
 fn crosshair_spells_postgres_monk_thousand_fist_blows_hits_position_target() -> TestResult {
+    scenario(MONK, Targeting::PositionOnly)
+}
+
+#[test]
+fn crosshair_spells_postgres_self_origin_centers_thousand_fist_blows() -> TestResult {
     scenario(
         Plan {
-            tag: "crosshair_monk",
-            vocation: "monk",
-            // Level 120 needs 27_393_800 experience.
-            experience: 30_000_000,
-            // A FIST weapon with a known attack: Thousand Fist Blows reads attack_skill.
-            weapon: "oteryn:item.tibia.i50157",
-            spells: &[("candidate:spell/thousand_fist_blows", 120, 145)],
+            tag: "crosshair_monk_self_origin",
+            ..MONK
         },
-        Targeting::PositionOnly,
+        Targeting::SelfOrigin,
     )
 }
 
@@ -512,7 +522,14 @@ async fn scenario_inner(
             .ok_or("spell index")?;
         let (definition, _) = deps.spells.source_indexed(spell).ok_or("spell profile")?;
         let policy = &definition.authored.as_ref().ok_or("cast policy")?.header.targeting;
-        let needs_target = !matches!(targeting, Targeting::PositionOnly);
+        let needs_target = match targeting {
+            Targeting::PositionOnly => false,
+            Targeting::SelfOrigin => matches!(
+                *key,
+                "candidate:spell/divine_barrage" | "candidate:spell/ethereal_barrage"
+            ),
+            _ => true,
+        };
         assert_eq!(policy.cast_at_position, Some(true), "{key}");
         assert_eq!(policy.needs_target, needs_target, "{key}");
         if index > 0 {
@@ -530,14 +547,7 @@ async fn scenario_inner(
                     .map_err(debug)?;
             }
         }
-        if matches!(
-            targeting,
-            Targeting::ClickHeldTarget
-                | Targeting::ClickOtherCreature
-                | Targeting::ClickCasterTile
-                | Targeting::SelfOrigin
-                | Targeting::HeldPlayer
-        ) {
+        if needs_target && !matches!(targeting, Targeting::MissingHeldTarget) {
             assert_eq!(
                 owner
                     .select_attack_target(

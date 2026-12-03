@@ -286,7 +286,10 @@ pub(super) fn setup(mut commands: Commands, skins: Res<Skins>) {
         (Edit::AimTarget, "Towards target"),
         (Edit::AimFacing, "Facing"),
         (Edit::AimCursor, "Towards cursor"),
-        (Edit::AimSelfOrigin, "Center on my tile"),
+        (
+            Edit::AimSelfOrigin,
+            crate::play::SpellAim::SelfOrigin.option().label(),
+        ),
         (Edit::Multi, "Multiaction"),
         (Edit::Key, "Bind key"),
         (Edit::Clear, "Clear"),

@@ -13,6 +13,7 @@ use crate::play::{
     PlayLink,
     mailbox::{Mailbox, lock},
 };
+use oteryn_session::spell_catalog::SpellCatalogEntry;
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, num::NonZeroU32};
 
@@ -207,6 +208,7 @@ pub(crate) struct BarActionsState {
     pub scope: u64,
     pub saved: BarActions,
     pub parameters_selected: bool,
+    pub self_origin_selected: bool,
     pub parameter_feedback: Option<(String, std::time::Instant)>,
     pub equip_pending: bool,
     pub item_cooldowns_selected: bool,
@@ -248,19 +250,42 @@ impl PlayLink {
         clear_extra(&mut lock(&self.mailbox), slot);
     }
 }
+// The live catalogue does not expose targeting flags. These ordinary position spells
+// also accept self origin when the session has selected capability 724.
+fn ordinary_position_spell(entry: &SpellCatalogEntry) -> bool {
+    entry.rune_item.is_none()
+        && [
+            "exevo mort ora",
+            "exori dir san",
+            "exevo tempo mas san",
+            "exori dir moe",
+            "exori mas amp pug",
+        ]
+        .iter()
+        .any(|words| words.eq_ignore_ascii_case(&entry.words))
+}
+
+fn aim_supported(mailbox: &Mailbox, aim: SpellAim, entry: &SpellCatalogEntry) -> bool {
+    aim != SpellAim::SelfOrigin
+        || (mailbox.bar_actions.self_origin_selected && ordinary_position_spell(entry))
+}
+
 pub(in crate::play) fn set_action(mailbox: &mut Mailbox, slot: usize, action: BarAction) -> bool {
-    // An Equip action, alone or inside a multiaction, names a carried object.
-    let carried = |action: &BarAction| match action {
+    let can_assign = |action: &BarAction| match action {
         BarAction::Equip { definition, .. } => {
             mailbox.hotkey_equip.items.contains(&definition.get())
         }
+        BarAction::Spell { name, words, aim } if *aim == SpellAim::SelfOrigin => {
+            ArchiveBindings::matching_spell(name, words, mailbox.spell_catalog.catalog.entries())
+                .is_some_and(|entry| aim_supported(mailbox, *aim, entry))
+        }
         _ => true,
     };
-    let carried = match &action {
-        BarAction::Multi { actions } => actions.iter().all(carried),
-        other => carried(other),
+    let assignable = match &action {
+        BarAction::Multi { actions } => actions.iter().all(can_assign),
+        other => can_assign(other),
     };
-    if !carried {
+    if !assignable {
         return false;
     }
     let mut next = mailbox.bar_actions.saved.clone();
@@ -350,16 +375,7 @@ fn activate_action(
             ) && entry.available
                 && let Some(index) = NonZeroU32::new(entry.cast_index)
             {
-                if aim == SpellAim::SelfOrigin
-                    && !matches!(
-                        entry.words.as_str(),
-                        "exevo mort ora"
-                            | "exori dir san"
-                            | "exevo tempo mas san"
-                            | "exori dir moe"
-                            | "exori mas amp pug"
-                    )
-                {
+                if !aim_supported(mailbox, aim, entry) {
                     mailbox.spell_bar.feedback =
                         "This spell cannot be centered on your tile.".into();
                     return;
@@ -371,33 +387,42 @@ fn activate_action(
                     send_parameter_cast(mailbox, commands, index, None);
                     return;
                 }
-                let cursor_aim = if aim == SpellAim::Cursor {
+                let command = if aim == SpellAim::Cursor {
                     let Some((_, cursor)) = &mailbox.bar_actions.cursor else {
                         mailbox.spell_bar.feedback =
                             "Cursor is outside the game window or battle list".into();
                         return;
                     };
-                    let Some(actor) = mailbox.bar_actions.own_actor else {
+                    let position = oteryn_session::SpellTargetPosition {
+                        x: cursor.position.x,
+                        y: cursor.position.y,
+                        floor: cursor.position.floor,
+                    };
+                    if ordinary_position_spell(entry) {
+                        crate::combat_input::CombatCommand::CastAt {
+                            spell: index,
+                            position,
+                        }
+                    } else {
+                        let Some(actor) = mailbox.bar_actions.own_actor else {
+                            return;
+                        };
+                        crate::combat_input::CombatCommand::CastCursor {
+                            spell: index,
+                            position,
+                            direction: cursor_direction(
+                                (actor.position.x, actor.position.y),
+                                (position.x, position.y),
+                            ),
+                        }
+                    }
+                } else {
+                    let Some(command) =
+                        oteryn_client_ui::spell_aim_mode::cast_command(aim.option(), index, None)
+                    else {
                         return;
                     };
-                    Some(oteryn_client_ui::spell_aim_mode::CursorAim {
-                        position: oteryn_session::SpellTargetPosition {
-                            x: cursor.position.x,
-                            y: cursor.position.y,
-                            floor: cursor.position.floor,
-                        },
-                        direction: cursor_direction(
-                            (actor.position.x, actor.position.y),
-                            (cursor.position.x, cursor.position.y),
-                        ),
-                    })
-                } else {
-                    None
-                };
-                let Some(command) =
-                    oteryn_client_ui::spell_aim_mode::cast_command(aim.option(), index, cursor_aim)
-                else {
-                    return;
+                    command
                 };
                 let request = match fallback {
                     Some(fallback) => PlayCommand::BarCast(command, fallback),
