@@ -51,7 +51,7 @@ pub(super) async fn scenario(h: &Harness, case: Case) -> TestResult {
             "oteryn:item.tibia.i10210".to_owned(),
             "oteryn:item.tibia.i10210".to_owned(),
         ),
-        Case::Container | Case::ContainerMove => (
+        Case::Container | Case::ContainerMove(_) => (
             "oteryn:item.tibia.i34276".to_owned(),
             "oteryn:item.tibia.i34276".to_owned(),
         ),
@@ -81,7 +81,7 @@ pub(super) async fn scenario(h: &Harness, case: Case) -> TestResult {
             | Case::TimedNearExpiry
             | Case::TimedWrap
             | Case::Container
-            | Case::ContainerMove
+            | Case::ContainerMove(_)
             | Case::ContainerCapacity
             | Case::CarpetTile { .. }
             | Case::CarpetWire { .. }
@@ -107,7 +107,10 @@ pub(super) async fn scenario(h: &Harness, case: Case) -> TestResult {
         )?
     } else if matches!(
         case,
-        Case::ResidentMount | Case::ResidentTick | Case::ResidentAppearanceRevoked
+        Case::ResidentMount
+            | Case::ResidentTick
+            | Case::ResidentAppearanceRevoked
+            | Case::ContainerMove(Some(_))
     ) {
         super::super::house_wrap_fixtures::walkable_house_bundle(
             base.admitted.world_id,
@@ -118,7 +121,9 @@ pub(super) async fn scenario(h: &Harness, case: Case) -> TestResult {
         let channel_id = base.admitted.channel_id;
         let fixture = match neighbor {
             CarpetNeighbor::Diagonal => super::super::house_wrap_fixtures::walkable_house_bundle,
-            CarpetNeighbor::TiedWithBase => super::super::house_wrap_fixtures::carpet_top_tie_bundle,
+            CarpetNeighbor::TiedWithBase => {
+                super::super::house_wrap_fixtures::carpet_top_tie_bundle
+            }
             _ => super::super::house_wrap_fixtures::wrap_bundle,
         };
         fixture(world_id, channel_id)?
@@ -128,7 +133,10 @@ pub(super) async fn scenario(h: &Harness, case: Case) -> TestResult {
             base.admitted.channel_id,
         )?
     } else {
-        super::super::house_wrap_fixtures::wrap_bundle(base.admitted.world_id, base.admitted.channel_id)?
+        super::super::house_wrap_fixtures::wrap_bundle(
+            base.admitted.world_id,
+            base.admitted.channel_id,
+        )?
     };
     use crate::content::native_gameplay::test_support::cosmetics_fixture::{
         activated_with_optional_cosmetics, cosmetics_test_packet,
@@ -139,14 +147,20 @@ pub(super) async fn scenario(h: &Harness, case: Case) -> TestResult {
     ) {
         let mut packet = cosmetics_test_packet();
         packet["authoring"]["document"]["content_revision"] = "content-1".into();
-        let mount = packet["authoring"]["document"]["mounts"][0]["key"].as_str().ok_or("mount key")?.to_owned();
+        let mount = packet["authoring"]["document"]["mounts"][0]["key"]
+            .as_str()
+            .ok_or("mount key")?
+            .to_owned();
         packet["authoring"]["document"]["grant_mappings"] = serde_json::json!([
             {"grant_key":"resident-mount", "target":{"kind":"Mount","mount_key":mount}, "compatible_provenance":["content-1"]}
         ]);
         let mut promotion = packet["authoring"]["promotions"][0].clone();
         promotion["path"] = "/grant_mappings".into();
         promotion["value"] = packet["authoring"]["document"]["grant_mappings"].clone();
-        packet["authoring"]["promotions"].as_array_mut().ok_or("promotions")?.push(promotion);
+        packet["authoring"]["promotions"]
+            .as_array_mut()
+            .ok_or("promotions")?
+            .push(promotion);
         Some((serde_json::to_vec(&packet)?, mount))
     } else {
         None
@@ -162,7 +176,9 @@ pub(super) async fn scenario(h: &Harness, case: Case) -> TestResult {
         )?
     } else {
         activated_with_optional_cosmetics(
-            base.admitted.world_id, None, cosmetics.as_ref().map(|(bytes, _)| bytes.as_slice()),
+            base.admitted.world_id,
+            None,
+            cosmetics.as_ref().map(|(bytes, _)| bytes.as_slice()),
         )
     };
     // Cell collision and gameplay must use the same activated artifact. Native
@@ -205,20 +221,42 @@ pub(super) async fn scenario(h: &Harness, case: Case) -> TestResult {
     owner.required_capabilities = crate::gameplay_transport::world_required_capabilities::BoundRequiredCapabilities::for_channel_boot(
         required, crate::foundation::RuntimeScopeRefV1::channel(deps.admitted.world_id, deps.admitted.channel_id), 1, "policy-1", offers,
     ).map_err(debug)?;
+    if matches!(case, Case::ContainerMove(Some(_))) {
+        let lowered = oteryn_gameplay_quests::quest::loader::load_embedded_quest_state("content-1")
+            .map_err(debug)?;
+        owner.quest_catalogue = Some(std::sync::Arc::new(lowered.catalogue().clone()));
+    }
     if case == Case::ResidentQuest {
-        let lowered = oteryn_gameplay_quests::quest::loader::load_embedded_quest_state("content-1").map_err(debug)?;
-        use oteryn_gameplay_quests::quest::log::{QuestLogCatalogue, QuestLogContent, QuestLogKind};
-        let journal = oteryn_gameplay_quests::quest::log::loader::load_embedded_quest_log(&lowered)?;
+        let lowered = oteryn_gameplay_quests::quest::loader::load_embedded_quest_state("content-1")
+            .map_err(debug)?;
+        use oteryn_gameplay_quests::quest::log::{
+            QuestLogCatalogue, QuestLogContent, QuestLogKind,
+        };
+        let journal =
+            oteryn_gameplay_quests::quest::log::loader::load_embedded_quest_log(&lowered)?;
         let catalogue = lowered.catalogue();
-        let mut visible = journal.content.active().quests().iter()
-            .find(|quest| quest.kind == QuestLogKind::Storyline && quest.shown_in_quest_log && quest.start.is_some())
-            .ok_or("resident quest fixture")?.clone();
+        let mut visible = journal
+            .content
+            .active()
+            .quests()
+            .iter()
+            .find(|quest| {
+                quest.kind == QuestLogKind::Storyline
+                    && quest.shown_in_quest_log
+                    && quest.start.is_some()
+            })
+            .ok_or("resident quest fixture")?
+            .clone();
         let (track, threshold) = visible.start.as_mut().ok_or("quest start track")?;
         *threshold = catalogue.track(track).ok_or("quest track")?.initial;
         owner.quest_catalogue = Some(std::sync::Arc::new(catalogue.clone()));
-        owner.quest_log_content = Some(crate::gameplay_transport::quest_log::QuestLogLines::new(
-            QuestLogContent::new(QuestLogCatalogue::new(catalogue, vec![visible]).map_err(debug)?, Vec::new()),
-        ).ok_or("resident quest journal")?);
+        owner.quest_log_content = Some(
+            crate::gameplay_transport::quest_log::QuestLogLines::new(QuestLogContent::new(
+                QuestLogCatalogue::new(catalogue, vec![visible]).map_err(debug)?,
+                Vec::new(),
+            ))
+            .ok_or("resident quest journal")?,
+        );
     }
     if matches!(
         case,
@@ -342,7 +380,7 @@ pub(super) async fn scenario(h: &Harness, case: Case) -> TestResult {
         | Case::TimedNearExpiry
         | Case::TimedWrap => &[4, 6, 11, 15, 18, 49, 86, 445],
         Case::Container => &[4, 6, 11, 12, 14, 15, 18, 49, 86],
-        Case::ContainerMove => &[4, 6, 11, 12, 14, 15, 18, 49, 86, 510],
+        Case::ContainerMove(_) => &[4, 6, 11, 12, 14, 15, 18, 49, 86, 510],
         Case::ContainerCapacity => &[4, 6, 11, 12, 14, 15, 18, 49, 86, 446],
         Case::BedKit(_) => &[4, 6, 11, 15, 18, 49, 86],
         Case::Placed
@@ -375,7 +413,10 @@ pub(super) async fn scenario(h: &Harness, case: Case) -> TestResult {
         SelectedCapabilities::select(&offered, capabilities).ok_or("House USE offers")?;
     let contents = if matches!(case, Case::CarpetTile { .. } | Case::CarpetWire { .. }) {
         vec![(before_key, 1), (other_key.as_str(), 1)]
-    } else if matches!(case, Case::Container | Case::ContainerMove | Case::ContainerCapacity) {
+    } else if matches!(
+        case,
+        Case::Container | Case::ContainerMove(_) | Case::ContainerCapacity
+    ) {
         vec![(before_key, 1), (INNER, 1), ("oteryn:item.tibia.i3031", 10)]
     } else if case == Case::Nested {
         vec![(before_key, 1), (INNER, 1)]
@@ -384,7 +425,7 @@ pub(super) async fn scenario(h: &Harness, case: Case) -> TestResult {
     };
     if matches!(
         case,
-        Case::Nested | Case::Container | Case::ContainerMove | Case::ContainerCapacity
+        Case::Nested | Case::Container | Case::ContainerMove(_) | Case::ContainerCapacity
     ) {
         // Capability 12 reads the existing equipment owner even with no worn items.
         // Its independent activation fact must agree with the live runtime pin.
@@ -422,7 +463,7 @@ pub(super) async fn scenario(h: &Harness, case: Case) -> TestResult {
             | Case::Lantern { .. }
             | Case::NativeNoop(_)
             | Case::Container
-            | Case::ContainerMove
+            | Case::ContainerMove(_)
             | Case::ContainerCapacity
             | Case::StaticAqueduct
             | Case::TimedRotation
@@ -451,7 +492,13 @@ pub(super) async fn scenario(h: &Harness, case: Case) -> TestResult {
         assert_eq!(receipts(h).await?, 0);
     }
     if let Some((_, mount_key)) = cosmetics {
-        super::super::house_resident_reads_fixtures::select_mount(h, &owner, &mut admitted, mount_key).await?;
+        super::super::house_resident_reads_fixtures::select_mount(
+            h,
+            &owner,
+            &mut admitted,
+            mount_key,
+        )
+        .await?;
     }
     if case == Case::ResidentQuest {
         owner.admit_quest_session(&admitted).await;
@@ -465,7 +512,8 @@ pub(super) async fn scenario(h: &Harness, case: Case) -> TestResult {
         case,
         Case::ResidentTimedEquip(super::super::house_resident_reads_fixtures::ClockCase::Logout)
     ) {
-        super::super::house_resident_reads_fixtures::prepare_logout_vocation(&owner, admitted).await?;
+        super::super::house_resident_reads_fixtures::prepare_logout_vocation(&owner, admitted)
+            .await?;
     }
     let mut transfer = vec![8, 1, 18, HOUSE.len() as u8];
     transfer.extend(HOUSE.as_bytes());
@@ -493,15 +541,23 @@ pub(super) async fn scenario(h: &Harness, case: Case) -> TestResult {
         }
     }
     if case == Case::ResidentAppearanceRevoked {
-        return super::super::house_resident_reads_fixtures::appearance_revoked(h, &owner, admitted).await;
+        return super::super::house_resident_reads_fixtures::appearance_revoked(
+            h, &owner, admitted,
+        )
+        .await;
     }
     if matches!(case, Case::ResidentQuest | Case::ResidentMount) {
-        return super::super::house_resident_reads_fixtures::presentation_exchange(&owner, admitted, case).await;
+        return super::super::house_resident_reads_fixtures::presentation_exchange(
+            &owner, admitted, case,
+        )
+        .await;
     }
     if matches!(
         case,
-        Case::ResidentTimedEquip(super::super::house_resident_reads_fixtures::ClockCase::Logout
-            | super::super::house_resident_reads_fixtures::ClockCase::Writer)
+        Case::ResidentTimedEquip(
+            super::super::house_resident_reads_fixtures::ClockCase::Logout
+                | super::super::house_resident_reads_fixtures::ClockCase::Writer
+        )
     ) {
         // These cases exercise resident custody and lifecycle. Use the fixture's
         // engineering collision cells to avoid unrelated bundle zone and terrain owners.
@@ -539,7 +595,13 @@ pub(super) async fn scenario(h: &Harness, case: Case) -> TestResult {
     sqlx::query("SET LOCAL session_replication_role=replica")
         .execute(&mut *tx)
         .await?;
-    for at in [POSITION, actor_position] {
+    // Leave the interior tile east of the entry door open for the reconnecting resident.
+    let placed_position = if matches!(case, Case::ContainerMove(Some(_))) {
+        [POSITION[0] + 1, POSITION[1], POSITION[2]]
+    } else {
+        POSITION
+    };
+    for at in [POSITION, actor_position, placed_position] {
         let position: Vec<u8> = at.iter().flat_map(|v| v.to_be_bytes()).collect();
         sqlx::query("INSERT INTO game_house_tiles VALUES(encode($1,'hex')::uuid,$2,$3) ON CONFLICT DO NOTHING")
             .bind(id(42).as_slice()).bind(HOUSE).bind(position).execute(&mut *tx).await?;
@@ -558,7 +620,10 @@ pub(super) async fn scenario(h: &Harness, case: Case) -> TestResult {
             .bind(id(41).as_slice()).bind(id(71).as_slice()).bind(id(42).as_slice()).bind(id(74).as_slice()).execute(&mut *tx).await?;
     }
     if placed {
-        let position: Vec<u8> = POSITION.iter().flat_map(|v| v.to_be_bytes()).collect();
+        let position: Vec<u8> = placed_position
+            .iter()
+            .flat_map(|v| v.to_be_bytes())
+            .collect();
         sqlx::query("INSERT INTO game_item_house_interior_locations VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,$3,$4,1,encode($5,'hex')::uuid)")
             .bind(id(71).as_slice()).bind(id(42).as_slice()).bind(HOUSE).bind(&position).bind(id(74).as_slice()).execute(&mut *tx).await?;
         sqlx::query("INSERT INTO game_item_house_reclaim_provenance(item_instance_id,world_id,house_key,reclaim_subject_character_id,placement_transaction_id,provenance_revision) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,$3,encode($4,'hex')::uuid,encode($5,'hex')::uuid,1)")
@@ -575,13 +640,17 @@ pub(super) async fn scenario(h: &Harness, case: Case) -> TestResult {
         .execute(&mut *tx)
         .await?;
         let other_position = match case {
-            Case::CarpetWire { neighbor: CarpetNeighbor::Adjacent, .. } => {
+            Case::CarpetWire {
+                neighbor: CarpetNeighbor::Adjacent,
+                ..
+            } => {
                 assert_eq!(actor_position, [POSITION[0] - 1, POSITION[1], POSITION[2]]);
                 actor_position
             }
-            Case::CarpetWire { neighbor: CarpetNeighbor::Diagonal, .. } => {
-                [POSITION[0] + 1, POSITION[1] - 1, POSITION[2]]
-            }
+            Case::CarpetWire {
+                neighbor: CarpetNeighbor::Diagonal,
+                ..
+            } => [POSITION[0] + 1, POSITION[1] - 1, POSITION[2]],
             _ => POSITION,
         };
         if other_position != POSITION && other_position != actor_position {
@@ -601,17 +670,25 @@ pub(super) async fn scenario(h: &Harness, case: Case) -> TestResult {
             use oteryn_protocol_oteryn::house_rotation as wire;
 
             let mut rotating = admitted;
-            let mut selected = admitted.continuity.selected_capabilities.as_slice().to_vec();
+            let mut selected = admitted
+                .continuity
+                .selected_capabilities
+                .as_slice()
+                .to_vec();
             selected.push(wire::CAPABILITY_HOUSE_FURNITURE_ROTATION_V1);
             rotating.continuity.selected_capabilities =
                 SelectedCapabilities::select(&offered, &selected).ok_or("House rotation offers")?;
             let before = item(h).await?;
             let target = wire::Target::Item {
                 item: id(71),
-                expected_revision: before["state_revision"].as_u64().ok_or("lantern revision")?,
+                expected_revision: before["state_revision"]
+                    .as_u64()
+                    .ok_or("lantern revision")?,
             };
             assert_eq!(
-                owner.house_rotation(rotating, 2, wire::Request::Rotate(target)).await,
+                owner
+                    .house_rotation(rotating, 2, wire::Request::Rotate(target))
+                    .await,
                 Some(wire::Reply::Applied(UseDisposition::NothingToUse))
             );
             assert_eq!(item(h).await?, before);
@@ -766,8 +843,9 @@ pub(super) async fn scenario(h: &Harness, case: Case) -> TestResult {
     if let Case::BedKit(kit) = case {
         return super::super::house_base_decorations::bed_scenario(&owner, h, admitted, kit).await;
     }
-    if case == Case::ContainerMove {
-        return super::container::wire_move(&owner, h, admitted, before_ref, inner_ref).await;
+    if let Case::ContainerMove(fault) = case {
+        return super::container::wire_move(&owner, h, admitted, before_ref, inner_ref, fault)
+            .await;
     }
     if case == Case::ContainerCapacity {
         return super::container::capacity_scenario(&owner, h, admitted).await;
@@ -783,7 +861,12 @@ pub(super) async fn scenario(h: &Harness, case: Case) -> TestResult {
     }
     if let Case::CarpetWire { result, .. } = case {
         return super::decorations::carpet_wire(
-            &owner, h, admitted, (before_ref, after_ref), &body, result,
+            &owner,
+            h,
+            admitted,
+            (before_ref, after_ref),
+            &body,
+            result,
         )
         .await;
     }

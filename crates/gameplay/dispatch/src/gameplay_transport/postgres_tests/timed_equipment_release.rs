@@ -1,5 +1,6 @@
 use super::death_ml_loss_composed_fixtures::{current_fence, production_generation_with_pin};
 use super::fixture::{Harness, debug, id, run};
+use super::item_mutation_receipt::{recover, reserve};
 use super::{Dependencies, TestResult, item_look_fixtures, prepare_current_session};
 use crate::gameplay_transport::{
     connection::{GraceExpiryResult, UseCommand},
@@ -7,7 +8,7 @@ use crate::gameplay_transport::{
     item_move::{EquipmentMove, EquipmentMoveResult},
     item_view::ItemKey,
 };
-use oteryn_protocol_oteryn::item_view::EquipmentSlot;
+use oteryn_protocol_oteryn::item_view::{self, EquipmentSlot};
 
 #[test]
 fn timed_equipment_repairs_committed_moves_and_settles_expired_grace_postgres() -> TestResult {
@@ -59,6 +60,8 @@ fn exercise() -> TestResult {
             .bind(active.identity().client_artifact_digest().as_slice())
             .bind(frame.as_slice()).execute(&h.pool).await?;
         let item = ItemKey::Instance(id(71));
+        let mut admitted = deps.admitted;
+        admitted.item_fence = Some(fence);
         for (command_id, worn) in [(1, true), (2, false), (3, true)] {
             let request = if worn {
                 EquipmentMove::Equip {
@@ -71,6 +74,27 @@ fn exercise() -> TestResult {
                     from: EquipmentSlot::Ring,
                 }
             };
+            let wire = item_view::encode_item_move_intent_for(
+                &item_view::ItemMoveIntent {
+                    source: std::num::NonZeroU64::MIN,
+                    destination: if worn {
+                        item_view::ItemMoveDestination::Equipment(EquipmentSlot::Ring)
+                    } else {
+                        item_view::ItemMoveDestination::MainBackpack
+                    },
+                },
+                item_view::ItemMoveSelection {
+                    equip_drop: true,
+                    ..Default::default()
+                },
+            )
+            .map_err(debug)?;
+            let (stream, reference) = reserve(&owner, &admitted, &wire)?;
+            assert_eq!(reference.command_id().get(), command_id);
+            owner.mark_item_mutation(
+                reference,
+                crate::gameplay_transport::session_ingress::ItemMutationReceipt::Move,
+            );
             fail_post_equip_refresh_once();
             assert_eq!(
                 move_equipment(
@@ -85,6 +109,13 @@ fn exercise() -> TestResult {
                 )
                 .await,
                 EquipmentMoveResult::Unknown,
+            );
+            drop(stream);
+            let (next, payload) = recover(&owner, admitted, reference).await?;
+            admitted = next;
+            assert_eq!(
+                item_view::decode_item_move_result(&payload).map_err(debug)?,
+                item_view::ItemMoveOutcome::Moved
             );
             let _permit = owner.spell_lane_permit().await.ok_or("spell lane")?;
             assert!(
@@ -121,7 +152,7 @@ fn exercise() -> TestResult {
             .ok_or("test clock")?;
         deps.loss(&h, -1).await?;
         assert_eq!(
-            owner.expire_session_control_loss(deps.admitted).await,
+            owner.expire_session_control_loss(admitted).await,
             GraceExpiryResult::Released
         );
         let remaining = budget().await?.ok_or("forced grace checkpoint")?;
