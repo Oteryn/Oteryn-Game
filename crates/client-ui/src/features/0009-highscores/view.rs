@@ -1,4 +1,4 @@
-use super::{HighscoresPanel, VOCATIONS};
+use super::{HighscoresPanel, VOCATIONS, missing_own_rank_text};
 use std::fmt::Write;
 pub fn panel_text(p: &HighscoresPanel) -> String {
     let mut text = lfmt!(
@@ -48,8 +48,10 @@ pub fn panel_text(p: &HighscoresPanel) -> String {
                 row.level,
                 row.value
             );
-        } else {
+        } else if !super::loyalty_v2::is_active(p) {
             text.push_str(tr!("\nYour character is not ranked in this list"));
+        } else if let Some(message) = missing_own_rank_text(p) {
+            let _ = write!(text, "\n{message}");
         }
     }
     if let Some(feedback) = &p.feedback {
