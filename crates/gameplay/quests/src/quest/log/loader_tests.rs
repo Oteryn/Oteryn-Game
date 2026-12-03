@@ -141,7 +141,7 @@ fn lantern_standard_requires_inspection_and_keeps_its_completed_journal() {
     let quest = "oteryn:quest.authored.lantern_standard";
     let track = "oteryn:quest-progress/lantern-standard/stage";
     let assign = "oteryn:quest-reward/lantern-standard/assign";
-    let inspect = "oteryn:quest-callback/lantern-standard/inspect";
+    let inspect = "oteryn:quest-callback/authored-lantern-standard/inspect";
     let report = "oteryn:quest-reward/lantern-standard/report";
     for key in [assign, report] {
         let callback = callbacks.iter().find(|row| row.key == key).expect(key);

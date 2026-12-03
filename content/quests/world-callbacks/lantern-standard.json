@@ -2,7 +2,7 @@
   "schema": 1,
   "callbacks": [
     {
-      "key": "oteryn:quest-callback/lantern-standard/inspect",
+      "key": "oteryn:quest-callback/authored-lantern-standard/inspect",
       "quest": "oteryn:quest.authored.lantern_standard",
       "trigger": "step_in",
       "selector": {
@@ -32,7 +32,7 @@
       "failure_message": null,
       "success_message": "The signal yard is clear. Report back to Zella.",
       "sources": [
-        "oteryn:content/quests/authored-bindings/lantern-standard.json"
+        "oteryn-authored:content/quests/authored-bindings/lantern-standard.json"
       ],
       "requires_world_admission": true
     }
