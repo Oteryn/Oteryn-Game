@@ -17,7 +17,7 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
     command: ClientCommandView<'_>,
     item_view: &mut Option<SessionItemView>,
     views: &mut Option<ContainerViewState>,
-) -> Option<Dispatch> {
+) -> Result<Option<Dispatch>, crate::durability::HolderBusy> {
     let tiered = admitted
         .continuity
         .selected_capabilities
@@ -28,19 +28,19 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
     }) = TieredRequest::decode_selected(tiered, command.payload)
     else {
         RejectionStage::Payload.log(command.command_id);
-        return Some(Dispatch::ItemMove(
+        return Ok(Some(Dispatch::ItemMove(
             ItemMoveOutcome::Rejected,
             Vec::new(),
             None,
-        ));
+        )));
     };
     let (Some(view), Some(views)) = (item_view.as_mut(), views.as_mut()) else {
         RejectionStage::ItemView.log(command.command_id);
-        return Some(Dispatch::ItemMove(
+        return Ok(Some(Dispatch::ItemMove(
             ItemMoveOutcome::Rejected,
             Vec::new(),
             None,
-        ));
+        )));
     };
     let command = UseCommand {
         game_session_id: admitted.game_session_id,
@@ -62,6 +62,9 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
     } else {
         authority.hotkey_equip(actor, command, request).await?
     };
+    let Some(outcome) = outcome else {
+        return Ok(None);
+    };
     let mut deltas = Vec::new();
     if outcome == ItemMoveOutcome::Moved {
         deltas.extend(item_move::moved(authority, actor, command, view).await);
@@ -70,5 +73,5 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
         );
     }
     admitted.continuity.item_view = view.continuity();
-    Some(Dispatch::ItemMove(outcome, deltas, None))
+    Ok(Some(Dispatch::ItemMove(outcome, deltas, None)))
 }

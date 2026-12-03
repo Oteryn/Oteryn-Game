@@ -333,7 +333,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .try_with(|fail| *fail)
             .unwrap_or(false)
         {
-            CheckoutOutcome::Failed(DurabilityError::RootTaskFailed)
+            CheckoutOutcome::Busy(super::super::HolderBusy)
         } else {
             checkout
         };

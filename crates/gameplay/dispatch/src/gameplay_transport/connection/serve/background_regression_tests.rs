@@ -97,26 +97,22 @@ impl FreshAdmissionAuthority for MoveOwner {
         })
     }
 
-    async fn committed_loop_move(
-        &self,
-        _: ExactActorRef,
-        _: UseCommand,
-    ) -> Option<crate::gameplay_transport::loop_move::LoopMoveReplay> {
-        Some(crate::gameplay_transport::loop_move::LoopMoveReplay::Absent)
-    }
-
     async fn hotkey_equip(
         &self,
         _: ExactActorRef,
         _: UseCommand,
         _: oteryn_protocol_oteryn::hotkey_equip::Request,
-    ) -> Option<oteryn_protocol_oteryn::item_view::ItemMoveOutcome> {
+    ) -> Result<
+        Option<oteryn_protocol_oteryn::item_view::ItemMoveOutcome>,
+        crate::durability::HolderBusy,
+    > {
         self.hotkey_calls.set(self.hotkey_calls.get() + 1);
         if self.hotkey_busy.get() {
-            crate::gameplay_transport::park_command(crate::gameplay_transport::HolderBusy);
-            return None;
+            return Err(crate::durability::HolderBusy);
         }
-        Some(oteryn_protocol_oteryn::item_view::ItemMoveOutcome::Moved)
+        Ok(Some(
+            oteryn_protocol_oteryn::item_view::ItemMoveOutcome::Moved,
+        ))
     }
 
     fn item_move_holder_root(&self) -> Option<&crate::durability::DurabilityRoot> {
