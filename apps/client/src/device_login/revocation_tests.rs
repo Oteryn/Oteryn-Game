@@ -1,3 +1,8 @@
+#[cfg(target_os = "linux")]
+mod journal_recovery;
+#[cfg(target_os = "linux")]
+mod sign_out;
+
 use super::test_server::*;
 use super::*;
 #[cfg(target_os = "linux")]
@@ -11,6 +16,10 @@ use std::sync::{
 struct Vault {
     bytes: Mutex<Option<Vec<u8>>>,
     denied_deletes: AtomicUsize,
+    #[cfg(target_os = "linux")]
+    clear_gate: Mutex<Option<std::sync::mpsc::Receiver<()>>>,
+    #[cfg(target_os = "linux")]
+    clear_entered: Mutex<Option<tokio::sync::oneshot::Sender<()>>>,
     #[cfg(target_os = "linux")]
     unreadable: std::sync::atomic::AtomicBool,
 }
@@ -34,6 +43,19 @@ impl vault::Vault for Vault {
     }
 
     fn clear(&self) -> Result<(), String> {
+        #[cfg(target_os = "linux")]
+        if let Some(gate) = self.clear_gate.lock().map_err(|_| "clear gate")?.take() {
+            if let Some(entered) = self
+                .clear_entered
+                .lock()
+                .map_err(|_| "clear entered")?
+                .take()
+            {
+                let _ = entered.send(());
+            }
+            let _ = gate.recv_timeout(attempt::RECOVERY_REVOCATION_TIMEOUT * 2);
+            return Err("slow delete refused".into());
+        }
         if self
             .denied_deletes
             .try_update(Ordering::Relaxed, Ordering::Relaxed, |n| n.checked_sub(1))
@@ -52,6 +74,7 @@ enum Cleanup {
     Retry,
     Restart,
     SignOut,
+    SignOutFailure,
     LostSuccessorAfterReplay,
     LostSuccessor,
     LostSuccessorWithoutRestart,
@@ -73,6 +96,55 @@ impl Cleanup {
 #[test]
 fn linux_ticket_rotation_retries_predecessor_clear_without_revoking_successor() -> TestResult {
     ticket_rotation_cleanup(Cleanup::Retry)
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn linux_slow_retired_clear_respects_replay_deadline_and_retries() -> TestResult {
+    tokio::runtime::Runtime::new()?.block_on(async {
+        let folder = tempfile::tempdir()?;
+        let remembered = Arc::new(Vault::default());
+        let revocations = Arc::new(RevocationVaults::default());
+        let login = login_with_revocation_vault(folder.path(), &remembered, &revocations);
+        let session = DeviceSession::from_vault(&enrollment_response()?, now()?)?;
+        let item = revocations.for_credential(&session.device_credential);
+        let marker = marker_path(folder.path(), &session.device_credential);
+        login.journal.stage_rotation(&session)?;
+        item.denied_deletes.store(1, Ordering::Relaxed);
+        login.journal.discard_family(&session.family_id, None);
+        assert!(!marker.exists());
+
+        let server = Server::start(vec![]).await?;
+        let (release, gate) = std::sync::mpsc::channel();
+        *item.clear_gate.lock().map_err(|_| "clear gate")? = Some(gate);
+        let deadline = tokio::time::Instant::now() + attempt::RECOVERY_REVOCATION_TIMEOUT;
+        let result =
+            tokio::time::timeout_at(deadline, login.journal.replay(&server.client, &[])).await;
+        assert!(
+            result.is_err(),
+            "slow clear must yield to the replay deadline"
+        );
+        assert!(
+            vault::Vault::read(item.as_ref())
+                .map_err(std::io::Error::other)?
+                .is_some()
+        );
+        release.send(())?;
+
+        login.journal.replay(&server.client, &[]).await?;
+        assert!(
+            vault::Vault::read(item.as_ref())
+                .map_err(std::io::Error::other)?
+                .is_none()
+        );
+        server.finish().await
+    })
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn linux_sign_out_keeps_rotation_markers_when_active_revoke_fails() -> TestResult {
+    ticket_rotation_cleanup(Cleanup::SignOutFailure)
 }
 
 #[cfg(target_os = "linux")]
@@ -151,8 +223,14 @@ fn ticket_rotation_cleanup(cleanup: Cleanup) -> TestResult {
         let replies = vec![
             (200, changed_response(successor.expose(), true)?),
             (
-                200,
-                if cleanup.loses_successor() || cleanup == Cleanup::SignOut {
+                if cleanup == Cleanup::SignOutFailure {
+                    500
+                } else {
+                    200
+                },
+                if cleanup.loses_successor()
+                    || matches!(cleanup, Cleanup::SignOut | Cleanup::SignOutFailure)
+                {
                     fixture("revoke-response.json")?
                 } else {
                     changed_response(&format!("otd1.{}I", "A".repeat(42)), true)?
@@ -262,6 +340,39 @@ fn ticket_rotation_cleanup(cleanup: Cleanup) -> TestResult {
                 .is_some(),
             "skipped replay must retain the predecessor item"
         );
+        if cleanup == Cleanup::SignOutFailure {
+            drop(next);
+            assert!(login.sign_out(&server.client).await.is_err());
+            assert_revocation_request(&server, &successor, 1)?;
+            assert!(predecessor_marker.is_file());
+            assert!(successor_marker.is_file());
+            assert!(folder.path().join(revocation_intent::INTENT_FILE).is_file());
+            assert_eq!(
+                vault::Vault::read(predecessor_item.as_ref()).map_err(std::io::Error::other)?,
+                Some(format!("{} {}", predecessor.expose(), previous.family_id).into_bytes())
+            );
+            assert_eq!(
+                vault::Vault::read(
+                    revocations
+                        .entry(&std::fs::read_to_string(&successor_marker)?)
+                        .as_ref()
+                )
+                .map_err(std::io::Error::other)?,
+                Some(successor.expose().as_bytes().to_vec())
+            );
+            server.finish().await?;
+            drop(login);
+            let retry = Server::start(vec![
+                (200, fixture("revoke-response.json")?),
+                (200, fixture("revoke-response.json")?),
+            ])
+            .await?;
+            new_login().sign_out(&retry.client).await?;
+            assert!(!predecessor_marker.exists());
+            assert!(!successor_marker.exists());
+            assert!(!folder.path().join(revocation_intent::INTENT_FILE).exists());
+            return retry.finish().await;
+        }
         if cleanup == Cleanup::SignOut {
             drop(next);
             login.sign_out(&server.client).await?;
