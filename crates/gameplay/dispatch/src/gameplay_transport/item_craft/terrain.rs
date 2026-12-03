@@ -12,6 +12,25 @@ fn outcome(disposition: UseDisposition) -> UseOutcome {
     }
 }
 
+/// A use route that may jam a Secret Agent tool: `Busy` is a refused holder
+/// checkout, so nothing was committed and the whole route is retried.
+pub(in crate::gameplay_transport) enum JamRouteError {
+    Failed,
+    Busy(crate::gameplay_transport::HolderBusy),
+}
+
+impl From<()> for JamRouteError {
+    fn from((): ()) -> Self {
+        Self::Failed
+    }
+}
+
+impl From<Option<crate::gameplay_transport::HolderBusy>> for JamRouteError {
+    fn from(busy: Option<crate::gameplay_transport::HolderBusy>) -> Self {
+        busy.map_or(Self::Failed, Self::Busy)
+    }
+}
+
 #[cfg(test)]
 tokio::task_local! {
     /// Parks a Secret Agent jam just before its durable commit checks out the holder.
@@ -20,23 +39,35 @@ tokio::task_local! {
 }
 
 impl ComposedFreshAdmission<'_, '_, '_> {
-    /// The consume/transform owner binds the jam to the original command and
-    /// writes the replacement, recovery timer, and achievement together.
-    pub(in crate::gameplay_transport) async fn commit_agent_jam(
+    /// Runs one jam route attempt at a time. Each attempt owns its lane permit, so a
+    /// busy holder releases it before queueing FIFO; past the window the use is
+    /// rejected, since nothing was committed.
+    pub(in crate::gameplay_transport) async fn retry_jam_route(
         &self,
-        permit: &crate::durability::spell_owner_commit::SpellLanePermit,
-        command: UseCommand,
-        tool: [u8; 16],
-        intent: Vec<u8>,
-    ) -> Result<UseOutcome, ()> {
-        self.commit_agent_jam_checked(permit, command, tool, intent)
-            .await
-            .map_err(|_| ())
+        mut attempt: impl AsyncFnMut() -> Result<Option<UseOutcome>, JamRouteError>,
+    ) -> Result<Option<UseOutcome>, ()> {
+        let budget = crate::gameplay_transport::AdmissionRetryBudget::for_command(self.root);
+        loop {
+            match attempt().await {
+                Ok(outcome) => return Ok(outcome),
+                Err(JamRouteError::Failed) => return Err(()),
+                Err(JamRouteError::Busy(_)) => {
+                    if !budget
+                        .retries_unavailable(AdmissionRefusal::Unavailable)
+                        .await
+                    {
+                        return Ok(Some(UseOutcome::rejected()));
+                    }
+                }
+            }
+        }
     }
 
-    /// [`Self::commit_agent_jam`], keeping a busy holder apart from an unknown outcome: a
-    /// holder checkout that was refused issued nothing, so the command is retried whole.
-    pub(in crate::gameplay_transport) async fn commit_agent_jam_checked(
+    /// The consume/transform owner binds the jam to the original command and
+    /// writes the replacement, recovery timer, and achievement together. A holder
+    /// checkout that was refused issued nothing: `Some(HolderBusy)` lets the caller
+    /// drop its lane permit and queue on the holder FIFO; `None` is an unknown outcome.
+    pub(in crate::gameplay_transport) async fn commit_agent_jam(
         &self,
         permit: &crate::durability::spell_owner_commit::SpellLanePermit,
         command: UseCommand,
@@ -75,10 +106,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 &content,
             )
             .await
-            .map_err(|error| {
-                matches!(error, crate::durability::DurabilityError::RootUnavailable)
-                    .then_some(crate::gameplay_transport::HolderBusy)
-            })?;
+            .map_err(|error| crate::gameplay_transport::checkout_outcome(&error))?;
         let Some(receipt) = receipt else {
             return Ok(outcome(UseDisposition::Rejected));
         };
@@ -109,6 +137,21 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         source: Option<ItemKey>,
         target: Option<ItemKey>,
     ) -> Result<Option<UseOutcome>, ()> {
+        self.retry_jam_route(async || {
+            self.use_terrain_tool_once(actor, command, intent, source, target)
+                .await
+        })
+        .await
+    }
+
+    async fn use_terrain_tool_once(
+        &self,
+        actor: ExactActorRef,
+        command: UseCommand,
+        intent: &UseIntent,
+        source: Option<ItemKey>,
+        target: Option<ItemKey>,
+    ) -> Result<Option<UseOutcome>, JamRouteError> {
         let Some(scope) = self.terrain_scope() else {
             return Ok(None);
         };
@@ -145,7 +188,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             command,
             Some(crate::gameplay_transport::session_ingress::UseReceipt::Terrain),
         );
-        let permit = self.spell_lane_permit().await.ok_or(())?;
+        let permit = self
+            .try_spell_lane_permit()
+            .await
+            .map_err(|error| JamRouteError::from(super::super::checkout_outcome(&error)))?;
         let retry = AdmissionRetryBudget::for_command(self.root);
         let receipt = retry
             .retry_command_guard(async || {
@@ -302,7 +348,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 return self
                     .commit_agent_jam(&permit, command, entry.item.item_instance_id, encoded)
                     .await
-                    .map(Some);
+                    .map(Some)
+                    .map_err(JamRouteError::from);
             }
             let Some(key) = key else {
                 return Ok(Some(outcome(UseDisposition::NothingToUse)));

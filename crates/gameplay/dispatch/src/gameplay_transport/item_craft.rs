@@ -75,7 +75,9 @@ async fn retry_busy<T>(
 ) -> Result<T, DurabilityError> {
     loop {
         let result = operation().await;
-        if !matches!(result, Err(DurabilityError::RootUnavailable))
+        if !result
+            .as_ref()
+            .is_err_and(|error| super::checkout_outcome(error).is_some())
             || !retry
                 .retries_unavailable(AdmissionRefusal::Unavailable)
                 .await

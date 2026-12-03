@@ -376,7 +376,8 @@ async fn item_move_inner<A: FreshAdmissionAuthority>(
         Ok(Some(_)) => return moved(authority, actor, command, view).await,
         Ok(None) => {}
         Err(ItemTransferError::Unavailable(error))
-            if super::loop_move::retryable_move_error(&error) =>
+            if super::checkout_outcome(&error).is_some()
+                || super::loop_move::retryable_move_error(&error) =>
         {
             return ItemMoveStep::Retry;
         }

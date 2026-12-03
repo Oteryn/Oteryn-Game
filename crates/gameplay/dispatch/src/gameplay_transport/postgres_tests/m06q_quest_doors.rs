@@ -13,7 +13,10 @@ fn m06q_placed_quest_door_use_wire_requires_durable_storage() -> TestResult {
     }
     std::thread::Builder::new()
         .stack_size(256 << 20)
-        .spawn(|| scenario(false, false, false, DoorInterleave::None, false, None, None).map_err(|e| e.to_string()))?
+        .spawn(|| {
+            scenario(false, false, false, DoorInterleave::None, false, None, None)
+                .map_err(|e| e.to_string())
+        })?
         .join()
         .map_err(|_| "M06Q wire panic")??;
     Ok(())
@@ -143,6 +146,20 @@ fn m06_holder_fifo_step_releases_ticket_while_boss_publication_waits() -> TestRe
 }
 
 #[test]
+fn m06_holder_fifo_step_releases_lane_ticket_when_boss_publication_begins_in_preflight()
+-> TestResult {
+    let Ok(_admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+        return Ok(());
+    };
+    closing_case(
+        false,
+        false,
+        DoorInterleave::BossPublicationInPreflight,
+        false,
+    )
+}
+
+#[test]
 fn m06_holder_fifo_rope_climb_releases_lane_when_departed_door_holder_is_busy() -> TestResult {
     let Ok(_admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
         return Ok(());
@@ -214,6 +231,9 @@ enum DoorInterleave {
     DirectUse(DirectUse),
     /// A STEP queued behind a busy holder then waits for a boss publication.
     BossPublication,
+    /// A STEP took its lane-entry ticket; the boss publication begins during its
+    /// detached preflight.
+    BossPublicationInPreflight,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -274,7 +294,18 @@ fn player_ground_case(case: PlayerGroundCase) -> TestResult {
     }
     std::thread::Builder::new()
         .stack_size(256 << 20)
-        .spawn(move || scenario(false, false, false, DoorInterleave::None, false, Some(case), None).map_err(|e| e.to_string()))?
+        .spawn(move || {
+            scenario(
+                false,
+                false,
+                false,
+                DoorInterleave::None,
+                false,
+                Some(case),
+                None,
+            )
+            .map_err(|e| e.to_string())
+        })?
         .join()
         .map_err(|_| "M06 player ground move panic")??;
     Ok(())
@@ -373,7 +404,8 @@ fn scenario(
                 .and_then(|tile| tile.items.last())
                 .ok_or("authored coin")?
                 .clone();
-            let items = &mut data.sectors
+            let items = &mut data
+                .sectors
                 .iter_mut()
                 .flat_map(|sector| &mut sector.tiles)
                 .find(|tile| tile.x == 6)
@@ -398,7 +430,8 @@ fn scenario(
             include_bytes!(concat!(
                 env!("CARGO_MANIFEST_DIR"),
                 "/../../../content/world/placements/region-z14-x125-y124.b3"
-            )).as_slice(),
+            ))
+            .as_slice(),
             |(source, _)| source.region,
         );
         let region = oteryn_world_bundle_compiler::b3::decode_region(
@@ -409,10 +442,10 @@ fn scenario(
                 entries: 1_000_000,
             },
         )?;
-        let (x, y, appearance, action) = level_door.map_or(
-            (32246, 31861, 5113, 10089),
-            |(source, x)| (x, source.y, source.appearance, 1000 + source.requirement),
-        );
+        let (x, y, appearance, action) = level_door
+            .map_or((32246, 31861, 5113, 10089), |(source, x)| {
+                (x, source.y, source.appearance, 1000 + source.requirement)
+            });
         let placed = region
             .sectors
             .iter()
@@ -586,15 +619,20 @@ fn scenario(
         // The fixture installs the actor directly, so bind the durable lease
         // that normal admission supplies before STEP and item moves.
         use crate::foundation::{CharacterId, CharacterLease};
-        owner.runtime.lock().await.bind_attacker_lease(
-            deps.actor,
-            fence.game_session_id,
-            CharacterLease::new(
-                CharacterId::decode(fence.character_id.as_bytes()).map_err(debug)?,
-                fence.character_lease_generation,
+        owner
+            .runtime
+            .lock()
+            .await
+            .bind_attacker_lease(
+                deps.actor,
+                fence.game_session_id,
+                CharacterLease::new(
+                    CharacterId::decode(fence.character_id.as_bytes()).map_err(debug)?,
+                    fence.character_lease_generation,
+                )
+                .map_err(debug)?,
             )
-            .map_err(debug)?,
-        ).map_err(debug)?;
+            .map_err(debug)?;
         sqlx::query("INSERT INTO game_character_equipment_state(character_id,revision) VALUES(encode($1,'hex')::uuid,1)").bind(id(41).as_slice()).execute(&harness.pool).await?;
         sqlx::query("INSERT INTO game_control_scope_grants VALUES(session_user,encode($1,'hex')::uuid,encode($2,'hex')::uuid,4)").bind(id(42).as_slice()).bind(id(43).as_slice()).execute(&harness.pool).await?;
         sqlx::query("SELECT game_content_record_activation(encode($1,'hex')::uuid,encode($2,'hex')::uuid,1,NULL,$3,$4,$5)").bind(id(42).as_slice()).bind(id(43).as_slice()).bind(pin.identity().server_artifact_digest().as_slice()).bind(pin.identity().client_artifact_digest().as_slice()).bind(frame.as_slice()).execute(&harness.pool).await?;
@@ -625,7 +663,15 @@ fn scenario(
         owner.admit_quest_session(&admitted).await;
         if let Some((source, _)) = level_door {
             owner.admit_progression_session(&mut admitted).await;
-            level_gate(&mut owner, admitted, &authority, &map, &payload, source.requirement).await?;
+            level_gate(
+                &mut owner,
+                admitted,
+                &authority,
+                &map,
+                &payload,
+                source.requirement,
+            )
+            .await?;
             drop(owner);
             drop(authority);
             drop(seal);
@@ -652,12 +698,16 @@ fn scenario(
         owner.admit_quest_session(&next).await;
         let verify_trade = !closing && player_case.is_none();
         if verify_trade {
-            owner.states.player_trades.seed_offered_for_test(
-                owner.runtime.lock().await.binding(),
-                next.game_session_id,
-                crate::foundation::GameSessionId::decode(&id(84)).map_err(debug)?,
-                id(72),
-            ).ok_or("open trade at quest door")?;
+            owner
+                .states
+                .player_trades
+                .seed_offered_for_test(
+                    owner.runtime.lock().await.binding(),
+                    next.game_session_id,
+                    crate::foundation::GameSessionId::decode(&id(84)).map_err(debug)?,
+                    id(72),
+                )
+                .ok_or("open trade at quest door")?;
             assert!(owner.states.player_trades.open(next.game_session_id));
         }
         // Advance the owner clock beyond the declared USE rate gate without sleeping.
@@ -669,8 +719,18 @@ fn scenario(
             assert!(!owner.states.player_trades.open(next.game_session_id));
         }
         assert_eq!(
-            owner.runtime.lock().await.read_actor_position(deps.actor).map_err(debug)?.position(),
-            MovementLocalPosition { x: 6, y: 0, floor: 7 },
+            owner
+                .runtime
+                .lock()
+                .await
+                .read_actor_position(deps.actor)
+                .map_err(debug)?
+                .position(),
+            MovementLocalPosition {
+                x: 6,
+                y: 0,
+                floor: 7
+            },
             "quest door USE enters the doorway"
         );
         assert!(map.enterable(station_pos));
@@ -680,8 +740,11 @@ fn scenario(
                 .revision(crate::map::boot::tests::door_key()),
             1
         );
-        if matches!(interleave, DoorInterleave::BossPublication) {
-            step_queued_behind_boss_publication(&owner, deps.actor, fence).await?;
+        if let DoorInterleave::BossPublication | DoorInterleave::BossPublicationInPreflight =
+            interleave
+        {
+            let in_preflight = matches!(interleave, DoorInterleave::BossPublicationInPreflight);
+            step_queued_behind_boss_publication(&owner, deps.actor, fence, in_preflight).await?;
             drop(owner);
             drop(authority);
             drop(seal);
@@ -736,8 +799,11 @@ fn scenario(
                 }
             } else {
                 // Reuse the door and item-look fixture's ordinary backpack -> Ground path.
-                super::item_look_fixtures::seed_main_backpack(&harness, &[("oteryn:item.tibia.i3031", 1)])
-                    .await?;
+                super::item_look_fixtures::seed_main_backpack(
+                    &harness,
+                    &[("oteryn:item.tibia.i3031", 1)],
+                )
+                .await?;
                 let backpack = owner
                     .root
                     .read_character_backpack(&authority, fence.character_id)
@@ -898,7 +964,11 @@ fn scenario(
                     assert!(map.base().tile(6, 1, -7).is_none());
                     for (command_id, target, expected) in [
                         (101, cell(1), LoopMoveResult::TooFar),
-                        (102, WorldTilePosition { y: 1, ..cell(6) }, LoopMoveResult::Refused(LoopMoveRefusal::Blocked)),
+                        (
+                            102,
+                            WorldTilePosition { y: 1, ..cell(6) },
+                            LoopMoveResult::Refused(LoopMoveRefusal::Blocked),
+                        ),
                     ] {
                         assert_eq!(
                             owner
@@ -954,7 +1024,10 @@ fn scenario(
                     let payload = encode_item_move_intent_for(
                         &ItemMoveIntent {
                             source: items.table().handle(&item).ok_or("authored coin handle")?,
-                            destination: ItemMoveDestination::Ground(WorldTilePosition { floor: 7, ..cell(6) }),
+                            destination: ItemMoveDestination::Ground(WorldTilePosition {
+                                floor: 7,
+                                ..cell(6)
+                            }),
                         },
                         selection,
                     )
@@ -1114,8 +1187,11 @@ fn scenario(
             };
             use oteryn_protocol_oteryn::world_spatial::StepDirection;
             let item = if with_item {
-                super::item_look_fixtures::seed_main_backpack(&harness, &[("oteryn:item.tibia.i3031", 1)])
-                    .await?;
+                super::item_look_fixtures::seed_main_backpack(
+                    &harness,
+                    &[("oteryn:item.tibia.i3031", 1)],
+                )
+                .await?;
                 let backpack = owner
                     .root
                     .read_character_backpack(&authority, fence.character_id)
@@ -1200,25 +1276,24 @@ fn scenario(
                         ));
                         Ok(())
                     },
-                ).await??;
-                let moves: i64 = sqlx::query_scalar("SELECT count(*) FROM game_item_loop_move_receipts")
-                    .fetch_one(&harness.pool).await?;
-                assert_eq!(moves, 0, "the step-out's item plan was invalidated by the door revision");
+                )
+                .await??;
+                let moves: i64 =
+                    sqlx::query_scalar("SELECT count(*) FROM game_item_loop_move_receipts")
+                        .fetch_one(&harness.pool)
+                        .await?;
+                assert_eq!(
+                    moves, 0,
+                    "the step-out's item plan was invalidated by the door revision"
+                );
                 drop(owner);
                 drop(authority);
                 drop(seal);
                 return harness.cleanup().await;
             }
             if let DoorInterleave::BusyHolder(contention) = interleave {
-                step_behind_pending_door(
-                    &owner,
-                    deps.actor,
-                    fence,
-                    &map,
-                    station_pos,
-                    contention,
-                )
-                .await?;
+                step_behind_pending_door(&owner, deps.actor, fence, &map, station_pos, contention)
+                    .await?;
             } else if with_trade {
                 // Seed the open phase directly so the fixture exercises the movement owner
                 // without a connection observer reconciling the fixture's mock partner.
@@ -1351,7 +1426,11 @@ fn scenario(
                     .bind(expected)
                     .fetch_one(&harness.pool)
                     .await?;
-                    assert_eq!(counts, (2, 2), "both authored items move durably exactly once");
+                    assert_eq!(
+                        counts,
+                        (2, 2),
+                        "both authored items move durably exactly once"
+                    );
                 }
             }
             eprintln!(
@@ -1559,7 +1638,12 @@ async fn direct_use_with_busy_door(
             .ok_or("departed-door settle waited for the holder while holding the Channel lane")?,
     );
     assert!(map.enterable(doorway));
-    assert!(owner.states.step_publications.contains(actor, fence.game_session_id));
+    assert!(
+        owner
+            .states
+            .step_publications
+            .contains(actor, fence.game_session_id)
+    );
     let key = crate::map::boot::tests::door_key();
     if matches!(direct, DirectUse::DoorReopened) {
         // Another actor closes and reopens the doorway: a new revision the close never saw.
@@ -1620,11 +1704,12 @@ async fn direct_use_with_busy_door(
             .map_err(debug)?
             .position(),
         match direct {
-            DirectUse::Door | DirectUse::DoorReopened | DirectUse::DoorResumed => MovementLocalPosition {
-                x: 5,
-                y: 0,
-                floor: 7
-            },
+            DirectUse::Door | DirectUse::DoorReopened | DirectUse::DoorResumed =>
+                MovementLocalPosition {
+                    x: 5,
+                    y: 0,
+                    floor: 7
+                },
             DirectUse::Rope | DirectUse::RopeQueued => MovementLocalPosition {
                 x: 6,
                 y: 1,
@@ -1637,7 +1722,12 @@ async fn direct_use_with_busy_door(
         matches!(direct, DirectUse::DoorReopened),
         "the deferred close acts on the committed doorway revision only"
     );
-    assert!(!owner.states.step_publications.contains(actor, fence.game_session_id));
+    assert!(
+        !owner
+            .states
+            .step_publications
+            .contains(actor, fence.game_session_id)
+    );
     Ok(())
 }
 
@@ -1645,19 +1735,24 @@ async fn step_queued_behind_boss_publication(
     owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
     actor: crate::foundation::ExactActorRef,
     fence: crate::durability::item_transfer::CurrentCharacterItemFence,
+    in_preflight: bool,
 ) -> TestResult {
     use crate::durability::{DurabilityError, DurabilityRoot};
+    use crate::gameplay_transport::paced_movement::STEP_PREFLIGHT_BARRIER;
     use crate::gameplay_transport::{COMMAND_HOLDER_WINDOW, HOLDER_TICKET_REGISTERED};
     use oteryn_protocol_oteryn::world_spatial::{StepDirection, StepDisposition};
     use std::sync::Arc;
     use tokio::sync::Notify;
 
     let session = fence.game_session_id;
-    let publication = owner.hold_source_boss_publication(session);
+    let mut publication = (!in_preflight).then(|| owner.hold_source_boss_publication(session));
+    let preflight = Arc::new((Notify::new(), Notify::new()));
     // A retained trade makes the STEP's lane entry meet the busy holder and queue.
-    let holder =
-        tokio::time::timeout(COMMAND_HOLDER_WINDOW, owner.root.issue_ready_semantic_pass())
-            .await??;
+    let holder = tokio::time::timeout(
+        COMMAND_HOLDER_WINDOW,
+        owner.root.issue_ready_semantic_pass(),
+    )
+    .await??;
     let mut trade_fence = fence;
     trade_fence.character_id = crate::domain::CharacterId::from_bytes(id(73)).map_err(debug)?;
     trade_fence.game_session_id =
@@ -1674,7 +1769,10 @@ async fn step_queued_behind_boss_publication(
     let registered = Arc::new(Notify::new());
     let step = DurabilityRoot::with_holder_owner(HOLDER_TICKET_REGISTERED.scope(
         Arc::clone(&registered),
-        owner.paced_step(actor, session, StepDirection::West),
+        STEP_PREFLIGHT_BARRIER.scope(
+            Arc::clone(&preflight),
+            owner.paced_step(actor, session, StepDirection::West),
+        ),
     ));
     tokio::pin!(step);
     tokio::select! {
@@ -1687,15 +1785,29 @@ async fn step_queued_behind_boss_publication(
         .player_trades
         .remove_test_request(trade_fence.game_session_id)?;
     holder.run(|_, _| Box::pin(async { Ok(()) })).await?;
+    if in_preflight {
+        // The STEP passed lane entry holding its FIFO ticket; the boss reserves now.
+        tokio::select! {
+            () = preflight.0.notified() => {}
+            result = &mut step => return Err(format!("STEP ended before its preflight: {result:?}").into()),
+        }
+        publication = Some(owner.hold_source_boss_publication(session));
+    }
+    preflight.1.notify_one();
     // The STEP now holds the FIFO turn and finds the boss publication pending. The
-    // publication needs the holder to finish: the waiting STEP must not keep its ticket.
-    let publisher = tokio::select! {
-        biased;
-        result = &mut step => return Err(format!(
-            "STEP kept its holder ticket while waiting for the boss publication: {result:?}"
-        ).into()),
-        pass = owner.root.issue_ready_semantic_pass() => pass?,
-    };
+    // publication needs the holder to finish: the waiting STEP must not keep a ticket.
+    let publisher = tokio::time::timeout(COMMAND_HOLDER_WINDOW, async {
+        tokio::select! {
+            biased;
+            result = &mut step => Err(format!(
+                "STEP kept its holder ticket while waiting for the boss publication: {result:?}"
+            )),
+            pass = owner.root.issue_ready_semantic_pass() => Ok(pass),
+        }
+    })
+    .await
+    .map_err(|_| "STEP kept a holder ticket ahead of the boss publication")??
+    .map_err(debug)?;
     publisher.run(|_, _| Box::pin(async { Ok(()) })).await?;
     drop(publication);
     let (outcome, _) = step.await;
@@ -2075,7 +2187,16 @@ fn placed_level_doors(case: &str, source: PlacedLevelDoor, positions: [u16; 2]) 
         .stack_size(256 << 20)
         .spawn(move || {
             for x in positions {
-                scenario(false, false, false, DoorInterleave::None, false, None, Some((&source, x))).map_err(|e| e.to_string())?;
+                scenario(
+                    false,
+                    false,
+                    false,
+                    DoorInterleave::None,
+                    false,
+                    None,
+                    Some((&source, x)),
+                )
+                .map_err(|e| e.to_string())?;
             }
             Ok::<(), String>(())
         })?
@@ -2223,39 +2344,64 @@ async fn level_gate(
 
         owner.clock_origin -= std::time::Duration::from_secs(1);
         let (next, result, _) =
-            super::item_craft_fixtures::exchange(owner, admitted, command, &opening_payload, None).await?;
+            super::item_craft_fixtures::exchange(owner, admitted, command, &opening_payload, None)
+                .await?;
         assert_eq!(result, expected, "source level{level}");
         let doors = map.facts().doors();
         if level < u32::from(minimum_level) {
             assert_eq!(doors.revision(key), 0);
             // Model the open pose left by a qualified player while this actor is below the required level.
-            assert!(matches!(doors.toggle(key, 0, false, u32::from(minimum_level), false),
-                Some(crate::map::door::DoorUse::Toggled { open: true, .. })));
-            unqualified_route = owner.item_walk_route(
-                actor,
-                next.game_session_id,
-                crate::gameplay_transport::AutoWalkTarget::Cell(
-                    oteryn_protocol_oteryn::world_spatial::ActorPosition { x: 6, y: 0, floor: 7 },
-                ),
-            ).await.is_ok_and(|route| route.is_some_and(|route| !route.steps.is_empty()));
-            assert!(matches!(doors.toggle(key, 1, false, u32::from(minimum_level), false),
-                Some(crate::map::door::DoorUse::Toggled { open: false, .. })));
-            let mut target = oteryn_protocol_oteryn::world_object::decode_use_intent(payload).map_err(debug)?;
+            assert!(matches!(
+                doors.toggle(key, 0, false, u32::from(minimum_level), false),
+                Some(crate::map::door::DoorUse::Toggled { open: true, .. })
+            ));
+            unqualified_route = owner
+                .item_walk_route(
+                    actor,
+                    next.game_session_id,
+                    crate::gameplay_transport::AutoWalkTarget::Cell(
+                        oteryn_protocol_oteryn::world_spatial::ActorPosition {
+                            x: 6,
+                            y: 0,
+                            floor: 7,
+                        },
+                    ),
+                )
+                .await
+                .is_ok_and(|route| route.is_some_and(|route| !route.steps.is_empty()));
+            assert!(matches!(
+                doors.toggle(key, 1, false, u32::from(minimum_level), false),
+                Some(crate::map::door::DoorUse::Toggled { open: false, .. })
+            ));
+            let mut target =
+                oteryn_protocol_oteryn::world_object::decode_use_intent(payload).map_err(debug)?;
             target.expected_revision = 2;
-            opening_payload = oteryn_protocol_oteryn::world_object::encode_use_intent(&target).map_err(debug)?;
+            opening_payload =
+                oteryn_protocol_oteryn::world_object::encode_use_intent(&target).map_err(debug)?;
         } else {
             assert_eq!(doors.revision(key), 3);
         }
         admitted = next;
     }
-    let position = owner.runtime.lock().await.read_actor_position(actor).map_err(debug)?.position();
-    assert_eq!((position.x, unqualified_route), (6, false),
-        "qualified USE must enter the doorway, and auto-walk must reject the same open door below the required level");
-    let (next, result, _) = super::item_craft_fixtures::exchange(owner, admitted, 2, &opening_payload, None).await?;
+    let position = owner
+        .runtime
+        .lock()
+        .await
+        .read_actor_position(actor)
+        .map_err(debug)?
+        .position();
+    assert_eq!(
+        (position.x, unqualified_route),
+        (6, false),
+        "qualified USE must enter the doorway, and auto-walk must reject the same open door below the required level"
+    );
+    let (next, result, _) =
+        super::item_craft_fixtures::exchange(owner, admitted, 2, &opening_payload, None).await?;
     assert_eq!(result, UseDisposition::Committed);
     assert_eq!(map.facts().doors().revision(key), 3, "replay toggled twice");
     owner.clock_origin -= std::time::Duration::from_secs(1);
-    let (_, result, _) = super::item_craft_fixtures::exchange(owner, next, 3, &opening_payload, None).await?;
+    let (_, result, _) =
+        super::item_craft_fixtures::exchange(owner, next, 3, &opening_payload, None).await?;
     assert_eq!(result, UseDisposition::StaleState);
     assert_eq!(map.facts().doors().revision(key), 3);
     Ok(())

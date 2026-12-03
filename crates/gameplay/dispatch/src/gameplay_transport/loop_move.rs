@@ -942,12 +942,7 @@ async fn loop_ground_with_policy(
                 admission.root.read_item_loop_ground_for_scope(scope).await
             }
         },
-        |error| {
-            retry_busy(matches!(
-                error,
-                crate::durability::DurabilityError::RootUnavailable
-            ))
-        },
+        |error| retry_busy(super::checkout_outcome(error).is_some()),
     )
     .await?;
     let taken = if let crate::foundation::RuntimeScopeRefV1::Channel {
@@ -968,9 +963,8 @@ async fn loop_ground_with_policy(
             |error| {
                 retry_busy(matches!(
                     error,
-                    crate::durability::map_item_mint::MapItemMintError::Unavailable(
-                        crate::durability::DurabilityError::RootUnavailable
-                    )
+                    crate::durability::map_item_mint::MapItemMintError::Unavailable(error)
+                        if super::checkout_outcome(error).is_some()
                 ))
             },
         )
@@ -1166,12 +1160,13 @@ fn sha256_revision(digest: [u8; 32]) -> String {
 /// Channel generation, a fixture World for a Ground move, a session without an item fence or a
 /// unsupported source is refused before any durable write; a Ground cell out
 /// of reach is `TooFar`; a durable failure is `Unknown`.
+/// A transient durability error other than a refused holder checkout, which is
+/// [`super::checkout_outcome`]'s alone.
 pub(super) fn retryable_move_error(error: &crate::durability::DurabilityError) -> bool {
     use crate::durability::{DurabilityError, SqlxFailureClass};
     matches!(
         error,
-        DurabilityError::RootUnavailable
-            | DurabilityError::RootPassDeadlineExceeded
+        DurabilityError::RootPassDeadlineExceeded
             | DurabilityError::Database(SqlxFailureClass::RetryableStatement)
     )
 }
@@ -1874,11 +1869,12 @@ fn loop_move_commit_result(
     match committed {
         Ok(Ok(_)) => LoopMoveResult::Committed,
         Ok(Err(refusal)) => LoopMoveResult::Refused(refusal),
+        // A refused checkout wrote nothing, teleported or not: queue in the holder FIFO.
+        Err(error) if super::checkout_outcome(&error).is_some() => LoopMoveResult::Busy,
         Err(error) if teleported && retryable_move_error(&error) => LoopMoveResult::Retry,
-        Err(
-            DurabilityError::RootUnavailable
-            | DurabilityError::Database(SqlxFailureClass::RetryableStatement),
-        ) => LoopMoveResult::Busy,
+        Err(DurabilityError::Database(SqlxFailureClass::RetryableStatement)) => {
+            LoopMoveResult::Busy
+        }
         Err(_) => LoopMoveResult::Unknown,
     }
 }
@@ -2192,17 +2188,9 @@ pub(super) async fn relocate_source_item(
         }
         Ok(Err(reason)) => LoopMoveResult::Refused(reason),
         // The holder checkout was refused: nothing was issued; queue in the holder FIFO.
-        Err(crate::durability::DurabilityError::RootUnavailable) => LoopMoveResult::Busy,
+        Err(error) if super::checkout_outcome(&error).is_some() => LoopMoveResult::Busy,
         Err(error) if retryable_move_error(&error) => LoopMoveResult::Retry,
         Err(_) => LoopMoveResult::Unknown,
-    }
-}
-
-/// A lane-held read that met a busy holder flags its enclosing attempt, which then
-/// retries outside the lane through the holder FIFO instead of reading it as absent.
-fn flag_holder_busy(error: crate::durability::DurabilityError) {
-    if matches!(error, crate::durability::DurabilityError::RootUnavailable) {
-        let _ = super::NO_HOLDER_WAIT.try_with(|blocked| blocked.set(true));
     }
 }
 
@@ -2330,7 +2318,7 @@ async fn observe_loop_container(
         .root
         .read_item_loop_container(admission.character, fence.character_id, container)
         .await
-        .map_err(flag_holder_busy)
+        .map_err(super::flag_checkout)
         .ok()?;
     let is_carried = carried.is_some();
     let mut browse_parent = None;
@@ -2343,6 +2331,7 @@ async fn observe_loop_container(
         let current = super::FreshAdmissionStore::from_root(admission.root.clone())
             .current_session_at(fence.game_session_id)
             .await
+            .map_err(super::flag_checkout)
             .ok()?
             .0;
         if current.session_state() != super::GameSessionState::Active
@@ -2365,12 +2354,17 @@ async fn observe_loop_container(
         };
         let overlay = loop_ground_in_lane(admission, &permit, &base, index)
             .await
+            .map_err(|error| {
+                if let LaneGroundError::HolderBusy(busy) = error {
+                    super::flag_busy(busy);
+                }
+            })
             .ok()?;
         let Some(root) = admission
             .root
             .read_item_loop_ground_container_root(admission.character, fence, container)
             .await
-            .map_err(flag_holder_busy)
+            .map_err(super::flag_checkout)
             .ok()?
         else {
             return Some(ContainerObservation::Gone);
@@ -2406,6 +2400,7 @@ async fn observe_loop_container(
                 },
             )
             .await
+            .map_err(super::flag_checkout)
             .ok()?
         else {
             return Some(ContainerObservation::Gone);
@@ -2418,6 +2413,7 @@ async fn observe_loop_container(
         let current = super::FreshAdmissionStore::from_root(admission.root.clone())
             .current_session_at(fence.game_session_id)
             .await
+            .map_err(super::flag_checkout)
             .ok()?
             .0;
         if current.session_state() != super::GameSessionState::Active

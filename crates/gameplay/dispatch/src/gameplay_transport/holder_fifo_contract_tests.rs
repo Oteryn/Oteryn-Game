@@ -121,3 +121,96 @@ async fn cancelled_logout_hands_its_fence_to_control_loss() -> Result<(), Box<dy
 {
     super::logout::cancelled_logout_hands_its_fence_to_control_loss().await
 }
+
+/// The busy-holder routes: a refused holder checkout issued nothing, so it is mapped
+/// only by `checkout_outcome` (to `HolderBusy`) and never matched, swallowed, retried
+/// as a stale move or reported as an unknown outcome at a call site.
+const CHECKOUT_ROUTES: [(&str, &str); 9] = [
+    ("field_removal.rs", include_str!("field_removal.rs")),
+    ("item_craft.rs", include_str!("item_craft.rs")),
+    ("item_craft/rope.rs", include_str!("item_craft/rope.rs")),
+    (
+        "item_craft/skinning.rs",
+        include_str!("item_craft/skinning.rs"),
+    ),
+    (
+        "item_craft/terrain.rs",
+        include_str!("item_craft/terrain.rs"),
+    ),
+    ("item_move.rs", include_str!("item_move.rs")),
+    ("loop_map_pickup.rs", include_str!("loop_map_pickup.rs")),
+    ("loop_move.rs", include_str!("loop_move.rs")),
+    ("paced_movement.rs", include_str!("paced_movement.rs")),
+];
+
+/// Holder checkouts whose error must reach `checkout_outcome` before it is dropped.
+const CHECKOUT_CALLS: [&str; 7] = [
+    ".commit_agent_jam(",
+    ".current_session_at(",
+    ".read_item_loop_",
+    ".read_item_use_inventory(",
+    "loop_ground_in_lane(",
+    "try_issue_semantic_pass()",
+    "try_spell_lane_permit()",
+];
+
+fn compact_code(source: &str) -> String {
+    source
+        .lines()
+        .map(|line| line.split_once("//").map_or(line, |(code, _)| code))
+        .flat_map(str::chars)
+        .filter(|c| !c.is_whitespace())
+        .collect()
+}
+
+#[test]
+fn holder_checkout_errors_map_only_through_checkout_outcome() {
+    let mut violations = Vec::new();
+    for (name, source) in CHECKOUT_ROUTES {
+        let code = compact_code(source);
+        for (at, word) in code.match_indices("RootUnavailable") {
+            let after = code[at + word.len()..].trim_start_matches([')', ',']);
+            let before = &code[..at];
+            let in_matches = before
+                .rfind("matches!(")
+                .is_some_and(|open| !before[open..].contains(';'));
+            if in_matches
+                || after.starts_with("=>")
+                || after.starts_with('|')
+                || after.starts_with("if")
+            {
+                violations.push(format!("{name}: RootUnavailable matched at byte {at}"));
+            }
+        }
+        for call in CHECKOUT_CALLS {
+            for (at, _) in code.match_indices(call) {
+                let chain = &code[at..];
+                let chain = &chain[..chain.find(';').unwrap_or(chain.len())];
+                let swallowed = chain.contains(".ok()")
+                    || chain.contains("map_err(|_|())")
+                    || chain.contains("elsereturnSome(None)")
+                    || chain.contains("elsereturnNone");
+                let statement = &code[code[..at].rfind(';').map_or(0, |end| end + 1)..at];
+                // A read inside `retry_command_guard` already queued on the holder FIFO.
+                let routed = ["checkout_outcome", "flag_checkout", "flag_busy"]
+                    .iter()
+                    .any(|route| chain.contains(route))
+                    || statement.contains(".retry_command_guard(");
+                if swallowed && !routed {
+                    violations.push(format!("{name}: {call} drops its checkout error"));
+                }
+            }
+        }
+    }
+    assert!(violations.is_empty(), "{violations:#?}");
+}
+
+#[test]
+fn a_busy_holder_is_not_a_retryable_move() {
+    use crate::durability::DurabilityError;
+    assert!(!super::loop_move::retryable_move_error(
+        &DurabilityError::RootUnavailable
+    ));
+    assert!(super::checkout_outcome(&DurabilityError::RootUnavailable).is_some());
+    assert!(super::checkout_outcome(&DurabilityError::RootPassDeadlineExceeded).is_none());
+}

@@ -181,7 +181,9 @@ pub(super) async fn move_map_item(
         Ok(Ok(())) => {}
         Ok(Err(reason)) => return refused(reason),
         // The preflight's holder checkout was refused before the MINT: queue in the FIFO.
-        Err(crate::durability::DurabilityError::RootUnavailable) => return LoopMoveResult::Busy,
+        Err(error) if super::super::checkout_outcome(&error).is_some() => {
+            return LoopMoveResult::Busy;
+        }
         Err(error) if retryable_move_error(&error) => return LoopMoveResult::Retry,
         Err(_) => return LoopMoveResult::Unknown,
     }
@@ -452,7 +454,7 @@ pub(super) async fn move_map_item(
         Ok(Ok(_)) => LoopMoveResult::Committed,
         Ok(Err(reason)) => refused(reason),
         // The holder was never checked out, so the pickup wrote nothing; the command replays.
-        Err(crate::durability::DurabilityError::RootUnavailable) => LoopMoveResult::Busy,
+        Err(error) if super::super::checkout_outcome(&error).is_some() => LoopMoveResult::Busy,
         Err(_) => LoopMoveResult::Unknown,
     }
 }
@@ -683,7 +685,8 @@ pub(in crate::gameplay_transport) async fn reconcile_ground_origins(
             {
                 Ok(_) => break,
                 Err(MapItemMintError::Unavailable(error))
-                    if retryable_move_error(&error)
+                    if (super::super::checkout_outcome(&error).is_some()
+                        || retryable_move_error(&error))
                         && retry
                             .retries_unavailable(super::super::AdmissionRefusal::Unavailable)
                             .await => {}
@@ -721,9 +724,16 @@ fn pending_origin(cache: &LoopGroundCache, key: u64, pending: Option<CommandRef>
     }
 }
 
+/// A MINT error at an exit that has committed nothing: a refused holder checkout
+/// queues in the holder FIFO; it is never a retry or an unknown outcome.
 fn precommit_mint_error(error: MapItemMintError) -> LoopMoveResult {
-    if matches!(&error, MapItemMintError::Unavailable(error) if retryable_move_error(error)) {
-        return LoopMoveResult::Retry;
+    if let MapItemMintError::Unavailable(error) = &error {
+        if super::super::checkout_outcome(error).is_some() {
+            return LoopMoveResult::Busy;
+        }
+        if retryable_move_error(error) {
+            return LoopMoveResult::Retry;
+        }
     }
     mint_error(error)
 }

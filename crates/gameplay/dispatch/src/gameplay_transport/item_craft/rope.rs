@@ -79,7 +79,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         target: Option<ItemKey>,
         pulled: &mut Option<(ExactActorRef, crate::foundation::GameSessionId)>,
     ) -> Result<Option<UseOutcome>, RopeUseError> {
-        use crate::durability::DurabilityError;
         let busy = || RopeUseError::HolderBusy(crate::gameplay_transport::HolderBusy);
         let Some(fence) = command.item_fence else {
             return Ok(None);
@@ -105,7 +104,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         let permit = match self.try_spell_lane_permit().await {
             Ok(permit) => permit,
-            Err(DurabilityError::RootUnavailable) => return Err(busy()),
+            Err(error) if super::super::checkout_outcome(&error).is_some() => return Err(busy()),
             Err(_) => return Err(RopeUseError::Preflight),
         };
         let inventory = self
@@ -113,9 +112,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .read_item_use_inventory(self.character, self.holder, fence)
             .await
             .map_err(|error| match error {
-                crate::durability::item_use::ItemUseError::Unavailable(
-                    DurabilityError::RootUnavailable,
-                ) => busy(),
+                crate::durability::item_use::ItemUseError::Unavailable(error)
+                    if super::super::checkout_outcome(&error).is_some() =>
+                {
+                    busy()
+                }
                 _ => RopeUseError::Preflight,
             })?;
         let index = {
@@ -175,7 +176,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         .map_err(|_| RopeUseError::Preflight)?;
         match refreshed {
             Ok(Ok(())) => {}
-            Ok(Err(DurabilityError::RootUnavailable)) | Err(_) => return Err(busy()),
+            Ok(Err(error)) if super::super::checkout_outcome(&error).is_some() => {
+                return Err(busy());
+            }
+            Err(_) => return Err(busy()),
             Ok(Err(_)) => return Ok(Some(UseOutcome::rejected())),
         }
         let optional_pvp = self
@@ -206,7 +210,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 let encoded = oteryn_protocol_oteryn::world_object::encode_item_use_intent(intent)
                     .map_err(|_| RopeUseError::Preflight)?;
                 return self
-                    .commit_agent_jam_checked(&permit, command, tool, encoded)
+                    .commit_agent_jam(&permit, command, tool, encoded)
                     .await
                     .map(Some)
                     .map_err(|busy| {

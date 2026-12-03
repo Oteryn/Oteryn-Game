@@ -60,6 +60,36 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         source: Option<super::item_view::ItemKey>,
         target: Option<super::item_view::ItemKey>,
     ) -> Option<Option<super::connection::UseOutcome>> {
+        // Each attempt owns its lane permit: a busy holder releases it before
+        // queueing FIFO, and past the window the use is rejected (nothing committed).
+        let budget = super::AdmissionRetryBudget::for_command(self.root);
+        loop {
+            let mut busy = None;
+            let result = self
+                .use_machete_once(actor, command, intent, source, target, &mut busy)
+                .await;
+            if busy.is_none() {
+                return result;
+            }
+            if !budget
+                .retries_unavailable(super::AdmissionRefusal::Unavailable)
+                .await
+            {
+                return Some(Some(super::connection::UseOutcome::rejected()));
+            }
+        }
+    }
+
+    /// One machete attempt; `busy` is set when a holder checkout was refused.
+    async fn use_machete_once(
+        &self,
+        actor: crate::foundation::ExactActorRef,
+        command: super::connection::UseCommand,
+        intent: &oteryn_protocol_oteryn::world_object::UseIntent,
+        source: Option<super::item_view::ItemKey>,
+        target: Option<super::item_view::ItemKey>,
+        busy: &mut Option<super::HolderBusy>,
+    ) -> Option<Option<super::connection::UseOutcome>> {
         use super::item_view::ItemKey;
         use oteryn_protocol_oteryn::world_object::{UseDisposition, UseTarget};
         if intent.use_with_position.is_some()
@@ -76,14 +106,25 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let fence = command.item_fence?;
         // Tool classification reads the durable inventory too. Serialize it with
         // the pick owner so a competing probe cannot consume its semantic pass.
-        let Some(mut permit) = self.spell_lane_permit().await else {
-            return Some(None);
+        let mut permit = match self.try_spell_lane_permit().await {
+            Ok(permit) => permit,
+            Err(error) => {
+                *busy = super::checkout_outcome(&error);
+                return Some(None);
+            }
         };
-        let inventory = self
+        let inventory = match self
             .root
             .read_item_use_inventory(self.character, self.holder, fence)
             .await
-            .ok()?;
+        {
+            Ok(inventory) => inventory,
+            Err(crate::durability::item_use::ItemUseError::Unavailable(error)) => {
+                *busy = super::checkout_outcome(&error);
+                return busy.map(|_| None);
+            }
+            Err(_) => return None,
+        };
         let tool = if let Some(definition) = hotkey {
             use crate::durability::item_mint::TypedDefinitionRef;
             let runtime = self.runtime.lock().await;
@@ -160,8 +201,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Ok(position) = runtime.read_actor_position(actor) else {
             return refused();
         };
-        let Ok(pass) = self.root.try_issue_semantic_pass() else {
-            return Some(None);
+        let pass = match self.root.try_issue_semantic_pass() {
+            Ok(pass) => pass,
+            Err(error) => {
+                *busy = super::checkout_outcome(&error);
+                return Some(None);
+            }
         };
         let mut context = (
             self,
@@ -220,11 +265,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         match result {
             Ok(FieldUse::Jam) => {
                 drop((states, runtime));
-                Some(
-                    self.commit_agent_jam(&permit, command, tool, encoded)
-                        .await
-                        .ok(),
-                )
+                match self.commit_agent_jam(&permit, command, tool, encoded).await {
+                    Ok(outcome) => Some(Some(outcome)),
+                    Err(checkout) => {
+                        *busy = checkout;
+                        Some(None)
+                    }
+                }
             }
             Ok(FieldUse::Removed) => Some(Some(super::connection::UseOutcome {
                 disposition: UseDisposition::Committed,

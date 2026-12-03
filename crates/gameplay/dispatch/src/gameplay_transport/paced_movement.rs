@@ -19,6 +19,27 @@ tokio::task_local! {
         std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>;
     pub(in crate::gameplay_transport) static STEP_SPITE_RESOLUTION_FAULT:
         (ExactActorRef, GameSessionId, std::cell::Cell<bool>);
+    /// Parks a STEP between its lane-entry drain and its detached preflight.
+    pub(in crate::gameplay_transport) static STEP_PREFLIGHT_BARRIER:
+        std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>;
+}
+
+/// Every holder FIFO ticket one STEP takes, at lane entry and in its detached
+/// preflight. A source boss publication may need the holder to reconcile its
+/// receipt, so both are released before either publication wait; a later busy
+/// refusal queues again at the FIFO tail.
+#[derive(Default)]
+struct StepTickets<'r> {
+    lane: Option<super::AdmissionRetryBudget<'r>>,
+    preflight: Option<super::AdmissionRetryBudget<'r>>,
+}
+
+impl StepTickets<'_> {
+    fn release_all(&mut self) {
+        for retry in [&mut self.lane, &mut self.preflight].into_iter().flatten() {
+            drop(retry.waiter.take());
+        }
+    }
 }
 
 pub(super) struct PlayerBundleDoors<'a> {
@@ -184,6 +205,9 @@ enum StepDrainResult {
     Complete(Option<MovementPositionSnapshot>),
     HolderBusy,
     DoorDrainActive,
+    /// A departed-door close whose character session lost control stays pending until
+    /// a resume adopts it or the session ends ([`StepPublications::forget_session`]).
+    Parked,
 }
 
 /// Output is written at the physical translation, before an acknowledgement,
@@ -216,10 +240,12 @@ impl StepPublication<'_> {
             .map_err(|_| MovementError::NotQualified)?;
         pending.retain(|step| {
             step.actor.runtime_scope() != runtime.binding().runtime_scope()
-                || (runtime
+                || runtime
                     .player_control_facts(step.actor, step.session)
-                    .is_ok()
-                    && states.current_cooldown_transport(step.actor, step.session, step.generation))
+                    .is_ok_and(|facts| {
+                        states.current_cooldown_transport(step.actor, step.session, step.generation)
+                            || (facts.control_loss.is_some() && step.parks_door_close())
+                    })
         });
         if pending
             .iter()
@@ -300,6 +326,12 @@ impl StepPublications {
 }
 
 impl PendingStepPublication {
+    /// A departed-door close is keyed by its character session: a control loss parks
+    /// it for the resume instead of dropping it with the lost transport.
+    fn parks_door_close(&self) -> bool {
+        self.doorway.is_some() && self.phase <= StepCallback::Door
+    }
+
     fn same_step(&self, other: &Self) -> bool {
         self.actor == other.actor
             && self.session == other.session
@@ -404,17 +436,19 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         use crate::movement::{CardinalStep, MovementError};
         // Drain the preceding spell turn and any pending boss publication
         // before preflight. The preflight may itself wait for a busy holder.
-        let mut lane_retry = None;
+        let mut tickets = StepTickets::default();
         loop {
             let permit = match self.try_spell_lane_permit().await {
                 Ok(permit) => permit,
                 // A retained writer met a busy holder; its lane is released. Queue once
                 // through the FIFO, then fail closed at the command's window.
-                Err(crate::durability::DurabilityError::RootUnavailable)
-                    if lane_retry
-                        .get_or_insert_with(|| AdmissionRetryBudget::for_command(self.root))
-                        .retries_unavailable(AdmissionRefusal::Unavailable)
-                        .await =>
+                Err(error)
+                    if super::checkout_outcome(&error).is_some()
+                        && tickets
+                            .lane
+                            .get_or_insert_with(|| AdmissionRetryBudget::for_command(self.root))
+                            .retries_unavailable(AdmissionRefusal::Unavailable)
+                            .await =>
                 {
                     continue;
                 }
@@ -430,15 +464,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             if !publishing {
                 break;
             }
-            // Publication may need the holder to reconcile its receipt: never hold a
-            // FIFO ticket ahead of it while waiting, as the movement loop below does.
-            if let Some(retry) = &mut lane_retry {
-                drop(retry.waiter.take());
-            }
+            tickets.release_all();
             if !self.wait_source_boss_publication(session).await {
                 operator_event("event=step_rejected_source_boss_publication");
                 return (StepOutcome::rejected(), None);
             }
+        }
+        #[cfg(test)]
+        if let Ok(barrier) = STEP_PREFLIGHT_BARRIER.try_with(std::sync::Arc::clone) {
+            barrier.0.notify_one();
+            barrier.1.notified().await;
         }
         let (position, generation) = {
             let (runtime, states) = self
@@ -487,7 +522,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     || native.qualifies_soul_war_callbacks(native.source_digest())
             });
         use super::connection::AdmissionRefusal::{Rejected, Unavailable};
-        let mut budget: Option<super::AdmissionRetryBudget<'_>> = None;
         let mut refusal = (!needs_field_pass).then_some(Rejected);
         let source_doors = self
             .rooms()
@@ -496,17 +530,27 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let needs_objects = needs_field_pass || (!source_doors && self.bundle_map().is_none());
         let optional_pvp = self.observe_special_movement_policy(actor, session).await;
         let (permit, mut runtime, states, objects, field_pass) = loop {
-            let Some(permit) = self.spell_lane_permit().await else {
-                operator_event("event=step_rejected_lane");
-                return (StepOutcome::rejected(), None);
+            let permit = match self.try_spell_lane_permit().await {
+                Ok(permit) => permit,
+                Err(error)
+                    if super::checkout_outcome(&error).is_some()
+                        && tickets
+                            .preflight
+                            .get_or_insert_with(|| AdmissionRetryBudget::for_command(self.root))
+                            .retries_unavailable(Unavailable)
+                            .await =>
+                {
+                    continue;
+                }
+                Err(_) => {
+                    operator_event("event=step_rejected_lane");
+                    return (StepOutcome::rejected(), None);
+                }
             };
             // A boss reservation may have begun during detached preflight.
             if self.source_boss_publishing(session) {
                 drop(permit);
-                if let Some(retry) = &mut budget {
-                    // Publication may need the holder to reconcile its receipt.
-                    drop(retry.waiter.take());
-                }
+                tickets.release_all();
                 if !self.wait_source_boss_publication(session).await {
                     operator_event("event=step_rejected_source_boss_publication");
                     return (StepOutcome::rejected(), None);
@@ -579,8 +623,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 break (permit, runtime, states, objects, pass);
             }
             drop((objects, states, runtime, permit));
-            let retry =
-                budget.get_or_insert_with(|| super::AdmissionRetryBudget::for_command(self.root));
+            let retry = tickets
+                .preflight
+                .get_or_insert_with(|| super::AdmissionRetryBudget::for_command(self.root));
             if !retry.retries_unavailable(Unavailable).await {
                 refusal = Some(Unavailable);
             }
@@ -937,7 +982,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return movement_failure(error);
         }
         drop(turn);
-        drop(budget);
+        drop(tickets);
         // A busy or active drain leaves the publication pending for the next STEP's
         // FIFO-queued drain; this committed STEP's outcome stands.
         if let Ok(Some(at)) = self.drain_step_publication(actor, session).await {
@@ -985,7 +1030,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         return false;
                     }
                 }
-                None => return false,
+                Some(StepDrainResult::Parked) | None => return false,
             }
         }
     }
@@ -1035,7 +1080,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         match self.try_drain_step_publication(actor, session).await {
             Some(StepDrainResult::Complete(at)) => Ok(at),
             Some(StepDrainResult::HolderBusy) => Err(StepDrainError::HolderBusy(super::HolderBusy)),
-            Some(StepDrainResult::DoorDrainActive) | None => Err(StepDrainError::Unavailable),
+            Some(StepDrainResult::DoorDrainActive | StepDrainResult::Parked) | None => {
+                Err(StepDrainError::Unavailable)
+            }
         }
     }
 
@@ -1071,7 +1118,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             let _permit = match self.try_spell_lane_permit().await {
                 Ok(permit) => permit,
-                Err(crate::durability::DurabilityError::RootUnavailable) => {
+                Err(error) if super::checkout_outcome(&error).is_some() => {
                     return Some(StepDrainResult::HolderBusy);
                 }
                 Err(_) => return None,
@@ -1082,10 +1129,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let Some(current) = pending.iter_mut().find(|current| current.same_step(&step)) else {
                 return Some(StepDrainResult::Complete(None));
             };
-            if !states.current_cooldown_transport(actor, session, step.generation)
-                || !runtime
-                    .player_control_facts(actor, session)
-                    .is_ok_and(|facts| facts.control_loss.is_none())
+            let control_lost = match runtime.player_control_facts(actor, session) {
+                Ok(facts) => Some(facts.control_loss.is_some()),
+                // The character session ended: nothing can resume its close.
+                Err(_) => None,
+            };
+            if control_lost == Some(true) && current.parks_door_close() {
+                return Some(StepDrainResult::Parked);
+            }
+            if control_lost != Some(false)
+                || !states.current_cooldown_transport(actor, session, step.generation)
             {
                 pending.retain(|other| !other.same_step(&step));
                 return Some(StepDrainResult::Complete(None));

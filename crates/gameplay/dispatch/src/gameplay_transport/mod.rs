@@ -1593,6 +1593,30 @@ tokio::task_local! {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct HolderBusy;
 
+/// The one mapping of a holder checkout error. A refused checkout
+/// (`RootUnavailable`) issued nothing, so at every exit that has committed
+/// nothing it is [`HolderBusy`], never a retry, refusal or unknown outcome.
+/// `holder_checkout_errors_map_only_through_checkout_outcome` (in
+/// `holder_fifo_contract_tests`) keeps every other site on the busy-holder
+/// paths routed through here.
+pub(super) fn checkout_outcome(error: &crate::durability::DurabilityError) -> Option<HolderBusy> {
+    matches!(error, crate::durability::DurabilityError::RootUnavailable).then_some(HolderBusy)
+}
+
+/// [`checkout_outcome`] for a lane-held read whose caller sees no error: a busy
+/// holder flags the enclosing attempt ([`NO_HOLDER_WAIT`]), which then retries
+/// outside the lane through the holder FIFO instead of reading it as absent.
+pub(super) fn flag_checkout(error: crate::durability::DurabilityError) {
+    if let Some(busy) = checkout_outcome(&error) {
+        flag_busy(busy);
+    }
+}
+
+/// Reports a busy holder met by a lane-held read to [`without_holder_wait`].
+pub(super) fn flag_busy(HolderBusy: HolderBusy) {
+    let _ = NO_HOLDER_WAIT.try_with(|blocked| blocked.set(true));
+}
+
 /// Runs one lane-held attempt and reports whether any read in it met a busy
 /// holder, including reads that signal through [`NO_HOLDER_WAIT`].
 async fn without_holder_wait<T>(
