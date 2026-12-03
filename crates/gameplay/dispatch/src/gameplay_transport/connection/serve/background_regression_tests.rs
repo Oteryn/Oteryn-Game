@@ -125,7 +125,9 @@ impl FreshAdmissionAuthority for MoveOwner {
                 root.checkout_semantic_pass().checkout_outcome(),
                 crate::durability::CheckoutOutcome::Busy(_)
             ));
-            return crate::gameplay_transport::item_move::LoopMoveResult::Busy;
+            return crate::gameplay_transport::item_move::LoopMoveResult::HolderBusy(
+                crate::durability::HolderBusy,
+            );
         }
         self.moved.set(true);
         self.refused.set(true);

@@ -78,9 +78,10 @@ pub struct LoopMove {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LoopMoveResult {
     Committed,
-    /// Temporary holder or lane contention. This attempt committed nothing that a replay of
-    /// the same command would repeat: a committed map MINT resumes from its receipt.
+    /// Temporary snapshot or statement contention.
     Busy,
+    /// The holder refused checkout. A partial map pickup resumes from its MINT receipt.
+    HolderBusy(super::HolderBusy),
     /// Nothing was written.
     Refused(LoopMoveRefusal),
     /// The Ground cell of a drop or a pickup is out of the actor's reach; nothing was written.
@@ -569,7 +570,8 @@ async fn loop_move<A: FreshAdmissionAuthority>(
         LoopMoveResult::TooFar => ItemMoveStep::Result(ItemMoveOutcome::TooFar, Vec::new()),
         // Command 9 already has a refresh-and-retry result for an attempt
         // that could not obtain current proof. Keep its negotiated wire shape.
-        LoopMoveResult::Busy => ItemMoveStep::HolderBusy(super::HolderBusy),
+        LoopMoveResult::Busy => ItemMoveStep::Result(ItemMoveOutcome::Stale, Vec::new()),
+        LoopMoveResult::HolderBusy(busy) => ItemMoveStep::HolderBusy(busy),
         LoopMoveResult::Unknown => ItemMoveStep::Disconnect,
         LoopMoveResult::Retry => ItemMoveStep::Retry,
         LoopMoveResult::Refused(refusal) => refused(

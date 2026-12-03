@@ -1313,11 +1313,16 @@ pub(super) async fn move_loop_item_with_house_capacity(
             &budget,
         ))
         .await;
-        if !matches!(result, LoopMoveResult::Busy)
-            || !budget
-                .retries_unavailable(super::AdmissionRefusal::Unavailable)
-                .await
-        {
+        let retry = match result {
+            LoopMoveResult::HolderBusy(_) => {
+                budget
+                    .retries_unavailable(super::AdmissionRefusal::Unavailable)
+                    .await
+            }
+            LoopMoveResult::Busy => budget.retries_changed_snapshot().await,
+            _ => false,
+        };
+        if !retry {
             return result;
         }
     }
@@ -1349,7 +1354,9 @@ async fn move_loop_item_attempt(
     // writer. `None` is retryable with no side effect while the lane is fenced.
     let permit = match admission.try_spell_lane_permit().await.checkout_outcome() {
         crate::gameplay_transport::CheckoutOutcome::Acquired(permit) => permit,
-        crate::gameplay_transport::CheckoutOutcome::Busy(_) => return LoopMoveResult::Busy,
+        crate::gameplay_transport::CheckoutOutcome::Busy(busy) => {
+            return LoopMoveResult::HolderBusy(busy);
+        }
         crate::gameplay_transport::CheckoutOutcome::Failed(error) => {
             crate::gameplay_transport::report_checkout_failure(&error);
             return refused(LoopMoveRefusal::Stale);
@@ -1474,7 +1481,9 @@ async fn move_loop_item_attempt(
             Ok(Ok(DepotSearchRetrieval::Retrieved(0))) => refused(LoopMoveRefusal::NoRoom),
             Ok(Ok(DepotSearchRetrieval::Retrieved(_))) => LoopMoveResult::Committed,
             Ok(Err(error)) => refused(error),
-            Err(error) if super::checkout_outcome(&error).is_some() => LoopMoveResult::Busy,
+            Err(error) if super::checkout_outcome(&error).is_some() => {
+                LoopMoveResult::HolderBusy(super::HolderBusy)
+            }
             Err(_) => LoopMoveResult::Unknown,
         };
     }
@@ -1489,7 +1498,14 @@ async fn move_loop_item_attempt(
     };
     // ITEM-MOVE-2b: an item the map view shows on the Ground is a pickup from its cell.
     let ground = match &pins {
-        Some((base, ..)) => loop_ground(admission, base, index).await,
+        Some((base, ..)) => match super::without_holder_wait(async {
+            Ok(loop_ground(admission, base, index).await)
+        })
+        .await
+        {
+            Ok(ground) => ground,
+            Err(busy) => return LoopMoveResult::HolderBusy(busy),
+        },
         None => None,
     };
     #[cfg(test)]
@@ -1539,7 +1555,9 @@ async fn move_loop_item_attempt(
     let mut permit = if pickup.is_some() || matches!(request.target, LoopTarget::Ground(_)) {
         let permit = match admission.try_spell_lane_permit().await.checkout_outcome() {
             crate::gameplay_transport::CheckoutOutcome::Acquired(permit) => permit,
-            crate::gameplay_transport::CheckoutOutcome::Busy(_) => return LoopMoveResult::Busy,
+            crate::gameplay_transport::CheckoutOutcome::Busy(busy) => {
+                return LoopMoveResult::HolderBusy(busy);
+            }
             crate::gameplay_transport::CheckoutOutcome::Failed(error) => {
                 crate::gameplay_transport::report_checkout_failure(&error);
                 return refused(LoopMoveRefusal::Stale);
@@ -1738,7 +1756,9 @@ async fn move_loop_item_attempt(
         {
             Ok(true) => seed_target,
             Ok(false) => None,
-            Err(error) if super::checkout_outcome(&error).is_some() => return LoopMoveResult::Busy,
+            Err(error) if super::checkout_outcome(&error).is_some() => {
+                return LoopMoveResult::HolderBusy(super::HolderBusy);
+            }
             Err(_) => return LoopMoveResult::Unknown,
         }
     } else {
@@ -2023,7 +2043,9 @@ fn loop_move_commit_result(
         Ok(Ok(_)) => LoopMoveResult::Committed,
         Ok(Err(refusal)) => LoopMoveResult::Refused(refusal),
         // A refused checkout wrote nothing, teleported or not: queue in the holder FIFO.
-        Err(error) if super::checkout_outcome(&error).is_some() => LoopMoveResult::Busy,
+        Err(error) if super::checkout_outcome(&error).is_some() => {
+            LoopMoveResult::HolderBusy(super::HolderBusy)
+        }
         Err(error) if teleported && retryable_move_error(&error) => LoopMoveResult::Retry,
         Err(DurabilityError::Database(SqlxFailureClass::RetryableStatement)) => {
             LoopMoveResult::Busy
@@ -2380,7 +2402,9 @@ async fn relocate_source_item_attempt(
         }
         Ok(Err(reason)) => LoopMoveResult::Refused(reason),
         // The holder checkout was refused: nothing was issued; queue in the holder FIFO.
-        Err(error) if super::checkout_outcome(&error).is_some() => LoopMoveResult::Busy,
+        Err(error) if super::checkout_outcome(&error).is_some() => {
+            LoopMoveResult::HolderBusy(super::HolderBusy)
+        }
         Err(error) if retryable_move_error(&error) => LoopMoveResult::Retry,
         Err(_) => LoopMoveResult::Unknown,
     }

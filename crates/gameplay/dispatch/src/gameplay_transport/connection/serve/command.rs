@@ -486,6 +486,14 @@ where
         }
     }
     if let Dispatch::Retry(crate::gameplay_transport::HolderBusy) = dispatch {
+        if command.command_type == COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT {
+            // These movement retries precede the step commit. If the transport
+            // closes before redispatch, recovery can retain the step's refusal.
+            session
+                .commands
+                .buffer_step(command)
+                .ok_or(ServeEnd::Disconnected)?;
+        }
         let received_at = tokio::time::Instant::now();
         session.buffered = Some(BufferedStep {
             frame,

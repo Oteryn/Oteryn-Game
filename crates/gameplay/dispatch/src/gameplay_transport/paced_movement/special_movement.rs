@@ -1315,7 +1315,11 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
                 use crate::gameplay_transport::item_move::LoopMoveResult;
                 match result {
                     Ok(LoopMoveResult::Committed) => {}
-                    Ok(LoopMoveResult::Retry | LoopMoveResult::Busy) => {
+                    Ok(
+                        LoopMoveResult::Retry
+                        | LoopMoveResult::Busy
+                        | LoopMoveResult::HolderBusy(_),
+                    ) => {
                         crate::gameplay_transport::NO_HOLDER_WAIT.with(|blocked| blocked.set(true));
                         return DoorClose::Done;
                     }
