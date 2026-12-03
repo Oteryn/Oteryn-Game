@@ -524,7 +524,7 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                             integrity.observe(&Dispatch::Step(StepOutcome::too_early(), 0));
                             // The reserved original runs once when due. Release the input
                             // permit while the bounded queue keeps later frames in order.
-                            queue.buffer(frame, due, received_at);
+                            queue.buffer(frame, due, received_at, true);
                             continue;
                         }
                         route::StepAction::Dispatch(dispatch) => dispatch,
@@ -570,11 +570,27 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                         }
                     }
                 } else {
-                    services
-                        .route(authority, &mut admitted, command)
-                        .await
-                        .ok_or(ServeEnd::Disconnected)?
+                    match crate::gameplay_transport::detect_parked_command(services.route(
+                        authority,
+                        &mut admitted,
+                        command,
+                    ))
+                    .await
+                    {
+                        Ok(dispatch) => dispatch.ok_or(ServeEnd::Disconnected)?,
+                        Err(busy) => Dispatch::Retry(busy),
+                    }
                 };
+                if let Dispatch::Retry(crate::gameplay_transport::HolderBusy) = dispatch {
+                    let now = tokio::time::Instant::now();
+                    queue.buffer(
+                        frame,
+                        now + crate::gameplay_transport::HOLDER_RETRY_FLOOR,
+                        now,
+                        false,
+                    );
+                    continue;
+                }
                 integrity.observe(&dispatch);
                 let (status, payload) = house_hireling::result(selected, &dispatch)?;
                 effects = Some(dispatch);

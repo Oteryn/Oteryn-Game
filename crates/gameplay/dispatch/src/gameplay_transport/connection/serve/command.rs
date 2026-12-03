@@ -393,6 +393,7 @@ where
                     frame,
                     due,
                     received_at,
+                    paced: true,
                 });
                 authority.observe_gameplay_idle(session.admitted);
                 return Ok(());
@@ -400,7 +401,18 @@ where
             route::StepAction::Dispatch(dispatch) => dispatch,
         }
     } else {
-        route::execute(stream, authority, session, command, &mut outcome).await?
+        match crate::gameplay_transport::detect_parked_command(route::execute(
+            stream,
+            authority,
+            session,
+            command,
+            &mut outcome,
+        ))
+        .await
+        {
+            Ok(dispatch) => dispatch?,
+            Err(busy) => Dispatch::Retry(busy),
+        }
     };
     if let Dispatch::Training(result) = &dispatch
         && matches!(result.disposition, 1 | 2)
@@ -439,18 +451,28 @@ where
                 }
                 // Exactly one retry of the original CommandId and bytes. Source identity,
                 // custody, reach, capacity and fences are read by the existing route.
-                dispatch = Box::pin(route::execute(
-                    stream,
-                    authority,
-                    session,
-                    command,
-                    &mut outcome,
+                dispatch = match Box::pin(crate::gameplay_transport::detect_parked_command(
+                    route::execute(stream, authority, session, command, &mut outcome),
                 ))
-                .await?;
+                .await
+                {
+                    Ok(dispatch) => dispatch?,
+                    Err(busy) => Dispatch::Retry(busy),
+                };
             }
             autowalk::WalkOutcome::Arrived | autowalk::WalkOutcome::Cancelled => {}
             autowalk::WalkOutcome::NoPath => no_path = true,
         }
+    }
+    if let Dispatch::Retry(crate::gameplay_transport::HolderBusy) = dispatch {
+        let received_at = tokio::time::Instant::now();
+        session.buffered = Some(BufferedStep {
+            frame,
+            due: received_at + crate::gameplay_transport::HOLDER_RETRY_FLOOR,
+            received_at,
+            paced: false,
+        });
+        return Ok(());
     }
     check_pending_use_receipt(authority, session.admitted.game_session_id, command)?;
     if before_use.is_some()

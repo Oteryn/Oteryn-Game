@@ -1938,7 +1938,7 @@ impl DurabilityRoot {
     }
 
     /// The composed equipment owner supplies its clock after the writer has fenced custody.
-    pub async fn commit_equipment_intent<C: EquipmentMoveContent>(
+    async fn commit_equipment_intent<C: EquipmentMoveContent>(
         &self,
         recovery: &ReconciledCharacterAuthority<'_, '_>,
         node: &NodeIncarnationProof,

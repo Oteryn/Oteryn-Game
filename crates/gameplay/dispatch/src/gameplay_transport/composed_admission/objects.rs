@@ -163,7 +163,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let (permit, optional_pvp) = if key.and_then(|key| doors.opening_requirement(key)).is_some()
         {
             let Some((permit, policy)) = self
-                .queued_special_movement_policy(actor, session, false)
+                .command_special_movement_policy(actor, session, false)
                 .await
             else {
                 return UseOutcome::rejected();

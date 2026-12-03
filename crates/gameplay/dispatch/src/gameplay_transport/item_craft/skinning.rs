@@ -79,7 +79,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             craft: ItemCraftRequest {
                 command: CommandRef::new(
                     command.game_session_id,
-                    CommandId::new(command.command_id).map_err(|_| ())?,
+                    CommandId::new(command.command_id).map_err(|_| JamRouteError::Failed)?,
                 ),
                 source: [0; 16],
                 tool: None,
@@ -88,7 +88,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 gathering: None,
                 enchanting: None,
                 intent: oteryn_protocol_oteryn::world_object::encode_item_use_intent(intent)
-                    .map_err(|_| ())?,
+                    .map_err(|_| JamRouteError::Failed)?,
             },
             corpse: [0; 16],
             actor_position: [0; 3],
@@ -221,7 +221,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
             let position = runtime
                 .read_actor_position(actor)
-                .map_err(|_| ())?
+                .map_err(|_| JamRouteError::Failed)?
                 .position();
             request.actor_position = [position.x, position.y, i32::from(position.floor)];
             request.actor_map_revision_digest = runtime.content_pin().map_revision_digest();

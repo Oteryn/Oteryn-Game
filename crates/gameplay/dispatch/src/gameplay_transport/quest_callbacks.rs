@@ -2127,9 +2127,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 Some(permit) if source_lever => (permit, None),
                 Some(permit) => match self.special_movement_policy(&permit, actor, command.game_session_id).await {
                     Ok(policy) => (permit, policy),
-                    Err(_) => {
+                    Err(super::HolderBusy) => {
                         drop(permit);
-                        match self.queued_special_movement_policy(actor, command.game_session_id, false).await {
+                        match self.command_special_movement_policy(actor, command.game_session_id, false).await {
                             Some(value) => value,
                             None => return UseDisposition::Rejected,
                         }
@@ -2139,7 +2139,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     Some(permit) => (permit, None),
                     None => return UseDisposition::Rejected,
                 },
-                None => match self.queued_special_movement_policy(actor, command.game_session_id, false).await {
+                None => match self.command_special_movement_policy(actor, command.game_session_id, false).await {
                     Some(value) => value,
                     None => return UseDisposition::Rejected,
                 },

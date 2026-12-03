@@ -19,12 +19,6 @@ pub(in crate::gameplay_transport) enum JamRouteError {
     Busy(crate::gameplay_transport::HolderBusy),
 }
 
-impl From<()> for JamRouteError {
-    fn from((): ()) -> Self {
-        Self::Failed
-    }
-}
-
 pub(super) fn checkout_failure(error: &DurabilityError) -> JamRouteError {
     super::super::checkout_outcome(error).map_or(JamRouteError::Failed, JamRouteError::Busy)
 }
@@ -37,7 +31,7 @@ fn terrain_write_disposition(
     {
         return Err(JamRouteError::Busy(holder));
     }
-    write_disposition(result).map_err(JamRouteError::from)
+    write_disposition(result).map_err(|()| JamRouteError::Failed)
 }
 
 #[cfg(test)]
@@ -61,8 +55,8 @@ async fn pause_terrain_checkout(cursor: bool) {
 
 impl ComposedFreshAdmission<'_, '_, '_> {
     /// Runs one jam route attempt at a time. Each attempt owns its lane permit, so a
-    /// busy holder releases it before queueing FIFO; past the window the use is
-    /// rejected, since nothing was committed.
+    /// busy holder releases it before queueing FIFO; past the window the original
+    /// command is parked, since nothing was committed.
     pub(in crate::gameplay_transport) async fn retry_jam_route(
         &self,
         mut attempt: impl AsyncFnMut() -> Result<Option<UseOutcome>, JamRouteError>,
@@ -72,11 +66,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             match attempt().await {
                 Ok(outcome) => return Ok(outcome),
                 Err(JamRouteError::Failed) => return Err(()),
-                Err(JamRouteError::Busy(_)) => {
+                Err(JamRouteError::Busy(busy)) => {
                     if !budget
                         .retries_unavailable(AdmissionRefusal::Unavailable)
                         .await
                     {
+                        crate::gameplay_transport::park_command(busy);
                         return Ok(Some(UseOutcome::rejected()));
                     }
                 }
@@ -181,10 +176,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         let command_ref = CommandRef::new(
             command.game_session_id,
-            CommandId::new(command.command_id).map_err(|_| ())?,
+            CommandId::new(command.command_id).map_err(|_| JamRouteError::Failed)?,
         );
-        let encoded =
-            oteryn_protocol_oteryn::world_object::encode_item_use_intent(intent).map_err(|_| ())?;
+        let encoded = oteryn_protocol_oteryn::world_object::encode_item_use_intent(intent)
+            .map_err(|_| JamRouteError::Failed)?;
         if let Some(same) = self.bundle_map().and_then(|map| {
             map.facts.naginata_pick_replay(
                 *command.game_session_id.as_bytes(),
@@ -321,7 +316,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         let agent_tool = super::rope::secret_agent_rope(&definition.production_key);
         let ground = if agent_tool && matches!(target, Some(ItemKey::Instance(_))) {
-            let map = self.bundle_map().ok_or(())?;
+            let map = self.bundle_map().ok_or(JamRouteError::Failed)?;
             Some(
                 super::super::loop_move::loop_ground_in_lane(
                     self,
@@ -470,7 +465,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     "quest.naginata.pick_damage",
                     0,
                 )
-                .map_err(|_| ())?;
+                .map_err(|_| JamRouteError::Failed)?;
                 let rolled = crate::spell::uniform_draw(draw, 31, 39);
                 let damage = states
                     .get(&runtime, actor, command.game_session_id)
@@ -485,7 +480,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         )
                     })
                     .unwrap_or(rolled);
-                let damage = u32::try_from(damage).map_err(|_| ())?;
+                let damage = u32::try_from(damage).map_err(|_| JamRouteError::Failed)?;
                 let committed = at.map.facts.apply_naginata_pick(
                     key,
                     facts.object_revision(key),
@@ -542,15 +537,20 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     tool_key: definition.production_key.clone(),
                     tool_revision: definition.revision_ref.clone(),
                     placement,
-                    expected_revision: i64::try_from(facts.object_revision(key)).map_err(|_| ())?,
+                    expected_revision: i64::try_from(facts.object_revision(key))
+                        .map_err(|_| JamRouteError::Failed)?,
                     before: state,
                     after: plan.binding.transformed,
                     decay: plan
                         .binding
                         .decay
                         .iter()
-                        .map(|s| Ok((s.state, i64::try_from(s.after.as_millis()).map_err(|_| ())?)))
-                        .collect::<Result<_, ()>>()?,
+                        .map(|state| {
+                            i64::try_from(state.after.as_millis())
+                                .map(|after| (state.state, after))
+                                .map_err(|_| JamRouteError::Failed)
+                        })
+                        .collect::<Result<_, _>>()?,
                 },
                 plan.binding.yield_item,
             )
@@ -576,7 +576,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             });
         if soil.is_some() || mutation.1.is_some() {
             let tool = mutation.0.tool;
-            let after = u16::try_from(mutation.0.after).map_err(|_| ())?;
+            let after = u16::try_from(mutation.0.after).map_err(|_| JamRouteError::Failed)?;
             let request = ItemCraftRequest {
                 command: command_ref,
                 source: tool,
@@ -589,7 +589,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     mutation: mutation.0,
                     attempt: soil.unwrap_or(oteryn_gameplay_items::fishing::GatheringAttempt {
                         after: Some(after),
-                        yield_item: mutation.1.map(u16::try_from).transpose().map_err(|_| ())?,
+                        yield_item: mutation
+                            .1
+                            .map(u16::try_from)
+                            .transpose()
+                            .map_err(|_| JamRouteError::Failed)?,
                         consumes_bait: false,
                     }),
                 }),

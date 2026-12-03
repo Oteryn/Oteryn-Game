@@ -61,9 +61,17 @@ pub(super) async fn step<A: FreshAdmissionAuthority>(
                 if let Some(due) = wait {
                     return StepAction::Wait(due);
                 }
-                let (outcome, duration) = authority
-                    .paced_step(session.actor, session.admitted.game_session_id, direction)
-                    .await;
+                let (outcome, duration) =
+                    match crate::gameplay_transport::detect_parked_command(authority.paced_step(
+                        session.actor,
+                        session.admitted.game_session_id,
+                        direction,
+                    ))
+                    .await
+                    {
+                        Ok(outcome) => outcome,
+                        Err(busy) => return StepAction::Dispatch(Dispatch::Retry(busy)),
+                    };
                 // The command still terminalizes its committed STEP if
                 // owner notification used up the remaining publication time.
                 let deadline = crate::gameplay_transport::operation_deadline(

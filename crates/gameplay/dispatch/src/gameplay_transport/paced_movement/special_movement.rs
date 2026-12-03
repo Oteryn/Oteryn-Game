@@ -411,10 +411,13 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
         actor: ExactActorRef,
         session: GameSessionId,
         refresh_locks: bool,
-    ) -> Option<(
-        crate::durability::spell_owner_commit::SpellLanePermit,
-        Option<bool>,
-    )> {
+    ) -> Result<
+        Option<(
+            crate::durability::spell_owner_commit::SpellLanePermit,
+            Option<bool>,
+        )>,
+        HolderBusy,
+    > {
         let budget = AdmissionRetryBudget::for_command(self.root);
         loop {
             let permit = match self.try_spell_lane_permit().await.checkout_outcome() {
@@ -426,7 +429,8 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
                 {
                     continue;
                 }
-                CheckoutOutcome::Busy(_) | CheckoutOutcome::Failed(_) => return None,
+                CheckoutOutcome::Busy(busy) => return Err(busy),
+                CheckoutOutcome::Failed(_) => return Ok(None),
             };
             let policy = crate::gameplay_transport::without_holder_wait(async {
                 if refresh_locks {
@@ -456,17 +460,38 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
             })
             .await;
             match policy {
-                Ok(Some(policy)) => return Some((permit, policy)),
-                Ok(None) => return None,
-                Err(_) => {
+                Ok(Some(policy)) => return Ok(Some((permit, policy))),
+                Ok(None) => return Ok(None),
+                Err(busy) => {
                     drop(permit);
                     if !budget
                         .retries_unavailable(AdmissionRefusal::Unavailable)
                         .await
                     {
-                        return None;
+                        return Err(busy);
                     }
                 }
+            }
+        }
+    }
+
+    pub(in crate::gameplay_transport) async fn command_special_movement_policy(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        refresh_locks: bool,
+    ) -> Option<(
+        crate::durability::spell_owner_commit::SpellLanePermit,
+        Option<bool>,
+    )> {
+        match self
+            .queued_special_movement_policy(actor, session, refresh_locks)
+            .await
+        {
+            Ok(policy) => policy,
+            Err(busy) => {
+                crate::gameplay_transport::park_command(busy);
+                None
             }
         }
     }

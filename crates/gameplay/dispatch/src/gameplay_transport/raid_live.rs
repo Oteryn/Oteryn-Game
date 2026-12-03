@@ -227,7 +227,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         seed: [u8; 32],
         now_ms: i64,
         progress: &mut RaidEffectProgress,
-    ) -> Result<(), ()> {
+    ) -> Result<Option<()>, ()> {
         if matches!(
             step.action,
             CommittedRaidAction::Complete { .. } | CommittedRaidAction::Lost
@@ -239,8 +239,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         let outcomes = match &step.action {
             CommittedRaidAction::Wave { .. } => {
-                self.apply_raid_wave(step, selected.ok_or(())?, seed)
+                let Some(outcomes) = self
+                    .apply_raid_wave(step, selected.ok_or(())?, seed)
                     .await?
+                else {
+                    return Ok(None);
+                };
+                outcomes
             }
             CommittedRaidAction::Announcement { .. } => {
                 self.broadcast_raid_notice(step).await?;
@@ -286,7 +291,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 ) {
                     self.acknowledge_raid_notice_end(step.identity)?;
                 }
-                Ok(())
+                Ok(Some(()))
             }
             Ok(RaidWrite::CompareFailed) | Err(_) => Err(()),
         }
@@ -488,9 +493,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         progress: &mut RaidEffectProgress,
         seed: [u8; 32],
         now_ms: i64,
-    ) -> Result<bool, ()> {
-        self.apply_raid_step(step, Some(selected), seed, now_ms, progress)
-            .await?;
+    ) -> Result<Option<bool>, ()> {
+        if self
+            .apply_raid_step(step, Some(selected), seed, now_ms, progress)
+            .await?
+            .is_none()
+        {
+            return Ok(None);
+        }
         let terminal = progress.acknowledge_step(step);
         if matches!(
             step.action,
@@ -499,9 +509,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .abort_failed_single(step.identity, selected, progress, seed, now_ms)
             .await?
         {
-            return Ok(true);
+            return Ok(Some(true));
         }
-        Ok(terminal)
+        Ok(Some(terminal))
     }
 
     pub(super) async fn drive_raid_firing(
@@ -602,10 +612,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .await
                 .map_err(|_| ())?
             {
-                if self
+                let Some(terminal) = self
                     .apply_current_raid_step(&pending, &selected, progress, seed, now_ms)
                     .await?
-                {
+                else {
+                    return Ok(());
+                };
+                if terminal {
                     break;
                 }
             } else if self
@@ -639,10 +652,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             else {
                 break;
             };
-            if self
+            let Some(terminal) = self
                 .apply_current_raid_step(&step, &selected, progress, seed, now_ms)
                 .await?
-            {
+            else {
+                return Ok(());
+            };
+            if terminal {
                 break;
             }
         }

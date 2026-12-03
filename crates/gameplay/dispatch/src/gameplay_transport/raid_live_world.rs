@@ -5,7 +5,7 @@ mod feroxa_map;
 mod feroxa_spectators;
 pub(in crate::gameplay_transport) use feroxa_spectators::FeroxaSpectators;
 
-use super::ComposedFreshAdmission;
+use super::{AdmissionRefusal, AdmissionRetryBudget, CheckoutOutcome, ComposedFreshAdmission};
 use crate::durability::DurabilityError;
 use crate::durability::raid_runner::{
     CommittedRaidAction, CommittedRaidStep, RaidCreaturePlan, RaidPlacementOutcome,
@@ -27,7 +27,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         step: &CommittedRaidStep,
         selected: &SelectedRaid,
         seed: [u8; 32],
-    ) -> Result<Vec<RaidPlacementOutcome>, ()> {
+    ) -> Result<Option<Vec<RaidPlacementOutcome>>, ()> {
         let CommittedRaidAction::Wave {
             creatures, wave, ..
         } = &step.action
@@ -57,8 +57,35 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         // Preserve the existing physical owner's lock order: lane, runtime,
         // Item transaction, then LocalObjectRuntime.
-        let permit = self.spell_lane_permit().await.ok_or(())?;
-        let mut runtime = self.runtime.lock().await;
+        let budget = AdmissionRetryBudget::for_command(self.root);
+        let (permit, mut runtime, pass) = loop {
+            match self.try_spell_lane_permit().await.checkout_outcome() {
+                CheckoutOutcome::Acquired(permit) => {
+                    let runtime = self.runtime.lock().await;
+                    match self.root.checkout_semantic_pass().checkout_outcome() {
+                        CheckoutOutcome::Acquired(pass) => break (permit, runtime, pass),
+                        CheckoutOutcome::Busy(super::HolderBusy) => drop((runtime, permit)),
+                        CheckoutOutcome::Failed(_) => return Err(()),
+                    }
+                }
+                CheckoutOutcome::Busy(super::HolderBusy) => {
+                    if !budget
+                        .retries_unavailable(AdmissionRefusal::Unavailable)
+                        .await
+                    {
+                        return Ok(None);
+                    }
+                    continue;
+                }
+                CheckoutOutcome::Failed(_) => return Err(()),
+            }
+            if !budget
+                .retries_unavailable(AdmissionRefusal::Unavailable)
+                .await
+            {
+                return Ok(None);
+            }
+        };
         let binding = runtime.binding();
         if binding.channel_id() != Some(step.identity.channel)
             || binding.scope_generation() != step.identity.generation
@@ -71,7 +98,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .active_generation
             .and_then(|generation| generation.native_gameplay())
             .ok_or(())?;
-        let pass = self.root.try_issue_semantic_pass().map_err(|_| ())?;
         let mut context = (self, &mut *runtime, &permit, room, native, step, selected);
         let (outcomes, moves) = pass.run_with_context(&mut context, move |holder, deadline, context| {
             Box::pin(async move {
@@ -208,7 +234,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 );
             }
         }
-        Ok(outcomes)
+        Ok(Some(outcomes))
     }
 }
 

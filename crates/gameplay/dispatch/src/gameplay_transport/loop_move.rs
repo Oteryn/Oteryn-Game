@@ -1088,7 +1088,11 @@ pub(super) async fn committed_loop_move(
             {
                 continue;
             }
-            super::CheckoutOutcome::Busy(_) | super::CheckoutOutcome::Failed(_) => return None,
+            super::CheckoutOutcome::Busy(busy) => {
+                super::park_command(busy);
+                return None;
+            }
+            super::CheckoutOutcome::Failed(_) => return None,
         }
     };
     // A committed Dreamer offering whose acknowledgement was lost publishes before the replay.
@@ -1238,25 +1242,24 @@ pub(super) async fn move_loop_item_with_house_capacity(
     request: LoopMove,
     house_capacity_v2: bool,
 ) -> LoopMoveResult {
-    use crate::durability::DurabilityError;
     let budget = super::AdmissionRetryBudget::for_command(admission.root);
-    let result = budget
-        .retry_durability("item_loop_move", || async {
-            match Box::pin(move_loop_item_attempt(
-                admission,
-                actor,
-                command,
-                request,
-                house_capacity_v2,
-            ))
-            .await
-            {
-                LoopMoveResult::Busy => Err(DurabilityError::RootUnavailable),
-                result => Ok(result),
-            }
-        })
+    loop {
+        let result = Box::pin(move_loop_item_attempt(
+            admission,
+            actor,
+            command,
+            request,
+            house_capacity_v2,
+        ))
         .await;
-    result.unwrap_or(LoopMoveResult::Busy)
+        if !matches!(result, LoopMoveResult::Busy)
+            || !budget
+                .retries_unavailable(super::AdmissionRefusal::Unavailable)
+                .await
+        {
+            return result;
+        }
+    }
 }
 
 #[cfg(test)]

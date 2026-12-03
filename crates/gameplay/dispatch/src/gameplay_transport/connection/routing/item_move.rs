@@ -84,8 +84,10 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
                 )
                 .await;
                     match result {
-                        ItemMoveStep::HolderBusy(_) => {
-                            let root = authority.item_move_holder_root()?;
+                        ItemMoveStep::HolderBusy(busy) => {
+                            let Some(root) = authority.item_move_holder_root() else {
+                                break ItemMoveStep::HolderBusy(busy);
+                            };
                             let budget = holder_budget.get_or_insert_with(|| {
                                 transport::AdmissionRetryBudget {
                                     deadline: retry_until,
@@ -131,9 +133,8 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
                     ItemMoveStep::Refused(outcome, detail) => {
                         Dispatch::ItemMove(outcome, Vec::new(), Some(detail))
                     }
-                    ItemMoveStep::HolderBusy(_)
-                    | ItemMoveStep::Retry
-                    | ItemMoveStep::Disconnect => {
+                    ItemMoveStep::HolderBusy(busy) => Dispatch::Retry(busy),
+                    ItemMoveStep::Retry | ItemMoveStep::Disconnect => {
                         return None;
                     }
                 }

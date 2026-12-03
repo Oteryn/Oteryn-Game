@@ -85,7 +85,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
             let disposition = async {
                 let Some((_permit, optional_pvp)) = self
-                    .queued_special_movement_policy(actor, command.game_session_id, true)
+                    .command_special_movement_policy(actor, command.game_session_id, true)
                     .await
                 else {
                     return UseDisposition::Rejected;

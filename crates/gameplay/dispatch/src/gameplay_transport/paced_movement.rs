@@ -530,7 +530,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let needs_objects = needs_field_pass || (!source_doors && self.bundle_map().is_none());
         let optional_pvp = match self.observe_special_movement_policy(actor, session).await {
             Ok(policy) => policy,
-            Err(_) => return movement_failure(crate::movement::MovementError::Blocked),
+            Err(busy) => {
+                super::park_command(busy);
+                return movement_failure(crate::movement::MovementError::Blocked);
+            }
         };
         let (permit, mut runtime, states, objects, field_pass) = loop {
             let permit = match self.try_spell_lane_permit().await.checkout_outcome() {

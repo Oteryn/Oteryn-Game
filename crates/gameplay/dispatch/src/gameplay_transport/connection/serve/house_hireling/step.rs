@@ -120,7 +120,7 @@ mod tests {
                 let mut queue = Queue::default();
                 let due = tokio::time::Instant::now() + std::time::Duration::from_millis(50);
                 let original = frame(1)?;
-                queue.buffer(original.clone(), due, tokio::time::Instant::now());
+                queue.buffer(original.clone(), due, tokio::time::Instant::now(), true);
                 for id in 2..=65 {
                     write_frame(&mut client, &frame(id)?).await?;
                 }
@@ -191,11 +191,13 @@ impl Queue {
         frame: Vec<u8>,
         due: tokio::time::Instant,
         received_at: tokio::time::Instant,
+        paced: bool,
     ) {
         self.buffered = Some(BufferedStep {
             frame,
             due,
             received_at,
+            paced,
         });
     }
 
@@ -275,13 +277,13 @@ impl Queue {
                 }
                 Ready::Frame(frame) => {
                     let frame = frame?;
-                    if self.buffered.is_some()
+                    if let Some(buffered) = &self.buffered
                         && !matches!(decode_wire_envelope(&frame),
                         Ok(envelope) if envelope.connection_generation() == generation
                             && envelope.message_type() == MessageType::LivenessAck)
                     {
                         self.held
-                            .push_back((frame, true, tokio::time::Instant::now()));
+                            .push_back((frame, buffered.paced, tokio::time::Instant::now()));
                         continue;
                     }
                     (frame, false, false, tokio::time::Instant::now())
@@ -348,9 +350,14 @@ impl State {
                 if let Some(due) = wait {
                     return route::StepAction::Wait(due);
                 }
-                let (outcome, duration) = authority
-                    .paced_step(self.actor, admitted.game_session_id, direction)
-                    .await;
+                let (outcome, duration) = match crate::gameplay_transport::detect_parked_command(
+                    authority.paced_step(self.actor, admitted.game_session_id, direction),
+                )
+                .await
+                {
+                    Ok(outcome) => outcome,
+                    Err(busy) => return route::StepAction::Dispatch(Dispatch::Retry(busy)),
+                };
                 record_actor_step(
                     &mut self.pacer,
                     authority,

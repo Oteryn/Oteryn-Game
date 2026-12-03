@@ -1583,9 +1583,28 @@ async fn within_operation<F: std::future::Future>(
 tokio::task_local! {
     /// Guarded writer phases must return to their owner before waiting on FIFO.
     static NO_HOLDER_WAIT: std::cell::Cell<bool>;
+    static PARK_COMMAND: std::cell::Cell<Option<HolderBusy>>;
 }
 
 pub(super) use crate::durability::{CheckoutOutcome, CheckoutResult, HolderBusy};
+
+fn park_command(busy: HolderBusy) {
+    let _ = PARK_COMMAND.try_with(|parked| parked.set(Some(busy)));
+}
+
+async fn detect_parked_command<T>(
+    attempt: impl std::future::Future<Output = T>,
+) -> Result<T, HolderBusy> {
+    PARK_COMMAND
+        .scope(std::cell::Cell::new(None), async {
+            let result = attempt.await;
+            match PARK_COMMAND.with(std::cell::Cell::get) {
+                Some(busy) => Err(busy),
+                None => Ok(result),
+            }
+        })
+        .await
+}
 
 /// The one mapping of a holder checkout error. A refused checkout
 /// (`RootUnavailable`) issued nothing, so at every exit that has committed

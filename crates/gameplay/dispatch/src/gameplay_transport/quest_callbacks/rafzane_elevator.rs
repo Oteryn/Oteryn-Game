@@ -26,7 +26,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         let result = tokio::time::timeout(std::time::Duration::from_secs(10), async {
             let Some((_permit, optional_pvp)) = self
-                .queued_special_movement_policy(actor, command.game_session_id, false)
+                .command_special_movement_policy(actor, command.game_session_id, false)
                 .await
             else {
                 return UseDisposition::Rejected;

@@ -177,7 +177,9 @@ fn command_session_matches(
 
 impl Drop for ServeState {
     fn drop(&mut self) {
-        if let Some(buffered) = &self.buffered {
+        if let Some(buffered) = &self.buffered
+            && buffered.paced
+        {
             // Only a frame still waiting here is proven not to have entered its
             // movement owner. An in-flight STEP has already taken this buffer.
             let _ =
