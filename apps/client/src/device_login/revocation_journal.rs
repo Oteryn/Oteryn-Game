@@ -9,7 +9,7 @@ const PREFIX: &str = "revoke-credential-";
 #[cfg(target_os = "linux")]
 mod sign_out;
 #[cfg(target_os = "linux")]
-use sign_out::{current_slot, marker_digest};
+use sign_out::{current_slot, marker_digest, publication_lock};
 
 #[derive(Default)]
 struct ProcessCredential {
@@ -575,6 +575,7 @@ impl Journal {
     }
 }
 
+#[cfg(not(target_os = "linux"))]
 fn publication_lock(folder: &Path) -> Result<std::fs::File, NativeLoginError> {
     crate::atomic_file::try_lock(&folder.join("revocations")).map_err(|_| storage_error())
 }
