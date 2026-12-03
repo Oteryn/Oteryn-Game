@@ -162,13 +162,13 @@ const CTGAP_CREATURE_BATCH: &str = "ctgap-wiki-creatures-2026-12-02";
 const CREATURE_RECORDS: usize = 28_206;
 const CREATURE_PROFILES: usize = 26_996;
 /// NPC admission wave A (OTERYN_WORLD_PROJECT_V2_NPC_ADMISSION_V1 §7 slice 4).
-const NPCS: usize = 1292;
+const NPCS: usize = 1296;
 const NPC_RECORDS: usize = 2_584;
 // Includes BANK-3's Henricus blessing Service.
 // S10 adds one bank, three promotion and six blessing Service declarations.
 // N3 adds Buddel’s travel Service.
-const NPC_DECLARATIONS: usize = 2549;
-const NPC_DIALOGUES: usize = 855;
+const NPC_DECLARATIONS: usize = 2559;
+const NPC_DIALOGUES: usize = 859;
 const NPC_BINDINGS: usize = 2747;
 /// Encounter admission (OTERYN_WORLD_PROJECT_V2_ENCOUNTER_ADMISSION_V1 §5 slice 4).
 const ENCOUNTERS: usize = 108;
