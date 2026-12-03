@@ -54,7 +54,7 @@
         "return"
       ],
       "topic": 0,
-      "next_topic": 0,
+      "next_topic": 1,
       "storage": [
         {
           "track": "oteryn:quest-progress/radiant-expedition/briefing",

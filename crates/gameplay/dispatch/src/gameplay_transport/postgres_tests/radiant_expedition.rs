@@ -262,21 +262,40 @@ async fn journey(h: &Harness) -> TestResult {
         quote.conversation.and_then(|reply| reply.open),
         Some((arden, NpcConversationState::Confirming))
     );
+    set_level(h, 299).await?;
     owner.clock_origin = owner
         .clock_origin
         .checked_sub(Duration::from_secs(2))
         .ok_or("NPC clock")?;
-    talk(&owner, &deps, arden, 7, "yes").await?;
+    let refused = talk(&owner, &deps, arden, 7, "yes").await?;
+    assert!(line(&refused).contains("don't sail there"));
+    assert_at(&deps, QUAY).await?;
+
+    set_level(h, 300).await?;
+    let quote = talk(&owner, &deps, arden, 8, "radiant expedition").await?;
+    assert_eq!(
+        quote.conversation.and_then(|reply| reply.open),
+        Some((arden, NpcConversationState::Confirming))
+    );
+    talk(&owner, &deps, arden, 9, "yes").await?;
     assert_at(&deps, RADIANT).await?;
+
     set_level(h, 299).await?;
     tokio::time::sleep(Duration::from_millis(3100)).await;
-    talk(&owner, &deps, mira, 8, "hi").await?;
-    let quote = talk(&owner, &deps, mira, 9, "mainland quay").await?;
+    talk(&owner, &deps, mira, 10, "hi").await?;
+    let directions = talk(&owner, &deps, mira, 11, "return").await?;
+    assert!(line(&directions).contains("Your name is in the register"));
+    let farewell = talk(&owner, &deps, mira, 12, "bye").await?;
+    assert!(line(&farewell).contains("Travel safely"));
+    talk(&owner, &deps, mira, 13, "hi").await?;
+    let directions = talk(&owner, &deps, mira, 14, "return").await?;
+    assert!(line(&directions).contains("Your name is in the register"));
+    let quote = talk(&owner, &deps, mira, 15, "mainland quay").await?;
     assert_eq!(
         quote.conversation.and_then(|reply| reply.open),
         Some((mira, NpcConversationState::Confirming))
     );
-    talk(&owner, &deps, mira, 10, "yes").await?;
+    talk(&owner, &deps, mira, 16, "yes").await?;
     assert_at(&deps, QUAY).await?;
     let receipts: Vec<(String, bool, bool, i64, bool)> = sqlx::query_as(
         "SELECT route, arrived_at IS NOT NULL, request_binding IS NOT NULL, fare_gold_units, fee_transaction_id IS NULL FROM game_newhaven_travel_receipts ORDER BY command_id",
