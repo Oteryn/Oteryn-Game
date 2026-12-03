@@ -18,6 +18,9 @@ on:
       - crates/gameplay/content/src/content/npc_catalogue.rs
       - crates/gameplay/content/src/content/npc_catalogue/**
       - .github/workflows/world-project-package.yml
+      - tools/content-schema/npc-authoring/world-contacts/*.json
+      - tools/content-migration/authored_world_contacts.py
+      - tools/content-migration/test_authored_world_contacts.py
       - tools/content-migration/native_world_canonicalization.py
       - tools/content-migration/test_native_world_canonicalization.py
       - tools/content-migration/prebuilt.py
@@ -89,6 +92,7 @@ jobs:
 
       - name: Check canonical completion guards
         run: |
+          python3 -m unittest discover -s tools/content-migration -p test_authored_world_contacts.py
           python3 -m unittest discover -s tools/content-migration -p test_native_world_canonicalization.py
           cargo +1.100.0 test --locked -p oteryn-gameplay-content --bin oteryn-world-project-canonicalize
 

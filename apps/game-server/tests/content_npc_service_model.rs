@@ -41,7 +41,7 @@ fn pinned_catalogue_service_model_counts() {
             })
         );
     }
-    assert_eq!(model.npcs().len(), 1_292);
+    assert_eq!(model.npcs().len(), 1_293);
     assert_eq!(model.held_npcs().len(), 0);
     // NPC-ECON-1 Bank, PREM-5's services, BANK-3's Henricus blessing offer, and #2810's
     // Grizzly Adams rank shop, S10 services, exact NPC-TRADE-3 subtype restoration,

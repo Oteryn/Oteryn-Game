@@ -30,10 +30,10 @@ fn repository_import_preserves_all_data_and_approximation_flags() {
     );
     assert_eq!(
         catalogue.source_tree_digest(),
-        "16bac800561a0741272b6d68c0ab8fe458e4ccd7f7228c91ca7c6ea3d3ca698b"
+        "77c60b7c590761a6cb5a236b36995d06289de32d31472a2f820378dbec10daf4"
     );
-    assert_eq!(catalogue.npc_count(), 1292);
-    assert_eq!(catalogue.dialogue_count(), 855);
+    assert_eq!(catalogue.npc_count(), 1293);
+    assert_eq!(catalogue.dialogue_count(), 856);
     assert_eq!(catalogue.service_count(), 402);
     assert_eq!(catalogue.sources(), sources);
     assert_eq!(catalogue.source_identity_bindings(), bindings);
