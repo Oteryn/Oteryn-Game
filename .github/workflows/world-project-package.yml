@@ -90,6 +90,7 @@ jobs:
       - name: Check canonical completion guards
         run: |
           python3 -m unittest discover -s tools/content-migration -p test_native_world_canonicalization.py
+          python3 -m unittest discover -s tools/content-migration -p test_ctgap_creature_admission.py
           cargo +1.100.0 test --locked -p oteryn-gameplay-content --bin oteryn-world-project-canonicalize
 
       - name: Export pinned predecessor package

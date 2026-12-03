@@ -126,11 +126,14 @@ python tools/content-schema/item-authoring/lower_global_item_admissions.py --lis
 
 | Cohort | Before | After Item tree regeneration | Delta |
 | --- | ---: | ---: | ---: |
-| Canonical materializable definitions | 1,159 | 4,889 | +3,730 |
-| Canonical held definitions | 32,980 | 29,250 | −3,730 |
-| Held definition in the Global capture | 5,271 | 1,572 | −3,699 |
-| Archive IDs without materializable definitions | 12,830 | 9,129 | −3,701 |
-| Gap IDs present in Global | 5,301 | 1,626 | −3,675 |
+| Canonical materializable definitions | 1,159 | 4,897 | +3,738 |
+| Canonical held definitions | 32,980 | 29,242 | −3,738 |
+| Held definition in the Global capture | 5,271 | 1,564 | −3,707 |
+| Archive IDs without materializable definitions | 12,834 | 9,129 | −3,705 |
+| Gap IDs present in Global | 5,301 | 1,622 | −3,679 |
+
+The staging overlap recount reads 13,905 distinct numbers from English Object
+infobox `itemid` fields. The earlier archive classification used 13,901 IDs.
 
 The real `--items-only` regression for i282 failed before wiring. It then
 passed with a `StackCapable` header and the proven maximum of 100. The writer
@@ -146,27 +149,27 @@ preserves native container, blocking, text and use facts.
 | --- | ---: | --- |
 | Terrain or WorldObject owner | 21,460 | Keep existing routing. A portable variant needs its own identity and custody evidence. |
 | Nonportable appearance outside existing routes | 5,744 | Preserve map or nonportable ownership. A custody change needs a qualifying appearance. |
-| Portable appearance without a native profile | 1,829 | Register an exact native profile and resolve specialized instance requirements where present. |
+| Portable appearance without a native profile | 1,821 | Register an exact native profile and resolve specialized instance requirements where present. |
 | Sealed navigation-only header | 42 | Requalify the navigation proof with the owning taxonomy producer. |
 | Sealed owner row or header | 152 | Requalify the affected row or header with its existing owner. |
 | Existing native profile lacks inventory admission | 1 | Resolve its owner and legal destinations. |
 | Retained Reference physical facts conflict | 21 | Reconcile the retained facts with source-backed native custody. |
 | Retained Reference stack facts conflict | 1 | Resolve the stack conflict with the owning source. |
 
-The 1,829 missing native profiles include 1,383 with Global weights, 175
+The 1,821 missing native profiles include 1,375 with Global weights, 175
 additional IDs with explicit Crystal XML weight, and 271 without weight in
-either source. There are 1,775 with an exact Crystal identity binding. The
-54 without that binding need a separate accepted identity route. Flags and
-XML identify 27 containers, 12 charged Items, 390 timed or transforming forms,
-2 fluid Items and 441 equipment profiles in this group. Those counts overlap
-and identify where the corresponding instance or behavior owner must qualify
+either source. There are 1,767 with an exact Crystal identity binding. The
+54 without that binding need a separate accepted identity route. In the initial
+1,829-row census, flags and XML identified 27 containers, 12 charged Items,
+390 timed or transforming forms, 2 fluid Items and 441 equipment profiles.
+Those counts overlap and identify which instance or behavior owner must qualify
 the remaining facts. Even the bound additions need a server resource decision.
-All 3,730 newly materializable Items already have native profiles. The
-1,829 remaining portable candidates without a profile are for the resource
+All 3,738 newly materializable Items already have native profiles. The
+1,821 remaining portable candidates without a profile are for the resource
 owner. Content train 9 set `MAX_ITEM_RECORDS` to 10,786 for the 10,770 base
 profiles, six SRX1 identities and ten starter loadout profiles. The loader
 rejects a section above that number and the composition checks enforce
-it after adding supplements. The current composition has 10,786 distinct
+it after adding supplements. The staging composition has 10,818 distinct
 identities. The separate 20 MiB Item byte bound also
 applies. The native-entry qualification contract requires measured bounds
 and accepted failure behavior for resource changes.
@@ -215,9 +218,10 @@ input digest in the two dated reports. [Prey model input](../../../tools/content
 The native registrar now replays the Global weights after the equipment, loot
 and consumer source owners qualify their donor facts, before serializing the
 published Item provider and composing the SRX-1 overlay. Nine already-profiled
-Items passed the Reference writer's rule, bringing the published count from
-4,880 to 4,889. The six Explorer Society samples retain their authored callback
-headers, which accounts for the increase from 146 to 152 owner holds. All 15
+Items passed the Reference writer's rule in that weight replay. The staging
+Reference Item census has 4,897 materializable definitions. The six Explorer
+Society samples retain their authored callback headers, which accounts for
+the increase from 146 to 152 owner holds. All 15
 weights below come directly from the corresponding `basic.Weight` on the
 official client's Cyclopedia Basic panel. The native unit is one hundredth of
 an ounce. [Registrar replay](../../../tools/content-migration/register_spell_families.py#L2171-L2181) · [Weight helper](../../../tools/content-migration/import_cyclopedia_global.py#L114-L138) · [Client capture and units](../../reference/content-prep/item-cyclopedia-capture-1/README.md)
@@ -250,13 +254,13 @@ only in their input digests. [Loot stack default](../../../crates/gameplay/conte
 
 ## Capacity for portable candidates
 
-**Zero of the 1,829 candidates fit under the current count bound.** The
-composed Item provider uses 10,786 of 10,786 slots. Admitting every candidate
+**Zero of the 1,821 candidates fit under the current count bound.** The
+composed Item provider uses 10,818 of 10,818 slots. Admitting every candidate
 while retaining the current profiles requires a composed bound of at least
-12,615 distinct Item identities. The separate 20 MiB Item section limit also
+12,639 distinct Item identities. The separate 20 MiB Item section limit also
 applies to the base provider plus supplements. [Record and byte bounds](../../../crates/gameplay/content/src/content/native_gameplay.rs#L92-L103) · [Count rejection](../../../crates/gameplay/content/src/content/native_gameplay.rs#L1387-L1395)
 
-A future resource amendment would need to explicitly authorize the 1,829
+A future resource amendment would need to explicitly authorize the 1,821
 additional identities and specify the new composed count limit. Measurements
 of the full encoded and composed provider would need to justify retaining the
 20 MiB limit or adopting a measured replacement. Section 6 also calls for
