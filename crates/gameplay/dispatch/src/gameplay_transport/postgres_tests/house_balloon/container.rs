@@ -138,10 +138,34 @@ pub(super) async fn scenario(
             },
         )
     };
+    // Keep the original Move reservation when the committed House response is lost.
+    use super::super::item_mutation_receipt::{recover, reserve};
+    use crate::gameplay_transport::session_ingress::ItemMutationReceipt;
+    use oteryn_protocol_oteryn::item_view as items;
+    let wire = items::encode_item_move_intent(&items::ItemMoveIntent {
+        source: std::num::NonZeroU64::MIN,
+        destination: items::ItemMoveDestination::Container(
+            std::num::NonZeroU64::new(2).ok_or("container handle")?,
+            None,
+        ),
+    })
+    .map_err(debug)?;
+    let (stream, reference) = reserve(owner, &admitted, &wire)?;
+    owner.mark_item_mutation(reference, ItemMutationReceipt::Move);
+    let move_id = reference.command_id().get();
+    assert!(owner.quest_catalogue.is_some());
     assert_eq!(
-        move_item(100, bag, LoopTarget::Container(cupboard)).await,
+        move_item(move_id, bag, LoopTarget::Container(cupboard)).await,
         LoopMoveResult::Committed
     );
+    drop(stream);
+    let (_, reply) = recover(owner, admitted, reference).await?;
+    assert_eq!(
+        items::decode_item_move_result(&reply).map_err(debug)?,
+        items::ItemMoveOutcome::Moved,
+    );
+    eprintln!("NAMED_HOUSE_MOVE_RECEIPT_PG committed move recovered with quest catalogue");
+
     let Some(ContainerObservation::Container { entries, .. }) = observe(cupboard).await else {
         return Err("full cupboard remains observable".into());
     };

@@ -124,10 +124,15 @@ pub(super) async fn exercise(
     assert_eq!(state(pool, letter).await?, carried);
     // The addressed letter is stamped into the recipient's Inbox once.
     set_text(pool, letter, &format!("{name}\nThais")).await?;
-    assert_eq!(
-        owner.move_loop_item(actor, command(505), to(8)).await,
-        LoopMoveResult::Committed
-    );
+    let letter_command = if mode == Mode::Mail {
+        recover_mailbox_post(owner, admitted, pool, to(8)).await?
+    } else {
+        assert_eq!(
+            owner.move_loop_item(actor, command(505), to(8)).await,
+            LoopMoveResult::Committed
+        );
+        505
+    };
     let posted = (String::from("oteryn:item.tibia.i3506"), 1, 1);
     assert_eq!(state(pool, letter).await?, posted);
     let backpack = owner
@@ -139,12 +144,12 @@ pub(super) async fn exercise(
     assert!(backpack.entries.iter().all(|e| e.item.item_instance_id != letter));
     // A replayed move and the same command id on command 124 answer the receipt; nothing more.
     assert_eq!(
-        owner.move_loop_item(actor, command(505), to(8)).await,
+        owner.move_loop_item(actor, command(letter_command), to(8)).await,
         LoopMoveResult::Committed
     );
     assert_eq!(
         owner
-            .mail_command(actor, admitted, 505, &post, Some(ItemKey::Instance(letter)), Some(base(8, 1)?))
+            .mail_command(actor, admitted, letter_command, &post, Some(ItemKey::Instance(letter)), Some(base(8, 1)?))
             .await,
         Some(MailOutcome::Posted)
     );
@@ -326,6 +331,66 @@ fn inbox_capabilities(
     .ok_or("inbox capabilities")?;
     assert!(selected.contains(694));
     Ok(selected)
+}
+
+async fn recover_mailbox_post(
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    admitted: crate::gameplay_transport::connection::AdmittedSession,
+    pool: &sqlx::PgPool,
+    request: LoopMove,
+) -> TestResult<u64> {
+    use super::super::item_mutation_receipt::{recover, reserve};
+    use crate::gameplay_transport::session_ingress::ItemMutationReceipt;
+    use oteryn_protocol_oteryn::item_view as items;
+    let LoopTarget::Ground(at) = request.target else {
+        return Err("mailbox position".into());
+    };
+    let wire = items::encode_item_move_intent(&items::ItemMoveIntent {
+        source: std::num::NonZeroU64::MIN,
+        destination: items::ItemMoveDestination::Ground(at),
+    })
+    .map_err(debug)?;
+    let (stream, reference) = reserve(owner, &admitted, &wire)?;
+    owner.mark_item_mutation(reference, ItemMutationReceipt::Move);
+    let command_id = reference.command_id().get();
+    let (result, committed) =
+        crate::durability::with_stalled_commit_response(owner.move_loop_item(
+            admitted.runtime_actor.ok_or("actor")?,
+            UseCommand {
+                game_session_id: admitted.game_session_id,
+                command_id,
+                item_fence: admitted.item_fence,
+            },
+            request,
+        ))
+        .await;
+    assert!(committed, "the original Mail write reached PostgreSQL COMMIT");
+    assert_eq!(result, LoopMoveResult::Unknown);
+    drop(stream);
+    super::super::maintain_ready(owner.root).await?;
+
+    sqlx::query("ALTER TABLE game_mail_operations RENAME TO fixture_mail_operations_unavailable")
+        .execute(pool)
+        .await?;
+    let unavailable = owner.recover_pending_use_receipt(&admitted).await;
+    sqlx::query("ALTER TABLE fixture_mail_operations_unavailable RENAME TO game_mail_operations")
+        .execute(pool)
+        .await?;
+    assert!(unavailable.is_none());
+    assert!(
+        owner
+            .states
+            .command_ingress
+            .pending_reconciliation(reference)
+    );
+
+    let (_, reply) = recover(owner, admitted, reference).await?;
+    assert_eq!(
+        items::decode_item_move_result(&reply).map_err(debug)?,
+        items::ItemMoveOutcome::Moved
+    );
+    eprintln!("MAILBOX_MOVE_RECEIPT_PG committed post recovered through its original reservation");
+    Ok(command_id)
 }
 
 async fn recover_inbox_withdrawal(

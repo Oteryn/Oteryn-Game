@@ -1076,14 +1076,7 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         command: connection::UseCommand,
         request: item_move::LoopMove,
     ) -> item_move::LoopMoveResult {
-        let result = loop_move::move_loop_item(self, actor, command, request).await;
-        if result == item_move::LoopMoveResult::Committed
-            && !quest_collections::after_move(self, actor, command).await
-        {
-            // The move is durable. Keep Command 9 pending until recovery observes it.
-            return item_move::LoopMoveResult::Unknown;
-        }
-        result
+        loop_move::move_loop_item(self, actor, command, request).await
     }
 
     /// Carried or reachable proven direct Ground container (capability 14).
@@ -1103,21 +1096,14 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         request: item_move::LoopMove,
         house_capacity_v2: bool,
     ) -> item_move::LoopMoveResult {
-        let result = loop_move::move_loop_item_with_house_capacity(
+        loop_move::move_loop_item_with_house_capacity(
             self,
             actor,
             command,
             request,
             house_capacity_v2,
         )
-        .await;
-        if result == item_move::LoopMoveResult::Committed
-            && !quest_collections::after_move(self, actor, command).await
-        {
-            // The move is durable. Keep Command 9 pending until recovery observes it.
-            return item_move::LoopMoveResult::Unknown;
-        }
-        result
+        .await
     }
 
     async fn observe_container_with_house_capacity(

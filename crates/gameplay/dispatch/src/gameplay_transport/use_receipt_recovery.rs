@@ -85,6 +85,30 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             ItemMutationReceipt::Move => {
                 return self.recover_item_move(lost, reference, fence).await;
             }
+            ItemMutationReceipt::MailboxPost { item, mailbox } => {
+                use crate::durability::mail::{MailPostOutcome, MailPostTarget};
+                use oteryn_protocol_oteryn::item_view::ItemMoveOutcome;
+                let posted = self
+                    .root
+                    .post_admitted_mail_with_target(
+                        self.character,
+                        self.holder,
+                        fence,
+                        reference.command_id().get(),
+                        *item,
+                        MailPostTarget::ReplayOnly(*mailbox),
+                    )
+                    .await
+                    .ok()?;
+                // A vanished source handle cannot identify this occurrence after posting.
+                // The original Mail receipt binds both the carried root and the mailbox.
+                let outcome = match posted {
+                    MailPostOutcome::AlreadyPosted => ItemMoveOutcome::Moved,
+                    MailPostOutcome::Refused(_) => ItemMoveOutcome::Rejected,
+                    MailPostOutcome::Posted => return None,
+                };
+                return ingress.complete_item_move(reference, outcome);
+            }
             ItemMutationReceipt::ChannelRotation { intent, reply, .. } => (
                 self.root
                     .read_channel_rotation_receipt(self.character, fence, reference, intent.clone())

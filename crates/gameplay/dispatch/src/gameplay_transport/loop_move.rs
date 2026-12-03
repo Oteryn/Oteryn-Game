@@ -1156,6 +1156,24 @@ pub(super) async fn move_loop_item_with_house_capacity(
     result.unwrap_or(LoopMoveResult::Busy)
 }
 
+async fn observe_committed_move(
+    admission: &ComposedFreshAdmission<'_, '_, '_>,
+    actor: ExactActorRef,
+    command: UseCommand,
+    result: LoopMoveResult,
+) -> LoopMoveResult {
+    if result == LoopMoveResult::Committed
+        && !Box::pin(super::quest_collections::after_move(
+            admission, actor, command,
+        ))
+        .await
+    {
+        // Keep the Command 9 reservation until recovery can observe the durable move.
+        return LoopMoveResult::Unknown;
+    }
+    result
+}
+
 #[cfg(test)]
 tokio::task_local! {
     pub(super) static GROUND_MOVE_READ: (
@@ -1202,6 +1220,7 @@ async fn move_loop_item_attempt(
         .house_actor_state(actor, command.game_session_id)
         .is_ok();
     if named_house {
+        // The House owner proves exact custody and writes its own loop receipt.
         return house_container::move_item(
             admission,
             actor,
@@ -1221,7 +1240,8 @@ async fn move_loop_item_attempt(
                 .browse_fields
                 .committed_move(request.item, None);
         }
-        return result;
+        drop(permit);
+        return observe_committed_move(admission, actor, command, result).await;
     }
     let (item, inbox_entry) = match request.item {
         ItemKey::Instance(item) => (item, false),
@@ -1292,13 +1312,15 @@ async fn move_loop_item_attempt(
                 item,
             )
             .await;
-        return match result {
+        drop(permit);
+        let outcome = match result {
             Ok(Ok(DepotSearchRetrieval::NotFound)) => refused(LoopMoveRefusal::Stale),
             Ok(Ok(DepotSearchRetrieval::Retrieved(0))) => refused(LoopMoveRefusal::NoRoom),
             Ok(Ok(DepotSearchRetrieval::Retrieved(_))) => LoopMoveResult::Committed,
             Ok(Err(error)) => refused(error),
             Err(_) => LoopMoveResult::Unknown,
         };
+        return observe_committed_move(admission, actor, command, outcome).await;
     }
     drop(permit);
     // The overlay is read outside the lane. Ground moves recheck its epoch
@@ -1413,6 +1435,7 @@ async fn move_loop_item_attempt(
         } else {
             (None, None, None, None)
         };
+    let command_ref = CommandRef::new(command.game_session_id, command_id);
     let destination = match request.target {
         LoopTarget::MainBackpack => LoopDestination::MainBackpack,
         LoopTarget::Container(ItemKey::Instance(container)) => {
@@ -1454,9 +1477,10 @@ async fn move_loop_item_attempt(
                 && !floor_only_corpse
                 && let Some(mailbox) = mailbox
                 && let Some(posted) =
-                    super::mail::post_moved(admission, fence, command.command_id, item, mailbox)
-                        .await
+                    super::mail::post_moved(admission, fence, command_ref, item, mailbox).await
             {
+                // Posting removes carried custody. Mail owns the receipt and no
+                // collection predicate needs to observe the outgoing item.
                 drop(permit);
                 return posted;
             }
@@ -1477,7 +1501,6 @@ async fn move_loop_item_attempt(
         pickup_cell,
         destination,
     };
-    let command_ref = CommandRef::new(command.game_session_id, command_id);
     // Native tile teleports take precedence over the entry tile's AddItem scripts.
     let (ring_target, seed_target, assembly_target) = if teleport_hops.is_some() {
         (None, None, None)
@@ -1535,7 +1558,7 @@ async fn move_loop_item_attempt(
         if result == refused(LoopMoveRefusal::Stale) && !ground_current() {
             return LoopMoveResult::Busy;
         }
-        return result;
+        return observe_committed_move(admission, actor, command, result).await;
     };
     let seed_target = if seed_target.is_some() {
         match admission
@@ -1803,7 +1826,8 @@ async fn move_loop_item_attempt(
         .lock()
         .await
         .forget_weapon(actor, command.game_session_id);
-    loop_move_commit_result(committed, teleport_hops.is_some())
+    let result = loop_move_commit_result(committed, teleport_hops.is_some());
+    observe_committed_move(admission, actor, command, result).await
 }
 
 fn loop_move_commit_result(

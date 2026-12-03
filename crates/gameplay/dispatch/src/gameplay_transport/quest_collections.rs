@@ -1,10 +1,37 @@
 //! Native inventory moves and reward MINTs drive read-only imported COLLECT predicates.
 use super::{ComposedFreshAdmission, connection::UseCommand};
-use crate::foundation::ExactActorRef;
+use crate::foundation::{ExactActorRef, RuntimeScopeRefV1};
 use oteryn_gameplay_quests::quest::authored_bindings::Trigger;
 
-pub(super) use after_inventory_change as after_move;
 pub(super) use after_inventory_change as after_reward;
+
+pub(super) async fn after_move(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    actor: ExactActorRef,
+    command: UseCommand,
+) -> bool {
+    // Named Houses use an Instance fence, but retain the original Channel actor.
+    // Their durable item receipts cannot drive the non-House quest writer.
+    // The matching resident and lease remain available during receipt recovery.
+    if let Some(fence) = command.item_fence
+        && fence.game_session_id == command.game_session_id
+        && matches!(fence.runtime_scope, RuntimeScopeRefV1::Instance { .. })
+        && owner
+            .runtime
+            .lock()
+            .await
+            .house_actor_state(actor, command.game_session_id)
+            .is_ok_and(|state| {
+                state.scope == fence.runtime_scope
+                    && state.generation == fence.scope_ownership_generation
+                    && state.lease.generation() == fence.character_lease_generation
+                    && state.lease.character_id().as_bytes() == fence.character_id.as_bytes()
+            })
+    {
+        return true;
+    }
+    after_inventory_change(owner, actor, command).await
+}
 
 pub(super) async fn after_inventory_change(
     owner: &ComposedFreshAdmission<'_, '_, '_>,

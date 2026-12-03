@@ -4,10 +4,11 @@
 mod text;
 
 use super::item_move::{LoopMoveRefusal, LoopMoveResult};
+use super::session_ingress::ItemMutationReceipt;
 use super::{ComposedFreshAdmission, connection::AdmittedSession, item_view::ItemKey};
 use crate::content::item_ref::ItemDefinitionIndex;
 use crate::durability::item_transfer::CurrentCharacterItemFence;
-use crate::foundation::{ExactActorRef, GameSessionId};
+use crate::foundation::{CommandRef, ExactActorRef, GameSessionId};
 use crate::map::overlay::TilePos;
 use oteryn_gameplay_durability::durability::mail::{
     MailPostOutcome, MailPostRefusal, MailPostTarget,
@@ -123,17 +124,18 @@ const MAILBOX_KEYS: [&str; 6] = [
 pub(super) async fn post_moved(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     fence: CurrentCharacterItemFence,
-    command_id: u64,
+    command: CommandRef,
     item: [u8; 16],
     mailbox: u64,
 ) -> Option<LoopMoveResult> {
+    owner.mark_item_mutation(command, ItemMutationReceipt::MailboxPost { item, mailbox });
     match owner
         .root
         .post_admitted_mail(
             owner.character,
             owner.holder,
             fence,
-            command_id,
+            command.command_id().get(),
             item,
             mailbox,
         )
@@ -142,7 +144,10 @@ pub(super) async fn post_moved(
         Ok(MailPostOutcome::Posted | MailPostOutcome::AlreadyPosted) => {
             Some(LoopMoveResult::Committed)
         }
-        Ok(MailPostOutcome::Refused(MailPostRefusal::NotMailable)) => None,
+        Ok(MailPostOutcome::Refused(MailPostRefusal::NotMailable)) => {
+            owner.mark_item_mutation(command, ItemMutationReceipt::Move);
+            None
+        }
         Ok(MailPostOutcome::Refused(_)) => Some(LoopMoveResult::Refused(LoopMoveRefusal::Rejected)),
         Err(_) => Some(LoopMoveResult::Unknown),
     }
