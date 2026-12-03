@@ -4,6 +4,7 @@
 use super::charm_combat;
 use super::skill_training::{TrainingDue, train_hit};
 use super::*;
+use oteryn_gameplay_combat_rules::elite_bounty;
 use oteryn_gameplay_progression::charm_effects::{
     CharmCatalogueRead, CharmEffectOutcome, CharmHookEvent,
 };
@@ -263,7 +264,7 @@ impl CreatureBiteVitals for PlayerBiteVitals<'_> {
                         .states
                         .elite_bounty(runtime, target, target_session, charm.race)
                     {
-                        magnitude.saturating_mul(2)
+                        elite_bounty::incoming(magnitude)
                     } else {
                         magnitude
                     };
@@ -372,7 +373,7 @@ impl CreatureBiteVitals for PlayerBiteVitals<'_> {
             self.states
                 .elite_bounty(runtime, target, target_session, c.race)
         }) {
-            magnitude.saturating_mul(2)
+            elite_bounty::incoming(magnitude)
         } else {
             magnitude
         };

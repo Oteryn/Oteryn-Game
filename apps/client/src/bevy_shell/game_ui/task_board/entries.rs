@@ -1,29 +1,55 @@
+fn can_toggle_elite(panel: &TaskBoardPanel) -> bool {
+    panel.open
+        && panel.selected
+        && panel.weekly_results_selected
+        && !panel.pending
+        && panel.weekly.as_ref().is_some_and(|reply| {
+            let bounty = &reply.bounty;
+            bounty.state < 2 && bounty.selected == 0 && bounty.active.is_none()
+        })
+}
+
 fn entries(panel: &TaskBoardPanel, tab: Tab, confirm: bool) -> Vec<Entry> {
     if matches!(tab, Tab::Preferences | Tab::Soulseals) { return extras::entries(panel, tab); }
     let mut rows = Vec::new();
-    let claim_daily = |rows: &mut Vec<Entry>| {
-        entry(rows, "Claim daily reroll token", Some(Kind::ClaimDailyBountyToken));
+    let daily_claim_entry = |rows: &mut Vec<Entry>| {
+        if panel.daily_bounty_selected {
+            entry(rows, "Claim daily reroll token", Some(Kind::ClaimDailyBountyToken));
+        } else {
+            entry(rows, "Daily token claim unavailable in this session", None);
+        }
     };
     let Some(r) = &panel.weekly else {
         entry(&mut rows, "Refresh to load the Task Board", None);
-        if tab == Tab::Bounty && panel.daily_bounty_selected {
-            claim_daily(&mut rows);
+        if tab == Tab::Bounty {
+            daily_claim_entry(&mut rows);
         }
         return rows;
     };
     match tab {
         Tab::Bounty => {
             let b = &r.bounty;
+            let elite = model::displayed_bounty_elite(b);
+            if panel.weekly_results_selected {
+                let can_toggle = can_toggle_elite(panel);
+                let label = match elite {
+                    Some(true) => "Elite: On",
+                    Some(false) => "Elite: Off",
+                    None if can_toggle => "Mixed offers — enable Elite for all",
+                    None => "Elite: Mixed offers",
+                };
+                entry(
+                    &mut rows,
+                    label,
+                    can_toggle.then_some(Kind::Elite(elite != Some(true))),
+                );
+            }
             entry(
                 &mut rows,
                 format!("Reroll Tokens: {} / {}", b.rerolls, model::REROLL_TOKEN_CAP),
                 None,
             );
-            if panel.daily_bounty_selected {
-                claim_daily(&mut rows);
-            } else {
-                entry(&mut rows, "Daily tokens: claim at the Daily Reward Wall", None);
-            }
+            daily_claim_entry(&mut rows);
             if unopened(b) {
                 entry(&mut rows, "Open bounty", Some(Kind::OpenBounty));
             }
@@ -40,12 +66,13 @@ fn entries(panel: &TaskBoardPanel, tab: Tab, confirm: bool) -> Vec<Entry> {
                 entry(
                     &mut rows,
                     format!(
-                        "{}: {}/{} | {} | {}",
+                        "{}: {}/{} | {} | {}{}",
                         model::creature_name(&offer.race),
                         progress,
                         offer.required,
                         model::rarity_name(offer.grade),
-                        state
+                        state,
+                        if elite.is_none() && offer.elite { " | Elite" } else { "" }
                     ),
                     if b.selected == 0 {
                         u8::try_from(index).ok().map(Kind::Select)
@@ -138,18 +165,19 @@ fn entries(panel: &TaskBoardPanel, tab: Tab, confirm: bool) -> Vec<Entry> {
                 );
             }
             for (i, task) in w.deliveries.iter().enumerate() {
-                entry(
-                    &mut rows,
-                    format!(
+                rows.push(Entry {
+                    text: format!(
                         "Item {}: {}/{}{}",
                         task.item,
                         task.current,
                         task.required,
-                        if task.delivered { " (delivered)" } else { "" }
+                        if task.delivered { " (delivered)" } else { "" },
                     ),
-                    (!task.delivered && task.current >= task.required)
+                    action: (!task.delivered && task.current >= task.required)
                         .then_some(Kind::Deliver(i as u8)),
-                );
+                    delivery_market: (panel.daily_bounty_selected && task.item != 0)
+                        .then_some(task.item),
+                });
             }
             if !w.started {
                 for (i, (name, _)) in model::DIFFICULTIES.iter().enumerate() {

@@ -13,6 +13,7 @@ use crate::foundation::{
     ChannelRuntimeV1, CharacterId, CompanionSnapshot, ExactActorRef, GameSessionId,
     NativeHealthChangeObservation,
 };
+use oteryn_gameplay_combat_rules::elite_bounty;
 use oteryn_gameplay_domain::domain::condition::ConditionValues;
 use oteryn_gameplay_foundation::foundation::condition::ConditionBuffDelta;
 
@@ -621,7 +622,7 @@ impl PreparedMagnitudeOwner {
                 self.finish_damage_components(boosted, record.finish, record.hit_bonus, target)?
             };
             Ok::<_, Error>(if elite {
-                parts.map(|part| part / 2)
+                parts.map(elite_bounty::outgoing_component)
             } else {
                 parts
             })

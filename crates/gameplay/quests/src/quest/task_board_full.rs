@@ -7,7 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
-use super::{BOUNTY_POINTS, POINTS, TALISMAN_PATHS};
+use super::{BOUNTY_POINTS, ELITE_BOUNTY_POINTS, POINTS, TALISMAN_PATHS};
 
 #[path = "task_board_catalogue.rs"]
 mod catalogue;
@@ -161,6 +161,8 @@ pub struct BountyTask {
 pub struct TaskBoardBalances {
     pub points: i64,
     pub bounty_points: i64,
+    #[serde(default)]
+    pub elite_bounty_points: i64,
     pub soulseals: i64,
     pub talisman_levels: [i64; 4],
 }
@@ -172,6 +174,7 @@ impl TaskBoardBalances {
         Self {
             points: value(POINTS),
             bounty_points: value(BOUNTY_POINTS),
+            elite_bounty_points: value(ELITE_BOUNTY_POINTS),
             soulseals: value(SOULSEALS),
             talisman_levels: TALISMAN_PATHS.map(value),
         }
@@ -181,6 +184,7 @@ impl TaskBoardBalances {
         for (key, value) in [
             (POINTS, self.points),
             (BOUNTY_POINTS, self.bounty_points),
+            (ELITE_BOUNTY_POINTS, self.elite_bounty_points),
             (SOULSEALS, self.soulseals),
         ] {
             tracks.insert(key.to_owned(), value);
@@ -422,6 +426,7 @@ pub fn apply_action(
         || context.period < 0
         || balances.points < 0
         || balances.bounty_points < 0
+        || balances.elite_bounty_points < 0
         || balances.soulseals < 0
         || balances.talisman_levels.iter().any(|level| *level < 0)
     {
@@ -475,7 +480,15 @@ fn apply_inner(
     let mut effects = TaskBoardEffects::default();
     match action {
         TaskBoardAction::SetElite { enabled } => {
-            data.bounty.elite = *enabled;
+            let board = &mut data.bounty;
+            if matches!(board.state, BountyStatus::Active | BountyStatus::Completed) {
+                return Err(TaskBoardRefusal::WrongState);
+            }
+            let policy = elite::Policy::checked_in()?;
+            for offer in &mut board.offers {
+                offer.set_elite(*enabled, policy)?;
+            }
+            board.elite = *enabled;
         }
         TaskBoardAction::Query => {}
         TaskBoardAction::RefuseLegacy { .. } => return Err(TaskBoardRefusal::RetiredAction),
@@ -523,7 +536,7 @@ fn apply_inner(
                 return Err(TaskBoardRefusal::WrongState);
             }
             if data.bounty.state == BountyStatus::None {
-                generate_bounty(&mut data.bounty, context.creatures, draw)?;
+                generate_bounty(&mut data.bounty, context, draw)?;
             }
         }
         TaskBoardAction::SelectBounty { slot } => {
@@ -559,26 +572,46 @@ fn apply_inner(
                 .as_ref()
                 .ok_or(TaskBoardRefusal::WrongState)?;
             effects.experience = task.experience;
+            if task.elite {
+                let award = elite::Policy::checked_in()?.point_reward(task)?;
+                balances.elite_bounty_points = balances
+                    .elite_bounty_points
+                    .checked_add(i64::from(award))
+                    .filter(|sum| *sum <= i64::from(MAX_BOUNTY_POINTS))
+                    .ok_or(TaskBoardRefusal::ArithmeticOverflow)?;
+            }
             balances.bounty_points = balances
                 .bounty_points
                 .checked_add(i64::from(task.points))
                 .filter(|sum| *sum <= i64::from(MAX_BOUNTY_POINTS))
                 .ok_or(TaskBoardRefusal::ArithmeticOverflow)?;
             effects.reroll_tokens_granted = u32::from(context.reroll_tokens < MAX_REROLL_TOKENS);
-            generate_bounty(&mut data.bounty, context.creatures, draw)?;
+            if master_roll_locked(task.difficulty, context.level)
+                || master_roll_locked(data.bounty.difficulty, context.level)
+            {
+                // Settle the earned reward independently of the next roll after level loss.
+                data.bounty.difficulty = (0..=data.bounty.difficulty.min(2))
+                    .rev()
+                    .find(|&tier| require_level(context.level, tier).is_ok())
+                    .unwrap_or(0);
+                data.bounty.active = None;
+                data.bounty.offers.clear();
+                data.bounty.state = BountyStatus::None;
+            } else {
+                generate_bounty(&mut data.bounty, context, draw)?;
+            }
         }
         TaskBoardAction::ChangeBountyDifficulty { difficulty } => {
             require_level(context.level, *difficulty)?;
             data.bounty.difficulty = *difficulty;
         }
         TaskBoardAction::RerollBounty => {
-            // Crystal iobountytasks.cpp:331-351 keeps the chosen difficulty
-            // after level loss; only ChangeBountyDifficulty checks its level gate.
+            // Preserve the saved difficulty. New Master rolls enforce the winter level gate.
             if context.reroll_tokens == 0 {
                 return Err(TaskBoardRefusal::InsufficientResources);
             }
             effects.reroll_tokens_spent = 1;
-            generate_bounty(&mut data.bounty, context.creatures, draw)?;
+            generate_bounty(&mut data.bounty, context, draw)?;
         }
         TaskBoardAction::RetiredDailyReroll => return Err(TaskBoardRefusal::RetiredAction),
         TaskBoardAction::ClaimDailyBountyToken => {
@@ -686,6 +719,38 @@ fn eligible(creature: &TaskBoardCreature) -> bool {
     creature.experience > 0 && creature.preyable && !creature.prey_exclusive
 }
 
+impl BountyTask {
+    fn set_elite(&mut self, enabled: bool, policy: &elite::Policy) -> Result<(), TaskBoardRefusal> {
+        if self.elite == enabled {
+            return Ok(());
+        }
+        if enabled {
+            let dust = policy
+                .dust_by_difficulty
+                .get(usize::from(self.difficulty))
+                .filter(|_| self.grade <= 3)
+                .ok_or(TaskBoardRefusal::InvalidInput)?;
+            self.dust = dust
+                .checked_mul(1 << self.grade)
+                .ok_or(TaskBoardRefusal::ArithmeticOverflow)?;
+            self.experience = self
+                .experience
+                .checked_mul(2)
+                .ok_or(TaskBoardRefusal::ArithmeticOverflow)?;
+        } else {
+            // Generated Elite XP is exactly double. Refuse an inconsistent snapshot
+            // instead of silently rounding away a previously stored reward.
+            if !self.experience.is_multiple_of(2) {
+                return Err(TaskBoardRefusal::InvalidInput);
+            }
+            self.experience /= 2;
+            self.dust = 0;
+        }
+        self.elite = enabled;
+        Ok(())
+    }
+}
+
 fn stars_match(difficulty: u8, stars: u8, expansion_fill: bool) -> bool {
     match difficulty {
         0 => stars <= 1,
@@ -770,12 +835,20 @@ fn fill_weekly(
     Ok(())
 }
 
+fn master_roll_locked(difficulty: u8, level: u32) -> bool {
+    difficulty == 3 && require_level(level, 3).is_err()
+}
+
 fn generate_bounty(
     board: &mut BountyBoard,
-    creatures: &[TaskBoardCreature],
+    context: &TaskBoardContext<'_>,
     draw: &mut impl FnMut(u32) -> u32,
 ) -> Result<(), TaskBoardRefusal> {
-    let mut candidates: Vec<_> = creatures
+    if master_roll_locked(board.difficulty, context.level) {
+        return Err(TaskBoardRefusal::LevelTooLow);
+    }
+    let mut candidates: Vec<_> = context
+        .creatures
         .iter()
         .filter(|creature| {
             eligible(creature)
@@ -807,35 +880,28 @@ fn generate_bounty(
         } else {
             required_kills(board.difficulty, draw)?
         };
-        let (min, max, points) = match board.difficulty {
-            0 => (30, 50, 3_u32),
-            1 => (70, 100, 7),
-            2 => (150, 200, 16),
-            3 => (300, 400, 27),
+        let (min, max) = match board.difficulty {
+            0 => (30, 50),
+            1 => (70, 100),
+            2 => (150, 200),
+            3 => (300, 400),
             _ => return Err(TaskBoardRefusal::InvalidInput),
         };
+        let points = elite::BASE_BOUNTY_POINTS[usize::from(board.difficulty)];
         let experience_multiplier = random(draw, min, max)?;
         let grade = policy.grade(
             board.rarity.get(&creature.race).copied().unwrap_or(0),
             random(draw, 1, 10_000)?,
         );
         let grade_multiplier = 1_u32 << grade;
-        let dust = if board.elite {
-            policy.dust_by_difficulty[usize::from(board.difficulty)]
-                .checked_mul(grade_multiplier)
-                .ok_or(TaskBoardRefusal::ArithmeticOverflow)?
-        } else {
-            0
-        };
         let experience = creature
             .experience
             .checked_mul(u64::from(experience_multiplier))
             .and_then(|value| value.checked_mul(u64::from(grade_multiplier)))
-            .and_then(|value| value.checked_mul(if board.elite { 2 } else { 1 }))
             .ok_or(TaskBoardRefusal::ArithmeticOverflow)?;
-        board.offers.push(BountyTask {
-            elite: board.elite,
-            dust,
+        let mut offer = BountyTask {
+            elite: false,
+            dust: 0,
             race: creature.race.clone(),
             required,
             current: 0,
@@ -844,7 +910,9 @@ fn generate_bounty(
             grade,
             difficulty: board.difficulty,
             slot,
-        });
+        };
+        offer.set_elite(board.elite, policy)?;
+        board.offers.push(offer);
     }
     board.active = None;
     board.state = BountyStatus::Selection;

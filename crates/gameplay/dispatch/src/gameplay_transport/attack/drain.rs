@@ -27,6 +27,7 @@ use crate::spell::formula::FormulaInputs;
 use crate::world_runtime::LocalObjectRuntime;
 use oteryn_gameplay_combat_rules::attack::formulas::player_monk_formula;
 use oteryn_gameplay_combat_rules::attack::target::Swing;
+use oteryn_gameplay_combat_rules::elite_bounty;
 use oteryn_gameplay_combat_rules::resolution::{
     creature_melee_mitigation, creature_physical_resistance, creature_physically_immune,
     equipped_offence::{CRITICAL_ROLL_MAX, CRITICAL_ROLL_MIN, EquippedOffence},
@@ -1478,7 +1479,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             continue;
                         };
                         let amount = if talisman.elite(&race_key) {
-                            amount / 2
+                            elite_bounty::outgoing(amount)
                         } else {
                             amount
                         };
@@ -1583,7 +1584,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                                         talisman.elite(&candidate.state.policy.definition_key)
                                     })
                                 {
-                                    amount / 2
+                                    elite_bounty::outgoing(amount)
                                 } else {
                                     amount
                                 };
@@ -2796,7 +2797,7 @@ fn boost_attack_components(parts: [i64; 2], prey: u8, talisman: u16) -> [i64; 2]
 
 fn elite_attack_components(parts: [i64; 2], elite: bool) -> [i64; 2] {
     if elite {
-        parts.map(|part| part / 2)
+        parts.map(elite_bounty::outgoing_component)
     } else {
         parts
     }
@@ -2973,7 +2974,7 @@ mod tests {
     }
 
     #[test]
-    fn t174_elite_bounty_converted_melee_reports_halved_components() -> Result<(), &'static str> {
+    fn t174_elite_bounty_converted_melee_scales_each_component() -> Result<(), &'static str> {
         use crate::content::ProjectV2RangedElement as E;
         use crate::durability::task_board::BountyTalismanSnapshot;
         use oteryn_gameplay_quests::quest::task_board::full::{
@@ -3003,15 +3004,14 @@ mod tests {
             .ok_or("conversion")?;
         let boosted = super::boost_attack_components([physical, elemental], 20, 2500);
         let parts = super::elite_attack_components(boosted, talisman.elite("oteryn:creature.rat"));
-        // 50 -> 60 after Prey -> 75 after Talisman -> 37 per component.
-        // Halving the combined 150 would incorrectly land 75 instead of 74.
-        assert_eq!(parts, [37, 37]);
+        // 50 -> 60 after Prey -> 75 after Talisman -> 56 per component.
+        assert_eq!(parts, [56, 56]);
         let landed = u32::try_from(parts[0] + parts[1]).map_err(|_| "landed")?;
         let reported_physical = super::reported_primary(parts[0], landed);
         let reported_elemental = landed - reported_physical;
         assert_eq!(
             (reported_physical, reported_elemental, landed),
-            (37, 37, 74)
+            (56, 56, 112)
         );
         assert_eq!(
             super::ranged::analyser_element(element),

@@ -124,6 +124,15 @@ fn read_status_bar_style<'de, D: serde::Deserializer<'de>>(input: D) -> Result<u
     }
 }
 
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct StashFilterPreferences {
+    pub search: String,
+    pub category: String,
+    pub trader: String,
+    pub reverse: bool,
+}
+
 /// Preferences owned entirely by the native client.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -135,6 +144,8 @@ pub struct ReferencePreferences {
     pub performance: PerformanceSettings,
     #[serde(default)]
     pub stash_stock_order: bool,
+    #[serde(default)]
+    pub stash_filters: StashFilterPreferences,
     #[serde(default)]
     pub outfit_presets: std::collections::BTreeMap<String, ([String; 4], Option<bool>)>,
     #[serde(skip)]
@@ -372,6 +383,7 @@ impl Default for ReferencePreferences {
             schema_version: custom_actions::PREFERENCES_SCHEMA_VERSION,
             performance: PerformanceSettings::default(),
             stash_stock_order: false,
+            stash_filters: StashFilterPreferences::default(),
             outfit_presets: Default::default(),
             miscellaneous: Default::default(),
             boss_area_opacity: default_boss_opacity(),

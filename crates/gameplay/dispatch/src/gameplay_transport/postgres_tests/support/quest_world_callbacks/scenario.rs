@@ -3517,6 +3517,11 @@ fn scenario_case(
                 variant,
             ))
             .await?;
+        } else if name == "token-exchanges" && variant == "emael" {
+            Box::pin(super::super::emael_catalysts_fixtures::exercise(
+                &mut owner, &mut admitted, &h,
+            ))
+            .await?;
         } else if name == "token-exchanges" && variant.starts_with("banner-return-") {
             Box::pin(super::super::banner_return_fixtures::exercise(
                 &mut owner, &mut admitted, &h, variant,

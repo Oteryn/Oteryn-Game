@@ -57,6 +57,11 @@ pub enum PlayCommand {
     Logout,
     TaskBoard(oteryn_client_runtime::task_board::TaskBoardCommand),
     Stash(oteryn_client_runtime::stash::StashCommand),
+    #[cfg(any(test, bevy_shell))]
+    StashPrices {
+        row: [u8; 16],
+        serial: u64,
+    },
     NpcTalk(oteryn_session::npc_service::NpcTalkIntent),
     NpcTrade(oteryn_session::npc_service::NpcTradeIntent),
     NpcShop(oteryn_client_runtime::npc_shop::NpcShopCommand),

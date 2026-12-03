@@ -2,6 +2,7 @@
 use super::*;
 use crate::foundation::owner_timer::SemanticTimeMicros;
 use crate::player_lethal::*;
+use oteryn_gameplay_combat_rules::elite_bounty;
 
 pub(in crate::gameplay_transport) struct CharmSourceVitals<'a> {
     pub states: &'a mut ChannelSpellStates,
@@ -203,7 +204,7 @@ impl PlayerLethalVitals for CharmSourceVitals<'_> {
                 )
             })
         {
-            parry /= 2;
+            parry = elite_bounty::outgoing(parry);
         }
         let equipment = if let Some(equipment) =
             equipment.filter(|equipment| equipment.element.is_some())
@@ -226,7 +227,7 @@ impl PlayerLethalVitals for CharmSourceVitals<'_> {
                 session,
                 &snapshot.state.policy.definition_key,
             ) {
-                amount / 2
+                elite_bounty::outgoing(amount)
             } else {
                 amount
             }

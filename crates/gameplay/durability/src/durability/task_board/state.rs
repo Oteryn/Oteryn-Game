@@ -263,6 +263,7 @@ pub(super) fn plan_changes(
     for key in [
         task_board::POINTS,
         task_board::BOUNTY_POINTS,
+        task_board::ELITE_BOUNTY_POINTS,
         SOULSEALS,
         task_board::TALISMAN_DAMAGE,
         task_board::TALISMAN_LIFE_LEECH,
