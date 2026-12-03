@@ -1241,6 +1241,7 @@ fn scenario_case(
     };
     run(async |admin| {
         let h = if twenty_miles
+            || lantern_standard
             || shared_rewards
             || qengine_reward
             || outfit_world
