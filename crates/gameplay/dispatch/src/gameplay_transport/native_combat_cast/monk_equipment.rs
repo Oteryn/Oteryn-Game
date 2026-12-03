@@ -1,15 +1,17 @@
-//! Lower the two Monk equipment attacks through the existing native combat owner.
+//! Lower the qualified equipment attacks through the existing native combat owner.
 use super::*;
 use crate::spell::native_combat::{AreaPlan, CombatPlan, Element, MagnitudePlan};
 use oteryn_gameplay_spell_rules::native_actor_states::{
     ActorSkill, AttackArea, DamageElement, EquipmentAttackPlan, EquipmentFacts, HandItem, HandKind,
 };
 
+pub(super) const SHIELD_SLAM: &str = "candidate:spell/shield_slam";
+
 pub(super) fn applies(spell: &SpellDefinition) -> bool {
     matches!(&spell.execution, Execution::NativeProfile(profile)
         if profile.spell()["execution"]["native_behavior"]["key"] == "equipment_attack"
             && matches!(spell.key.as_str(),
-                "candidate:spell/flurry_of_blows" | "candidate:spell/sweeping_takedown"))
+                "candidate:spell/flurry_of_blows" | "candidate:spell/sweeping_takedown" | SHIELD_SLAM))
 }
 
 pub(super) fn facts(
@@ -20,6 +22,53 @@ pub(super) fn facts(
     now: SemanticTimeMicros,
 ) -> Result<EquipmentFacts, SpellCastDisposition> {
     use crate::content::{ReferenceItemField as F, ReferenceWeaponType as W};
+    if spell.key == SHIELD_SLAM {
+        let mut shield = None;
+        for slot in [6, 5] {
+            let Some(item) = owned
+                .equipment()
+                .items
+                .iter()
+                .find(|item| item.slot == slot)
+            else {
+                continue;
+            };
+            let item = content
+                .item_policy(
+                    &item.definition.production_key,
+                    &item.definition.revision_ref,
+                )
+                .ok_or(SpellCastDisposition::Rejected)?;
+            if let F::Known(weapon) = &item.record().semantics.weapon
+                && weapon.weapon_type == F::Known(W::Shield)
+                && let F::Known(defense) = weapon.defense
+            {
+                shield = Some(HandItem {
+                    kind: HandKind::Shield,
+                    attack: 0,
+                    defense: u32::try_from(defense.0)
+                        .map_err(|_| SpellCastDisposition::Rejected)?,
+                    bond: None,
+                });
+                break;
+            }
+        }
+        return Ok(EquipmentFacts {
+            level: caster.level,
+            left: shield,
+            right: None,
+            effective_skills: BTreeMap::from([(ActorSkill::Shielding, caster.shielding_skill)]),
+            flurry_enlarged: false,
+            shield_slam_grade: if owned.has_current_wheel(now.get()) {
+                owned
+                    .wheel_stage("augmented_shield_slam", now.get())
+                    .map_err(|_| SpellCastDisposition::Rejected)?
+            } else {
+                0
+            },
+            harmony: None,
+        });
+    }
     let mut left = None;
     let mut effective_skills = BTreeMap::new();
     if let Some(item) = owned.equipment().items.iter().find(|item| item.slot == 5) {
@@ -206,7 +255,7 @@ pub(super) fn combat(
         cooldown_ms: None,
         shared_cooldown: None,
         reduce_all_spell_cooldowns_ms: 0,
-        block_armor: false,
+        block_armor: equipment.blocked_by_armor,
         use_weapon_charges: false,
         weapon_missile: false,
         dispel_paralysis_targets: Vec::new(),

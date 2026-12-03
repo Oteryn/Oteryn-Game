@@ -167,6 +167,8 @@ pub mod promotion;
 mod protection;
 mod settlement;
 
+pub use protection::LatestCharacterDeath;
+
 /// P20 consumes the admission's exact respawn in the citizenship/position transaction.
 pub(super) async fn consume_relocated_respawn(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,

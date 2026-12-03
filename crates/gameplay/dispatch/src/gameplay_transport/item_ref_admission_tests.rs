@@ -316,10 +316,10 @@ fn an_unbound_corpse_refuses_the_take_before_any_durable_call() {
     let (mut runtime, creature) = runtime_with_corpse(generation, true);
     let corpse = ItemKey::Entity(creature.corpse_identity());
     let entry = ItemKey::Instance([9; 16]);
-    let rejected = |outcome: Result<([u8; 16], [u8; 16]), GroundPickupError>| {
+    let rejected = |outcome: Result<([u8; 16], [u8; 16]), CorpsePickupError>| {
         matches!(
             outcome,
-            Err(GroundPickupError::Transfer(
+            Err(CorpsePickupError::Transfer(
                 ItemTransferError::AuthorityRejected
             ))
         )

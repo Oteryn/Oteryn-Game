@@ -1,4 +1,4 @@
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod tests {
     #![allow(clippy::expect_used)]
     use super::*;
@@ -336,7 +336,7 @@ mod tests {
         );
         let (mut runtime, player, session) = admitted();
         let input = first_entry_input(&relocated, world(1), [3; 32], |_| false);
-        initialize_first_entry_at(&mut runtime, player, session, input, |_| true)
+        initialize_first_entry_at(&mut runtime, player, session, input, true, |_| true)
             .expect("first entry");
         assert_eq!(position(&runtime, player), temple);
     }
@@ -389,7 +389,7 @@ mod tests {
         let decided = saved(world(1), [3; 32], at(20, 20));
         let input = first_entry_input(&decided, world(1), [3; 32], |_| false);
         assert_eq!(input, FirstEntryInput::Recorded(Some(at(20, 20))));
-        let placed = initialize_first_entry_at(&mut runtime, player, session, input, |_| true)
+        let placed = initialize_first_entry_at(&mut runtime, player, session, input, true, |_| true)
             .expect("first entry");
         assert!(matches!(
             placed,
@@ -402,6 +402,7 @@ mod tests {
             player,
             session,
             FirstEntryInput::Recorded(Some(at(30, 30))),
+            true,
             |_| true,
         )
         .expect("reconciled");
@@ -415,13 +416,13 @@ mod tests {
     fn a_blocked_saved_cell_uses_the_radius_fallback_then_the_entry_start() {
         let (mut runtime, player, session) = admitted();
         let input = FirstEntryInput::Recorded(Some(at(20, 20)));
-        initialize_first_entry_at(&mut runtime, player, session, input, |cell| {
+        initialize_first_entry_at(&mut runtime, player, session, input, true, |cell| {
             cell != at(20, 20)
         })
         .expect("fallback");
         assert_eq!(position(&runtime, player), at(20, 19));
         let (mut runtime, player, session) = admitted();
-        initialize_first_entry_at(&mut runtime, player, session, input, |_| false)
+        initialize_first_entry_at(&mut runtime, player, session, input, true, |_| false)
             .expect("entry start");
         assert_eq!(position(&runtime, player), at(3, 4));
     }
@@ -449,6 +450,7 @@ mod tests {
             player,
             session,
             FirstEntryInput::EntryStart,
+            true,
             |_| true,
         )
         .expect("entry start");
@@ -475,7 +477,7 @@ mod tests {
         // CHAR-VITALS-1: the respawned actor starts at its maxima (DEATH-2 §4.5).
         assert_eq!(admitted_vitals(&pending, world(1)), None);
         let (mut runtime, player, session) = admitted();
-        initialize_first_entry_at(&mut runtime, player, session, input, |_| true).expect("respawn");
+        initialize_first_entry_at(&mut runtime, player, session, input, true, |_| true).expect("respawn");
         assert_eq!(position(&runtime, player), at(5, 6));
         let undecodable = AdmissionPosition::Respawn(ConsumedRespawn {
             occurrence,
@@ -484,7 +486,7 @@ mod tests {
         let input = first_entry_input(&undecodable, world(1), [3; 32], |_| false);
         assert_eq!(input, FirstEntryInput::Recorded(None));
         let (mut runtime, player, session) = admitted();
-        initialize_first_entry_at(&mut runtime, player, session, input, |_| true).expect("step 4");
+        initialize_first_entry_at(&mut runtime, player, session, input, true, |_| true).expect("step 4");
         assert_eq!(position(&runtime, player), at(3, 4));
     }
 }

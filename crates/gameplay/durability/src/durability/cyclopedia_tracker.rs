@@ -73,7 +73,25 @@ impl DurabilityRoot {
             assert_recovery_fence(&mut tx, &recovery).await?;
             lock_admission_relations(&mut tx).await?;
             if assert_item_only_fence(&mut tx, &fence, &node).await?.is_err() {
-                return Ok(None);
+                if change.is_some() || !matches!(fence.runtime_scope, crate::foundation::RuntimeScopeRefV1::Instance { .. }) {
+                    return Ok(None);
+                }
+                let origin: Option<Vec<u8>> = sqlx::query_scalar(
+                    "SELECT uuid_send(origin_channel_id) FROM game_durability_reconnect_sessions \
+                     WHERE game_session_id=encode($1,'hex')::uuid AND runtime_scope_house_key IS NOT NULL",
+                )
+                .bind(fence.game_session_id.as_bytes().as_slice())
+                .fetch_optional(&mut *tx).await?.flatten();
+                let Some(origin) = origin.and_then(|bytes| bytes.try_into().ok()) else {
+                    return Ok(None);
+                };
+                // The named-House fence independently proves the exact instance, session,
+                // lease, assignment and origin. Tracker writes retain their existing fence.
+                if super::house_hireling::fence::assert_house_custody_fence(
+                    &mut tx, &node, &fence, origin,
+                ).await?.is_none() {
+                    return Ok(None);
+                }
             }
             let character = fence.character_id.as_bytes().as_slice();
             let limit = i64::try_from(oteryn_protocol_oteryn::cyclopedia_tracker::MAX_TRACKED)

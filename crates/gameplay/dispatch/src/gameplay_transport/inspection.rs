@@ -1120,7 +1120,7 @@ fn signed_ratio(n: i64, d: u64) -> String {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod tests {
     use super::*;
     use crate::content::native_gameplay::test_support::activated_with_loot_tables;
@@ -1791,10 +1791,10 @@ async fn permission(
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "inspection/catalogue_tests.rs"]
 mod catalogue_tests;
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "inspection/sources_tests.rs"]
 mod sources_tests;

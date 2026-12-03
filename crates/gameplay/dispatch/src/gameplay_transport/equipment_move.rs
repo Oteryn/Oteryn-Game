@@ -45,9 +45,6 @@ impl oteryn_gameplay_domain::domain::equipment_policy_abi::EquipmentPolicyLookup
         revision: &str,
     ) -> Option<oteryn_gameplay_domain::domain::equipment_policy_abi::QualifiedEquipmentPolicy>
     {
-        if super::timed_item_content::unhosted_equipment_effect(key) {
-            return None;
-        }
         self.0.equipment_policy(key, revision)
     }
 
@@ -57,9 +54,6 @@ impl oteryn_gameplay_domain::domain::equipment_policy_abi::EquipmentPolicyLookup
         revision: &str,
     ) -> Option<oteryn_gameplay_domain::domain::equipment_policy_abi::QualifiedEquipmentPolicy>
     {
-        if super::timed_item_content::unhosted_equipment_effect(key) {
-            return None;
-        }
         self.0.worn_equipment_policy(key, revision)
     }
 }
@@ -136,9 +130,6 @@ impl EquipmentMoveContent for NativeItemWeights<'_> {
     }
 
     fn is_timed_item(&self, production_key: &str, revision_ref: &str) -> bool {
-        if super::timed_item_content::unhosted_equipment_effect(production_key) {
-            return true;
-        }
         let Some(policy) = self.0.item_policy(production_key, revision_ref) else {
             return true;
         };
@@ -508,6 +499,14 @@ pub(super) async fn move_hotkey_equipment(
     move_equipment_inner(admission, actor, command, MoveRequest::Exact(request), true).await
 }
 
+#[cfg(test)]
+tokio::task_local! {
+    pub(super) static BEFORE_EQUIPMENT_CUSTODY: (
+        std::sync::Arc<tokio::sync::Notify>,
+        std::sync::Arc<tokio::sync::Notify>,
+    );
+}
+
 enum MoveRequest {
     Exact(EquipmentMove),
     Hotkey {
@@ -647,78 +646,78 @@ async fn move_equipment_inner(
     let Ok(command_id) = CommandId::new(command.command_id) else {
         return refused(RejectionStage::EquipmentCommandId);
     };
-    let committed = match request {
+    #[cfg(test)]
+    if let Ok((ready, resume)) = BEFORE_EQUIPMENT_CUSTODY.try_with(Clone::clone) {
+        ready.notify_one();
+        resume.notified().await;
+    }
+    let source_selection = matches!(request, MoveRequest::Hotkey { .. });
+    let intent = match request {
         MoveRequest::Hotkey {
             definition,
             slot,
             upgrade_tier,
-        } => retry
-            .retry_unavailable(async || {
-                match admission
-                    .root
-                    .commit_hotkey_equipment_tiered(
-                        admission.character,
-                        admission.holder,
-                        &fence,
-                        CommandRef::new(session, command_id),
-                        &NativeItemWeights(native),
-                        (definition.clone(), slot),
-                        upgrade_tier,
-                    )
-                    .await
-                {
-                    Err(crate::durability::DurabilityError::RootUnavailable) => {
-                        Err(super::connection::AdmissionRefusal::Unavailable)
-                    }
-                    result => Ok(result),
-                }
-            })
-            .await
-            .unwrap_or(Err(crate::durability::DurabilityError::RootUnavailable)),
+        } => character_equipment::EquipmentIntent::Hotkey {
+            definition,
+            slot,
+            upgrade_tier,
+        },
         MoveRequest::Exact(request) => {
-            let Some(durable) = durable_move(request) else {
+            let Some(character_equipment::EquipmentMove {
+                item,
+                from_slot,
+                to_slot,
+            }) = durable_move(request)
+            else {
                 return refused(RejectionStage::EquipmentRequest);
             };
-            if house {
-                admission
-                    .root
-                    .commit_house_equipment_move(
-                        admission.character,
-                        admission.holder,
-                        &fence,
-                        CommandRef::new(session, command_id),
-                        &NativeItemWeights(native),
-                        durable,
-                        *admission.channel_id.as_bytes(),
-                    )
-                    .await
-            } else if hotkey {
-                admission
-                    .root
-                    .commit_hotkey_equipment_move(
-                        admission.character,
-                        admission.holder,
-                        &fence,
-                        CommandRef::new(command.game_session_id, command_id),
-                        &NativeItemWeights(native),
-                        durable,
-                    )
-                    .await
+            if hotkey {
+                character_equipment::EquipmentIntent::HotkeyMove {
+                    item,
+                    from_slot,
+                    to_slot,
+                }
             } else {
-                admission
-                    .root
-                    .commit_equipment_move(
-                        admission.character,
-                        admission.holder,
-                        &fence,
-                        CommandRef::new(command.game_session_id, command_id),
-                        &NativeItemWeights(native),
-                        durable,
-                    )
-                    .await
+                character_equipment::EquipmentIntent::Move {
+                    item,
+                    from_slot,
+                    to_slot,
+                }
             }
         }
     };
+    let weights = NativeItemWeights(native);
+    let elapsed = |items: &[[u8; 16]]| admission.equipment_move_imbuement_debits(session, items);
+    let scoped_command = (
+        CommandRef::new(session, command_id),
+        house.then(|| *admission.channel_id.as_bytes()),
+    );
+    let commit = || {
+        admission.root.commit_equipment_intent(
+            admission.character,
+            admission.holder,
+            &fence,
+            scoped_command,
+            &weights,
+            (intent.clone(), Some(&elapsed)),
+        )
+    };
+    let committed = if source_selection {
+        retry
+            .retry_unavailable(async || match commit().await {
+                Err(crate::durability::DurabilityError::RootUnavailable) => {
+                    Err(super::connection::AdmissionRefusal::Unavailable)
+                }
+                result => Ok(result),
+            })
+            .await
+            .unwrap_or(Err(crate::durability::DurabilityError::RootUnavailable))
+    } else {
+        commit().await
+    };
+    if let Ok(Ok(receipt)) = &committed {
+        admission.commit_moved_imbuements(session, &receipt.removed_from_equipment);
+    }
     // ATTACK-2: the swing weapon read before this move is no longer the equipment's, whatever
     // the outcome; the next swing waits for a fresh read.
     admission
@@ -862,7 +861,7 @@ pub(in crate::gameplay_transport) fn fail_post_equip_refresh_once() {
     FAIL_POST_EQUIP_REFRESH.with(|fail| fail.set(true));
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod tests {
     use super::*;
 

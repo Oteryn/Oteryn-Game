@@ -713,13 +713,13 @@ mod tests {
                 },
             ))
         };
-        let bite = |armor, runtime: &mut ChannelRuntimeV1| {
+        let bite = |armor, defence, runtime: &mut ChannelRuntimeV1| {
             let mut owner = MonsterMeleeOwner::default();
             let mut vitals = Vitals {
                 health: 20,
                 revision: 0,
                 armor,
-                defence: None,
+                defence,
                 protection: None,
             };
             let result = owner
@@ -738,22 +738,31 @@ mod tests {
                 .map_err(|error| format!("{error:?}"))?;
             Ok::<_, String>((result, vitals.health, vitals.revision))
         };
-        let (result, health, revision) = bite(2, &mut runtime)?;
+        let (result, health, revision) = bite(2, None, &mut runtime)?;
         let Dispatch::Bite(Ok(applied)) = result else {
             return Err(format!("armor 2 bite: {result:?}"));
         };
         assert_eq!((applied.requested, applied.damage.applied), (8, 7));
+        assert!(!applied.armor_blocked);
         assert_eq!((health, revision), (13, 1), "armor 1..=3 takes one point");
-        let (result, health, revision) = bite(40, &mut runtime)?;
+        let (result, health, revision) = bite(40, None, &mut runtime)?;
         let Dispatch::Bite(Ok(applied)) = result else {
             return Err(format!("armor 40 bite: {result:?}"));
         };
         assert_eq!((applied.requested, applied.damage.applied), (8, 0));
+        assert!(applied.armor_blocked);
         assert_eq!(
             (health, revision),
             (20, 0),
             "a fully blocked hit writes nothing"
         );
+        let (defence_block, health, revision) = bite(40, Some((8, 8)), &mut runtime)?;
+        assert_eq!((health, revision), (20, 0));
+        assert_ne!(
+            result, defence_block,
+            "the bite must distinguish full armor absorption from full defence"
+        );
+        assert!(matches!(defence_block, Dispatch::Bite(Ok(bite)) if !bite.armor_blocked));
         Ok(())
     }
     #[test]

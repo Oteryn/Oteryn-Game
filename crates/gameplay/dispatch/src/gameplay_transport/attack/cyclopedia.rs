@@ -40,7 +40,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if expected_fence.is_some_and(|expected| expected != fence) {
             return Err(());
         }
-        let Some((effects, armor, defence, _, offence, equipment)) =
+        let Some((effects, armor, defence, _, offence, equipment, _)) =
             self.read_admission_effects(session).await?
         else {
             return Err(());
@@ -66,7 +66,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         } else {
             Vec::new()
         };
-        let ranged = ranged::loadout(content, &equipment, &quiver).ok_or(())?;
         let weapon = swing_weapon(content, &equipment.items).ok_or(())?;
         let equipment_only = equipment_owner::equipped_offence(&equipment, content).ok_or(())?;
         let mantra = equipment_owner::equipped_mantra(&equipment, content).ok_or(())?;
@@ -125,6 +124,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
             let mode = FightMode::Offensive;
             let facts = state.character_facts();
+            let ranged =
+                ranged::loadout(content, &snapshot.equipment, &quiver, facts.level).ok_or(())?;
             let wheel = self.wheel_stat_bonuses(
                 session,
                 vocation_key(facts.vocation),
@@ -600,6 +601,6 @@ fn vocation_key(vocation: crate::spell::Vocation) -> &'static str {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "cyclopedia_tests.rs"]
 mod tests;

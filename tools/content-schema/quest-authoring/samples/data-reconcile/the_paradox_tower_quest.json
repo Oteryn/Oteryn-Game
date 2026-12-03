@@ -1,0 +1,17 @@
+{
+  "schema": "OTERYN_QUEST_DATA_RECONCILE/v1",
+  "quest_key": "oteryn:quest.the_paradox_tower_quest",
+  "resolutions": [],
+  "unresolved": [
+    {
+      "hold": "reported_source_gap",
+      "target": "interactions_with_gaps",
+      "reason": "The offering and position loops use per-tile item tables and dynamically selected storage writes. The full mapping from each retained operand to the selected table entry remains unverified."
+    },
+    {
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
+      "reason": "The offering and position loops use per-tile item tables and dynamically selected storage writes. The full mapping from each retained operand to the selected table entry remains unverified."
+    }
+  ]
+}

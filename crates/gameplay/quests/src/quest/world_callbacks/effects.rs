@@ -21,7 +21,7 @@ pub struct MountReward {
 
 impl MountReward {
     pub fn grant_key(&self) -> String {
-        format!("{}/quest-grant", self.mount)
+        super::super::reward_callbacks::mount_grant_key(&self.mount)
     }
 }
 
@@ -58,9 +58,29 @@ pub struct ToolRefusal {
     pub message: String,
 }
 
+/// The intrinsic map transition a source-selected StepIn takes over.
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+pub enum StepInTransition {
+    FloorChange,
+    Teleport { destination: Position },
+}
+
 #[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct CallbackEffects {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub step_in_transition: Option<StepInTransition>,
+    /// Relocate a refused read-only StepIn even when the explicit landing is occupied.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub force_failure_teleport: bool,
+    /// Cue on the source tile when the StepIn refuses entry.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub failure_magic: Option<u16>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub condition: Option<super::ConditionEffect>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub creature_removal: Option<super::CreatureRemoval>,
     /// Feedback when only this storage guard refuses the selected carried tool.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_refusal: Option<ToolRefusal>,
@@ -538,6 +558,43 @@ pub(super) fn valid(callback: &Callback) -> bool {
         return false;
     }
 
+    if let Some(transition) = effects.step_in_transition
+        && (callback.trigger != Trigger::StepIn
+            || callback.actor_kind != ActorKind::Player
+            || callback.teleport.is_none()
+            || callback.selector.native.as_ref().is_none_or(|source| {
+                callback.selector.position != Some(source.position)
+                    || !callback.selector.position_aliases.is_empty()
+                    || callback.selector.unique.is_some()
+                    || callback.selector.action.is_some()
+                    || callback.selector.appearance.is_some()
+                    || callback.selector.ordinal.is_some()
+            })
+            || match transition {
+                StepInTransition::FloorChange => {
+                    callback.has_state() || !callback.world_requirements.is_empty()
+                }
+                StepInTransition::Teleport { destination } => {
+                    !(-15..=0).contains(&destination.floor)
+                        || !callback.is_read_only()
+                        || !callback.return_on_failure
+                }
+            })
+    {
+        return false;
+    }
+    if (effects.force_failure_teleport
+        && (callback.trigger != Trigger::StepIn
+            || callback.actor_kind != ActorKind::Player
+            || !callback.is_read_only()
+            || !callback.return_on_failure
+            || callback.failure_teleport.is_none()))
+        || effects
+            .failure_magic
+            .is_some_and(|effect| effect == 0 || effect > 255 || !effects.force_failure_teleport)
+    {
+        return false;
+    }
     if effects.scripted_teleport
         && (callback.teleport.is_none()
             || callback.selector.native.is_none()

@@ -330,7 +330,7 @@ impl ChatRuntime {
     }
 
     /// Records the level `session`'s Character had at admission.
-    fn admit_level(&self, session: GameSessionId, level: u32) {
+    pub(super) fn admit_level(&self, session: GameSessionId, level: u32) {
         if let Ok(mut sessions) = self.sessions.lock()
             && let Some(entry) = sessions.get_mut(&session)
         {

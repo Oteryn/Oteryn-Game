@@ -56,6 +56,7 @@ const REWARD_CALLBACKS: &[&str] = &[
     include_str!("../../../../content/quests/npc-callbacks/classic-quest-rewards.json"),
     include_str!("../../../../content/quests/npc-callbacks/classic-quests.json"),
     include_str!("../../../../content/quests/npc-callbacks/classic-missions.json"),
+    include_str!("../../../../content/quests/npc-callbacks/emael-catalysts.json"),
     include_str!("../../../../content/quests/npc-callbacks/fibula.json"),
     include_str!("../../../../content/quests/npc-callbacks/hunting-tasks.json"),
     include_str!("../../../../content/quests/npc-callbacks/l13-outfits.json"),
@@ -257,6 +258,7 @@ pub struct NpcTalkEntry {
     focus_farewell: Option<source_dialogue::FocusReply>,
     source_name_templates: bool,
     source_walkaway: Option<String>,
+    send_trade: Vec<String>,
     /// The service lines, joined; `None` when the NPC has no service.
     topic_reply: Option<String>,
     /// The admitted offers of every Service of the NPC, in source order (NPC-CMD-1b).
@@ -290,6 +292,11 @@ impl NpcTalkEntry {
     /// The admitted offers the trade window projects.
     pub fn offers(&self) -> &[ProjectV2ServiceOffer] {
         &self.offers
+    }
+
+    /// The authored messages sent when the shop window opens.
+    pub fn send_trade(&self) -> &[String] {
+        &self.send_trade
     }
 
     /// Whether the message contains a greeting authored for this NPC.
@@ -413,6 +420,7 @@ impl NpcTalkEntry {
             focus_farewell: None,
             source_name_templates: false,
             source_walkaway: None,
+            send_trade: Vec::new(),
             topic_reply: topic.map(str::to_owned),
             offers: Vec::new(),
             premium_services: Vec::new(),
@@ -644,7 +652,7 @@ impl NpcTalkBook {
                         reference.key.as_str(),
                         "oteryn:npc.dalbrect" | "oteryn:npc.rapanaio_boat"
                     )
-                    || route.quest_gate.is_none()
+                    || (route.quest_gate.is_none() && route.route.required_quest_tracks.is_empty())
             })
             .collect::<Vec<_>>();
             let travel_declines = travel_routes
@@ -1303,6 +1311,10 @@ impl NpcTalkBook {
                                 })
                             })
                     },
+                    send_trade: npc
+                        .bank_dialogue
+                        .as_ref()
+                        .map_or_else(Vec::new, |dialogue| dialogue.send_trade.clone()),
                     topic_reply,
                     dialogue_keywords,
                     source_keyword_count: source_dialogue.map_or(0, |source| source.keywords.len()),
@@ -2989,6 +3001,25 @@ mod s10_tests {
                 "quest-only route escaped admission: {key}"
             );
         }
+        let key = "oteryn:npc.dalbrect";
+        let native_book = super::NpcTalkBook::from_model_with_native_quests(&model, &[key]);
+        let passage = native_book
+            .get(key)
+            .and_then(|entry| {
+                entry
+                    .travel_routes
+                    .iter()
+                    .find(|route| route.keyword == "passage")
+            })
+            .ok_or("native Dalbrect passage")?;
+        let [requirement] = passage.route.required_quest_tracks.as_slice() else {
+            return Err("Dalbrect passage must carry one quest requirement".into());
+        };
+        assert_eq!(
+            requirement.track,
+            "oteryn:quest-progress/quest/u7_24/the_white_raven_monastery/passage"
+        );
+        assert_eq!((requirement.minimum, requirement.maximum), (2, None));
         Ok(())
     }
 

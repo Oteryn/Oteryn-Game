@@ -144,7 +144,7 @@ pub fn apply_result(panel: &mut MarketPanel, response: &MarketResponse) -> bool 
     true
 }
 
-fn refusal(code: u8) -> &'static str {
+pub(super) fn refusal(code: u8) -> &'static str {
     match code {
         2 => tr!("Market refused: insufficient funds"),
         3 => tr!("Market refused: insufficient items"),

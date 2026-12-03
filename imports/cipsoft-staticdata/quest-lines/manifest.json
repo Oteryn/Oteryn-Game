@@ -1,22 +1,22 @@
 {
   "authority": "SOURCE_OBSERVATIONS_ONLY; no Oteryn ProductionKeys or gameplay promotion",
-  "client_version": "15.30",
+  "client_version": "Global client 2026-12-01",
   "family": "QuestLine",
   "files": [
     {
-      "path": "quest-lines-00000-00101.json",
-      "records": 102,
-      "sha256": "a30646107aa4165816101b36ec4fab60d1a8134e6dc3189202767a566c64604d"
+      "path": "quest-lines-00000-00103.json",
+      "records": 104,
+      "sha256": "ed3e92491c84f8d0cacb0b00805a8760ecf4a125512873eca6002f0ed99524b7"
     }
   ],
   "identity_namespace": "cipsoft/staticdata/quest_line_id",
   "inputs": {
     "staticdata": {
-      "file": "content/assets/files/staticdata-62d3f5f761a4c8cab02c89bd1a351770aca3504a74f1b34f457f0a0451dcd128.dat",
-      "sha256": "62d3f5f761a4c8cab02c89bd1a351770aca3504a74f1b34f457f0a0451dcd128"
+      "file": "content/assets/files/staticdata-174bb6cf49114cde17fdc1a2e2a3dbdca5521dea086f670f8cbb04954ba1d3d8.dat",
+      "sha256": "174bb6cf49114cde17fdc1a2e2a3dbdca5521dea086f670f8cbb04954ba1d3d8"
     }
   },
-  "record_count": 102,
+  "record_count": 104,
   "schema": "OTERYN_CIPSOFT_STATICDATA_QUESTLINE_SOURCE_MANIFEST/v1",
   "source": "CIPSOFT_CLIENT_STATICDATA"
 }

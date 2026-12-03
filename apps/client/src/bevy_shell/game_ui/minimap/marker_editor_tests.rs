@@ -469,3 +469,79 @@ fn marker_editor_offers_icon_choice() -> TestResult {
     });
     Ok(())
 }
+
+#[test]
+fn secondary_minimap_click_opens_topmost_opaque_mark() -> TestResult {
+    let mut app = overlapping_marks(100, 102)?;
+    assert_marker_opened(&mut app, Vec2::new(63., 49.), "Green north", 102)
+}
+
+#[test]
+fn secondary_minimap_click_through_transparent_pixel_opens_lower_mark() -> TestResult {
+    let mut app = overlapping_marks(101, 103)?;
+    // Pixel (63, 50) is opaque in the red icon and transparent in the green icon.
+    assert_marker_opened(&mut app, Vec2::new(63., 50.), "Red north", 101)
+}
+
+fn overlapping_marks(red_x: i32, green_x: i32) -> Result<App, Box<dyn std::error::Error>> {
+    let mut app = fixture()?;
+    activate(&mut app, "Zoom out")?;
+    activate(&mut app, "Zoom out")?;
+    assert_eq!(camera(&app)?, (100, 200, 7, 4, true));
+    {
+        let mut owner = app.world_mut().non_send_mut::<HostOwner>();
+        let view = &mut owner.play.as_mut().ok_or("play")?.view;
+        view.edit_minimap_marker((red_x, 200, 7), "Red north".into(), 14)?;
+        view.edit_minimap_marker((green_x, 200, 7), "Green north".into(), 18)?;
+    }
+    app.update();
+    Ok(app)
+}
+
+fn assert_marker_opened(app: &mut App, pixel: Vec2, label: &str, x: i32) -> TestResult {
+    use bevy::picking::{
+        backend::HitData,
+        events::Pointer,
+        pointer::{Location, PointerButton, PointerId},
+    };
+
+    let image = app
+        .world_mut()
+        .query_filtered::<Entity, With<MiniImage>>()
+        .single(app.world())?;
+    app.world_mut()
+        .get_mut::<RelativeCursorPosition>(image)
+        .ok_or("cursor")?
+        .normalized = Some((pixel + Vec2::splat(0.5)) / SIZE.as_vec2() - Vec2::splat(0.5));
+    app.world_mut().trigger(PointerClick {
+        entity: image,
+        pointer: Pointer::new(
+            PointerId::Mouse,
+            Location {
+                target: bevy::camera::NormalizedRenderTarget::None {
+                    width: SIZE.x,
+                    height: SIZE.y,
+                },
+                position: pixel,
+            },
+        ),
+        button: PointerButton::Secondary,
+        hit: HitData::new(Entity::PLACEHOLDER, 0., None, None),
+        duration: std::time::Duration::ZERO,
+        count: 1,
+    });
+    app.update();
+    let field = app
+        .world_mut()
+        .query::<&bevy::text::EditableText>()
+        .single(app.world())?;
+    assert_eq!(field.value(), label);
+    let caption = format!("Map mark: {x}, 200, floor 7");
+    assert!(
+        app.world_mut()
+            .query::<&Text>()
+            .iter(app.world())
+            .any(|text| text.0 == caption)
+    );
+    Ok(())
+}

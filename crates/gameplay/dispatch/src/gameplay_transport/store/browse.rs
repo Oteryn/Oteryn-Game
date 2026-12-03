@@ -55,8 +55,15 @@ pub(super) async fn execute(
         catalogues.push(HIRELING_CATALOGUE.as_ref()?);
     }
     let mut products = Vec::new();
+    let mut offer_orders = BTreeMap::new();
     for catalogue in catalogues {
         for offer in catalogue.entries() {
+            if !character_services::visible(&offer.key, admitted) {
+                continue;
+            }
+            if let Some(order) = catalogue.offer_order(&offer.key) {
+                offer_orders.insert(offer.key.clone(), order);
+            }
             if recent && !recently_added(catalogue.preview(&offer.key)) {
                 continue;
             }
@@ -93,7 +100,7 @@ pub(super) async fn execute(
     } else {
         b"store-browse-v1\0"
     };
-    let mut page = project_in_view(products, q, &ranks, cursor_domain)?;
+    let mut page = project_in_view(products, q, &ranks, &offer_orders, cursor_domain)?;
     // Reuse the accepted Platform balance projection; never synthesize a commercial balance.
     let account = uuid_text(&admitted.controller?.account_id);
     let mut client = owner.store.as_ref()?.lock().await;
@@ -192,13 +199,14 @@ fn title(key: &str) -> String {
 }
 #[cfg(test)]
 fn project(products: Vec<Product>, q: &Query, ranks: &BTreeMap<String, u64>) -> Option<Page> {
-    project_in_view(products, q, ranks, b"store-browse-v1\0")
+    project_in_view(products, q, ranks, &BTreeMap::new(), b"store-browse-v1\0")
 }
 
 fn project_in_view(
     mut products: Vec<Product>,
     q: &Query,
     ranks: &BTreeMap<String, u64>,
+    offer_orders: &BTreeMap<String, u16>,
     cursor_domain: &[u8],
 ) -> Option<Page> {
     q.encode().ok()?;
@@ -262,7 +270,14 @@ fn project_in_view(
             4 => c.offer.price.cmp(&a.offer.price),
             _ => std::cmp::Ordering::Equal,
         };
-        order.then_with(|| a.offer.offer_key.cmp(&c.offer.offer_key))
+        order.then_with(|| {
+            if q.sort == 0 {
+                offer_orders.get(&a.offer.offer_key).copied().unwrap_or(u16::MAX)
+                    .cmp(&offer_orders.get(&c.offer.offer_key).copied().unwrap_or(u16::MAX))
+            } else {
+                std::cmp::Ordering::Equal
+            }
+        }).then_with(|| a.offer.offer_key.cmp(&c.offer.offer_key))
     });
     let mut digest = Sha256::new();
     digest.update(cursor_domain);
@@ -322,6 +337,6 @@ fn project_in_view(
     page.encode().ok()?;
     Some(page)
 }
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "browse/tests.rs"]
 mod tests;

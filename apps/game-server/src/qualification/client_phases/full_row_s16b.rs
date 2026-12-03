@@ -173,10 +173,10 @@ async fn approach(
 ) -> TestResult<oteryn_dev_client::EntityRef> {
     let npc = npcs.npcs.iter().find(|npc| npc.key == "oteryn:npc.oressa")
         .ok_or("step approach: compiled Oressa placement missing")?;
-    let path = route(world, tile(client.world_spatial().actor_position)?, |at| {
+    let path = rat_followup_route(world, tile(client.world_spatial().actor_position)?, |at| {
         npc.placements.iter().any(|p| p.floor == at.floor && at.x.abs_diff(p.x).max(at.y.abs_diff(p.y)) <= 3)
     }).ok_or("step approach: no legitimate walking route to Oressa")?;
-    walk(client, world, &path).await?;
+    walk_town_actions(client, world, &path).await?;
     client.world_entities().and_then(|entities| entities.iter().find(|entry| {
         entry.kind == EntityKind::Npc && npc.placements.iter().any(|p| {
             entry.position.x == i32::from(p.x) && entry.position.y == i32::from(p.y)

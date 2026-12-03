@@ -15,6 +15,9 @@ use oteryn_protocol_oteryn::world_object::{UseDisposition, WorldObjectTarget};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 
+// Catalog revisions can change rewards while the same claim intent remains replayable.
+const DAILY_CLAIM_BINDING_REVISION: &[u8] = b"oteryn:daily-rewards.r3";
+
 #[derive(Default)]
 pub(super) struct DailyRewardSessions(
     std::sync::Mutex<BTreeMap<GameSessionId, (ExactActorRef, u64)>>,
@@ -352,10 +355,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return refusal(5);
         }
-        // One immutable server plan per content revision. No client choices enter it.
+        // The claim binding identifies the route. The delivery plan pins the catalog separately.
         let mut binding = Sha256::new()
             .chain_update(b"oteryn:daily-reward:v2\0")
-            .chain_update(content.revision.as_bytes());
+            .chain_update(DAILY_CLAIM_BINDING_REVISION);
         if remote {
             binding.update(b"\0remote");
         }
@@ -499,7 +502,7 @@ pub(super) use composed_methods;
 #[path = "daily_reward/returner.rs"]
 mod returner;
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod picker_retired_tests {
     use super::*;
 

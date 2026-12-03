@@ -17,6 +17,7 @@ use crate::gameplay_transport::connection::{
     AdmittedSession, FirstEntryOutcome, FreshAdmissionAuthority,
 };
 use oteryn_protocol_oteryn::daily_reward as wire;
+use sha2::{Digest, Sha256};
 
 /// A rebuilt owner has a fresh SessionCommands directory, so the session starts again at
 /// CommandId 1. Command 4's original claim bytes then reach DAILY itself, whose durable
@@ -136,6 +137,20 @@ async fn remote_case(
     assert_eq!(values[1].2.get(1), Some(&1));
     assert_eq!(values[2].2, [8, 2]);
     assert!(values[3].2.ends_with(&[56, 0, 64, 1]));
+    let binding: Vec<u8> =
+        sqlx::query_scalar("SELECT request_binding FROM game_character_daily_reward_claims")
+            .fetch_one(&harness.pool)
+            .await?;
+    let legacy_remote_binding: [u8; 32] =
+        Sha256::digest(b"oteryn:daily-reward:v2\0oteryn:daily-rewards.r3\0remote").into();
+    assert_eq!(binding, legacy_remote_binding);
+    let (_, output) = serve(
+        owner,
+        admitted,
+        &[(wire::COMMAND_TYPE_DAILY_REWARD_CLAIM, &[])],
+    )
+    .await?;
+    assert_eq!(results(&output)?[0].2, [8, 6]);
 
     let tokens: i64 = sqlx::query_scalar("SELECT tokens FROM game_character_daily_reward_access WHERE character_id=encode($1,'hex')::uuid")
         .bind(id(41).as_slice()).fetch_one(&harness.pool).await?;
@@ -411,7 +426,38 @@ fn scenario_mode(premium: bool, mode: u8) -> TestResult {
         let first_id = values[3].2[4..20].to_vec();
         assert_eq!(values[5].2, [8, 2]);
         let receipt: (i64,i64,i64,i64)=sqlx::query_as("SELECT (SELECT count(*) FROM game_character_daily_reward_claims),(SELECT count(*) FROM game_character_daily_reward_lines),(SELECT count(*) FROM game_item_bindings),(SELECT count(*) FROM game_item_character_inbox_locations)").fetch_one(&harness.pool).await?;
-        assert_eq!(receipt, (1, 2, 0, 0));
+        assert_eq!(receipt, (1, 1, 0, 0));
+        let binding: Vec<u8> =
+            sqlx::query_scalar("SELECT request_binding FROM game_character_daily_reward_claims")
+                .fetch_one(&harness.pool)
+                .await?;
+        let legacy_shrine_binding: [u8; 32] =
+            Sha256::digest(b"oteryn:daily-reward:v2\0oteryn:daily-rewards.r3").into();
+        assert_eq!(binding, legacy_shrine_binding);
+        // Adding a line later still has to match the frozen zero-token specification.
+        let mut tx = harness.pool.begin().await?;
+        let line = sqlx::query(
+            "INSERT INTO game_character_daily_reward_lines
+                (claim_id,line,kind,quantity,status,delivering_transaction_id)
+             VALUES(encode($1,'hex')::uuid,1,'BOUNTY_REROLL',1,'DELIVERED',encode($1,'hex')::uuid)",
+        )
+        .bind(first_id.as_slice())
+        .execute(&mut *tx)
+        .await?;
+        assert_eq!(line.rows_affected(), 1);
+        let error = tx
+            .commit()
+            .await
+            .err()
+            .ok_or("a zero-token receipt must reject a later bounty token line")?;
+        let error = error
+            .as_database_error()
+            .ok_or("expected line guard error")?;
+        assert_eq!(error.code().as_deref(), Some("23514"));
+        assert_eq!(
+            error.message(),
+            "daily bounty token line differs from frozen claim"
+        );
         // Recreate the pre-0913 pending scroll shape inside a rollback-only transaction and
         // exercise the migration backfill before restoring its CHECKs.
         let mut legacy = harness.pool.begin().await?;
@@ -601,15 +647,14 @@ fn scenario_mode(premium: bool, mode: u8) -> TestResult {
         );
         let balance: (i16,i64) = sqlx::query_as("SELECT balance,(SELECT count(*) FROM game_account_prey_wildcard_entries) FROM game_account_prey_wildcards").fetch_one(&harness.pool).await?;
         assert_eq!(balance, (if premium { 18 } else { 9 }, 9));
-        let tokens: (i64,i64,i64) = sqlx::query_as("SELECT (SELECT balance FROM game_character_cosmetic_tokens),(SELECT balance FROM game_character_bounty_reroll_tokens),(SELECT count(*) FROM game_character_bounty_reroll_token_entries)").fetch_one(&harness.pool).await?;
+        let tokens: (i64,i64,i64) = sqlx::query_as("SELECT (SELECT balance FROM game_character_cosmetic_tokens),coalesce((SELECT balance FROM game_character_bounty_reroll_tokens),0),(SELECT count(*) FROM game_character_bounty_reroll_token_entries)").fetch_one(&harness.pool).await?;
         let total = (1..=30)
             .map(oteryn_gameplay_progression::daily_reward::cycle_day)
             .filter_map(|d| oteryn_gameplay_progression::daily_reward::reward_for_day(d, premium))
             .map(|r| i64::from(r.cosmetic_tokens))
             .sum::<i64>();
-        // WU26-02: thirty one-token daily credits stop at the 10-token cap; the
-        // capped claims still record a zero entry.
-        assert_eq!(tokens, (total, 10, 30));
+        // Only the Bounty Task Board issues the daily reroll token.
+        assert_eq!(tokens, (total, 0, 0));
         let flags: i64 = sqlx::query_scalar(
             "SELECT count(*) FROM game_character_daily_reward_claims WHERE premium=$1",
         )
@@ -675,7 +720,7 @@ fn scenario_mode(premium: bool, mode: u8) -> TestResult {
             rollback,
             (
                 31,
-                i64::try_from(expected.len())? + 2,
+                i64::try_from(expected.len())? + 1,
                 scroll_count + 1,
                 scroll_count + 1
             )
@@ -819,6 +864,12 @@ fn scenario_mode(premium: bool, mode: u8) -> TestResult {
         assert!(details.history.iter().flatten().all(|r| r.own_character));
         assert_eq!(details.days[0].free.cosmetic_tokens, 2);
         assert_eq!(details.days[0].premium.cosmetic_tokens, 4);
+        assert!(
+            details
+                .days
+                .iter()
+                .all(|day| day.free.bounty_tokens == 0 && day.premium.bounty_tokens == 0)
+        );
         // WU26-07: the seven-day cycle fills days 1..7; the remaining DRD1 slots stay zero.
         assert!(
             details.days[7..]
@@ -853,6 +904,6 @@ fn scenario_mode(premium: bool, mode: u8) -> TestResult {
 }
 
 async fn ledger_snapshot(h: &Harness) -> TestResult<(i64, i64, i64, i64, i64, i64)> {
-    Ok(sqlx::query_as("SELECT (SELECT balance FROM game_character_cosmetic_tokens),(SELECT balance FROM game_character_bounty_reroll_tokens),(SELECT balance::bigint FROM game_account_prey_wildcards),(SELECT count(*) FROM game_character_cosmetic_token_entries),(SELECT count(*) FROM game_character_bounty_reroll_token_entries),(SELECT count(*) FROM game_account_prey_wildcard_entries)")
+    Ok(sqlx::query_as("SELECT (SELECT balance FROM game_character_cosmetic_tokens),coalesce((SELECT balance FROM game_character_bounty_reroll_tokens),0),(SELECT balance::bigint FROM game_account_prey_wildcards),(SELECT count(*) FROM game_character_cosmetic_token_entries),(SELECT count(*) FROM game_character_bounty_reroll_token_entries),(SELECT count(*) FROM game_account_prey_wildcard_entries)")
         .fetch_one(&h.pool).await?)
 }

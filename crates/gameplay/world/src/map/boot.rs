@@ -662,6 +662,7 @@ pub fn table_activation_spawns_with_eligibility(
                 }
             };
             points.push(ActivationSpawnPoint {
+                weight: point.weight,
                 position: (i32::from(point.x), i32::from(point.y), z),
                 respawn_ms: u64::from(point.respawn_ms),
                 creature: creature.key.clone(),
@@ -833,6 +834,59 @@ impl BundleWorld {
             && !self.map.facts.doors().blocks(pos)
     }
 
+    /// Static STEP collision from the same qualified bundle facts as the movement index.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn qualification_step_ground(&self, pos: TilePos) -> super::floor::Ground {
+        use super::floor::Ground;
+
+        if self.facts().blocks_player_entry(pos, |_| false) {
+            return Ground::Blocked;
+        }
+        match self.map.collision_at(&self.blocked, pos) {
+            None => Ground::Absent,
+            Some(CollisionClass::Blocked) => Ground::Blocked,
+            Some(CollisionClass::Walkable) => Ground::Walkable,
+        }
+    }
+
+    /// The first statically enterable landing for a fixed ladder's USE.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn qualification_ladder_landing(&self, ladder: TilePos) -> Option<TilePos> {
+        let floor = ladder.floor.checked_add(1).filter(|floor| *floor <= 0)?;
+        super::floor::UPSTAIRS_OFFSETS.iter().find_map(|&(dx, dy)| {
+            let next = TilePos {
+                x: ladder.x.checked_add_signed(dx as i16)?,
+                y: ladder.y.checked_add_signed(dy as i16)?,
+                floor,
+            };
+            (self.qualification_step_ground(next) == super::floor::Ground::Walkable).then_some(next)
+        })
+    }
+
+    /// An ordinary closed doorway the qualification client can open with USE.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn qualification_door_to_open(&self, pos: TilePos) -> Option<u64> {
+        use super::door::AuthoredClosedDoor::{KeyUnlocked, Plain};
+
+        let doors = self.facts().doors();
+        if !doors.blocks(pos)
+            || self
+                .facts()
+                .quest_callback_blocked(&self.base, pos, self.blocked.contains(&pos))
+            || self.facts().blocks_player_entry(pos, |_| false)
+        {
+            return None;
+        }
+        let cell = self.base.tile(pos.x, pos.y, pos.floor)?;
+        (0..cell.depths().iter().filter(|&&depth| depth == 0).count())
+            .filter_map(|ordinal| super::view::placement_key(pos, u8::try_from(ordinal).ok()?))
+            .find(|&key| {
+                matches!(doors.authored_closed(key), Some(Plain | KeyUnlocked))
+                    && !doors.open_at(key)
+                    && !doors.blocks_except(pos, Some(key))
+            })
+    }
+
     /// The ground speed a step onto `pos` uses. This is the one switch point: Engineering 150
     /// until the map's own ground speed is served (MAP-CLIENT-1).
     pub fn ground_speed(&self, pos: TilePos) -> u16 {
@@ -910,6 +964,29 @@ impl BundleMap {
             .publish_feroxa_phase(firing, phase, source, tiles)
     }
 
+    fn collision_at(&self, blocked: &BTreeSet<TilePos>, pos: TilePos) -> Option<CollisionClass> {
+        let base = self.overlay.base();
+        if base.tile(pos.x, pos.y, pos.floor).is_none() && !self.facts.phase_contains(pos) {
+            return None;
+        }
+        let cell = LogicalCell {
+            x: i32::from(pos.x),
+            y: i32::from(pos.y),
+            z: -i32::from(pos.floor),
+        };
+        Some(
+            if !self
+                .facts
+                .quest_callback_blocked(base, pos, blocked.contains(&pos))
+                && !super::floor::CellBlocker::blocks(&self.facts, cell)
+            {
+                CollisionClass::Walkable
+            } else {
+                CollisionClass::Blocked
+            },
+        )
+    }
+
     pub fn zone_flags(&self, pos: TilePos) -> Option<(bool, bool)> {
         if let Some(flags) = self.facts.phase_zones(pos).ok()? {
             return Some(flags);
@@ -960,22 +1037,9 @@ impl BundleCollisionData {
         }) {
             return Err(StaticCellEngineError::Absent);
         }
-        if self.base.tile(pos.x, pos.y, pos.floor).is_none() && !self.map.facts.phase_contains(pos)
-        {
-            return Err(StaticCellEngineError::Absent);
-        }
-        Ok(
-            if !self
-                .map
-                .facts
-                .quest_callback_blocked(&self.base, pos, self.blocked.contains(&pos))
-                && !super::floor::CellBlocker::blocks(&self.map.facts, cell)
-            {
-                CollisionClass::Walkable
-            } else {
-                CollisionClass::Blocked
-            },
-        )
+        self.map
+            .collision_at(&self.blocked, pos)
+            .ok_or(StaticCellEngineError::Absent)
     }
 }
 
@@ -1230,6 +1294,7 @@ pub mod tests {
     fn spawn1b_keeps_each_bundle_source_whole_including_timed_points() {
         use oteryn_world_bundle::spawn::{Creature, Direction, Period, Point, Source, Table};
         let point = |creature, x, respawn_ms| Point {
+            weight: None,
             creature,
             x,
             y: 5,
@@ -1300,6 +1365,7 @@ pub mod tests {
             ))
         };
         let bat = |x| ActivationSpawnPoint {
+            weight: None,
             position: (x, 5, 7),
             respawn_ms: 60_000,
             creature: "oteryn:creature.bat".into(),
@@ -1348,6 +1414,7 @@ pub mod tests {
     fn spawn1b_keeps_point_order_for_interleaved_creatures() {
         use oteryn_world_bundle::spawn::{Creature, Direction, Period, Point, Source, Table};
         let point = |creature, x| Point {
+            weight: None,
             creature,
             x,
             y: 5,
@@ -1898,6 +1965,7 @@ pub mod tests {
                 points: [2, 3]
                     .into_iter()
                     .map(|x| oteryn_world_bundle::spawn::Point {
+                        weight: None,
                         creature: 0,
                         x,
                         y: 0,
@@ -3312,6 +3380,7 @@ mod boss_spawn_tests {
                 x: 1,
                 y: 1,
                 points: vec![Point {
+                    weight: None,
                     creature: 0,
                     x: 1,
                     y: 1,

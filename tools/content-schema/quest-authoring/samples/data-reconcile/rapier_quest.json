@@ -1,0 +1,42 @@
+{
+  "schema": "OTERYN_QUEST_DATA_RECONCILE/v1",
+  "quest_key": "oteryn:quest.rapier_quest",
+  "resolutions": [
+    {
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
+      "value": {
+        "edge": "USE",
+        "unique_id": 14042,
+        "reward": {
+          "item_id": 3272,
+          "count": 1
+        },
+        "requirements": [
+          "rapier completed flag absent",
+          "valid reward item",
+          "backpack with an empty slot",
+          "enough capacity"
+        ],
+        "completion": {
+          "quest_kv": "rapier",
+          "key": "completed",
+          "value": true
+        },
+        "requirements_source": {
+          "repository": "zimbadev/crystalserver",
+          "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+          "path": "data/libs/functions/player.lua",
+          "line": 891
+        }
+      },
+      "source": {
+        "repository": "zimbadev/crystalserver",
+        "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+        "path": "data-global/scripts/actions/rookgaard/rapier_quest.lua",
+        "line": 3
+      }
+    }
+  ],
+  "unresolved": []
+}

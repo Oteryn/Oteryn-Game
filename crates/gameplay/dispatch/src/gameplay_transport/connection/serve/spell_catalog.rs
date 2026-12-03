@@ -87,7 +87,7 @@ impl SessionCatalog {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod tests {
     use super::*;
     use std::cell::RefCell;

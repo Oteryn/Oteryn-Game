@@ -6,7 +6,7 @@ pub const CRITICAL_ROLL_MIN: u64 = 1;
 pub const CRITICAL_ROLL_MAX: u64 = 10_000;
 
 /// Inclusive upper bound for a zero-based fatal hit draw.
-pub const FATAL_ROLL_MAX: i64 = 9_999;
+pub const FATAL_ROLL_MAX: i64 = 10_000;
 
 /// The worn equipment combat projection. Critical/leech skills use `[0, u16::MAX]`
 /// as `Player::getSkillLevel` returns them; the other attributes retain their own units.
@@ -23,9 +23,11 @@ pub struct EquippedOffence {
     pub paralysis_deflection_percent: u8,
     /// EQMOD2: hundredths of a percent, before defence; extension hits never crit/leech.
     pub cleave: u64,
-    /// Forge tiers of the equipped weapon, helmet and boots.
+    /// Forge tiers of the equipped items.
     pub weapon_tier: u8,
     pub helmet_tier: u8,
+    pub armor_tier: u8,
+    pub legs_tier: u8,
     pub boots_tier: u8,
     pub reflect_percent: u64,
     /// Physical reflection points; other elements receive only reflectpercentall.
@@ -131,6 +133,23 @@ impl EquippedOffence {
                 < amplified.saturating_add(wheel_momentum_milli.saturating_mul(1_000))
     }
 
+    /// Crystal player.cpp truncates the fully amplified Ruse chance to permyriad.
+    #[must_use]
+    pub fn ruse_succeeds(&self, roll: u64) -> bool {
+        let t = u64::from(self.armor_tier.min(10));
+        let base = 307_576 * t * t + 4_406_970 * t + 260_000;
+        let chance = base * (10_000 + self.tier_amplification_bps()) / 1_000_000_000;
+        t != 0 && roll < chance
+    }
+
+    /// Crystal uses the unrounded Transcendence chance for its permyriad draw.
+    #[must_use]
+    pub fn transcendence_succeeds(&self, roll: u64) -> bool {
+        let t = u64::from(self.legs_tier.min(10));
+        let base = 127 * t * t + 1070 * t + 73;
+        t != 0 && roll.saturating_mul(1_000_000) < base * (10_000 + self.tier_amplification_bps())
+    }
+
     fn tier_amplification_bps(&self) -> u64 {
         let tier = u64::from(self.boots_tier.min(10));
         if tier == 0 {
@@ -227,6 +246,36 @@ mod tests {
     use super::*;
 
     #[test]
+    fn ruse_roll_uses_amplified_armor_chance() {
+        let mut offence = EquippedOffence {
+            armor_tier: 6,
+            ..EquippedOffence::default()
+        };
+        assert!(offence.ruse_succeeds(376));
+        assert!(!offence.ruse_succeeds(377));
+        offence.boots_tier = 3;
+        assert!(offence.ruse_succeeds(411));
+        assert!(!offence.ruse_succeeds(412));
+        offence.armor_tier = 0;
+        assert!(!offence.ruse_succeeds(0));
+    }
+
+    #[test]
+    fn transcendence_roll_uses_amplified_legs_chance() {
+        let mut offence = EquippedOffence {
+            legs_tier: 6,
+            ..EquippedOffence::default()
+        };
+        assert!(offence.transcendence_succeeds(110));
+        assert!(!offence.transcendence_succeeds(111));
+        offence.boots_tier = 3;
+        assert!(offence.transcendence_succeeds(120));
+        assert!(!offence.transcendence_succeeds(121));
+        offence.legs_tier = 0;
+        assert!(!offence.transcendence_succeeds(0));
+    }
+
+    #[test]
     fn helmet_momentum_roll_uses_the_tier_chance_and_worn_boots_amplification() {
         let mut offence = EquippedOffence {
             helmet_tier: 2,
@@ -247,7 +296,7 @@ mod tests {
     }
 
     #[test]
-    fn onslaught_roll_matches_published_chance_per_ten_thousand() {
+    fn onslaught_roll_matches_donor_draw() {
         let offence = EquippedOffence {
             weapon_tier: 1,
             ..EquippedOffence::default()
@@ -256,7 +305,7 @@ mod tests {
         let hits = rolls
             .clone()
             .filter(|&roll| offence.fatal(100, roll) == 160);
-        assert_eq!((hits.count(), rolls.count()), (50, 10_000));
+        assert_eq!((hits.count(), rolls.count()), (50, 10_001));
     }
 
     #[test]
@@ -271,7 +320,7 @@ mod tests {
             .clone()
             .filter(|&roll| offence.fatal(100, roll) == 160);
         // 0.50% × 1.025 gives a strict cutoff of 51.25 on the zero-based roll.
-        assert_eq!((hits.count(), rolls.count()), (52, 10_000));
+        assert_eq!((hits.count(), rolls.count()), (52, 10_001));
     }
 
     #[test]

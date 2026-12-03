@@ -1,0 +1,258 @@
+{
+  "wiki_title": "Necromantic Energy",
+  "monster": {
+    "creature": {
+      "identity": {
+        "key": "oteryn:creature.necromantic_energy",
+        "revision": "definition-r1"
+      },
+      "presentation": {
+        "family": "Presentation",
+        "key": "oteryn:presentation.creature.necromantic_energy",
+        "revision": "definition-r1"
+      },
+      "behavior": {
+        "family": "Behavior",
+        "key": "oteryn:behavior.creature.necromantic_energy",
+        "revision": "definition-r1"
+      },
+      "display_name": "necromantic energy",
+      "name_forms": {
+        "plural": "necromantic energy"
+      },
+      "inspection": {
+        "description": "necromantic energy"
+      },
+      "stats": {
+        "max_health": 100,
+        "experience": 0,
+        "speed": 110,
+        "armor": 0,
+        "defense": 0,
+        "critical_chance_percent": 0,
+        "initial_health": 100
+      },
+      "flags": {
+        "illusionable": false,
+        "attackable": true,
+        "health_hidden": false
+      },
+      "summoning": {
+        "summonable": false,
+        "convinceable": false,
+        "is_familiar": false
+      },
+      "loot": {
+        "family": "Loot",
+        "key": "oteryn:loot.creature.necromantic_energy",
+        "revision": "definition-r1"
+      },
+      "damage_reflection": [],
+      "healing_from_damage": [],
+      "resistances": [],
+      "immunities": {
+        "damage_types": [],
+        "conditions": []
+      }
+    },
+    "behavior": {
+      "identity": {
+        "key": "oteryn:behavior.creature.necromantic_energy",
+        "revision": "definition-r1"
+      },
+      "movement": {
+        "can_walk": true,
+        "pass_through": false,
+        "pushable": true,
+        "push_items": false,
+        "push_creatures": false,
+        "field_permissions": {
+          "energy": true,
+          "fire": true,
+          "poison": true
+        }
+      },
+      "targeting": {
+        "hostile": true,
+        "can_target": true,
+        "sense_invisible": false,
+        "target_distance_tiles": 1,
+        "static_attack_chance_percent": 95,
+        "flee_health": 0
+      },
+      "attacks": [],
+      "defenses": [],
+      "event_bindings": []
+    },
+    "presentation": {
+      "identity": {
+        "key": "oteryn:presentation.creature.necromantic_energy",
+        "revision": "definition-r1"
+      },
+      "appearance": {
+        "selection": "invisible",
+        "palette_bindings": [],
+        "attachment_bindings": [],
+        "visual_effect_bindings": []
+      },
+      "light": {
+        "level": 0
+      },
+      "audio": {
+        "event_bindings": []
+      }
+    },
+    "loot": {
+      "identity": {
+        "key": "oteryn:loot.creature.necromantic_energy",
+        "revision": "definition-r1"
+      },
+      "algorithm": "IndependentBernoulli",
+      "entries": []
+    }
+  },
+  "dependencies": {
+    "abilities": [],
+    "effects": [],
+    "formulas": [],
+    "documents": [],
+    "items": [],
+    "loot_tables": []
+  },
+  "catalog": {
+    "definitions": [],
+    "assets": []
+  },
+  "manifest": {
+    "sources": [
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Necromantic Energy", "page_id": 68315, "revision_id": 906900, "content_sha256": "7dd31a8702999a18ce8b372b7cfa118fa4034f163ca0fd9f76732aa7aebe789e"},
+      {"repository": "https://github.com/Oteryn/Oteryn-Game", "revision": "2b59f53a31bf25a7de863a20ce16bcc29947fcc9"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "File:Necromantic Energy.gif", "page_id": 102471, "revision_id": 996872, "content_sha256": "fb853e47c4770211709c2acff90606fff8ac24522f0245a990b7bd159a74cf49"}
+    ],
+    "entries": [
+      {"source_index": 0, "source_file": "Necromantic Energy", "source_line": 2, "source_field": "name", "kind": "field", "status": "metadata_only", "resolution": "Fandom name provenance."},
+      {"source_index": 0, "source_file": "Necromantic Energy", "source_line": 3, "source_field": "actualname", "kind": "field", "status": "metadata_only", "resolution": "Fandom name provenance."},
+      {"source_index": 0, "source_file": "Necromantic Energy", "source_line": 33, "source_field": "implemented", "kind": "field", "status": "metadata_only", "resolution": "Source evidence /implemented."},
+      {"source_index": 0, "source_file": "Necromantic Energy", "source_line": 11, "source_field": "creatureclass", "kind": "field", "status": "metadata_only", "resolution": "Source evidence /creatureclass."},
+      {"source_index": 0, "source_file": "Necromantic Energy", "source_line": 12, "source_field": "primarytype", "kind": "field", "status": "metadata_only", "resolution": "Source evidence /primarytype."},
+      {"source_index": 0, "source_file": "Necromantic Energy", "source_line": 15, "source_field": "maxdmg", "kind": "field", "status": "metadata_only", "resolution": "Source evidence /maxdmg."},
+      {"source_index": 0, "source_file": "Necromantic Energy", "source_line": 13, "source_field": "isboss", "kind": "field", "status": "metadata_only", "resolution": "Source evidence /boss."},
+      {"source_index": 0, "source_file": "Necromantic Energy", "source_line": 38, "source_field": "location", "kind": "field", "status": "metadata_only", "resolution": "CTGAP-WIKICRE audit location in the lane report."},
+      {"source_index": 0, "source_file": "Necromantic Energy", "source_line": 3, "source_field": "actualname", "kind": "field", "status": "mapped", "destination": "/monster/creature/display_name", "resolution": "Transcribed into the authoring field."},
+      {"source_index": 0, "source_file": "Necromantic Energy", "source_line": 4, "source_field": "plural", "kind": "field", "status": "mapped", "destination": "/monster/creature/name_forms/plural", "resolution": "Transcribed into the authoring field."},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/wiki_authored.py", "source_line": 38, "source_field": "description", "kind": "field", "status": "mapped", "destination": "/monster/creature/inspection/description", "resolution": "D44 label convention. Combine the separately cited article, when present, and selected name."},
+      {"source_index": 0, "source_file": "Necromantic Energy", "source_line": 10, "source_field": "illusionable", "kind": "field", "status": "mapped", "destination": "/monster/creature/flags/illusionable", "resolution": "Transcribed into the authoring field."},
+      {"source_index": 0, "source_file": "Necromantic Energy", "source_line": 8, "source_field": "summon", "kind": "field", "status": "mapped", "destination": "/monster/creature/summoning/summonable", "resolution": "Transcribed into the authoring field."},
+      {"source_index": 0, "source_file": "Necromantic Energy", "source_line": 9, "source_field": "convince", "kind": "field", "status": "mapped", "destination": "/monster/creature/summoning/convinceable", "resolution": "Transcribed into the authoring field."},
+      {"source_index": 2, "source_file": "File:Necromantic Energy.gif", "source_line": 1, "source_field": "redirect", "kind": "field", "status": "metadata_only", "resolution": "Source evidence /wiki_depiction_redirect."},
+      {"source_index": 0, "source_file": "Necromantic Energy", "source_line": 39, "source_field": "loot", "kind": "field", "status": "metadata_only", "resolution": "Wiki lists an empty loot table."},
+      {"source_index": 0, "source_file": "Necromantic Energy", "source_line": 39, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries", "resolution": "Explicit empty source table. Algorithm has no effect for an empty table."},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 920, "source_field": "max_health", "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/max_health", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 921, "source_field": "experience", "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/experience", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 921, "source_field": "speed", "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/speed", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 922, "source_field": "armor", "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/armor", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 922, "source_field": "defense", "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/defense", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 923, "source_field": "critical_chance_percent", "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/critical_chance_percent", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/wiki_authored.py", "source_line": 50, "source_field": "initial_health", "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/initial_health", "resolution": "D44 uses the same authored base HP for initial and maximum health."},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 925, "source_field": "attackable", "kind": "field", "status": "mapped", "destination": "/monster/creature/flags/attackable", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 926, "source_field": "health_hidden", "kind": "field", "status": "mapped", "destination": "/monster/creature/flags/health_hidden", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 928, "source_field": "is_familiar", "kind": "field", "status": "mapped", "destination": "/monster/creature/summoning/is_familiar", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 931, "source_field": "damage_reflection", "kind": "field", "status": "mapped", "destination": "/monster/creature/damage_reflection", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 931, "source_field": "healing_from_damage", "kind": "field", "status": "mapped", "destination": "/monster/creature/healing_from_damage", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 924, "source_field": "resistances", "kind": "field", "status": "mapped", "destination": "/monster/creature/resistances", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 924, "source_field": "damage_types", "kind": "field", "status": "mapped", "destination": "/monster/creature/immunities/damage_types", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 924, "source_field": "conditions", "kind": "field", "status": "mapped", "destination": "/monster/creature/immunities/conditions", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1048, "source_field": "can_walk", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/can_walk", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1048, "source_field": "pass_through", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/pass_through", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1048, "source_field": "pushable", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/pushable", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1049, "source_field": "push_items", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/push_items", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1049, "source_field": "push_creatures", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/push_creatures", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1050, "source_field": "energy", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/field_permissions/energy", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1050, "source_field": "fire", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/field_permissions/fire", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1050, "source_field": "poison", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/field_permissions/poison", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1052, "source_field": "hostile", "kind": "field", "status": "mapped", "destination": "/monster/behavior/targeting/hostile", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1052, "source_field": "can_target", "kind": "field", "status": "mapped", "destination": "/monster/behavior/targeting/can_target", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1052, "source_field": "sense_invisible", "kind": "field", "status": "mapped", "destination": "/monster/behavior/targeting/sense_invisible", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1053, "source_field": "target_distance_tiles", "kind": "field", "status": "mapped", "destination": "/monster/behavior/targeting/target_distance_tiles", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1054, "source_field": "static_attack_chance_percent", "kind": "field", "status": "mapped", "destination": "/monster/behavior/targeting/static_attack_chance_percent", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1055, "source_field": "flee_health", "kind": "field", "status": "mapped", "destination": "/monster/behavior/targeting/flee_health", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1056, "source_field": "attacks", "kind": "field", "status": "mapped", "destination": "/monster/behavior/attacks", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1056, "source_field": "defenses", "kind": "field", "status": "mapped", "destination": "/monster/behavior/defenses", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1056, "source_field": "event_bindings", "kind": "field", "status": "mapped", "destination": "/monster/behavior/event_bindings", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1132, "source_field": "selection", "kind": "field", "status": "mapped", "destination": "/monster/presentation/appearance/selection", "resolution": "Authoring fallback. Use the absent-outfit default until the observed sprite can be bound. This does not assert Global invisibility."},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1144, "source_field": "palette_bindings", "kind": "field", "status": "mapped", "destination": "/monster/presentation/appearance/palette_bindings", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1144, "source_field": "attachment_bindings", "kind": "field", "status": "mapped", "destination": "/monster/presentation/appearance/attachment_bindings", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1144, "source_field": "visual_effect_bindings", "kind": "field", "status": "mapped", "destination": "/monster/presentation/appearance/visual_effect_bindings", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1146, "source_field": "light", "kind": "field", "status": "mapped", "destination": "/monster/presentation/light", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1146, "source_field": "audio", "kind": "field", "status": "mapped", "destination": "/monster/presentation/audio", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."}
+    ]
+  },
+  "source_evidence": {
+    "wiki_actualname": "necromantic energy",
+    "wiki_infobox_name": "Necromantic Energy",
+    "client_2026_12_01": null,
+    "client_15_30": null,
+    "implemented": "10.50",
+    "creatureclass": "The Undead",
+    "primarytype": "Undead Humanoids",
+    "maxdmg": "?",
+    "boss": false,
+    "wiki_depiction_redirect": "File:Spirit of Light.gif",
+    "loot_disposition": "Wiki lists an empty loot table."
+  },
+  "authoring_fallbacks": [
+    "/monster/creature/stats/max_health",
+    "/monster/creature/stats/experience",
+    "/monster/creature/stats/speed",
+    "/monster/creature/stats/armor",
+    "/monster/creature/stats/defense",
+    "/monster/creature/stats/critical_chance_percent",
+    "/monster/creature/flags/attackable",
+    "/monster/creature/flags/health_hidden",
+    "/monster/creature/summoning/is_familiar",
+    "/monster/creature/damage_reflection",
+    "/monster/creature/healing_from_damage",
+    "/monster/creature/resistances",
+    "/monster/creature/immunities/damage_types",
+    "/monster/creature/immunities/conditions",
+    "/monster/behavior/movement/can_walk",
+    "/monster/behavior/movement/pass_through",
+    "/monster/behavior/movement/pushable",
+    "/monster/behavior/movement/push_items",
+    "/monster/behavior/movement/push_creatures",
+    "/monster/behavior/movement/field_permissions/energy",
+    "/monster/behavior/movement/field_permissions/fire",
+    "/monster/behavior/movement/field_permissions/poison",
+    "/monster/behavior/targeting/hostile",
+    "/monster/behavior/targeting/can_target",
+    "/monster/behavior/targeting/sense_invisible",
+    "/monster/behavior/targeting/target_distance_tiles",
+    "/monster/behavior/targeting/static_attack_chance_percent",
+    "/monster/behavior/targeting/flee_health",
+    "/monster/behavior/attacks",
+    "/monster/behavior/defenses",
+    "/monster/behavior/event_bindings",
+    "/monster/presentation/appearance/selection",
+    "/monster/presentation/appearance/palette_bindings",
+    "/monster/presentation/appearance/attachment_bindings",
+    "/monster/presentation/appearance/visual_effect_bindings",
+    "/monster/presentation/light",
+    "/monster/presentation/audio"
+  ],
+  "global_evidence_gaps": [
+    "race ID",
+    "HP",
+    "experience",
+    "speed",
+    "armor",
+    "mitigation",
+    "paralysis immunity",
+    "modifiers for physical, earth, fire, death, energy, holy, ice, life drain, drowning, mana drain, healing",
+    "pushable",
+    "push items",
+    "invisibility detection",
+    "field passage for energy, fire, poison",
+    "look type/outfit",
+    "attacks and spells"
+  ]
+}

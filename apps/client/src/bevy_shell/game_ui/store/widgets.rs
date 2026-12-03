@@ -64,6 +64,14 @@ pub(super) fn render(
                 ),
             );
         }
+        if store::is_name_change(panel) {
+            label(
+                commands,
+                skin,
+                root,
+                &format!("New character name: {}", quote.fields[4]),
+            );
+        }
         if !quote.fields[0].is_empty() {
             label(
                 commands,

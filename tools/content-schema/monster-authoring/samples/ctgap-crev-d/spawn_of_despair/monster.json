@@ -1,0 +1,158 @@
+{
+  "creature": {
+    "identity": {
+      "key": "oteryn:creature.spawn_of_despair",
+      "revision": "definition-r1"
+    },
+    "behavior": {
+      "family": "Behavior",
+      "key": "oteryn:behavior.creature.spawn_of_despair",
+      "revision": "definition-r1"
+    },
+    "presentation": {
+      "family": "Presentation",
+      "key": "oteryn:presentation.creature.spawn_of_despair",
+      "revision": "definition-r1"
+    },
+    "display_name": "spawn of despair",
+    "name_forms": {
+      "article": "a"
+    },
+    "stats": {
+      "max_health": 35000,
+      "experience": 2550,
+      "speed": 110,
+      "armor": 0,
+      "defense": 0,
+      "critical_chance_percent": 0,
+      "initial_health": 35000
+    },
+    "resistances": [
+      {
+        "damage_type": "fire",
+        "reduction_percent": {
+          "numerator": 40,
+          "denominator": 1
+        }
+      }
+    ],
+    "flags": {
+      "illusionable": false,
+      "attackable": true,
+      "health_hidden": false
+    },
+    "summoning": {
+      "summonable": false,
+      "convinceable": false,
+      "is_familiar": false
+    },
+    "inspection": {
+      "description": "a spawn of despair"
+    },
+    "damage_reflection": [],
+    "healing_from_damage": [],
+    "immunities": {
+      "damage_types": [],
+      "conditions": []
+    }
+  },
+  "behavior": {
+    "identity": {
+      "key": "oteryn:behavior.creature.spawn_of_despair",
+      "revision": "definition-r1"
+    },
+    "movement": {
+      "can_walk": true,
+      "pass_through": false,
+      "pushable": true,
+      "push_items": false,
+      "push_creatures": false,
+      "field_permissions": {
+        "energy": true,
+        "fire": true,
+        "poison": true
+      }
+    },
+    "targeting": {
+      "hostile": true,
+      "can_target": true,
+      "sense_invisible": false,
+      "target_distance_tiles": 1,
+      "static_attack_chance_percent": 95,
+      "flee_health": 0
+    },
+    "attacks": [
+      {
+        "ability": {
+          "family": "Ability",
+          "key": "oteryn:ability.creature.spawn_of_despair.melee",
+          "revision": "definition-r1"
+        },
+        "interval_ms": 2000,
+        "chance_percent": 100
+      }
+    ],
+    "defenses": [],
+    "event_bindings": [],
+    "voices": {
+      "interval_ms": 5000,
+      "chance_percent": 10,
+      "entries": [
+        {
+          "text": "Tibia will suffer and writhe today!",
+          "mode": "say"
+        },
+        {
+          "text": "Times of darkness are at hand",
+          "mode": "say"
+        },
+        {
+          "text": "The light weakens! The darkness grows stronger!",
+          "mode": "say"
+        },
+        {
+          "text": "YOU CALLED US! HERE WE ARE!",
+          "mode": "say"
+        },
+        {
+          "text": "The world will end today",
+          "mode": "say"
+        },
+        {
+          "text": "HRAAAAAAAAAAH",
+          "mode": "say"
+        },
+        {
+          "text": "OUR DAY HAS COME!",
+          "mode": "say"
+        },
+        {
+          "text": "HIDE YOU WEAKLINGS!",
+          "mode": "say"
+        },
+        {
+          "text": "Give it up. You fragile beings cannot have hope to defeat us demons.",
+          "mode": "say"
+        }
+      ]
+    }
+  },
+  "presentation": {
+    "identity": {
+      "key": "oteryn:presentation.creature.spawn_of_despair",
+      "revision": "definition-r1"
+    },
+    "appearance": {
+      "selection": "invisible",
+      "palette_bindings": [],
+      "attachment_bindings": [],
+      "visual_effect_bindings": []
+    },
+    "light": {
+      "level": 0
+    },
+    "audio": {
+      "event_bindings": []
+    }
+  }
+}

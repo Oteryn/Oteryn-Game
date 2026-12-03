@@ -407,7 +407,7 @@ pub(super) async fn drive(
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod world_respawns_tests;
 
 pub(super) async fn stopping_first<T>(

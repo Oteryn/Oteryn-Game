@@ -1,0 +1,334 @@
+{
+  "creature": {
+    "identity": {
+      "key": "oteryn:creature.owin",
+      "revision": "definition-r1"
+    },
+    "behavior": {
+      "family": "Behavior",
+      "key": "oteryn:behavior.creature.owin",
+      "revision": "definition-r1"
+    },
+    "presentation": {
+      "family": "Presentation",
+      "key": "oteryn:presentation.creature.owin",
+      "revision": "definition-r1"
+    },
+    "display_name": "Owin",
+    "stats": {
+      "max_health": 9600,
+      "experience": 5000,
+      "speed": 110,
+      "armor": 0,
+      "defense": 0,
+      "critical_chance_percent": 0,
+      "initial_health": 9600
+    },
+    "flags": {
+      "illusionable": false,
+      "attackable": true,
+      "health_hidden": false
+    },
+    "summoning": {
+      "summonable": false,
+      "convinceable": false,
+      "is_familiar": false
+    },
+    "resistances": [
+      {
+        "damage_type": "earth",
+        "reduction_percent": {
+          "numerator": 20,
+          "denominator": 1
+        }
+      },
+      {
+        "damage_type": "fire",
+        "reduction_percent": {
+          "numerator": 0,
+          "denominator": 1
+        }
+      },
+      {
+        "damage_type": "energy",
+        "reduction_percent": {
+          "numerator": 20,
+          "denominator": 1
+        }
+      },
+      {
+        "damage_type": "ice",
+        "reduction_percent": {
+          "numerator": 10,
+          "denominator": 1
+        }
+      }
+    ],
+    "immunities": {
+      "conditions": [
+        "invisible"
+      ],
+      "damage_types": []
+    },
+    "bosstiary": {
+      "category": "archfoe",
+      "prowess_kills": 5,
+      "expertise_kills": 20,
+      "mastery_kills": 60,
+      "prowess_points": 10,
+      "expertise_points": 30,
+      "mastery_points": 60
+    },
+    "loot": {
+      "family": "Loot",
+      "key": "oteryn:loot.creature.owin",
+      "revision": "definition-r1"
+    },
+    "inspection": {
+      "description": "Owin"
+    },
+    "damage_reflection": [],
+    "healing_from_damage": []
+  },
+  "behavior": {
+    "identity": {
+      "key": "oteryn:behavior.creature.owin",
+      "revision": "definition-r1"
+    },
+    "targeting": {
+      "sense_invisible": true,
+      "hostile": true,
+      "can_target": true,
+      "target_distance_tiles": 1,
+      "static_attack_chance_percent": 95,
+      "flee_health": 0
+    },
+    "movement": {
+      "pushable": false,
+      "push_items": true,
+      "field_permissions": {
+        "energy": false,
+        "fire": false,
+        "poison": true
+      },
+      "can_walk": true,
+      "pass_through": false,
+      "push_creatures": false
+    },
+    "attacks": [
+      {
+        "ability": {
+          "family": "Ability",
+          "key": "oteryn:ability.creature.owin.attack-1-melee",
+          "revision": "definition-r1"
+        },
+        "interval_ms": 2000,
+        "chance_percent": 100
+      }
+    ],
+    "defenses": [
+      {
+        "ability": {
+          "family": "Ability",
+          "key": "oteryn:ability.creature.owin.defense-6-haste",
+          "revision": "definition-r1"
+        },
+        "interval_ms": 2000,
+        "chance_percent": 100
+      }
+    ],
+    "event_bindings": []
+  },
+  "presentation": {
+    "identity": {
+      "key": "oteryn:presentation.creature.owin",
+      "revision": "definition-r1"
+    },
+    "appearance": {
+      "asset_binding": "canary.appearance:outfit/721",
+      "palette_bindings": [],
+      "attachment_bindings": [],
+      "visual_effect_bindings": []
+    },
+    "light": {
+      "level": 0
+    },
+    "audio": {
+      "event_bindings": []
+    }
+  },
+  "loot": {
+    "identity": {
+      "key": "oteryn:loot.creature.owin",
+      "revision": "definition-r1"
+    },
+    "algorithm": "IndependentBernoulli",
+    "entries": [
+      {
+        "item": {
+          "family": "Item",
+          "key": "oteryn:item.tibia.i3031",
+          "revision": "definition-r1"
+        },
+        "probability_percent": 100.0,
+        "skip_later_same_item_after_success": false,
+        "min_count": 1,
+        "max_count": 117
+      },
+      {
+        "item": {
+          "family": "Item",
+          "key": "oteryn:item.tibia.i3035",
+          "revision": "definition-r1"
+        },
+        "probability_percent": 100.0,
+        "skip_later_same_item_after_success": false,
+        "min_count": 1,
+        "max_count": 7
+      },
+      {
+        "item": {
+          "family": "Item",
+          "key": "oteryn:item.tibia.i7643",
+          "revision": "definition-r1"
+        },
+        "probability_percent": 24.2009,
+        "skip_later_same_item_after_success": false,
+        "min_count": 1,
+        "max_count": 2
+      },
+      {
+        "item": {
+          "family": "Item",
+          "key": "oteryn:item.tibia.i236",
+          "revision": "definition-r1"
+        },
+        "probability_percent": 75.3425,
+        "skip_later_same_item_after_success": false,
+        "min_count": 1,
+        "max_count": 5
+      },
+      {
+        "item": {
+          "family": "Item",
+          "key": "oteryn:item.tibia.i3725",
+          "revision": "definition-r1"
+        },
+        "probability_percent": 76.7123,
+        "skip_later_same_item_after_success": false,
+        "min_count": 1,
+        "max_count": 2
+      },
+      {
+        "item": {
+          "family": "Item",
+          "key": "oteryn:item.tibia.i22053",
+          "revision": "definition-r1"
+        },
+        "probability_percent": 0,
+        "skip_later_same_item_after_success": false,
+        "min_count": 1,
+        "max_count": 1
+      },
+      {
+        "item": {
+          "family": "Item",
+          "key": "oteryn:item.tibia.i22054",
+          "revision": "definition-r1"
+        },
+        "probability_percent": 0,
+        "skip_later_same_item_after_success": false,
+        "min_count": 1,
+        "max_count": 1
+      },
+      {
+        "item": {
+          "family": "Item",
+          "key": "oteryn:item.tibia.i22083",
+          "revision": "definition-r1"
+        },
+        "probability_percent": 0,
+        "skip_later_same_item_after_success": false,
+        "min_count": 1,
+        "max_count": 1
+      },
+      {
+        "item": {
+          "family": "Item",
+          "key": "oteryn:item.tibia.i22085",
+          "revision": "definition-r1"
+        },
+        "probability_percent": 0,
+        "skip_later_same_item_after_success": false,
+        "min_count": 1,
+        "max_count": 1
+      },
+      {
+        "item": {
+          "family": "Item",
+          "key": "oteryn:item.tibia.i7432",
+          "revision": "definition-r1"
+        },
+        "probability_percent": 40.1826,
+        "skip_later_same_item_after_success": false,
+        "min_count": 1,
+        "max_count": 1
+      },
+      {
+        "item": {
+          "family": "Item",
+          "key": "oteryn:item.tibia.i3081",
+          "revision": "definition-r1"
+        },
+        "probability_percent": 17.3516,
+        "skip_later_same_item_after_success": false,
+        "min_count": 1,
+        "max_count": 1
+      },
+      {
+        "item": {
+          "family": "Item",
+          "key": "oteryn:item.tibia.i22060",
+          "revision": "definition-r1"
+        },
+        "probability_percent": 0,
+        "skip_later_same_item_after_success": false,
+        "min_count": 1,
+        "max_count": 1
+      },
+      {
+        "item": {
+          "family": "Item",
+          "key": "oteryn:item.tibia.i22102",
+          "revision": "definition-r1"
+        },
+        "probability_percent": 0,
+        "skip_later_same_item_after_success": false,
+        "min_count": 1,
+        "max_count": 1
+      },
+      {
+        "item": {
+          "family": "Item",
+          "key": "oteryn:item.tibia.i22087",
+          "revision": "definition-r1"
+        },
+        "probability_percent": 20.5479,
+        "skip_later_same_item_after_success": false,
+        "min_count": 1,
+        "max_count": 1
+      },
+      {
+        "item": {
+          "family": "Item",
+          "key": "oteryn:item.tibia.i7439",
+          "revision": "definition-r1"
+        },
+        "probability_percent": 5.0228,
+        "skip_later_same_item_after_success": false,
+        "min_count": 1,
+        "max_count": 1
+      }
+    ]
+  }
+}

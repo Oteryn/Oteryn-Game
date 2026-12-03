@@ -78,7 +78,7 @@ fn reshape_request_reports_the_block_reason_and_sends_nothing() {
     assert!(request(&mut panel, Intent::Reshape, occurrence(3)).is_none());
     assert_eq!(
         panel.feedback,
-        Some("You must be inside a temple to reshape mods")
+        Some("Enter a protection zone or wait until combat allows logout")
     );
     assert!(panel.pending.is_none());
 }

@@ -241,6 +241,7 @@ pub(super) struct RangedLoadout {
     pub(super) projectile: Option<EquippedItem>,
     pub(super) range: u8,
     consumption: Consumption,
+    pub(super) projectile_min_level: u16,
     pub(super) damage: RangedDamage,
 }
 
@@ -276,6 +277,7 @@ pub(super) fn loadout(
     content: &NativeGameplayState,
     equipment: &EquipmentSnapshot,
     quiver_entries: &[EquippedItem],
+    level: u32,
 ) -> Option<Option<Arc<RangedLoadout>>> {
     for slot in [6, 5] {
         let Some(weapon) = equipment.items.iter().find(|item| item.slot == slot) else {
@@ -286,7 +288,7 @@ pub(super) fn loadout(
             &weapon.definition.revision_ref,
         )?;
         if let Some(profile) = &policy.record().authoring.ranged {
-            let (range, damage, projectile) = match profile {
+            let (range, damage, projectile, projectile_min_level) = match profile {
                 ProjectV2RangedWeapon::Distance {
                     attack,
                     range_cells,
@@ -294,31 +296,51 @@ pub(super) fn loadout(
                     ammunition,
                     ..
                 } => {
-                    // Extra quiver precedes Shield; a quiver's empty/incompatible entries do
-                    // not mask a later compatible stack. Legacy direct slot ammunition remains valid.
+                    // Extra quiver precedes Shield, then legacy direct-slot ammunition.
                     let candidates: Vec<_> = quiver_entries
                         .iter()
-                        .chain(equipment.items.iter().filter(|i| i.slot == 10))
-                        .filter_map(|item| {
-                            let profile = content
-                                .item_policy(
-                                    &item.definition.production_key,
-                                    &item.definition.revision_ref,
-                                )?
-                                .record()
-                                .authoring
-                                .ranged
-                                .as_ref()?;
-                            match profile {
-                                ProjectV2RangedWeapon::Ammunition {
-                                    ammunition: kind, ..
-                                } => Some(oteryn_gameplay_items::quick_loot::Ammunition {
-                                    key: item,
+                        .map(|item| (item, true))
+                        .chain(
+                            equipment
+                                .items
+                                .iter()
+                                .filter(|i| i.slot == 10)
+                                .map(|item| (item, false)),
+                        )
+                        .filter_map(|(item, in_quiver)| {
+                            use ReferenceItemField::{Conflict, Known, NotApplicable, Unknown};
+                            let policy = content.item_policy(
+                                &item.definition.production_key,
+                                &item.definition.revision_ref,
+                            )?;
+                            let record = policy.record();
+                            let profile = record.authoring.ranged.as_ref()?;
+                            let ProjectV2RangedWeapon::Ammunition {
+                                ammunition: kind, ..
+                            } = profile
+                            else {
+                                return None;
+                            };
+                            let minimum = if in_quiver {
+                                match &record.semantics.use_requirements {
+                                    Known(requirements) => match requirements.min_level {
+                                        Known(minimum) => minimum,
+                                        Unknown | NotApplicable => 0,
+                                        Conflict => return None,
+                                    },
+                                    Unknown | NotApplicable => 0,
+                                    Conflict => return None,
+                                }
+                            } else {
+                                0
+                            };
+                            (level >= u32::from(minimum)).then_some(
+                                oteryn_gameplay_items::quick_loot::Ammunition {
+                                    key: (item, profile, minimum),
                                     kind,
                                     quantity: item.quantity,
-                                }),
-                                _ => None,
-                            }
+                                },
+                            )
                         })
                         .collect();
                     let ammo = oteryn_gameplay_items::quick_loot::select_quiver_ammunition(
@@ -326,23 +348,6 @@ pub(super) fn loadout(
                         &candidates,
                     )
                     .map(|ammo| ammo.key);
-                    let ammo = ammo.and_then(|item| {
-                        let profile = content
-                            .item_policy(
-                                &item.definition.production_key,
-                                &item.definition.revision_ref,
-                            )?
-                            .record()
-                            .authoring
-                            .ranged
-                            .as_ref()?;
-                        match profile {
-                            ProjectV2RangedWeapon::Ammunition {
-                                ammunition: kind, ..
-                            } if kind == ammunition => Some((item, profile)),
-                            _ => None,
-                        }
-                    });
                     let (ammo_attack, chance, cap, element, elemental_attack) = match ammo {
                         Some((
                             _,
@@ -354,6 +359,7 @@ pub(super) fn loadout(
                                 elemental_attack,
                                 ..
                             },
+                            _,
                         )) => (
                             *attack,
                             *hit_chance,
@@ -374,7 +380,8 @@ pub(super) fn loadout(
                             cap,
                             launcher_bonus: *hit_chance,
                         },
-                        ammo.map(|(item, _)| item.clone()),
+                        ammo.map(|(item, _, _)| item.clone()),
+                        ammo.map_or(0, |(_, _, minimum)| minimum),
                     )
                 }
                 ProjectV2RangedWeapon::Throwing {
@@ -396,6 +403,7 @@ pub(super) fn loadout(
                         launcher_bonus: 0,
                     },
                     Some(weapon.clone()),
+                    0,
                 ),
                 ProjectV2RangedWeapon::Wand(magic) | ProjectV2RangedWeapon::Rod(magic) => (
                     // TibiaWiki BR supplies the Eldritch wands' attack ranges.
@@ -412,6 +420,7 @@ pub(super) fn loadout(
                         mana: magic.mana_per_shot,
                     },
                     None,
+                    0,
                 ),
                 ProjectV2RangedWeapon::Ammunition { .. } => continue,
             };
@@ -419,6 +428,7 @@ pub(super) fn loadout(
                 equipment: equipment.clone(),
                 weapon: weapon.clone(),
                 projectile,
+                projectile_min_level,
                 range,
                 consumption: match profile {
                     ProjectV2RangedWeapon::Distance { .. } => Consumption::Always,
@@ -1478,7 +1488,7 @@ pub(super) fn analyser_element(
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod tests {
     use super::*;
 
@@ -1626,7 +1636,7 @@ mod tests {
                 item(10, "oteryn:item.tibia.i763"),
             ],
         };
-        let mut shot = loadout(&native, &equipment, &[])
+        let mut shot = loadout(&native, &equipment, &[], 200)
             .flatten()
             .ok_or("Crypt Spine and flaming arrow loadout")?;
         let RangedDamage::Distance { attack, .. } = &mut Arc::make_mut(&mut shot).damage else {
@@ -1657,7 +1667,7 @@ mod tests {
         );
 
         equipment.items = vec![item(5, "oteryn:item.tibia.i25735")];
-        let throwing = loadout(&native, &equipment, &[])
+        let throwing = loadout(&native, &equipment, &[], 200)
             .flatten()
             .ok_or("leaf star loadout")?;
         let RangedDamage::Distance { attack, .. } = throwing.damage else {

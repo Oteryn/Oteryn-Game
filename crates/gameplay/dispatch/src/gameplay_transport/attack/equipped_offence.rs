@@ -20,6 +20,30 @@ pub(super) fn attacker_offence(
         .unwrap_or_default()
 }
 
+/// Crystal player.cpp:7448-7458 applies Avatar critical skills to weapon swings.
+pub(super) fn apply_avatar_critical(
+    offence: &mut EquippedOffence,
+    state: &crate::spell::cast::PlayerSpellState,
+    now: SemanticTimeMicros,
+) {
+    use oteryn_gameplay_domain::domain::condition::ConditionValues;
+    if let Some(ConditionValues::Attributes {
+        critical_chance_percent,
+        critical_extra_percentage_points,
+        ..
+    }) = state.owned_conditions().attributes_at(now.get())
+    {
+        let permyriad =
+            |percent: u32| u16::try_from(percent.saturating_mul(100)).unwrap_or(u16::MAX);
+        offence.critical_chance = offence
+            .critical_chance
+            .saturating_add(permyriad(critical_chance_percent));
+        offence.critical_damage = offence
+            .critical_damage
+            .saturating_add(permyriad(critical_extra_percentage_points));
+    }
+}
+
 /// `Combat::applyExtensions` (`combat.cpp:2724-2742`): a drawn swing meets the critical roll
 /// before the target's defence, armor or the PvP halving. The caller supplies the attack's
 /// shared tagged critical draw; target-specific damage draws remain independent. EQMOD2 then
@@ -157,7 +181,7 @@ pub(super) fn cleave_targets(
     targets
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod global_leech_tests {
     use super::*;
     use crate::gameplay_transport::actor_spell::tests::{FACTS, runtime_with_player};
@@ -171,7 +195,7 @@ mod global_leech_tests {
             weapon_tier: 1,
             ..EquippedOffence::default()
         };
-        for (command, roll, damage) in [(24_632, 49, 160), (4_120, 50, 100)] {
+        for (command, roll, damage) in [(7_637, 49, 160), (23_914, 50, 100), (6_868, 10_000, 100)] {
             let lineage =
                 CommandRef::new(session, CommandId::new(command).map_err(|e| e.to_string())?);
             assert_eq!(
@@ -183,7 +207,7 @@ mod global_leech_tests {
                     b"fatal-hit",
                     "attack.fatal-hit",
                     0,
-                    9_999
+                    10_000
                 ),
                 Some(roll)
             );

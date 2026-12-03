@@ -293,6 +293,27 @@ class QuestPc7QuestRewards(unittest.TestCase):
             (construct["counter"], construct["required"]),
         )
 
+    def test_maxxen_chest_reserves_five_backpack_slots_for_crystal_rewards(self):
+        callbacks = json.loads(
+            self.outputs["content/quests/questpc7-world-callbacks.json"]
+        )["callbacks"]
+        reward = next(
+            row["item_reward"]
+            for row in callbacks
+            if row["key"] == "oteryn:quest-callback/questpc7-hero-reward"
+        )
+        # The mint reserves one slot for the root and one per direct output.
+        outputs = [(reward["item"], reward["count"])] + [
+            (row["item"], row["count"]) for row in reward["backpack_outputs"]
+        ]
+        self.assertEqual(
+            outputs,
+            [
+                (f"oteryn:item.tibia.i{item}", count)
+                for item, count in [(21897, 1), (21203, 5), (3035, 4), (9058, 1), (836, 1)]
+            ],
+        )
+
     def test_hidden_native_objectives_share_quota_and_use_admitted_empty_ground(self):
         rows = json.loads(
             self.outputs["content/quests/questpc7-death-objectives.json"]
@@ -1370,10 +1391,36 @@ class FeasterRouteOwnership(unittest.TestCase):
             path.write_text(json.dumps(document, ensure_ascii=False), encoding="utf-8")
             return feaster.build(root)
 
+    def test_reviewed_overlay_preserves_the_historical_route_witness(self):
+        import questpc7_feaster_programme as feaster
+        from quest_data_reconcile import restore
+
+        def remove_overlay(document):
+            definition = next(
+                row["definition"]
+                for row in document["records"]
+                if row["definition"]["identity"]["key"] == feaster.QUEST
+            )
+            self.assertTrue(definition["data_reconciliation"]["resolutions"])
+            restore(definition)
+
+        baseline_worlds, _, baseline_rewards = self.build_changed_shard(remove_overlay)
+        worlds, _, rewards = feaster.build(q.ROOT)
+        for baseline, reconciled in zip(
+            baseline_worlds + baseline_rewards, worlds + rewards, strict=True
+        ):
+            if baseline["key"] in self.KEYS:
+                self.assertEqual(reconciled, baseline)
+            else:
+                self.assertNotEqual(reconciled["sources"][0], baseline["sources"][0])
+                self.assertEqual(
+                    dict(reconciled, sources=baseline["sources"]), baseline
+                )
+
     def test_full_definition_drift_cannot_inherit_the_historical_witness(self):
         import questpc7_feaster_programme as feaster
 
-        for mutation in ("later_stage", "display_name", "revision"):
+        for mutation in ("later_stage", "display_name", "revision", "requirements", "requirement_type"):
             with self.subTest(mutation=mutation):
 
                 def change(document, mutation=mutation):
@@ -1388,8 +1435,12 @@ class FeasterRouteOwnership(unittest.TestCase):
                         ] += 1
                     elif mutation == "display_name":
                         definition["display_name"] = "Changed Feaster definition"
-                    else:
+                    elif mutation == "revision":
                         definition["identity"]["revision"] = "quest-r2"
+                    elif mutation == "requirements":
+                        definition["requirements"]["min_level"] += 1
+                    else:
+                        definition["requirements"]["premium"] = 1
 
                 with self.assertRaisesRegex(
                     ValueError, "QUESTPC7_FEASTER_DEFINITION_DRIFT"

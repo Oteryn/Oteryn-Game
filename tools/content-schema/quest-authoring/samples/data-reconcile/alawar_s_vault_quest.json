@@ -1,0 +1,157 @@
+{
+  "schema": "OTERYN_QUEST_DATA_RECONCILE/v1",
+  "quest_key": "oteryn:quest.alawar_s_vault_quest",
+  "resolutions": [
+    {
+      "hold": "reported_source_gap",
+      "target": "interactions_with_gaps",
+      "value": {
+        "entries": [
+          {
+            "interaction_id": "canary:interaction/alawars_vault/action_lever",
+            "operands": [
+              "/rules/0",
+              "/unresolved/0"
+            ],
+            "semantics": {
+              "lever_uid": 30008,
+              "lever_item_id": 2772,
+              "removed_item_id": 2129,
+              "positions": [
+                [
+                  32186,
+                  31626,
+                  8
+                ],
+                [
+                  32187,
+                  31626,
+                  8
+                ],
+                [
+                  32188,
+                  31626,
+                  8
+                ],
+                [
+                  32189,
+                  31626,
+                  8
+                ]
+              ],
+              "operation": "Iterate the wall positions in order. At each iteration test the lever item ID, remove the wall at the current position, and call remove on the lever inside the same branch."
+            },
+            "additional_sources": [
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/alawars_vault/action-lever.lua",
+                "line": 1
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/alawars_vault/action-lever.lua",
+                "line": 11
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/alawars_vault/action-lever.lua",
+                "line": 14
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/alawars_vault/action-lever.lua",
+                "line": 20
+              }
+            ]
+          }
+        ]
+      },
+      "source": {
+        "repository": "zimbadev/crystalserver",
+        "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+        "path": "data-global/scripts/quests/alawars_vault/action-lever.lua",
+        "line": 13
+      }
+    },
+    {
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
+      "value": {
+        "entries": [
+          {
+            "interaction_id": "canary:interaction/alawars_vault/action_lever",
+            "operands": [
+              "/rules/0",
+              "/unresolved/0"
+            ],
+            "semantics": {
+              "lever_uid": 30008,
+              "lever_item_id": 2772,
+              "removed_item_id": 2129,
+              "positions": [
+                [
+                  32186,
+                  31626,
+                  8
+                ],
+                [
+                  32187,
+                  31626,
+                  8
+                ],
+                [
+                  32188,
+                  31626,
+                  8
+                ],
+                [
+                  32189,
+                  31626,
+                  8
+                ]
+              ],
+              "operation": "Iterate the wall positions in order. At each iteration test the lever item ID, remove the wall at the current position, and call remove on the lever inside the same branch."
+            },
+            "additional_sources": [
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/alawars_vault/action-lever.lua",
+                "line": 1
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/alawars_vault/action-lever.lua",
+                "line": 11
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/alawars_vault/action-lever.lua",
+                "line": 14
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/alawars_vault/action-lever.lua",
+                "line": 20
+              }
+            ]
+          }
+        ]
+      },
+      "source": {
+        "repository": "zimbadev/crystalserver",
+        "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+        "path": "data-global/scripts/quests/alawars_vault/action-lever.lua",
+        "line": 13
+      }
+    }
+  ],
+  "unresolved": []
+}

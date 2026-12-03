@@ -25,6 +25,8 @@ pub mod desktop_startup;
 pub mod device_login;
 pub mod hud_error;
 pub mod input;
+#[cfg(all(target_os = "linux", feature = "bevy-shell"))]
+pub mod linux_instance;
 pub mod map;
 #[path = "features/local-native-login/mod.rs"]
 pub mod native_login;

@@ -20,7 +20,6 @@ use super::world_spatial::{ActorPosition, ChannelEntity, VisibleKind};
 use super::{
     AdmissionRefusal, AdmissionRetryBudget, FreshAdmissionStore, GameSessionId, GameSessionState,
 };
-use crate::combat_pickup::GroundPickupError;
 use crate::content::ActiveGeneration;
 use crate::content::item_ref::ItemDefinitionIndex;
 use crate::content::native_gameplay::NativeGameplayState;
@@ -31,6 +30,7 @@ use crate::durability::item_transfer::{
     ItemTransferRequest, ItemWeightLookup, ItemWeightRefused,
 };
 use crate::foundation::{ChannelRuntimeV1, ExactActorRef};
+use crate::gameplay_transport::item_move::CorpsePickupError;
 use std::num::NonZeroU32;
 
 /// The non-empty Item definition index of the active generation, if it pins one.
@@ -277,7 +277,7 @@ impl ItemWeightLookup for NativeItemWeights<'_> {
 pub(super) struct NativeInboxItemWeights<'a> {
     native: &'a NativeGameplayState,
     premium: Option<&'a super::spell_premium_coordinator::SpellPremiumCoordinator>,
-    suspended_imbuements: Vec<String>,
+    imbuements: super::imbuement_clock::ImbuementAvailability,
 }
 
 impl<'a> NativeInboxItemWeights<'a> {
@@ -288,7 +288,7 @@ impl<'a> NativeInboxItemWeights<'a> {
         Self {
             native,
             premium: owner.premium_coordinator,
-            suspended_imbuements: owner.states.timed_items.suspended_imbuements(),
+            imbuements: owner.imbuement_availability(None),
         }
     }
 }
@@ -308,7 +308,7 @@ impl ItemWeightLookup for NativeInboxItemWeights<'_> {
     }
 
     fn imbuement_suspended(&self, occurrence: &str) -> bool {
-        self.suspended_imbuements.iter().any(|id| id == occurrence)
+        self.imbuements.is_suspended(occurrence)
     }
 
     fn wheel_premium_current(&self, account: [u8; 16]) -> bool {
@@ -326,8 +326,8 @@ fn corpse_for_take(
     dead: bool,
     corpse: ItemKey,
     entry: ItemKey,
-) -> Result<([u8; 16], [u8; 16]), GroundPickupError> {
-    let rejected = || GroundPickupError::Transfer(ItemTransferError::AuthorityRejected);
+) -> Result<([u8; 16], [u8; 16]), CorpsePickupError> {
+    let rejected = || CorpsePickupError::Transfer(ItemTransferError::AuthorityRejected);
     let (ItemKey::Entity(identity), ItemKey::Instance(entry_id)) = (corpse, entry) else {
         return Err(rejected());
     };
@@ -336,6 +336,12 @@ fn corpse_for_take(
     }
     let corpse = runtime.bound_corpse(identity).ok_or_else(rejected)?;
     Ok((corpse.item.item_instance_id, entry_id))
+}
+
+#[cfg(test)]
+tokio::task_local! {
+    pub(super) static CORPSE_PICKUP_LANE_BARRIER:
+        std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>;
 }
 
 /// MAP-ITEM-REF-1 Part B: command 9's corpse-entry TRANSFER into the main backpack, one durable
@@ -349,9 +355,9 @@ pub(super) async fn take_corpse_entry(
     command: UseCommand,
     corpse: ItemKey,
     entry: ItemKey,
-) -> Result<ItemTransferOutcome, GroundPickupError> {
+) -> Result<ItemTransferOutcome, CorpsePickupError> {
     use crate::interaction_chest_use::entry_chest;
-    let rejected = || GroundPickupError::Transfer(ItemTransferError::AuthorityRejected);
+    let rejected = || CorpsePickupError::Transfer(ItemTransferError::AuthorityRejected);
     if !admission
         .states
         .player_trades
@@ -372,18 +378,18 @@ pub(super) async fn take_corpse_entry(
     };
     let fence = command.item_fence.ok_or_else(rejected)?;
     let command_id = crate::foundation::CommandId::new(command.command_id)
-        .map_err(|_| GroundPickupError::Transfer(ItemTransferError::InvalidInput))?;
+        .map_err(|_| CorpsePickupError::Transfer(ItemTransferError::InvalidInput))?;
     let contents = admission
         .root
         .read_corpse_contents(admission.character, corpse_id)
         .await?
-        .ok_or(GroundPickupError::SourceMismatch)?;
+        .ok_or(CorpsePickupError::SourceMismatch)?;
     let source = contents
         .into_iter()
         .find(|candidate| candidate.item.item_instance_id == entry_id)
-        .ok_or(GroundPickupError::SourceMismatch)?;
+        .ok_or(CorpsePickupError::SourceMismatch)?;
     let item = generation_item_facts(native, &source.item.definition)
-        .map_err(GroundPickupError::Content)?;
+        .map_err(CorpsePickupError::Content)?;
     let backpack = match admission
         .root
         .read_character_backpack(admission.character, fence.character_id)
@@ -391,43 +397,45 @@ pub(super) async fn take_corpse_entry(
     {
         Some(current) => Some(
             generation_item_facts(native, &current.backpack.definition)
-                .map_err(GroundPickupError::Content)?,
+                .map_err(CorpsePickupError::Content)?,
         ),
         None => None,
     };
-    // Lock order (SPELL-LOCK-2 §1.2): the lane before any Channel guard; the TRANSFER is a
-    // key-33 writer. `None` is retryable with no side effect while the lane is fenced.
-    let Some(permit) = admission.spell_lane_permit().await else {
-        return Err(GroundPickupError::Transfer(ItemTransferError::Unavailable(
-            crate::durability::DurabilityError::Unavailable,
-        )));
+    #[cfg(test)]
+    if let Ok(barrier) = CORPSE_PICKUP_LANE_BARRIER.try_with(std::sync::Arc::clone) {
+        barrier.0.notify_one();
+        barrier.1.notified().await;
+    }
+    let unavailable =
+        || ItemTransferError::Unavailable(crate::durability::DurabilityError::Unavailable);
+    let session = command.game_session_id;
+    let ItemKey::Entity(identity) = corpse else {
+        return Err(rejected());
     };
-    // The backpack wait holds no spell lane. Re-prove the original handle and
-    // content under the original owner order before freezing the transfer.
-    {
-        let mut runtime = admission.runtime.lock().await;
-        let dead = admission.states.spell_states.lock().await.is_dead(actor);
-        if corpse_for_take(&runtime, dead, corpse, entry)? != (corpse_id, entry_id)
-            || pinned_index(&runtime, admission.active_generation).is_none()
-            || !admission
-                .states
-                .player_trades
-                .physical(command.game_session_id, None)
+    let capture = |runtime: &ChannelRuntimeV1, states: &super::actor_spell::ChannelSpellStates| {
+        let binding = runtime.binding();
+        if corpse_for_take(runtime, states.is_dead(actor), corpse, entry)? != (corpse_id, entry_id)
+            || pinned_index(runtime, admission.active_generation).is_none()
+            || binding.runtime_scope() != fence.runtime_scope
+            || binding.scope_generation() != fence.scope_ownership_generation
+            || !states.current_cooldown_transport(actor, session, fence.connection_generation.get())
+            || !runtime
+                .unfenced_player_lease(actor, session)
+                .is_ok_and(|lease| {
+                    lease.is_none_or(|lease| {
+                        lease.generation() == fence.character_lease_generation
+                            && lease.character_id().as_bytes() == fence.character_id.as_bytes()
+                    })
+                })
         {
             return Err(rejected());
         }
-        let ItemKey::Entity(identity) = corpse else {
-            return Err(rejected());
-        };
         let target = runtime
             .bound_corpse(identity)
             .ok_or_else(rejected)?
             .position;
-        let own = runtime
-            .borrow_movement_position()
-            .read(actor)
-            .map_err(|_| rejected())?
-            .position();
+        let snapshot = runtime.read_actor_position(actor).map_err(|_| rejected())?;
+        let own = snapshot.position();
         if !super::item_view::corpse_open::within_reach(
             ActorPosition {
                 x: own.x,
@@ -440,9 +448,18 @@ pub(super) async fn take_corpse_entry(
                 floor: target.floor,
             },
         ) {
-            return Err(GroundPickupError::SourceMismatch);
+            return Err(CorpsePickupError::TooFar);
         }
-    }
+        Ok((snapshot, target))
+    };
+    let expected = {
+        let _lane = admission
+            .spell_lane_permit()
+            .await
+            .ok_or_else(unavailable)?;
+        let (runtime, states) = admission.runtime_with_spell_states().await;
+        capture(&runtime, &states)?
+    };
     let weights = NativeItemWeights(native).for_pickup(admission, fence.game_session_id);
     let request = ItemTransferRequest {
         command: crate::foundation::CommandRef::new(command.game_session_id, command_id),
@@ -465,6 +482,18 @@ pub(super) async fn take_corpse_entry(
             &weights,
         )
         .await?;
+    let permit = admission
+        .spell_lane_permit()
+        .await
+        .ok_or_else(unavailable)?;
+    {
+        let (runtime, states) = admission.runtime_with_spell_states().await;
+        if capture(&runtime, &states)? != expected
+            || !admission.states.player_trades.physical(session, None)
+        {
+            return Err(rejected());
+        }
+    }
     Ok(admission
         .root
         .commit_item_transfer(
@@ -551,6 +580,6 @@ pub(super) async fn observe_character_inventory(
     })
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "item_ref_admission_tests.rs"]
 mod tests;

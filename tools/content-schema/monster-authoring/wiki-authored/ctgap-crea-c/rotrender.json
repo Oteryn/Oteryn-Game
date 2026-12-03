@@ -1,0 +1,686 @@
+{
+  "wiki_title": "Rotrender",
+  "monster": {
+    "creature": {
+      "identity": {
+        "key": "oteryn:creature.rotrender",
+        "revision": "definition-r1"
+      },
+      "presentation": {
+        "family": "Presentation",
+        "key": "oteryn:presentation.creature.rotrender",
+        "revision": "definition-r1"
+      },
+      "behavior": {
+        "family": "Behavior",
+        "key": "oteryn:behavior.creature.rotrender",
+        "revision": "definition-r1"
+      },
+      "display_name": "Rotrender",
+      "inspection": {
+        "description": "Rotrender"
+      },
+      "stats": {
+        "max_health": 100,
+        "experience": 0,
+        "speed": 110,
+        "armor": 0,
+        "defense": 0,
+        "critical_chance_percent": 0,
+        "initial_health": 100
+      },
+      "flags": {
+        "illusionable": false,
+        "attackable": true,
+        "health_hidden": false
+      },
+      "summoning": {
+        "summonable": false,
+        "convinceable": false,
+        "is_familiar": false
+      },
+      "immunities": {
+        "conditions": [
+          "paralyze",
+          "invisible"
+        ],
+        "damage_types": []
+      },
+      "bosstiary": {
+        "category": "nemesis",
+        "prowess_kills": 1,
+        "expertise_kills": 3,
+        "mastery_kills": 5,
+        "prowess_points": 10,
+        "expertise_points": 30,
+        "mastery_points": 60
+      },
+      "damage_reflection": [],
+      "healing_from_damage": [],
+      "resistances": []
+    },
+    "behavior": {
+      "identity": {
+        "key": "oteryn:behavior.creature.rotrender",
+        "revision": "definition-r1"
+      },
+      "movement": {
+        "pushable": false,
+        "push_items": true,
+        "field_permissions": {
+          "energy": true,
+          "fire": true,
+          "poison": true
+        },
+        "can_walk": true,
+        "pass_through": false,
+        "push_creatures": false
+      },
+      "targeting": {
+        "sense_invisible": true,
+        "hostile": true,
+        "can_target": true,
+        "target_distance_tiles": 1,
+        "static_attack_chance_percent": 95,
+        "flee_health": 0
+      },
+      "attacks": [
+        {
+          "ability": {
+            "family": "Ability",
+            "key": "oteryn:ability.creature.rotrender.ability-1",
+            "revision": "definition-r1"
+          },
+          "interval_ms": 2000,
+          "chance_percent": 100
+        }
+      ],
+      "defenses": [
+        {
+          "ability": {
+            "family": "Ability",
+            "key": "oteryn:ability.creature.rotrender.ability-2",
+            "revision": "definition-r1"
+          },
+          "interval_ms": 2000,
+          "chance_percent": 100
+        }
+      ],
+      "event_bindings": []
+    },
+    "presentation": {
+      "identity": {
+        "key": "oteryn:presentation.creature.rotrender",
+        "revision": "definition-r1"
+      },
+      "appearance": {
+        "asset_binding": "canary.appearance:outfit/1803",
+        "palette_bindings": [],
+        "attachment_bindings": [],
+        "visual_effect_bindings": []
+      },
+      "light": {
+        "level": 0
+      },
+      "audio": {
+        "event_bindings": []
+      }
+    }
+  },
+  "dependencies": {
+    "abilities": [
+      {
+        "identity": {
+          "key": "oteryn:ability.creature.rotrender.ability-1",
+          "revision": "definition-r1"
+        },
+        "kind": "melee",
+        "needs_target": true,
+        "needs_direction": false,
+        "range_tiles": 1,
+        "effects": [
+          {
+            "family": "Effect",
+            "key": "oteryn:effect.creature.rotrender.ability-1",
+            "revision": "definition-r1"
+          }
+        ]
+      },
+      {
+        "identity": {
+          "key": "oteryn:ability.creature.rotrender.ability-2",
+          "revision": "definition-r1"
+        },
+        "kind": "spell",
+        "needs_target": false,
+        "range_tiles": 0,
+        "needs_direction": false,
+        "effects": [
+          {
+            "family": "Effect",
+            "key": "oteryn:effect.creature.rotrender.ability-2",
+            "revision": "definition-r1"
+          }
+        ]
+      }
+    ],
+    "effects": [
+      {
+        "identity": {
+          "key": "oteryn:effect.creature.rotrender.ability-1",
+          "revision": "definition-r1"
+        },
+        "operation": "damage",
+        "damage_type": "physical",
+        "formula": {
+          "family": "Formula",
+          "key": "oteryn:formula.creature.rotrender.ability-1",
+          "revision": "definition-r1"
+        },
+        "mitigated_by": [
+          "armor",
+          "shield"
+        ]
+      },
+      {
+        "identity": {
+          "key": "oteryn:effect.creature.rotrender.ability-2",
+          "revision": "definition-r1"
+        },
+        "operation": "heal",
+        "damage_type": "healing",
+        "formula": {
+          "family": "Formula",
+          "key": "oteryn:formula.creature.rotrender.ability-2",
+          "revision": "definition-r1"
+        }
+      }
+    ],
+    "formulas": [
+      {
+        "identity": {
+          "key": "oteryn:formula.creature.rotrender.ability-1",
+          "revision": "definition-r1"
+        },
+        "kind": "range",
+        "magnitude": {
+          "minimum": 0,
+          "maximum": 0
+        }
+      },
+      {
+        "identity": {
+          "key": "oteryn:formula.creature.rotrender.ability-2",
+          "revision": "definition-r1"
+        },
+        "kind": "range",
+        "magnitude": {
+          "minimum": 0,
+          "maximum": 0
+        }
+      }
+    ],
+    "documents": [],
+    "items": [],
+    "loot_tables": []
+  },
+  "catalog": {
+    "definitions": [],
+    "assets": [
+      "canary.appearance:outfit/1803"
+    ]
+  },
+  "manifest": {
+    "sources": [
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Rotrender", "page_id": 107899, "revision_id": 1181332, "content_sha256": "22f1cca04e2465a024f3b5ceff639ab1b4d0767cc94d071d3670425e95c649db"},
+      {"repository": "https://github.com/Oteryn/Oteryn-Game", "revision": "c48d322a189206c18c027335df843a7b16763c5d"},
+      {"repository": "https://github.com/Oteryn/Oteryn-Game", "revision": "2b59f53a31bf25a7de863a20ce16bcc29947fcc9"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Bosstiary/Categories", "page_id": 98544, "revision_id": 943607, "content_sha256": "392654797892784d26cee9d01ed95fa315849e453915c12a0ee7ad9556e24acd"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Rotrender's Sceptre", "page_id": 107902, "revision_id": 1104560, "content_sha256": "eeb2a0080c4b629ad8a68f98b2a26fdb289cde4d749dfd8d68631442d751e4b8"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Rotrender Scalp", "page_id": 107904, "revision_id": 1091129, "content_sha256": "4478ee2f9ef10eb323c98466c3a89877989e1cd797a14dc004eb4f12238a4550"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Rotrender Claw", "page_id": 107903, "revision_id": 1091128, "content_sha256": "41993ada76c9dec15553c9bd3806bb69b92505e46ca80be6f01c136f191019a4"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Demon in a Golden Box", "page_id": 107913, "revision_id": 1197857, "content_sha256": "4e0d954e7cef47768a02a9905f5fa56d0df0fbf0d1929b23eb4d5c1c43660d42"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Magic Plate Armor", "page_id": 2303, "revision_id": 1147302, "content_sha256": "f669077928d52105548efdd08d2a448b9f0025545ee1cbd0e912b0546649184f"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Giant Emerald", "page_id": 86762, "revision_id": 1011754, "content_sha256": "bb0f7765d11311ea3a7fa3f7d1e88a7e0291f1759e8e09337cd4c282febb3a4d"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Diabolic Skull", "page_id": 91671, "revision_id": 1010048, "content_sha256": "dff90138f072f1737fbcba999c03357fae4dbaba5ef8a33e1ee76b3b5aca7c4f"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Demonwing Axe", "page_id": 29392, "revision_id": 1171721, "content_sha256": "54e8807aaa43655ed7ddf782480557c43bee71486c87a6a5d1ffb4ea873a79ef"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Golden Skull", "page_id": 92898, "revision_id": 1012000, "content_sha256": "9ba88464f807f934f41b0a4b20cf308f91384f46f40c842709fd8e5b3a785d91"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Demonic Core Essence", "page_id": 107560, "revision_id": 1116305, "content_sha256": "a62e951a8034221de4388200e98959ce992f998f9ac2b990160a431e29f10f64"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Mighty Demonic Core Essence", "page_id": 108043, "revision_id": 1194781, "content_sha256": "94559df9de984d59bb507f28b3a88db0ff35e669c701b8e3e25492492fd3b84b"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Ultimate Mana Potion", "page_id": 77899, "revision_id": 1183206, "content_sha256": "867990562278f872e880bf9286b93b7bd846fd9180285feab0c26451731cf8d7"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Crystal Coin", "page_id": 2948, "revision_id": 1113918, "content_sha256": "10fd4d2bca6e40fbc2c2faaefedc453dd8bd08871207ddea1c4e219fb182daf7"}
+    ],
+    "entries": [
+      {"source_index": 0, "source_file": "Rotrender", "source_line": 2, "source_field": "name", "kind": "field", "status": "metadata_only", "resolution": "Fandom name provenance."},
+      {"source_index": 1, "source_file": "content/assets/files/staticdata-174bb6cf49114cde17fdc1a2e2a3dbdca5521dea086f670f8cbb04954ba1d3d8.dat", "source_line": 1, "source_field": "bosses[source_id=2618].source_id/name/look", "kind": "field", "status": "metadata_only", "resolution": "Source evidence /client_2026_12_01."},
+      {"source_index": 2, "source_file": "imports/cipsoft-staticdata/bosses/bosses-00250-00446.json", "source_line": 1, "source_field": "records[source_id=2618]", "kind": "field", "status": "metadata_only", "resolution": "Retained in source evidence."},
+      {"source_index": 0, "source_file": "Rotrender", "source_line": 54, "source_field": "race_id", "kind": "field", "status": "metadata_only", "resolution": "Source evidence /wiki_race_id."},
+      {"source_index": 1, "source_file": "content/assets/files/staticdata-174bb6cf49114cde17fdc1a2e2a3dbdca5521dea086f670f8cbb04954ba1d3d8.dat", "source_line": 1, "source_field": "bosses[source_id=2618].source_id", "kind": "field", "status": "metadata_only", "resolution": "Source evidence /race_id."},
+      {"source_index": 0, "source_file": "Rotrender", "source_line": 53, "source_field": "implemented", "kind": "field", "status": "metadata_only", "resolution": "Source evidence /implemented."},
+      {"source_index": 0, "source_file": "Rotrender", "source_line": 10, "source_field": "primarytype", "kind": "field", "status": "metadata_only", "resolution": "Source evidence /primarytype."},
+      {"source_index": 0, "source_file": "Rotrender", "source_line": 13, "source_field": "spawntype", "kind": "field", "status": "metadata_only", "resolution": "Source evidence /spawntype."},
+      {"source_index": 0, "source_file": "Rotrender", "source_line": 11, "source_field": "attacktype", "kind": "field", "status": "metadata_only", "resolution": "Source evidence /attacktype."},
+      {"source_index": 0, "source_file": "Rotrender", "source_line": 35, "source_field": "maxdmg", "kind": "field", "status": "metadata_only", "resolution": "Source evidence /maxdmg."},
+      {"source_index": 0, "source_file": "Rotrender", "source_line": 14, "source_field": "isboss", "kind": "field", "status": "metadata_only", "resolution": "Source evidence /boss."},
+      {"source_index": 0, "source_file": "Rotrender", "source_line": 12, "source_field": "usespells", "kind": "field", "status": "metadata_only", "resolution": "Source evidence /usespells."},
+      {"source_index": 0, "source_file": "Rotrender", "source_line": 132, "source_field": "location", "kind": "field", "status": "metadata_only", "resolution": "CTGAP-WIKICRE audit location in the lane report."},
+      {"source_index": 1, "source_file": "content/assets/files/staticdata-174bb6cf49114cde17fdc1a2e2a3dbdca5521dea086f670f8cbb04954ba1d3d8.dat", "source_line": 1, "source_field": "bosses[source_id=2618].name", "kind": "field", "status": "mapped", "destination": "/monster/creature/display_name", "resolution": "Transcribed into the authoring field."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/wiki_authored.py", "source_line": 38, "source_field": "description", "kind": "field", "status": "mapped", "destination": "/monster/creature/inspection/description", "resolution": "D44 label convention. Combine the separately cited article, when present, and selected name."},
+      {"source_index": 0, "source_file": "Rotrender", "source_line": 8, "source_field": "illusionable", "kind": "field", "status": "mapped", "destination": "/monster/creature/flags/illusionable", "resolution": "Transcribed into the authoring field."},
+      {"source_index": 0, "source_file": "Rotrender", "source_line": 6, "source_field": "summon", "kind": "field", "status": "mapped", "destination": "/monster/creature/summoning/summonable", "resolution": "Transcribed into the authoring field."},
+      {"source_index": 0, "source_file": "Rotrender", "source_line": 7, "source_field": "convince", "kind": "field", "status": "mapped", "destination": "/monster/creature/summoning/convinceable", "resolution": "Transcribed into the authoring field."},
+      {"source_index": 0, "source_file": "Rotrender", "source_line": 40, "source_field": "paraimmune", "kind": "field", "status": "metadata_only", "resolution": "Source evidence /paralysis_immune."},
+      {"source_index": 0, "source_file": "Rotrender", "source_line": 40, "source_field": "paraimmune", "kind": "field", "status": "mapped", "destination": "/monster/creature/immunities/conditions", "resolution": "Known paralysis disposition. Other unobserved conditions remain open."},
+      {"source_index": 0, "source_file": "Rotrender", "source_line": 36, "source_field": "pushable", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/pushable", "resolution": "Transcribed into the authoring field."},
+      {"source_index": 0, "source_file": "Rotrender", "source_line": 37, "source_field": "pushobjects", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/push_items", "resolution": "Transcribed into the authoring field."},
+      {"source_index": 0, "source_file": "Rotrender", "source_line": 41, "source_field": "senseinvis", "kind": "field", "status": "mapped", "destination": "/monster/behavior/targeting/sense_invisible", "resolution": "Transcribed into the authoring field."},
+      {"source_index": 0, "source_file": "Rotrender", "source_line": 39, "source_field": "walksthrough", "kind": "field", "status": "metadata_only", "resolution": "Source evidence /walksthrough."},
+      {"source_index": 0, "source_file": "Rotrender", "source_line": 38, "source_field": "walksaround", "kind": "field", "status": "metadata_only", "resolution": "Source evidence /walksaround."},
+      {"source_index": 0, "source_file": "Rotrender", "source_line": 39, "source_field": "walksthrough", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/field_permissions/energy", "resolution": "Transcribed into the authoring field."},
+      {"source_index": 0, "source_file": "Rotrender", "source_line": 39, "source_field": "walksthrough", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/field_permissions/fire", "resolution": "Transcribed into the authoring field."},
+      {"source_index": 0, "source_file": "Rotrender", "source_line": 39, "source_field": "walksthrough", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/field_permissions/poison", "resolution": "Transcribed into the authoring field."},
+      {"source_index": 1, "source_file": "content/assets/files/staticdata-174bb6cf49114cde17fdc1a2e2a3dbdca5521dea086f670f8cbb04954ba1d3d8.dat", "source_line": 1, "source_field": "bosses[source_id=2618].look", "kind": "field", "status": "metadata_only", "resolution": "Source evidence /client_outfit."},
+      {"source_index": 1, "source_file": "content/assets/files/staticdata-174bb6cf49114cde17fdc1a2e2a3dbdca5521dea086f670f8cbb04954ba1d3d8.dat", "source_line": 1, "source_field": "bosses[source_id=2618].look.1", "kind": "field", "status": "mapped", "destination": "/monster/presentation/appearance/asset_binding", "resolution": "Transcribed into the authoring field."},
+      {"source_index": 2, "source_file": "imports/cipsoft-appearances/outfits/outfits-01200-01349.json", "source_line": 1, "source_field": "records[source_id=1803]", "kind": "field", "status": "metadata_only", "resolution": "The look type exists in the retained appearance catalogue."},
+      {"source_index": 1, "source_file": "content/assets/files/staticdata-174bb6cf49114cde17fdc1a2e2a3dbdca5521dea086f670f8cbb04954ba1d3d8.dat", "source_line": 1, "source_field": "bosses[source_id=2618].look.2", "kind": "field", "status": "mapped", "destination": "/monster/presentation/appearance/palette_bindings", "resolution": "Transcribed into the authoring field."},
+      {"source_index": 1, "source_file": "content/assets/files/staticdata-174bb6cf49114cde17fdc1a2e2a3dbdca5521dea086f670f8cbb04954ba1d3d8.dat", "source_line": 1, "source_field": "bosses[source_id=2618].look.3", "kind": "field", "status": "mapped", "destination": "/monster/presentation/appearance/attachment_bindings", "resolution": "Transcribed into the authoring field."},
+      {"source_index": 0, "source_file": "Rotrender", "source_line": 148, "source_field": "bosstiaryclass", "kind": "field", "status": "mapped", "destination": "/monster/creature/bosstiary/category", "resolution": "Transcribed into the authoring field."},
+      {"source_index": 3, "source_file": "Bosstiary/Categories", "source_line": 40, "source_field": "Nemesis Bosses", "kind": "field", "status": "mapped", "destination": "/monster/creature/bosstiary/prowess_kills", "resolution": "Transcribed into the authoring field."},
+      {"source_index": 3, "source_file": "Bosstiary/Categories", "source_line": 40, "source_field": "Nemesis Bosses", "kind": "field", "status": "mapped", "destination": "/monster/creature/bosstiary/expertise_kills", "resolution": "Transcribed into the authoring field."},
+      {"source_index": 3, "source_file": "Bosstiary/Categories", "source_line": 40, "source_field": "Nemesis Bosses", "kind": "field", "status": "mapped", "destination": "/monster/creature/bosstiary/mastery_kills", "resolution": "Transcribed into the authoring field."},
+      {"source_index": 3, "source_file": "Bosstiary/Categories", "source_line": 40, "source_field": "Nemesis Bosses", "kind": "field", "status": "mapped", "destination": "/monster/creature/bosstiary/prowess_points", "resolution": "Transcribed into the authoring field."},
+      {"source_index": 3, "source_file": "Bosstiary/Categories", "source_line": 40, "source_field": "Nemesis Bosses", "kind": "field", "status": "mapped", "destination": "/monster/creature/bosstiary/expertise_points", "resolution": "Transcribed into the authoring field."},
+      {"source_index": 3, "source_file": "Bosstiary/Categories", "source_line": 40, "source_field": "Nemesis Bosses", "kind": "field", "status": "mapped", "destination": "/monster/creature/bosstiary/mastery_points", "resolution": "Transcribed into the authoring field."},
+      {"source_index": 0, "source_file": "Rotrender", "source_line": 52, "source_field": "sounds", "kind": "field", "status": "metadata_only", "resolution": "Source evidence /voices_observed."},
+      {"source_index": 0, "source_file": "Rotrender", "source_line": 16, "source_field": "abilities", "kind": "field", "status": "metadata_only", "resolution": "Source evidence /abilities/0."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 2661, "source_field": "melee geometry", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/0", "resolution": "Existing melee targeting and adjacency rule."},
+      {"source_index": 0, "source_file": "Rotrender", "source_line": 16, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/0", "resolution": "Known ability kind and melee targeting convention."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 2658, "source_field": "mitigated_by", "kind": "field", "status": "mapped", "destination": "/dependencies/effects/0/mitigated_by", "resolution": "Use the repository physical melee mitigation rule."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 2657, "source_field": "magnitude", "kind": "field", "status": "mapped", "destination": "/dependencies/formulas/0/magnitude", "resolution": "Authoring fallback. No certain numerical damage range. Use the importer zero-range default and retain any reported bound in source evidence."},
+      {"source_index": 0, "source_file": "Rotrender", "source_line": 16, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/dependencies/effects/0", "resolution": "Stated damage or healing type."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 842, "source_field": "interval_ms", "kind": "field", "status": "mapped", "destination": "/monster/behavior/attacks/0/interval_ms", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 838, "source_field": "chance_percent", "kind": "field", "status": "mapped", "destination": "/monster/behavior/attacks/0/chance_percent", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 0, "source_file": "Rotrender", "source_line": 16, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/monster/behavior/attacks/0", "resolution": "Observed ability and exact numeric observation, where available. Timings and chances are absent."},
+      {"source_index": 0, "source_file": "Rotrender", "source_line": 17, "source_field": "abilities", "kind": "field", "status": "metadata_only", "resolution": "Source evidence /abilities/1."},
+      {"source_index": 0, "source_file": "Rotrender", "source_line": 17, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/1/needs_target", "resolution": "Source identifies a self or caster-centred effect."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 2694, "source_field": "range_tiles", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/1/range_tiles", "resolution": "Authoring fallback. Default range for a cast with unstated range."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 2693, "source_field": "needs_direction", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/1/needs_direction", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 0, "source_file": "Rotrender", "source_line": 17, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/1", "resolution": "Known ability kind and melee targeting convention."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 2676, "source_field": "magnitude", "kind": "field", "status": "mapped", "destination": "/dependencies/formulas/1/magnitude", "resolution": "Authoring fallback. No certain numerical damage range. Use the importer zero-range default and retain any reported bound in source evidence."},
+      {"source_index": 0, "source_file": "Rotrender", "source_line": 17, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/dependencies/effects/1", "resolution": "Stated damage or healing type."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 842, "source_field": "interval_ms", "kind": "field", "status": "mapped", "destination": "/monster/behavior/defenses/0/interval_ms", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 838, "source_field": "chance_percent", "kind": "field", "status": "mapped", "destination": "/monster/behavior/defenses/0/chance_percent", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 0, "source_file": "Rotrender", "source_line": 17, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/monster/behavior/defenses/0", "resolution": "Observed ability and exact numeric observation, where available. Timings and chances are absent."},
+      {"source_index": 0, "source_file": "Rotrender", "source_line": 18, "source_field": "abilities", "kind": "field", "status": "metadata_only", "resolution": "Source evidence /abilities/2."},
+      {"source_index": 0, "source_file": "Rotrender", "source_line": 20, "source_field": "abilities", "kind": "field", "status": "metadata_only", "resolution": "Source evidence /abilities/3."},
+      {"source_index": 0, "source_file": "Rotrender", "source_line": 22, "source_field": "abilities", "kind": "field", "status": "metadata_only", "resolution": "Source evidence /abilities/4."},
+      {"source_index": 0, "source_file": "Rotrender", "source_line": 24, "source_field": "abilities", "kind": "field", "status": "metadata_only", "resolution": "Source evidence /abilities/5."},
+      {"source_index": 0, "source_file": "Rotrender", "source_line": 26, "source_field": "abilities", "kind": "field", "status": "metadata_only", "resolution": "Source evidence /abilities/6."},
+      {"source_index": 0, "source_file": "Rotrender", "source_line": 28, "source_field": "abilities", "kind": "field", "status": "metadata_only", "resolution": "Source evidence /abilities/7."},
+      {"source_index": 0, "source_file": "Rotrender", "source_line": 30, "source_field": "abilities", "kind": "field", "status": "metadata_only", "resolution": "Source evidence /abilities/8."},
+      {"source_index": 0, "source_file": "Rotrender", "source_line": 32, "source_field": "abilities", "kind": "field", "status": "metadata_only", "resolution": "Source evidence /abilities/9."},
+      {"source_index": 0, "source_file": "Rotrender", "source_line": 134, "source_field": "loot", "kind": "field", "status": "metadata_only", "resolution": "Infobox loot entry for Rotrender's Sceptre."},
+      {"source_index": 4, "source_file": "Rotrender's Sceptre", "source_line": 6, "source_field": "itemid", "kind": "field", "status": "metadata_only", "resolution": "Page item ID 50051 for Rotrender's Sceptre."},
+      {"source_index": 2, "source_file": "content/items/definitions/items-27500-27999.json", "source_line": 1, "source_field": "definition.identity.key", "kind": "field", "status": "metadata_only", "resolution": "Canonical Item 50051 exists in content/items."},
+      {"source_index": 0, "source_file": "Rotrender", "source_line": 135, "source_field": "loot", "kind": "field", "status": "metadata_only", "resolution": "Infobox loot entry for Rotrender Scalp."},
+      {"source_index": 5, "source_file": "Rotrender Scalp", "source_line": 6, "source_field": "itemid", "kind": "field", "status": "metadata_only", "resolution": "Page item ID 50065 for Rotrender Scalp."},
+      {"source_index": 2, "source_file": "content/items/definitions/items-27500-27999.json", "source_line": 1, "source_field": "definition.identity.key", "kind": "field", "status": "metadata_only", "resolution": "Canonical Item 50065 exists in content/items."},
+      {"source_index": 0, "source_file": "Rotrender", "source_line": 136, "source_field": "loot", "kind": "field", "status": "metadata_only", "resolution": "Infobox loot entry for Rotrender Claw."},
+      {"source_index": 6, "source_file": "Rotrender Claw", "source_line": 6, "source_field": "itemid", "kind": "field", "status": "metadata_only", "resolution": "Page item ID 50066 for Rotrender Claw."},
+      {"source_index": 2, "source_file": "content/items/definitions/items-27500-27999.json", "source_line": 1, "source_field": "definition.identity.key", "kind": "field", "status": "metadata_only", "resolution": "Canonical Item 50066 exists in content/items."},
+      {"source_index": 0, "source_file": "Rotrender", "source_line": 137, "source_field": "loot", "kind": "field", "status": "metadata_only", "resolution": "Infobox loot entry for Demon in a Golden Box."},
+      {"source_index": 7, "source_file": "Demon in a Golden Box", "source_line": 3, "source_field": "itemid", "kind": "field", "status": "metadata_only", "resolution": "Page item ID 50063 for Demon in a Golden Box."},
+      {"source_index": 2, "source_file": "content/items/definitions/items-27500-27999.json", "source_line": 1, "source_field": "definition.identity.key", "kind": "field", "status": "metadata_only", "resolution": "Canonical Item 50063 exists in content/items."},
+      {"source_index": 0, "source_file": "Rotrender", "source_line": 138, "source_field": "loot", "kind": "field", "status": "metadata_only", "resolution": "Infobox loot entry for Magic Plate Armor."},
+      {"source_index": 8, "source_file": "Magic Plate Armor", "source_line": 6, "source_field": "itemid", "kind": "field", "status": "metadata_only", "resolution": "Page item ID 3366 for Magic Plate Armor."},
+      {"source_index": 2, "source_file": "content/items/definitions/items-20500-20999.json", "source_line": 1, "source_field": "definition.identity.key", "kind": "field", "status": "metadata_only", "resolution": "Canonical Item 3366 exists in content/items."},
+      {"source_index": 0, "source_file": "Rotrender", "source_line": 139, "source_field": "loot", "kind": "field", "status": "metadata_only", "resolution": "Infobox loot entry for Giant Emerald."},
+      {"source_index": 9, "source_file": "Giant Emerald", "source_line": 6, "source_field": "itemid", "kind": "field", "status": "metadata_only", "resolution": "Page item ID 30060 for Giant Emerald."},
+      {"source_index": 2, "source_file": "content/items/definitions/items-17500-17999.json", "source_line": 1, "source_field": "definition.identity.key", "kind": "field", "status": "metadata_only", "resolution": "Canonical Item 30060 exists in content/items."},
+      {"source_index": 0, "source_file": "Rotrender", "source_line": 140, "source_field": "loot", "kind": "field", "status": "metadata_only", "resolution": "Infobox loot entry for Diabolic Skull."},
+      {"source_index": 10, "source_file": "Diabolic Skull", "source_line": 5, "source_field": "itemid", "kind": "field", "status": "metadata_only", "resolution": "Page item ID 34025 for Diabolic Skull."},
+      {"source_index": 2, "source_file": "content/items/definitions/items-20500-20999.json", "source_line": 1, "source_field": "definition.identity.key", "kind": "field", "status": "metadata_only", "resolution": "Canonical Item 34025 exists in content/items."},
+      {"source_index": 0, "source_file": "Rotrender", "source_line": 141, "source_field": "loot", "kind": "field", "status": "metadata_only", "resolution": "Infobox loot entry for Demonwing Axe."},
+      {"source_index": 11, "source_file": "Demonwing Axe", "source_line": 6, "source_field": "itemid", "kind": "field", "status": "metadata_only", "resolution": "Page item ID 8098 for Demonwing Axe."},
+      {"source_index": 2, "source_file": "content/items/definitions/items-32000-32499.json", "source_line": 1, "source_field": "definition.identity.key", "kind": "field", "status": "metadata_only", "resolution": "Canonical Item 8098 exists in content/items."},
+      {"source_index": 0, "source_file": "Rotrender", "source_line": 142, "source_field": "loot", "kind": "field", "status": "metadata_only", "resolution": "Infobox loot entry for Golden Skull."},
+      {"source_index": 12, "source_file": "Golden Skull", "source_line": 5, "source_field": "itemid", "kind": "field", "status": "metadata_only", "resolution": "Page item ID 35580 for Golden Skull."},
+      {"source_index": 2, "source_file": "content/items/definitions/items-21000-21499.json", "source_line": 1, "source_field": "definition.identity.key", "kind": "field", "status": "metadata_only", "resolution": "Canonical Item 35580 exists in content/items."},
+      {"source_index": 0, "source_file": "Rotrender", "source_line": 143, "source_field": "loot", "kind": "field", "status": "metadata_only", "resolution": "Infobox loot entry for Demonic Core Essence."},
+      {"source_index": 13, "source_file": "Demonic Core Essence", "source_line": 3, "source_field": "itemid", "kind": "field", "status": "metadata_only", "resolution": "Page item ID 49909 for Demonic Core Essence."},
+      {"source_index": 2, "source_file": "content/items/definitions/items-27500-27999.json", "source_line": 1, "source_field": "definition.identity.key", "kind": "field", "status": "metadata_only", "resolution": "Canonical Item 49909 exists in content/items."},
+      {"source_index": 0, "source_file": "Rotrender", "source_line": 144, "source_field": "loot", "kind": "field", "status": "metadata_only", "resolution": "Infobox loot entry for Mighty Demonic Core Essence."},
+      {"source_index": 14, "source_file": "Mighty Demonic Core Essence", "source_line": 3, "source_field": "itemid", "kind": "field", "status": "metadata_only", "resolution": "Page item ID 50312 for Mighty Demonic Core Essence."},
+      {"source_index": 2, "source_file": "content/items/definitions/items-27500-27999.json", "source_line": 1, "source_field": "definition.identity.key", "kind": "field", "status": "metadata_only", "resolution": "Canonical Item 50312 exists in content/items."},
+      {"source_index": 0, "source_file": "Rotrender", "source_line": 145, "source_field": "loot", "kind": "field", "status": "metadata_only", "resolution": "Infobox loot entry for Ultimate Mana Potion."},
+      {"source_index": 15, "source_file": "Ultimate Mana Potion", "source_line": 6, "source_field": "itemid", "kind": "field", "status": "metadata_only", "resolution": "Page item ID 23373 for Ultimate Mana Potion."},
+      {"source_index": 2, "source_file": "content/items/definitions/items-12000-12499.json", "source_line": 1, "source_field": "definition.identity.key", "kind": "field", "status": "metadata_only", "resolution": "Canonical Item 23373 exists in content/items."},
+      {"source_index": 0, "source_file": "Rotrender", "source_line": 146, "source_field": "loot", "kind": "field", "status": "metadata_only", "resolution": "Infobox loot entry for Crystal Coin."},
+      {"source_index": 16, "source_file": "Crystal Coin", "source_line": 6, "source_field": "itemid", "kind": "field", "status": "metadata_only", "resolution": "Page item ID 3043 for Crystal Coin."},
+      {"source_index": 2, "source_file": "content/items/definitions/items-17500-17999.json", "source_line": 1, "source_field": "definition.identity.key", "kind": "field", "status": "metadata_only", "resolution": "Canonical Item 3043 exists in content/items."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 920, "source_field": "max_health", "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/max_health", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 921, "source_field": "experience", "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/experience", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 921, "source_field": "speed", "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/speed", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 922, "source_field": "armor", "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/armor", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 922, "source_field": "defense", "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/defense", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 923, "source_field": "critical_chance_percent", "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/critical_chance_percent", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/wiki_authored.py", "source_line": 50, "source_field": "initial_health", "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/initial_health", "resolution": "D44 uses the same authored base HP for initial and maximum health."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 925, "source_field": "attackable", "kind": "field", "status": "mapped", "destination": "/monster/creature/flags/attackable", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 926, "source_field": "health_hidden", "kind": "field", "status": "mapped", "destination": "/monster/creature/flags/health_hidden", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 928, "source_field": "is_familiar", "kind": "field", "status": "mapped", "destination": "/monster/creature/summoning/is_familiar", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 931, "source_field": "damage_reflection", "kind": "field", "status": "mapped", "destination": "/monster/creature/damage_reflection", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 931, "source_field": "healing_from_damage", "kind": "field", "status": "mapped", "destination": "/monster/creature/healing_from_damage", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 924, "source_field": "resistances", "kind": "field", "status": "mapped", "destination": "/monster/creature/resistances", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1213, "source_field": "conditions", "kind": "field", "status": "mapped", "destination": "/monster/creature/immunities/conditions", "resolution": "Derive the invisible condition entry from the known sense-invisible flag."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 924, "source_field": "damage_types", "kind": "field", "status": "mapped", "destination": "/monster/creature/immunities/damage_types", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1048, "source_field": "can_walk", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/can_walk", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1048, "source_field": "pass_through", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/pass_through", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1049, "source_field": "push_creatures", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/push_creatures", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1052, "source_field": "hostile", "kind": "field", "status": "mapped", "destination": "/monster/behavior/targeting/hostile", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1052, "source_field": "can_target", "kind": "field", "status": "mapped", "destination": "/monster/behavior/targeting/can_target", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1053, "source_field": "target_distance_tiles", "kind": "field", "status": "mapped", "destination": "/monster/behavior/targeting/target_distance_tiles", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1054, "source_field": "static_attack_chance_percent", "kind": "field", "status": "mapped", "destination": "/monster/behavior/targeting/static_attack_chance_percent", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1055, "source_field": "flee_health", "kind": "field", "status": "mapped", "destination": "/monster/behavior/targeting/flee_health", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1056, "source_field": "event_bindings", "kind": "field", "status": "mapped", "destination": "/monster/behavior/event_bindings", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1144, "source_field": "visual_effect_bindings", "kind": "field", "status": "mapped", "destination": "/monster/presentation/appearance/visual_effect_bindings", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1146, "source_field": "light", "kind": "field", "status": "mapped", "destination": "/monster/presentation/light", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1146, "source_field": "audio", "kind": "field", "status": "mapped", "destination": "/monster/presentation/audio", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."}
+    ]
+  },
+  "source_evidence": {
+    "wiki_actualname": null,
+    "wiki_infobox_name": "Rotrender",
+    "client_2026_12_01": {
+      "table": "bosses",
+      "source_index": 408,
+      "source_id": 2618,
+      "name": "Rotrender",
+      "record_sha256": "1518e07486cecca3dec81c1f9d21c69be7d694a657aaf1790bb9d5b8afd264d1",
+      "look_hex": "088b0e120808001000180020001800"
+    },
+    "client_15_30": {
+      "file": "imports/cipsoft-staticdata/bosses/bosses-00250-00446.json",
+      "source_id": 2618,
+      "name": "Rotrender",
+      "record_sha256": "1518e07486cecca3dec81c1f9d21c69be7d694a657aaf1790bb9d5b8afd264d1"
+    },
+    "wiki_race_id": 2618,
+    "race_id": 2618,
+    "implemented": "14.12.95abf3",
+    "primarytype": "Demon Lords",
+    "spawntype": "Raid",
+    "attacktype": "Melee",
+    "maxdmg": "{{Max Damage|physical=4000|lifedrain=6300|earth=2500|death=3000}}",
+    "boss": true,
+    "usespells": true,
+    "paralysis_immune": true,
+    "walksthrough": "Fire, Energy, Poison",
+    "walksaround": "--",
+    "client_outfit": {
+      "look_type": 1803,
+      "palette": {
+        "head": 0,
+        "body": 0,
+        "legs": 0,
+        "feet": 0
+      },
+      "addons": 0
+    },
+    "voices_observed": true,
+    "abilities": [
+      {
+        "kind": "melee",
+        "name": "Melee",
+        "line": 16,
+        "observed_magnitude_or_effect": "1300-4000+",
+        "element": "physical"
+      },
+      {
+        "kind": "healing",
+        "name": "Self Healing",
+        "line": 17,
+        "observed_magnitude_or_effect": "1000-60000+",
+        "element": "healing"
+      },
+      {
+        "kind": "ability",
+        "name": "Root Explosion",
+        "line": 18,
+        "condition": "rooted",
+        "wiki_scene": {
+          "spell": "rotrenderroot",
+          "effect": "Rooting Effect",
+          "look_direction": "east"
+        }
+      },
+      {
+        "kind": "ability",
+        "name": "Cloud Beam",
+        "line": 20,
+        "observed_magnitude_or_effect": "?-6300+",
+        "element": "life drain",
+        "wiki_scene": {
+          "spell": "8sqmbeam",
+          "effect": "Candy Floss Effect",
+          "look_direction": "east"
+        }
+      },
+      {
+        "kind": "ability",
+        "name": "Poison Chain",
+        "line": 22,
+        "observed_magnitude_or_effect": "1000-2500+",
+        "element": "earth",
+        "wiki_scene": {
+          "spell": "chainspell",
+          "effect": "Chain Effect (Green)",
+          "look_direction": "east"
+        }
+      },
+      {
+        "kind": "ability",
+        "name": "Death Explosion",
+        "line": 24,
+        "observed_magnitude_or_effect": "2000~3000+",
+        "element": "death",
+        "wiki_scene": {
+          "spell": "3sqmball2self",
+          "effect": "Death Effect",
+          "look_direction": "east"
+        }
+      },
+      {
+        "kind": "ability",
+        "name": "Life Drain Explosion",
+        "line": 26,
+        "observed_magnitude_or_effect": "2000+",
+        "element": "life drain",
+        "wiki_scene": {
+          "spell": "2sqmballself",
+          "effect": "Blood Effect",
+          "look_direction": "east"
+        }
+      },
+      {
+        "kind": "ability",
+        "name": "Poison Ball",
+        "line": 28,
+        "observed_magnitude_or_effect": "1000-2500+",
+        "element": "earth",
+        "wiki_scene": {
+          "spell": "2sqmballtarget",
+          "effect": "Plant Effect",
+          "look_direction": "east",
+          "missile": "Earth Missile (Appearance)",
+          "missile_direction": "south-east",
+          "missile_distance": "2/2"
+        }
+      },
+      {
+        "kind": "ability",
+        "name": "Great Fire Explosion",
+        "line": 30,
+        "observed_magnitude_or_effect": "?",
+        "wiki_scene": {
+          "spell": "4sqmball2self",
+          "effect": "Fireball Effect",
+          "look_direction": "east"
+        }
+      },
+      {
+        "kind": "ability",
+        "name": "Grey Wave",
+        "line": 32,
+        "observed_magnitude_or_effect": "absorbs player charges",
+        "wiki_scene": {
+          "spell": "8sqmwave",
+          "effect": "Chain Effect (Grey)",
+          "look_direction": "east"
+        }
+      }
+    ],
+    "loot_observations": [
+      {
+        "name": "Rotrender's Sceptre",
+        "infobox_line": 134,
+        "item_ids": [
+          50051
+        ]
+      },
+      {
+        "name": "Rotrender Scalp",
+        "infobox_line": 135,
+        "item_ids": [
+          50065
+        ]
+      },
+      {
+        "name": "Rotrender Claw",
+        "infobox_line": 136,
+        "item_ids": [
+          50066
+        ]
+      },
+      {
+        "name": "Demon in a Golden Box",
+        "infobox_line": 137,
+        "item_ids": [
+          50063
+        ]
+      },
+      {
+        "name": "Magic Plate Armor",
+        "infobox_line": 138,
+        "item_ids": [
+          3366
+        ]
+      },
+      {
+        "name": "Giant Emerald",
+        "infobox_line": 139,
+        "item_ids": [
+          30060
+        ]
+      },
+      {
+        "name": "Diabolic Skull",
+        "infobox_line": 140,
+        "item_ids": [
+          34025
+        ]
+      },
+      {
+        "name": "Demonwing Axe",
+        "infobox_line": 141,
+        "item_ids": [
+          8098
+        ]
+      },
+      {
+        "name": "Golden Skull",
+        "infobox_line": 142,
+        "item_ids": [
+          35580
+        ]
+      },
+      {
+        "name": "Demonic Core Essence",
+        "infobox_line": 143,
+        "wiki_quantity": "1-3",
+        "item_ids": [
+          49909
+        ]
+      },
+      {
+        "name": "Mighty Demonic Core Essence",
+        "infobox_line": 144,
+        "item_ids": [
+          50312
+        ]
+      },
+      {
+        "name": "Ultimate Mana Potion",
+        "infobox_line": 145,
+        "wiki_quantity": "1-93",
+        "item_ids": [
+          23373
+        ]
+      },
+      {
+        "name": "Crystal Coin",
+        "infobox_line": 146,
+        "wiki_quantity": "1-177",
+        "item_ids": [
+          3043
+        ]
+      }
+    ],
+    "loot_disposition": "Boss rewards require their encounter or reward table. Item IDs and observed quantities are retained."
+  },
+  "authoring_fallbacks": [
+    "/dependencies/formulas/0/magnitude",
+    "/monster/behavior/attacks/0/interval_ms",
+    "/monster/behavior/attacks/0/chance_percent",
+    "/dependencies/abilities/1/range_tiles",
+    "/dependencies/abilities/1/needs_direction",
+    "/dependencies/formulas/1/magnitude",
+    "/monster/behavior/defenses/0/interval_ms",
+    "/monster/behavior/defenses/0/chance_percent",
+    "/monster/creature/stats/max_health",
+    "/monster/creature/stats/experience",
+    "/monster/creature/stats/speed",
+    "/monster/creature/stats/armor",
+    "/monster/creature/stats/defense",
+    "/monster/creature/stats/critical_chance_percent",
+    "/monster/creature/flags/attackable",
+    "/monster/creature/flags/health_hidden",
+    "/monster/creature/summoning/is_familiar",
+    "/monster/creature/damage_reflection",
+    "/monster/creature/healing_from_damage",
+    "/monster/creature/resistances",
+    "/monster/creature/immunities/damage_types",
+    "/monster/behavior/movement/can_walk",
+    "/monster/behavior/movement/pass_through",
+    "/monster/behavior/movement/push_creatures",
+    "/monster/behavior/targeting/hostile",
+    "/monster/behavior/targeting/can_target",
+    "/monster/behavior/targeting/target_distance_tiles",
+    "/monster/behavior/targeting/static_attack_chance_percent",
+    "/monster/behavior/targeting/flee_health",
+    "/monster/behavior/event_bindings",
+    "/monster/presentation/appearance/visual_effect_bindings",
+    "/monster/presentation/light",
+    "/monster/presentation/audio"
+  ],
+  "global_evidence_gaps": [
+    "HP",
+    "experience",
+    "speed",
+    "armor",
+    "mitigation",
+    "modifiers for physical, earth, fire, death, energy, holy, ice, life drain, drowning, mana drain, healing",
+    "voice timing and recording bindings",
+    "ability timing, chance and unquantified mechanics",
+    "reward table mechanics and configured drop chances"
+  ]
+}

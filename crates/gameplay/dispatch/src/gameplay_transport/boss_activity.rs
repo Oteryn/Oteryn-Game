@@ -570,6 +570,8 @@ fn boss_room_read_error(kind: u32, error: DurabilityError) -> BossActivityResult
 fn refusal(reason: ActivityRefusal) -> BossActivityResult {
     use wire::BossActivityRefusal as Refusal;
     let reason = match reason {
+        // Capability 117 clients already decode this retryable activity refusal.
+        ActivityRefusal::Busy => Refusal::ContentUnavailable,
         ActivityRefusal::InvalidInput => Refusal::InvalidInput,
         ActivityRefusal::AuthorityRejected => Refusal::AuthorityRejected,
         ActivityRefusal::NoCapacity => Refusal::NoCapacity,
@@ -595,7 +597,7 @@ fn refusal(reason: ActivityRefusal) -> BossActivityResult {
 #[path = "boss_activity/source_extra.rs"]
 mod source_extra;
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod tests {
     use super::*;
 
@@ -648,4 +650,9 @@ mod tests {
         );
         Ok(())
     }
+}
+
+#[cfg(test)]
+tokio::task_local! {
+    pub(super) static PRE_BOSS_PAD_QUALIFICATION: super::logout::RetryBarrier;
 }

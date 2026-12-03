@@ -1,0 +1,10 @@
+{
+  "definitions": [
+    {
+      "family": "Creature",
+      "key": "oteryn:creature.draken_warmaster",
+      "revision": "definition-r1"
+    }
+  ],
+  "assets": []
+}

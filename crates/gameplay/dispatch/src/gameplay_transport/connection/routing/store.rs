@@ -40,3 +40,23 @@ pub(in super::super) fn is_committed_claim(
         && wire::decode_claim_receipt(payload)
             .is_ok_and(|receipt| receipt.result == wire::StoreClaimCode::Committed)
 }
+
+pub(in super::super) fn committed_character_service(
+    command: ClientCommandView<'_>,
+    status: CommandStatus,
+    payload: &[u8],
+) -> Option<&'static str> {
+    if command.command_type != wire::COMMAND_TYPE_STORE_PURCHASE
+        || status != CommandStatus::Accepted
+        || wire::decode_purchase_result(payload).ok()?.code != wire::StorePurchaseCode::Accepted
+    {
+        return None;
+    }
+    match wire::decode_purchase_request(command.payload).ok()?.offer_key.as_str() {
+        wire::CHARACTER_NAME_CHANGE_OFFER => Some(wire::CHARACTER_NAME_CHANGE_OFFER),
+        crate::durability::store::CHARACTER_SEX_CHANGE_OFFER => {
+            Some(crate::durability::store::CHARACTER_SEX_CHANGE_OFFER)
+        }
+        _ => None,
+    }
+}

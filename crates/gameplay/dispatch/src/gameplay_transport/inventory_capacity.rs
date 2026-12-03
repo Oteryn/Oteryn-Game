@@ -52,13 +52,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let timed = &self.states.timed_items;
         // The advisory read can wait on storage while other actors use their clocks.
         let (house, revision, weights) = {
-            let runtime = self.runtime.lock().await;
-            let house = self.imbuement_fence_scope(&runtime, actor, fence).await?;
+            let (runtime, states) = self.runtime_with_spell_states().await;
+            let house = Self::imbuement_fence_scope(&states, &runtime, actor, fence)?;
             let clocks = timed.imbuement_clocks();
             let clock = clocks.get(&fence.game_session_id);
-            let weights = NativeItemWeights(native)
-                .with_wheel(self.premium_coordinator)
-                .with_pending_imbuements(clock.and_then(|clock| clock.pending.as_ref()));
+            let weights = NativeItemWeights(native).for_pickup(self, fence.game_session_id);
             (house, clock.map(|clock| clock.revision), weights)
         };
         let house_origin = house.then(|| *admitted.channel_id.as_bytes());
@@ -67,8 +65,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .read_inventory_capacity(self.character, self.holder, fence, house_origin, &weights)
             .await
             .ok()??;
-        let runtime = self.runtime.lock().await;
-        if self.imbuement_fence_scope(&runtime, actor, fence).await? != house {
+        let (runtime, states) = self.runtime_with_spell_states().await;
+        if Self::imbuement_fence_scope(&states, &runtime, actor, fence)? != house {
             return None;
         }
         let clocks = timed.imbuement_clocks();

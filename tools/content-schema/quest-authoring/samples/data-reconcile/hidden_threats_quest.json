@@ -1,0 +1,289 @@
+{
+  "schema": "OTERYN_QUEST_DATA_RECONCILE/v1",
+  "quest_key": "oteryn:quest.hidden_threats_quest",
+  "resolutions": [
+    {
+      "hold": "reported_source_gap",
+      "target": "interactions_with_gaps",
+      "value": {
+        "interactions": [
+          {
+            "interaction_id": "canary:interaction/hidden_threats/action_corym_works_doors",
+            "semantics": {
+              "item_id": 27269,
+              "target_storage_map": {
+                "45974": "Storage.Quest.U11_50.HiddenThreats.CorymWorksDoor01",
+                "45975": "Storage.Quest.U11_50.HiddenThreats.CorymWorksDoor02",
+                "45976": "Storage.Quest.U11_50.HiddenThreats.CorymWorksDoor03"
+              },
+              "condition": "Mapped player storage < 0",
+              "set_storage": 1,
+              "notify_on_unlock": true,
+              "consume_item": false
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/hidden_threats/action-corym_works_doors.lua",
+              "line": 5
+            }
+          },
+          {
+            "interaction_id": "canary:interaction/hidden_threats/action_key_forge",
+            "semantics": {
+              "forge_item_ids": [
+                7821,
+                7822,
+                7823,
+                7824
+              ],
+              "used_item_transforms": {
+                "27263": 27266,
+                "27264": 27265
+              },
+              "decay_receiver": "target forge"
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/hidden_threats/action-key_forge.lua",
+              "line": 4
+            }
+          },
+          {
+            "interaction_id": "canary:interaction/hidden_threats/movement_cave_spider_room",
+            "semantics": {
+              "room_center": [
+                33031,
+                32107,
+                12
+              ],
+              "range_x": 20,
+              "range_y": 10,
+              "access_storage": "Storage.Quest.U11_50.HiddenThreats.CorymRescueMission",
+              "required_value": 9,
+              "reject_to": [
+                33056,
+                32004,
+                11
+              ],
+              "reject_if": "Incorrect access storage or any spectator on the room floor and within the configured ranges",
+              "before_spawn": "Remove monsters from the room",
+              "spawns": {
+                "Cave Spider": [
+                  [
+                    33034,
+                    32107,
+                    12
+                  ]
+                ],
+                "Tarantula": [
+                  [
+                    33029,
+                    32103,
+                    12
+                  ],
+                  [
+                    33029,
+                    32107,
+                    12
+                  ],
+                  [
+                    33029,
+                    32111,
+                    12
+                  ]
+                ]
+              },
+              "require_boss_spawn_for_entry": true,
+              "entry_destination": [
+                33023,
+                32106,
+                12
+              ],
+              "timeout_seconds": 300,
+              "set_access_storage": 10,
+              "room_helpers_source": {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data/libs/functions/functions.lua",
+                "line": 241
+              }
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/hidden_threats/movement-cave_spider_room.lua",
+              "line": 26
+            }
+          },
+          {
+            "interaction_id": "canary:interaction/hidden_threats/movement_chests_check",
+            "semantics": {
+              "requirements": {
+                "Storage.Quest.U11_50.HiddenThreats.Rewards.keyFragment01": 1,
+                "Storage.Quest.U11_50.HiddenThreats.Rewards.keyFragment02": 1,
+                "Storage.Quest.U11_50.HiddenThreats.QuestLine": 2
+              },
+              "set_questline": 3
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/hidden_threats/movement-chests_check.lua",
+              "line": 9
+            }
+          }
+        ]
+      },
+      "source": {
+        "repository": "zimbadev/crystalserver",
+        "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+        "path": "data-global/scripts/quests/hidden_threats/action-corym_works_doors.lua",
+        "line": 5
+      }
+    },
+    {
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
+      "value": {
+        "interactions": [
+          {
+            "interaction_id": "canary:interaction/hidden_threats/action_corym_works_doors",
+            "semantics": {
+              "item_id": 27269,
+              "target_storage_map": {
+                "45974": "Storage.Quest.U11_50.HiddenThreats.CorymWorksDoor01",
+                "45975": "Storage.Quest.U11_50.HiddenThreats.CorymWorksDoor02",
+                "45976": "Storage.Quest.U11_50.HiddenThreats.CorymWorksDoor03"
+              },
+              "condition": "Mapped player storage < 0",
+              "set_storage": 1,
+              "notify_on_unlock": true,
+              "consume_item": false
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/hidden_threats/action-corym_works_doors.lua",
+              "line": 5
+            }
+          },
+          {
+            "interaction_id": "canary:interaction/hidden_threats/action_key_forge",
+            "semantics": {
+              "forge_item_ids": [
+                7821,
+                7822,
+                7823,
+                7824
+              ],
+              "used_item_transforms": {
+                "27263": 27266,
+                "27264": 27265
+              },
+              "decay_receiver": "target forge"
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/hidden_threats/action-key_forge.lua",
+              "line": 4
+            }
+          },
+          {
+            "interaction_id": "canary:interaction/hidden_threats/movement_cave_spider_room",
+            "semantics": {
+              "room_center": [
+                33031,
+                32107,
+                12
+              ],
+              "range_x": 20,
+              "range_y": 10,
+              "access_storage": "Storage.Quest.U11_50.HiddenThreats.CorymRescueMission",
+              "required_value": 9,
+              "reject_to": [
+                33056,
+                32004,
+                11
+              ],
+              "reject_if": "Incorrect access storage or any spectator on the room floor and within the configured ranges",
+              "before_spawn": "Remove monsters from the room",
+              "spawns": {
+                "Cave Spider": [
+                  [
+                    33034,
+                    32107,
+                    12
+                  ]
+                ],
+                "Tarantula": [
+                  [
+                    33029,
+                    32103,
+                    12
+                  ],
+                  [
+                    33029,
+                    32107,
+                    12
+                  ],
+                  [
+                    33029,
+                    32111,
+                    12
+                  ]
+                ]
+              },
+              "require_boss_spawn_for_entry": true,
+              "entry_destination": [
+                33023,
+                32106,
+                12
+              ],
+              "timeout_seconds": 300,
+              "set_access_storage": 10,
+              "room_helpers_source": {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data/libs/functions/functions.lua",
+                "line": 241
+              }
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/hidden_threats/movement-cave_spider_room.lua",
+              "line": 26
+            }
+          },
+          {
+            "interaction_id": "canary:interaction/hidden_threats/movement_chests_check",
+            "semantics": {
+              "requirements": {
+                "Storage.Quest.U11_50.HiddenThreats.Rewards.keyFragment01": 1,
+                "Storage.Quest.U11_50.HiddenThreats.Rewards.keyFragment02": 1,
+                "Storage.Quest.U11_50.HiddenThreats.QuestLine": 2
+              },
+              "set_questline": 3
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/hidden_threats/movement-chests_check.lua",
+              "line": 9
+            }
+          }
+        ]
+      },
+      "source": {
+        "repository": "zimbadev/crystalserver",
+        "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+        "path": "data-global/scripts/quests/hidden_threats/action-corym_works_doors.lua",
+        "line": 5
+      }
+    }
+  ],
+  "unresolved": []
+}

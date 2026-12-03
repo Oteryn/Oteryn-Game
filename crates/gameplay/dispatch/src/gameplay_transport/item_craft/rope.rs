@@ -211,6 +211,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                                 }
                                 LoopMoveResult::Refused(LoopMoveRefusal::NoRoom) => continue,
                                 LoopMoveResult::Retry
+                                | LoopMoveResult::Busy
                                 | LoopMoveResult::TooFar
                                 | LoopMoveResult::Refused(_) => break,
                             }
@@ -477,6 +478,6 @@ fn rope_in_channel(
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "rope_tests.rs"]
 mod tests;

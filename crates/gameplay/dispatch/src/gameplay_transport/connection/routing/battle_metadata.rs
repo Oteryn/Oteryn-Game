@@ -20,6 +20,6 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
         None => Dispatch::Reply(crate::foundation::CommandStatus::Rejected, Vec::new()),
     }
 }
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "battle_metadata/tests.rs"]
 mod tests;

@@ -1,0 +1,27 @@
+{
+  "schema": "OTERYN_QUEST_DATA_RECONCILE/v1",
+  "quest_key": "oteryn:quest.tibia_tales",
+  "resolutions": [],
+  "unresolved": [
+    {
+      "hold": "reported_source_gap",
+      "target": "interactions_with_gaps",
+      "reason": "The shared Tales graph spans multiple quests, with Lions Rock tests and sacrifices using selected table-driven state. A complete mapping of the grouped operands to the individual Tales interactions remains unverified."
+    },
+    {
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
+      "reason": "The shared Tales graph spans multiple quests, with Lions Rock tests and sacrifices using selected table-driven state. A complete mapping of the grouped operands to the individual Tales interactions remains unverified."
+    },
+    {
+      "hold": "requirement_unknown",
+      "target": "premium",
+      "reason": "The recorded premium value is partial across separate Tales entries. No single Boolean applies to the whole collection."
+    },
+    {
+      "hold": "requirement_unknown",
+      "target": "min_level",
+      "reason": "The recorded 0–61 range covers distinct Tales entries. It does not describe an enforced shared minimum."
+    }
+  ]
+}

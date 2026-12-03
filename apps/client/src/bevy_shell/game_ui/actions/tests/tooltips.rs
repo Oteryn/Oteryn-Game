@@ -90,11 +90,7 @@ fn action_hint_obeys_global_tooltip_setting_and_delay() -> TestResult {
         app.update();
         assert_eq!(
             app.world().get::<Text>(hint).ok_or("hint")?.0,
-            if visible {
-                "Object appearance unavailable."
-            } else {
-                ""
-            }
+            if visible { "Use 256  Visible: ?" } else { "" }
         );
     }
     Ok(())

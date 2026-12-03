@@ -144,7 +144,7 @@ pub(super) fn level_maxima(vocation: Vocation, level: u32) -> Option<(u32, u32)>
     Some((health, mana))
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[allow(clippy::expect_used)]
 mod tests {
     mod vocationless_vitals_tests;

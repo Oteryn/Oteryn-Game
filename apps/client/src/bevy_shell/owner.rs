@@ -255,6 +255,7 @@ impl HostOwner {
         config.preference_path.clone_from(&self.preferences_path);
         config.session_options = Some(self.settings.preferences.miscellaneous);
         config.select_character = self.selector.clone();
+        let explicit_character = !config.character_id.is_empty();
         self.services.configure(&mut config);
         self.selection.cancel();
         self.services.cancel();
@@ -263,6 +264,9 @@ impl HostOwner {
             .as_mut()
             .is_some_and(|entry| entry.configure(config) && entry.request())
         {
+            if explicit_character {
+                self.selection.submit_preselection_on_login();
+            }
             self.cancel();
             self.phase = Phase::Entering;
             self.status = "Signing in — waiting for native admission.".into();
@@ -347,6 +351,20 @@ impl HostOwner {
                 return;
             }
         }
+        #[cfg(target_os = "linux")]
+        if let Some(entry) = &self.entry
+            && entry.take_storage_notice()
+        {
+            let message = tr!(
+                "Secure credential storage is unavailable. You will stay signed in only while Oteryn is running."
+            );
+            self.settings.feedback = message.into();
+            if let Some(play) = &self.play {
+                play.link.local_persistence_notice(message.into());
+            } else if self.login.form.pending() {
+                self.login.form.feedback(message.into());
+            }
+        }
         let mut end = None;
         let mut switch = None;
         if let Some(play) = &mut self.play {
@@ -355,7 +373,7 @@ impl HostOwner {
             self.settings.sync_item_hotkeys(&play.link);
             self.settings.sync_bar_actions(&play.link);
             self.settings.sync_spellbook_filter(&play.link);
-            self.settings.sync_stash_sort(&play.link);
+            self.settings.sync_stash_preferences(&play.link);
             self.settings.sync_archive_bindings(&play.link);
             self.settings.refresh_custom_choices(&play.link);
             self.settings.sync_presentation(&play.link);
@@ -372,6 +390,17 @@ impl HostOwner {
                 };
             }
             end = play.view.tick(&play.link).err();
+            if end.is_none() {
+                if play.link.take_multi_training_offer()
+                    && let Some(entry) = &self.entry
+                {
+                    let (rows, preselect) = entry.training_roster();
+                    self.selection.open_training(rows, preselect);
+                }
+                if let Some(batch) = self.selection.take_training() {
+                    play.link.request_training_logout(batch);
+                }
+            }
             if end.is_some() {
                 switch = play.link.channel_switch_target();
             }

@@ -21,7 +21,7 @@ pub(super) fn reply(intent: &NpcTalkIntent, balance: u64, reserved: u64) -> NpcT
     NpcConversations::bank_reply(intent, line)
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod tests {
     use super::*;
     use oteryn_protocol_oteryn::npc_service::{

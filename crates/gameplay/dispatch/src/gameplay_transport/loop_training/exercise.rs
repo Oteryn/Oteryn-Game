@@ -664,7 +664,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod tests {
     #[test]
     fn exercise_start_exhaust_is_crystals_ten_seconds() {
@@ -687,7 +687,7 @@ fn defer_exercise_commit(error: &crate::durability::DurabilityError) -> bool {
     )
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod nbrel2_tests {
     use super::defer_exercise_commit;
     use crate::durability::DurabilityError;

@@ -196,6 +196,8 @@ pub struct CreatureHit {
 pub struct AppliedBite {
     pub requested: u32,
     pub damage: CreatureDamage,
+    /// Armor absorbed a positive remainder after the defence stage.
+    pub armor_blocked: bool,
     pub vitals_revision: u64,
     pub death: Option<[u8; 16]>,
 }
@@ -248,13 +250,14 @@ pub trait CreatureBiteVitals {
     }
 
     /// Evaluate the incoming occurrence before spending blocks or committing damage. A true
-    /// result cancels this hit; an unavailable Charm view returns false and combat proceeds.
+    /// result cancels this hit, leaving the target's defence budget intact.
     fn dodge_creature_attack(
         &mut self,
         _runtime: &ChannelRuntimeV1,
         _target: ExactActorRef,
         _session: GameSessionId,
         _base_damage: u32,
+        _occurrence: &str,
     ) -> bool {
         false
     }
@@ -504,13 +507,20 @@ fn resolve_and_apply(
     let magnitude = vitals
         .source_combat_component_damage(runtime, intent.issuer, intent.target, magnitude, now.get())
         .ok_or(BiteRejection::InvalidPlan)?;
-    if vitals.dodge_creature_attack(runtime, intent.target, intent.target_session, magnitude) {
+    if vitals.dodge_creature_attack(
+        runtime,
+        intent.target,
+        intent.target_session,
+        magnitude,
+        plan.occurrence().id().as_str(),
+    ) {
         let hit = vitals
             .apply_creature_damage(runtime, intent.target, intent.target_session, 0, now)
             .ok_or(BiteRejection::StaleTarget)?;
         return Ok(AppliedBite {
             requested: magnitude,
             damage: hit.damage,
+            armor_blocked: false,
             vitals_revision: hit.vitals_revision,
             death: hit.death,
         });
@@ -558,6 +568,7 @@ fn resolve_and_apply(
     Ok(AppliedBite {
         requested: magnitude,
         damage: hit.damage,
+        armor_blocked: defended > 0 && armored == 0,
         vitals_revision: hit.vitals_revision,
         death: hit.death,
     })

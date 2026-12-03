@@ -614,3 +614,109 @@ fn operator_publication_reloads_through_the_authenticated_connection_writer() ->
         Ok(())
     })
 }
+
+#[test]
+fn fast_reconnect_refuses_after_listener_caps_prepare_deadline() -> Result<(), Box<dyn Error>> {
+    run_capped_fast_reconnect(Some(false), 1120)
+}
+
+#[test]
+fn fast_reconnect_reports_unresolved_commit_at_listener_deadline() -> Result<(), Box<dyn Error>> {
+    run_capped_fast_reconnect(Some(true), 1124)
+}
+
+#[test]
+fn fast_reconnect_reports_lookup_timeout_at_listener_deadline() -> Result<(), Box<dyn Error>> {
+    run_capped_fast_reconnect(None, 1124)
+}
+
+fn run_capped_fast_reconnect(confirm: Option<bool>, expected: u32) -> Result<(), Box<dyn Error>> {
+    use crate::gameplay_transport::tcp_tls::{read_frame, write_frame};
+    use oteryn_protocol_oteryn::recovery::{
+        ClientResumeValue, decode_resume_prepared, encode_client_resume,
+    };
+
+    struct CappedResume {
+        deadline: tokio::time::Instant,
+        prepare: bool,
+    }
+    impl FreshAdmissionAuthority for CappedResume {
+        async fn admit(
+            &self,
+            _: FreshAdmissionAttempt<'_>,
+        ) -> Result<AdmittedSession, AdmissionRefusal> {
+            Err(AdmissionRefusal::Rejected)
+        }
+
+        async fn resume(&self, _: ResumeAttempt<'_>) -> Result<AdmittedSession, AdmissionRefusal> {
+            if self.prepare {
+                let _ = fast_reconnect_exchange::prepare(
+                    1,
+                    2,
+                    b"test successor".to_vec(),
+                    self.deadline,
+                )
+                .await;
+            }
+            // The authority is still waiting on durability when the listener's deadline expires.
+            std::future::pending().await
+        }
+    }
+
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(move || {
+            run(async move {
+                tokio::time::pause();
+                let deadline = tokio::time::Instant::now() + std::time::Duration::from_millis(50);
+                let authority = CappedResume {
+                    deadline,
+                    prepare: confirm.is_some(),
+                };
+                let request = ClientResumeValue {
+                    game_session_id: Identifiers.game_session_id().ok_or("fixture session")?,
+                    reconnect_material: b"eyJ0eXAiOiJvdGVyeW4tZ2FtZS1yZWNvbm5lY3Qrand0In0.e30.AA",
+                    last_applied_server_sequence: 0,
+                    schema_revision: 1,
+                    client_build_id: "deadline-fixture",
+                    supported_capabilities: &[],
+                };
+                let frame = encode_client_resume(&request)?;
+                let (mut server, mut client) = tokio::io::duplex(4096);
+                let serve = async move {
+                    admit_frame_by(&mut server, &frame, &authority, &Identifiers, deadline).await
+                };
+                let peer = async {
+                    if let Some(confirm) = confirm {
+                        let candidate = read_frame(&mut client).await?;
+                        let candidate = decode_wire_envelope(&candidate)?;
+                        assert_eq!(candidate.message_type(), MessageType::ServerResumePrepared);
+                        if confirm {
+                            let prepared = decode_resume_prepared(candidate.payload())?;
+                            let echo = encode_client_resume(&ClientResumeValue {
+                                reconnect_material: prepared.reconnect_material,
+                                ..request
+                            })?;
+                            write_frame(&mut client, &echo).await?;
+                        }
+                    }
+                    let refusal = read_frame(&mut client).await?;
+                    let message = decode_wire_envelope(&refusal)?;
+                    assert_eq!(message.message_type(), MessageType::ProtocolError);
+                    let refusal = oteryn_protocol_oteryn::decode_protocol_error(message.payload())?;
+                    assert_eq!(refusal.error_code, expected);
+                    Ok::<_, Box<dyn Error>>(())
+                };
+                let (result, peer) = tokio::join!(serve, peer);
+                peer?;
+                assert!(matches!(result, Err(ConnectionEnd::AdmissionRefused(
+                AdmissionRefusal::Classified(code)
+            )) if code.code() == expected));
+                Ok(())
+            })
+            .map_err(|error| error.to_string())
+        })?
+        .join()
+        .map_err(|_| "capped PREPARE test thread panicked")?
+        .map_err(Into::into)
+}

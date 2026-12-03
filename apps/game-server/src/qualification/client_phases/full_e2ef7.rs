@@ -1542,7 +1542,7 @@ mod hunt_corpse_tests;
 
 #[cfg(test)]
 #[path = "full_e2ef7_logout_cleanup_tests.rs"]
-mod logout_cleanup_tests;
+pub(super) mod logout_cleanup_tests;
 
 // Continuation rows keep their own action sets and cleanup outside timed futures.
 use native::world_spatial_entities as spatial;
@@ -4547,7 +4547,7 @@ async fn acquire_inner(
         else {
             continue;
         };
-        let Some(_path) = route(world, tile(client.world_spatial().actor_position)?, |at| {
+        let Some(_path) = rat_followup_route(world, tile(client.world_spatial().actor_position)?, |at| {
             vendor
                 .placements
                 .iter()
@@ -4576,14 +4576,14 @@ async fn acquire_inner(
         )
         .await?;
         // Hunting may move the player; resolve the actual route again.
-        let path = route(world, tile(client.world_spatial().actor_position)?, |at| {
+        let path = rat_followup_route(world, tile(client.world_spatial().actor_position)?, |at| {
             vendor
                 .placements
                 .iter()
                 .any(|p| p.floor == at.floor && p.x.abs_diff(at.x).max(p.y.abs_diff(at.y)) <= 3)
         })
         .ok_or("vendor route unavailable after gold hunt")?;
-        acquisition_step("vendor-walk", walk(client, world, &path)).await?;
+        acquisition_step("vendor-walk", walk_town_actions(client, world, &path)).await?;
         let vendor_name = name.replace('_', " ");
         let vendor_actor = client
             .world_entities()

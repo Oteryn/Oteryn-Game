@@ -68,8 +68,11 @@ selected. Production clock assurance remains a deployment prerequisite.
 Refusals use the closed §5 codes. A same-comparison-key rename uses
 `CHAR_CMD_NAME_UNAVAILABLE`: the closed vocabulary has no separate no-op code.
 A mismatched deletion generation uses `CHAR_CMD_STALE_PRECONDITION`. A second
-schedule uses `CHAR_CMD_LIFECYCLE_CONFLICT`. Reserved sex/world commands are
-`CHAR_CMD_UNSUPPORTED` and cannot mutate state. Definite refusals store only
+schedule uses `CHAR_CMD_LIFECYCLE_CONFLICT`. A sex change requires a known, different current sex. Same-sex requests and
+legacy roots with no authenticated sex use `CHAR_CMD_SEX_CHANGE_NOT_ALLOWED`.
+The change preserves outfit selections and grants by key. Appearance resolves
+the selected outfit's look for the new sex when the character next logs in.
+Definite refusals store only
 REJECTED facts; dependencies and ambiguous database outcomes store no refusal.
 Exact replay publishes the original bytes; contradictory binding cannot overwrite it.
 
@@ -77,6 +80,26 @@ Detailed bindings are retained while financial/restore resolution is unknown;
 no automatic premature GC is introduced. As required by §8, the configured
 backup retention/restore horizon must be pinned before activation. No production
 activation or certificate allocation is authorized.
+
+## Standard World transfer
+
+The existing `TransferCharacterWorld` intent requests standard transfer. The
+session and portfolio fences cover the source World and revision check, the
+eligibility decision, the root and progression revision advance, the offline
+admission guard rebind, both projections, and the immutable receipt. The
+committed change's timestamp begins a six-calendar-month cooldown in UTC.
+Recovery verifies World continuity from the original creation World through
+each immutable transfer to the current root. Creation audit bytes retain the
+original World.
+The destination must have a ready channel with a current assignment and a
+published PvP policy. Retro Open and Retro Hardcore follow their respective
+Open and Hardcore transfer rules. Optional and the Open types accept both
+transfer directions by owner decision. Only the Hardcore types can send
+characters to a Hardcore type.
+[TibiaWiki Character World Transfer](https://www.tibiawiki.com.br/wiki/Character_World_Transfer)
+World-bound item custody and unresolved source obligations defer eligibility
+until their owners provide a safe disposition. Payment and express transfer
+remain Platform concerns.
 
 ## Consumer and configuration
 

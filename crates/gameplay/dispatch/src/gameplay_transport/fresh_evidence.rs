@@ -265,6 +265,23 @@ impl FreshEvidenceSource {
         account_id: &str,
         key_id: &str,
     ) -> Result<(), EvidenceUnavailable> {
+        self.refresh_recovery_account(root, custody, account_id)
+            .await?;
+        let trust = Request::Trust {
+            recovery: true,
+            key_id,
+            key_purpose: RECOVERY_PURPOSE,
+        };
+        self.fetch_and_accept(root, custody, &trust, Operation::ReadRecoverySigningTrustV2)
+            .await
+    }
+
+    pub(super) async fn refresh_recovery_account(
+        &self,
+        root: &DurabilityRoot,
+        custody: &NodeIncarnationProof,
+        account_id: &str,
+    ) -> Result<(), EvidenceUnavailable> {
         let account = Request::Account {
             recovery: true,
             account_id,
@@ -277,14 +294,7 @@ impl FreshEvidenceSource {
             &account,
             Operation::ReadRecoveryAccountSecurityV2,
         )
-        .await?;
-        let trust = Request::Trust {
-            recovery: true,
-            key_id,
-            key_purpose: RECOVERY_PURPOSE,
-        };
-        self.fetch_and_accept(root, custody, &trust, Operation::ReadRecoverySigningTrustV2)
-            .await
+        .await
     }
 
     async fn fetch_and_accept(
@@ -753,7 +763,7 @@ impl PublicationBinding {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod tests {
     use super::*;
 
