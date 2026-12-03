@@ -178,7 +178,7 @@ impl DeviceLogin {
                     self.finish_attempt_sign_out(&mut attempt, client).await
                 }
             };
-            if !matches!(tokio::time::timeout_at(deadline, drain).await, Ok(Ok(()))) {
+            if !matches!(tokio::time::timeout_at(deadline, drain).await, Ok(Ok(true))) {
                 return Ok(None);
             }
         } else {
@@ -188,16 +188,18 @@ impl DeviceLogin {
             let revoke_first = sign_out && self.folder.is_some() && attempt.state.remembered;
             let drain = async {
                 if revoke_first {
-                    attempt.revoke_before_vault_clear(client).await?;
+                    return attempt.revoke_before_vault_clear(client).await;
                 } else if sign_out {
                     attempt.sign_out(client).await;
                 } else {
                     let _ = attempt.revoke_pending(client).await;
                 }
-                Ok::<(), NativeLoginError>(())
+                Ok(true)
             };
             if let Ok(result) = tokio::time::timeout_at(deadline, drain).await {
-                result?;
+                if !result? {
+                    return Ok(None);
+                }
             } else if revoke_first {
                 return Ok(None);
             }
@@ -356,14 +358,16 @@ impl DeviceLogin {
             folder: self.folder.clone(),
             journal: self.journal.clone(),
         };
-        self.finish_attempt_sign_out(&mut attempt, client).await
+        self.finish_attempt_sign_out(&mut attempt, client)
+            .await
+            .map(|_| ())
     }
 
-    pub(crate) async fn finish_attempt_sign_out(
+    async fn finish_attempt_sign_out(
         &self,
         attempt: &mut DeviceAttempt,
         client: &NativeLoginClient,
-    ) -> Result<(), NativeLoginError> {
+    ) -> Result<bool, NativeLoginError> {
         if self.journal.has_folder() && !self.revocation_pending()? {
             #[cfg(not(target_os = "linux"))]
             self.journal.replay(client, &[]).await?;
@@ -373,7 +377,9 @@ impl DeviceLogin {
             #[cfg(target_os = "linux")]
             self.journal.replay(client, &[]).await?;
         } else {
-            attempt.revoke_before_vault_clear(client).await?;
+            if !attempt.revoke_before_vault_clear(client).await? {
+                return Ok(false);
+            }
             self.complete_local_revocation()?;
             #[cfg(target_os = "linux")]
             {
@@ -382,7 +388,7 @@ impl DeviceLogin {
         }
         self.journal.finish()?;
         self.forget_requested.store(false, Ordering::Release);
-        Ok(())
+        Ok(true)
     }
 
     #[cfg(all(target_os = "linux", any(bevy_shell, test)))]

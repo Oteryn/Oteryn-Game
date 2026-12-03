@@ -56,7 +56,11 @@ fn blocked_expiry(cancel_during_revoke: bool) -> TestResult {
         let result = {
             let ticket = attempt.ticket(&server.client, cancel.clone());
             tokio::pin!(ticket);
-            pause_on_revocation_request(&server, ticket.as_mut()).await?;
+            tokio::time::timeout(
+                Duration::from_secs(3),
+                pause_on_revocation_request(&server, ticket.as_mut()),
+            )
+            .await??;
             let wait = if cancel_during_revoke {
                 cancel.cancel();
                 Duration::from_millis(500)
@@ -119,12 +123,14 @@ fn next_sign_in_bounds_deferred_revocation_and_retains_credential() -> TestResul
         let (_retry_release, retry_blocked) = tokio::sync::oneshot::channel();
         let retry =
             Server::start_with_blocked_ack(fixture("revoke-response.json")?, retry_blocked).await?;
-        let next = login.begin(&retry.client, options(), CancellationToken::new());
-        tokio::pin!(next);
-        pause_on_revocation_request(&retry, next.as_mut()).await?;
-        let next = tokio::time::timeout(Duration::from_secs(3), next)
-            .await??
-            .ok_or("next attempt")?;
+        let next = tokio::time::timeout(Duration::from_secs(3), async {
+            let next = login.begin(&retry.client, options(), CancellationToken::new());
+            tokio::pin!(next);
+            pause_on_revocation_request(&retry, next.as_mut()).await?;
+            Ok::<_, Box<dyn std::error::Error>>(next.await?)
+        })
+        .await??
+        .ok_or("next attempt")?;
         assert_eq!(pending.len(), 2);
         assert!(next.state.pending == pending);
         Ok(())
@@ -171,12 +177,13 @@ fn blocked_durable_recovery(forget: bool, cancelled: bool) -> TestResult {
         let (_release, blocked) = tokio::sync::oneshot::channel();
         let server =
             Server::start_with_blocked_ack(fixture("revoke-response.json")?, blocked).await?;
-        let result = {
+        let result = tokio::time::timeout(Duration::from_millis(2200), async {
             let begin = login.begin(&server.client, options(), cancel);
             tokio::pin!(begin);
             pause_on_revocation_request(&server, begin.as_mut()).await?;
-            tokio::time::timeout(Duration::from_millis(2200), begin).await?
-        };
+            Ok::<_, Box<dyn std::error::Error>>(begin.await)
+        })
+        .await??;
         if cancelled {
             assert!(result.is_err());
         } else {

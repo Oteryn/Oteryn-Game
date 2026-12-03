@@ -244,10 +244,11 @@ impl DeviceAttempt {
         self.state.remembered = false;
     }
 
+    /// Returns true after remote revocation, or false when durable replay is queued.
     pub(super) async fn revoke_before_vault_clear(
         &mut self,
         client: &NativeLoginClient,
-    ) -> Result<(), NativeLoginError> {
+    ) -> Result<bool, NativeLoginError> {
         if let Some(session) = self.state.session.take() {
             self.remember_revocation(session.device_credential);
         }
@@ -270,16 +271,22 @@ impl DeviceAttempt {
             self.remember_revocation(session.device_credential);
         }
         if self.journal.has_folder() {
+            #[cfg(not(target_os = "linux"))]
             let staged = self
                 .state
                 .pending
                 .iter()
                 .try_for_each(|credential| self.journal.stage(credential));
-            #[cfg(target_os = "linux")]
-            if staged.is_err() {
-                let _ = self.revoke_pending(client).await;
-            }
+            #[cfg(not(target_os = "linux"))]
             staged?;
+            #[cfg(target_os = "linux")]
+            let deferred = match self.journal.stage_sign_out(&self.state.pending) {
+                Ok(deferred) => deferred,
+                Err(error) => {
+                    let _ = self.revoke_pending(client).await;
+                    return Err(error);
+                }
+            };
             #[cfg(not(target_os = "linux"))]
             let local = self.clear_vault();
             #[cfg(target_os = "linux")]
@@ -287,6 +294,12 @@ impl DeviceAttempt {
             #[cfg(not(target_os = "linux"))]
             local?;
             self.state.pending.clear();
+            #[cfg(target_os = "linux")]
+            if deferred {
+                // Credentials already have durable journal entries. Recovery
+                // can replay them after the retired clear releases its lock.
+                return local.map(|()| false);
+            }
             #[cfg(not(target_os = "linux"))]
             let remote = self.journal.replay(client, &[]).await;
             #[cfg(target_os = "linux")]
@@ -297,14 +310,14 @@ impl DeviceAttempt {
                 };
                 local.and(remote)
             };
-            remote
+            remote.map(|()| true)
         } else {
             self.revoke_pending(client).await?;
             #[cfg(not(target_os = "linux"))]
             let local = self.clear_vault();
             #[cfg(target_os = "linux")]
             let local = self.clear_remembered_vault();
-            local
+            local.map(|()| true)
         }
     }
 

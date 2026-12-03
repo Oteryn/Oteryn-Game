@@ -1,3 +1,6 @@
+#[cfg(target_os = "linux")]
+mod sign_out;
+
 use super::test_server::*;
 use super::*;
 #[cfg(target_os = "linux")]
@@ -13,6 +16,8 @@ struct Vault {
     denied_deletes: AtomicUsize,
     #[cfg(target_os = "linux")]
     clear_gate: Mutex<Option<std::sync::mpsc::Receiver<()>>>,
+    #[cfg(target_os = "linux")]
+    clear_entered: Mutex<Option<tokio::sync::oneshot::Sender<()>>>,
     #[cfg(target_os = "linux")]
     unreadable: std::sync::atomic::AtomicBool,
 }
@@ -38,6 +43,14 @@ impl vault::Vault for Vault {
     fn clear(&self) -> Result<(), String> {
         #[cfg(target_os = "linux")]
         if let Some(gate) = self.clear_gate.lock().map_err(|_| "clear gate")?.take() {
+            if let Some(entered) = self
+                .clear_entered
+                .lock()
+                .map_err(|_| "clear entered")?
+                .take()
+            {
+                let _ = entered.send(());
+            }
             let _ = gate.recv_timeout(attempt::RECOVERY_REVOCATION_TIMEOUT * 2);
             return Err("slow delete refused".into());
         }
