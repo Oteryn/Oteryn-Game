@@ -205,6 +205,7 @@ pub(super) enum StepDrainError {
 enum StepDrainResult {
     Complete(Option<MovementPositionSnapshot>),
     HolderBusy,
+    RetrySql,
     DoorDrainActive,
     /// A departed-door close whose character session lost control stays pending until
     /// a resume adopts it or the session ends ([`StepPublications::forget_session`]).
@@ -1086,6 +1087,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         return Err(super::HolderBusy);
                     }
                 }
+                Some(StepDrainResult::RetrySql) => {
+                    let budget =
+                        retry.get_or_insert_with(|| AdmissionRetryBudget::for_command(self.root));
+                    if !budget.retries_changed_snapshot().await {
+                        return Ok(false);
+                    }
+                }
                 Some(StepDrainResult::Parked) | None => return Ok(false),
             }
         }
@@ -1136,9 +1144,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         match self.try_drain_step_publication(actor, session).await {
             Some(StepDrainResult::Complete(at)) => Ok(at),
             Some(StepDrainResult::HolderBusy) => Err(StepDrainError::HolderBusy(super::HolderBusy)),
-            Some(StepDrainResult::DoorDrainActive | StepDrainResult::Parked) | None => {
-                Err(StepDrainError::Unavailable)
-            }
+            Some(
+                StepDrainResult::DoorDrainActive | StepDrainResult::Parked | StepDrainResult::RetrySql,
+            )
+            | None => Err(StepDrainError::Unavailable),
         }
     }
 
@@ -1250,6 +1259,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 return Some(StepDrainResult::Complete(Some(step.at)));
             }
             let mut parked = false;
+            let mut retry_sql = false;
             let callback = Box::pin(async {
                 #[cfg(test)]
                 if let Ok(Some(barrier)) = STEP_CALLBACK_BARRIER.try_with(|(phase, barrier)| {
@@ -1356,6 +1366,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                                     parked = true;
                                     return None;
                                 }
+                                Ok(DoorClose::RetrySql) => {
+                                    retry_sql = true;
+                                    return None;
+                                }
                                 Err(busy) => {
                                     super::flag_busy(busy);
                                     return None;
@@ -1447,6 +1461,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             };
             if parked {
                 return Some(StepDrainResult::Parked);
+            }
+            if retry_sql {
+                return Some(StepDrainResult::RetrySql);
             }
             step.phase = next?;
             let mut pending = self.states.step_publications.pending.lock().ok()?;

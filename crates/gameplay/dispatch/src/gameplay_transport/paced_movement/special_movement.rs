@@ -1025,6 +1025,7 @@ pub(in crate::gameplay_transport) struct DepartedDoorway {
 pub(in crate::gameplay_transport) enum DoorClose {
     Done,
     Parked,
+    RetrySql,
 }
 
 impl DepartedDoorway {
@@ -1319,11 +1320,11 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
                         return DoorClose::Done;
                     }
                     Err(loop_move::SourceRelocationControlLost) => return DoorClose::Parked,
+                    Ok(LoopMoveResult::Retry) => return DoorClose::RetrySql,
                     Ok(
                         LoopMoveResult::Refused(_)
                         | LoopMoveResult::TooFar
-                        | LoopMoveResult::Unknown
-                        | LoopMoveResult::Retry,
+                        | LoopMoveResult::Unknown,
                     ) => return DoorClose::Done,
                 }
             }
