@@ -800,6 +800,17 @@ fn an_unknown_transfer_or_an_unreadable_backpack_after_it_disconnects() -> TestR
     run(async {
         let mut view = opened();
         let source = entry(&view, 5);
+        let busy = MoveAuthority::new(Replay::Nothing, vec![Some(observe(HERE, NEAR, &[5, 6]))])
+            .taking(
+                transfer(ItemTransferError::Unavailable(
+                    DurabilityError::RootUnavailable,
+                )),
+                None,
+            );
+        assert!(matches!(
+            step(&busy, &mut view, &into_backpack(source), CORPSE_ONLY).await,
+            ItemMoveStep::HolderBusy(_)
+        ));
         let authority =
             MoveAuthority::new(Replay::Nothing, vec![Some(observe(HERE, NEAR, &[5, 6]))]).taking(
                 transfer(ItemTransferError::Unavailable(DurabilityError::Unavailable)),
@@ -1505,6 +1516,21 @@ fn an_unknown_equipment_move_or_unreadable_slots_after_it_disconnect() -> TestRe
         let shown = inventory(&[1, 2]);
         let mut view = wearing(shown.clone());
         let source = entry(&view, 2);
+        let busy = MoveAuthority::new(Replay::Nothing, Vec::new()).equipping(
+            shown.clone(),
+            EquipmentMoveResult::Busy,
+            None,
+        );
+        assert!(matches!(
+            step(
+                &busy,
+                &mut view,
+                &into_slot(source, EquipmentSlot::Ring),
+                EQUIP
+            )
+            .await,
+            ItemMoveStep::HolderBusy(_)
+        ));
         let authority = MoveAuthority::new(Replay::Nothing, Vec::new()).equipping(
             shown.clone(),
             EquipmentMoveResult::Unknown,

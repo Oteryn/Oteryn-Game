@@ -43,6 +43,16 @@ fn m06_close_quest_door_step_out_rechecks_doorway_before_item_commit() -> TestRe
 }
 
 #[test]
+fn m06_control_loss_during_door_item_relocation_parks_close_until_resume() -> TestResult {
+    closing_case(
+        false,
+        true,
+        DoorInterleave::ControlLossDuringRelocation,
+        false,
+    )
+}
+
+#[test]
 fn m06_close_quest_door_step_out_moves_durable_item_during_trade() -> TestResult {
     closing_case(true, false, DoorInterleave::None, true)
 }
@@ -258,6 +268,7 @@ enum DirectUse {
 enum DoorInterleave {
     None,
     Revision,
+    ControlLossDuringRelocation,
     BusyHolder(DoorContention),
     DirectUse(DirectUse),
     /// A STEP queued behind a busy holder then waits for a boss publication.
@@ -779,7 +790,10 @@ fn scenario(
         );
         if let DoorInterleave::SpecialPolicyBusy | DoorInterleave::InboxLaneBusy = interleave {
             let inbox = matches!(interleave, DoorInterleave::InboxLaneBusy);
-            queued_behind_busy_holder_read(&owner, deps.actor, fence, inbox).await?;
+            queued_behind_busy_holder_read(&owner, deps.actor, fence, inbox, false).await?;
+            if !inbox {
+                queued_behind_busy_holder_read(&owner, deps.actor, fence, false, true).await?;
+            }
             drop(owner);
             drop(authority);
             drop(seal);
@@ -1361,7 +1375,53 @@ fn scenario(
                 drop(seal);
                 return harness.cleanup().await;
             }
-            if let DoorInterleave::BusyHolder(contention) = interleave {
+            if matches!(interleave, DoorInterleave::ControlLossDuringRelocation) {
+                let actor = deps.actor;
+                let session = fence.game_session_id;
+                let (step, _) = super::ground_move_interleaving::while_receipt_staged(
+                    &harness.pool,
+                    owner.paced_step(actor, session, StepDirection::West),
+                    async {
+                        owner
+                            .runtime
+                            .lock()
+                            .await
+                            .record_control_loss(
+                                actor,
+                                session,
+                                crate::foundation::ControlLossMark {
+                                    epoch: 1,
+                                    grace_deadline: i64::MAX,
+                                },
+                            )
+                            .map_err(debug)?;
+                        Ok(())
+                    },
+                )
+                .await?;
+                assert_eq!(
+                    step.disposition,
+                    oteryn_protocol_oteryn::world_spatial::StepDisposition::Moved
+                );
+                assert!(map.enterable(station_pos));
+                assert!(owner.states.step_publications.contains(actor, session));
+                let moves: i64 =
+                    sqlx::query_scalar("SELECT count(*) FROM game_item_loop_move_receipts")
+                        .fetch_one(&harness.pool)
+                        .await?;
+                assert_eq!(
+                    moves, 0,
+                    "control loss must roll back the staged relocation"
+                );
+                owner
+                    .runtime
+                    .lock()
+                    .await
+                    .restore_control(actor, session, 1)
+                    .map_err(debug)?;
+                assert!(owner.settle_step_publications(actor, session).await);
+                assert!(!owner.states.step_publications.contains(actor, session));
+            } else if let DoorInterleave::BusyHolder(contention) = interleave {
                 step_behind_pending_door(&owner, deps.actor, fence, &map, station_pos, contention)
                     .await?;
             } else if with_trade {
@@ -1809,6 +1869,7 @@ async fn queued_behind_busy_holder_read(
     actor: crate::foundation::ExactActorRef,
     fence: crate::durability::item_transfer::CurrentCharacterItemFence,
     inbox: bool,
+    lane_policy: bool,
 ) -> TestResult {
     use crate::durability::DurabilityRoot;
     use crate::gameplay_transport::{COMMAND_HOLDER_WINDOW, HOLDER_TICKET_REGISTERED};
@@ -1859,6 +1920,11 @@ async fn queued_behind_busy_holder_read(
                 )
                 .await
                 .map(|_| String::new())
+            } else if lane_policy {
+                owner
+                    .queued_special_movement_policy(actor, session)
+                    .await
+                    .map(|(_permit, policy)| format!("{policy:?}"))
             } else {
                 Some(format!(
                     "{:?}",
@@ -1886,7 +1952,10 @@ async fn queued_behind_busy_holder_read(
         .await?
         .ok_or("the queued read found nothing once the holder returned")?;
     if let Some(baseline) = baseline {
-        assert_eq!(result, baseline, "the busy holder changed the observed policy");
+        assert_eq!(
+            result, baseline,
+            "the busy holder changed the observed policy"
+        );
     }
     Ok(())
 }

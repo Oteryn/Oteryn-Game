@@ -14,6 +14,9 @@ use crate::map::overlay::pickup::{self, MintResolution};
 tokio::task_local! {
     pub(in crate::gameplay_transport) static STEP_DOOR_ITEM_MOVED:
         std::cell::RefCell<Option<std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>>>;
+    /// Parks the replay of a hidden origin before it checks the exact MINT receipt.
+    pub(in crate::gameplay_transport) static BEFORE_RECONCILE_MINT:
+        std::cell::RefCell<Option<std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>>>;
     /// Parks one map pickup between its committed MINT and the Ground reread.
     pub(in crate::gameplay_transport) static AFTER_MAP_MINT:
         std::cell::RefCell<Option<std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>>>;
@@ -208,7 +211,10 @@ pub(super) async fn move_map_item(
         return refused(LoopMoveRefusal::NoRoom);
     }
     let ground_drop = matches!(request.target, LoopTarget::Ground(_));
-    if !ground_drop {
+    // A hidden origin already has a durable MINT or an earlier unresolved owner.
+    // Only undo a reservation this attempt installed if freeze refuses its checkout.
+    let reserve_origin = !ground_drop && !hidden;
+    if reserve_origin {
         pending_origin(ground_cache, placement_key, Some(mint.command));
     }
     let mut candidate = match admission
@@ -219,7 +225,7 @@ pub(super) async fn move_map_item(
         Ok(candidate) => candidate,
         Err(error) => {
             // Freezing can reserve identities but cannot commit the MINT.
-            if !ground_drop {
+            if reserve_origin {
                 pending_origin(ground_cache, placement_key, None);
             }
             return precommit_mint_error(error);
@@ -310,6 +316,11 @@ pub(super) async fn move_map_item(
         };
     }
     let committed = if hidden {
+        #[cfg(test)]
+        if let Ok(Some(barrier)) = BEFORE_RECONCILE_MINT.try_with(std::cell::RefCell::take) {
+            barrier.0.notify_one();
+            barrier.1.notified().await;
+        }
         admission
             .root
             .reconcile_map_item_mint(admission.character, &mut candidate)
@@ -389,6 +400,13 @@ pub(super) async fn move_map_item(
         }
         Err(error) => {
             let _ = pickup::settle_origin(&mut overlay, placement_key, MintResolution::Unknown);
+            // A refused reconciliation checkout says nothing about the previous MINT.
+            // Keep the origin hidden and retry the same command against its receipt.
+            if let MapItemMintError::Unavailable(cause) = &error
+                && super::super::checkout_outcome(cause).is_some()
+            {
+                return LoopMoveResult::Busy;
+            }
             return mint_error(error);
         }
     };

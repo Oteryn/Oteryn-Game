@@ -308,6 +308,42 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
         .ok()
     }
 
+    /// Acquire the movement lane and its policy together. If the holder is
+    /// busy, release the lane before joining the command's holder FIFO.
+    pub(in crate::gameplay_transport) async fn queued_special_movement_policy(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+    ) -> Option<(
+        crate::durability::spell_owner_commit::SpellLanePermit,
+        Option<bool>,
+    )> {
+        use crate::gameplay_transport::{
+            AdmissionRefusal, AdmissionRetryBudget, CheckoutOutcome, without_holder_wait,
+        };
+        let budget = AdmissionRetryBudget::for_command(self.root);
+        loop {
+            let attempt = without_holder_wait(async {
+                let permit = match self.try_spell_lane_permit().await.checkout_outcome() {
+                    CheckoutOutcome::Acquired(permit) => permit,
+                    CheckoutOutcome::Busy(busy) => return Err(busy),
+                    CheckoutOutcome::Failed(_) => return Ok(None),
+                };
+                let policy = self.special_movement_policy(&permit, actor, session).await;
+                Ok(Some((permit, policy)))
+            })
+            .await;
+            match attempt {
+                Ok(result) => return result,
+                Err(_)
+                    if budget
+                        .retries_unavailable(AdmissionRefusal::Unavailable)
+                        .await => {}
+                Err(_) => return None,
+            }
+        }
+    }
+
     pub(in crate::gameplay_transport) async fn special_movement_policy(
         &self,
         permit: &crate::durability::spell_owner_commit::SpellLanePermit,
@@ -1125,6 +1161,12 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
                     command_id: u64::from_be_bytes(id).max(1),
                     item_fence: fence,
                 };
+                let generation = self
+                    .states
+                    .spell_states
+                    .lock()
+                    .await
+                    .cooldown_transport_generation(actor, session);
                 let result = loop_move::relocate_source_item(
                     self,
                     permit,
@@ -1144,6 +1186,28 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
                     LoopMoveResult::Committed => {}
                     LoopMoveResult::Retry | LoopMoveResult::Busy => {
                         crate::gameplay_transport::NO_HOLDER_WAIT.with(|blocked| blocked.set(true));
+                        return DoorClose::Done;
+                    }
+                    LoopMoveResult::Refused(_) => {
+                        // The live item proof can refuse after control loss. A same-session
+                        // resume may already have cleared the loss mark by the time SQL returns.
+                        let control = self
+                            .runtime
+                            .lock()
+                            .await
+                            .player_control_facts(actor, session);
+                        if let Ok(facts) = control
+                            && (facts.control_loss.is_some()
+                                || self
+                                    .states
+                                    .spell_states
+                                    .lock()
+                                    .await
+                                    .cooldown_transport_generation(actor, session)
+                                    != generation)
+                        {
+                            return DoorClose::Parked;
+                        }
                         return DoorClose::Done;
                     }
                     _ => return DoorClose::Done,

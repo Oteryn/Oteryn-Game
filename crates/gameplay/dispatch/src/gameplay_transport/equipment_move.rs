@@ -763,6 +763,9 @@ async fn move_equipment_inner(
         }
         Ok(Err(EquipmentMoveRefusal::Rejected)) => refused(RejectionStage::EquipmentCommit),
         Ok(Err(refusal)) => EquipmentMoveResult::Refused(refusal),
+        Err(error) if !hotkey && super::checkout_outcome(&error).is_some() => {
+            EquipmentMoveResult::Busy
+        }
         Err(_) => EquipmentMoveResult::Unknown,
     }
 }

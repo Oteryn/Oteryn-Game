@@ -1060,7 +1060,27 @@ pub(super) async fn committed_loop_move(
     };
     let command_id = CommandId::new(command.command_id).ok()?;
     let command = CommandRef::new(command.game_session_id, command_id);
-    let (replay, corpse) = super::AdmissionRetryBudget::for_command(admission.root)
+    let budget = super::AdmissionRetryBudget::for_command(admission.root);
+    let (replay, corpse) = read_loop_move_receipt(admission, &budget, fence, command).await?;
+    // A committed Dreamer offering whose acknowledgement was lost publishes before the replay.
+    if replay == LoopMoveReplay::Moved
+        && !dreamer_ring::reconcile(admission, fence.character_id, command).await
+    {
+        return None;
+    }
+    if let Some(item) = corpse {
+        publish_replayed_corpse(admission, &budget, fence, item).await?;
+    }
+    Some(replay)
+}
+
+async fn read_loop_move_receipt(
+    admission: &ComposedFreshAdmission<'_, '_, '_>,
+    budget: &super::AdmissionRetryBudget<'_>,
+    fence: CurrentCharacterItemFence,
+    command: CommandRef,
+) -> Option<(LoopMoveReplay, Option<[u8; 16]>)> {
+    budget
         .retry_command_guard(async || {
             admission
                 .root
@@ -1072,18 +1092,36 @@ pub(super) async fn committed_loop_move(
                 .await
         })
         .await
-        .ok()?;
-    // A committed Dreamer offering whose acknowledgement was lost publishes before the replay.
-    if replay == LoopMoveReplay::Moved
-        && !dreamer_ring::reconcile(admission, fence.character_id, command).await
-    {
-        return None;
-    }
-    if let Some(item) = corpse {
-        let _permit = admission.queued_spell_lane_permit().await?;
-        publish_current_corpse_custody(admission, fence, item).await?;
-    }
-    Some(replay)
+        .ok()
+}
+
+async fn publish_replayed_corpse(
+    admission: &ComposedFreshAdmission<'_, '_, '_>,
+    budget: &super::AdmissionRetryBudget<'_>,
+    fence: CurrentCharacterItemFence,
+    item: [u8; 16],
+) -> Option<()> {
+    use super::{AdmissionRefusal, CheckoutOutcome};
+    budget
+        .retry_unavailable(async || {
+            let _permit = match admission.try_spell_lane_permit().await.checkout_outcome() {
+                CheckoutOutcome::Acquired(permit) => permit,
+                CheckoutOutcome::Busy(_) => return Err(AdmissionRefusal::Unavailable),
+                CheckoutOutcome::Failed(_) => return Err(AdmissionRefusal::Rejected),
+            };
+            // This projection reads the current schedule before touching the runtime.
+            let (published, busy) = crate::durability::observe_checkout_refusal(
+                publish_current_corpse_custody(admission, fence, item),
+            )
+            .await;
+            published.ok_or(if busy {
+                AdmissionRefusal::Unavailable
+            } else {
+                AdmissionRefusal::Rejected
+            })
+        })
+        .await
+        .ok()
 }
 
 /// Reconcile under the item lane. A later command may have changed custody
@@ -1193,6 +1231,7 @@ pub(super) async fn move_loop_item_with_house_capacity(
         .retry_durability("item_loop_move", || async {
             match Box::pin(move_loop_item_attempt(
                 admission,
+                &budget,
                 actor,
                 command,
                 request,
@@ -1219,6 +1258,7 @@ tokio::task_local! {
 
 async fn move_loop_item_attempt(
     admission: &ComposedFreshAdmission<'_, '_, '_>,
+    budget: &super::AdmissionRetryBudget<'_>,
     actor: ExactActorRef,
     command: UseCommand,
     request: LoopMove,
@@ -1816,32 +1856,12 @@ async fn move_loop_item_attempt(
             .browse_fields
             .committed_move(request.item, ground_position);
     }
-    if let Ok(Ok(receipt)) = &committed
-        && touches_ground
-        && (ordinary_move || receipt.replayed)
+    let replayed_ground =
+        touches_ground && matches!(&committed, Ok(Ok(receipt)) if receipt.replayed);
+    if touches_ground && ordinary_move && matches!(&committed, Ok(Ok(receipt)) if !receipt.replayed)
     {
-        let corpse = if receipt.replayed {
-            let Ok((LoopMoveReplay::Moved, corpse)) = admission
-                .root
-                .read_item_loop_move_receipt_with_corpse(
-                    admission.character,
-                    fence.character_id,
-                    command_ref,
-                )
-                .await
-            else {
-                return LoopMoveResult::Unknown;
-            };
-            corpse
-        } else {
-            admission
-                .runtime
-                .lock()
-                .await
-                .has_corpse_item_binding(item)
-                .then_some(item)
-        };
-        if let Some(item) = corpse
+        let corpse = admission.runtime.lock().await.has_corpse_item_binding(item);
+        if corpse
             && publish_current_corpse_custody(admission, fence, item)
                 .await
                 .is_none()
@@ -1854,6 +1874,22 @@ async fn move_loop_item_attempt(
     }
     drop(ground_change);
     drop(permit);
+    // Receipt reconciliation reads the same command under its recovery fence. It may
+    // queue outside the lane and reacquire it to publish the current corpse custody.
+    if replayed_ground {
+        let Some((LoopMoveReplay::Moved, corpse)) =
+            read_loop_move_receipt(admission, budget, fence, command_ref).await
+        else {
+            return LoopMoveResult::Unknown;
+        };
+        if let Some(item) = corpse
+            && publish_replayed_corpse(admission, budget, fence, item)
+                .await
+                .is_none()
+        {
+            return LoopMoveResult::Unknown;
+        }
+    }
     if touches_ground && matches!(committed, Ok(Ok(_))) {
         admission.refresh_terrain_tools().await;
     }

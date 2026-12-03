@@ -106,6 +106,13 @@ fn write_disposition(
     }
 }
 
+#[derive(Default)]
+struct CookingAttempt {
+    lane_busy: bool,
+    fishing_decision: Option<(u16, u32)>,
+    trained_levels: super::attack::skill_training::TrainingDue,
+}
+
 impl ComposedFreshAdmission<'_, '_, '_> {
     pub(super) async fn use_cooking_conversion(
         &self,
@@ -211,8 +218,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             Err(()) => return None,
         }
         let budget = AdmissionRetryBudget::for_command(self.root);
-        loop {
-            let mut lane_busy = false;
+        let mut attempt = CookingAttempt::default();
+        let outcome = loop {
+            attempt.lane_busy = false;
             let (outcome, refused) =
                 crate::durability::observe_checkout_refusal(self.use_cooking_conversion_once(
                     actor,
@@ -220,23 +228,25 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     &intent,
                     source,
                     target,
-                    &mut lane_busy,
+                    &mut attempt,
                 ))
                 .await;
-            if !(refused || lane_busy)
+            if !(refused || attempt.lane_busy)
                 || outcome
                     .as_ref()
                     .is_some_and(|result| result.disposition == UseDisposition::Committed)
             {
-                return outcome;
+                break outcome;
             }
             if !budget
                 .retries_unavailable(AdmissionRefusal::Unavailable)
                 .await
             {
-                return outcome;
+                break outcome;
             }
-        }
+        };
+        self.save_trained_levels(attempt.trained_levels).await;
+        outcome
     }
 
     async fn use_cooking_conversion_once(
@@ -246,7 +256,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         intent: &UseIntent,
         source: Option<ItemKey>,
         target: Option<ItemKey>,
-        lane_busy: &mut bool,
+        attempt: &mut CookingAttempt,
     ) -> Option<UseOutcome> {
         let disposition = |d| {
             Some(UseOutcome {
@@ -266,7 +276,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let permit = match self.try_spell_lane_permit().await.checkout_outcome() {
             super::CheckoutOutcome::Acquired(permit) => permit,
             super::CheckoutOutcome::Busy(_) => {
-                *lane_busy = true;
+                attempt.lane_busy = true;
                 return None;
             }
             super::CheckoutOutcome::Failed(_) => return None,
@@ -389,10 +399,22 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 let (Some(index), Some(map)) = (native.item_index(), self.bundle_map()) else {
                     return disposition(UseDisposition::Rejected);
                 };
-                let Some(ground) =
-                    super::loop_move::loop_ground(self, map.overlay.base(), Some(index)).await
-                else {
-                    return disposition(UseDisposition::Rejected);
+                let ground = match super::loop_move::loop_ground_in_lane(
+                    self,
+                    &permit,
+                    map.overlay.base(),
+                    index,
+                )
+                .await
+                {
+                    Ok(ground) => ground,
+                    Err(super::loop_move::LaneGroundError::HolderBusy(_)) => {
+                        attempt.lane_busy = true;
+                        return None;
+                    }
+                    Err(super::loop_move::LaneGroundError::Unavailable) => {
+                        return disposition(UseDisposition::Rejected);
+                    }
                 };
                 let Some((pos, _)) = ground.ground_entry(&ingredient) else {
                     return disposition(UseDisposition::Rejected);
@@ -579,51 +601,58 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     entry.item.definition.production_key == oteryn_gameplay_items::fishing::NAIL
                 })
                 .map(|entry| entry.item.item_instance_id);
-            let now = u64::try_from(self.clock_origin.elapsed().as_micros()).unwrap_or(u64::MAX);
-            let skill = {
-                let runtime = self.runtime.lock().await;
-                let states = self.states.spell_states.lock().await;
-                states
-                    .get(&runtime, actor, command.game_session_id)
-                    .and_then(|state| state.live_skill(SkillFamily::Fishing.index(), now))
-                    .and_then(|value| u16::try_from(value).ok())
-                    .unwrap_or(10)
+            // A later checkout may restart this attempt after Fishing already trained.
+            // Retain the pre-training skill and roll while revalidating the operands.
+            let (skill, roll) = if let Some(decision) = attempt.fishing_decision {
+                decision
+            } else {
+                let now =
+                    u64::try_from(self.clock_origin.elapsed().as_micros()).unwrap_or(u64::MAX);
+                let skill = {
+                    let runtime = self.runtime.lock().await;
+                    let states = self.states.spell_states.lock().await;
+                    states
+                        .get(&runtime, actor, command.game_session_id)
+                        .and_then(|state| state.live_skill(SkillFamily::Fishing.index(), now))
+                        .and_then(|value| u16::try_from(value).ok())
+                        .unwrap_or(10)
+                };
+                let digest = Sha256::new()
+                    .chain_update(b"oteryn.fishing.catch.v1")
+                    .chain_update(command.game_session_id.as_bytes())
+                    .chain_update(command.command_id.to_be_bytes())
+                    .chain_update(&request.intent)
+                    .finalize();
+                let mut occurrence = [0; 16];
+                occurrence.copy_from_slice(&digest[..16]);
+                let draw = deterministic_decision_u64(
+                    &GameplayDecisionRoot::from_bytes(native.source_digest()),
+                    DecisionOccurrenceId::from_bytes(occurrence),
+                    "fishing.catch",
+                    0,
+                )
+                .ok()?;
+                let roll = u32::try_from(crate::spell::uniform_draw(draw, 1, 100_000)).ok()?;
+                {
+                    let runtime = self.runtime.lock().await;
+                    let mut states = self.states.spell_states.lock().await;
+                    super::attack::skill_training::train_hit(
+                        &mut states,
+                        &runtime,
+                        native.training_formula(),
+                        actor,
+                        command.game_session_id,
+                        SkillFamily::Fishing,
+                        now,
+                        |_| FISHING_TRIES_PER_USE,
+                        &mut attempt.trained_levels,
+                    );
+                }
+                attempt.fishing_decision = Some((skill, roll));
+                (skill, roll)
             };
-            let digest = Sha256::new()
-                .chain_update(b"oteryn.fishing.catch.v1")
-                .chain_update(command.game_session_id.as_bytes())
-                .chain_update(command.command_id.to_be_bytes())
-                .chain_update(&request.intent)
-                .finalize();
-            let mut occurrence = [0; 16];
-            occurrence.copy_from_slice(&digest[..16]);
-            let draw = deterministic_decision_u64(
-                &GameplayDecisionRoot::from_bytes(native.source_digest()),
-                DecisionOccurrenceId::from_bytes(occurrence),
-                "fishing.catch",
-                0,
-            )
-            .ok()?;
-            let roll = u32::try_from(crate::spell::uniform_draw(draw, 1, 100_000)).ok()?;
             catch_roll = roll;
             fishing_skill = skill;
-            let mut due = Vec::new();
-            {
-                let runtime = self.runtime.lock().await;
-                let mut states = self.states.spell_states.lock().await;
-                super::attack::skill_training::train_hit(
-                    &mut states,
-                    &runtime,
-                    native.training_formula(),
-                    actor,
-                    command.game_session_id,
-                    SkillFamily::Fishing,
-                    now,
-                    |_| FISHING_TRIES_PER_USE,
-                    &mut due,
-                );
-            }
-            self.save_trained_levels(due).await;
             let consumable = if mechanical_sewer { nail } else { worm };
             if !oteryn_gameplay_items::fishing::catches(skill, roll) || consumable.is_none() {
                 return disposition(UseDisposition::NothingToUse);

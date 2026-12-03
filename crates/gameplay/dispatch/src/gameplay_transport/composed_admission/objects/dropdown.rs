@@ -84,15 +84,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 sewer(map, generation, self.reset_epoch, object, item)?;
             }
             let disposition = async {
-                let Some(permit) = self.spell_lane_permit().await else {
-                    return UseDisposition::Rejected;
-                };
                 if !self.refresh_pvp_locks(actor, command.game_session_id).await {
                     return UseDisposition::Rejected;
                 }
-                let optional_pvp = self
-                    .special_movement_policy(&permit, actor, command.game_session_id)
-                    .await;
+                let Some((_permit, optional_pvp)) = self
+                    .queued_special_movement_policy(actor, command.game_session_id)
+                    .await
+                else {
+                    return UseDisposition::Rejected;
+                };
                 let mut runtime = self.runtime.lock().await;
                 let mut states = self.states.spell_states.lock().await;
                 if states.is_dead(actor)

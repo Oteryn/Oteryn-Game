@@ -121,6 +121,8 @@ pub(super) const fn loop_detail(refusal: LoopMoveRefusal) -> Option<RefusalDetai
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EquipmentMoveResult {
     Committed,
+    /// The commit could not acquire the holder. Nothing was issued.
+    Busy,
     /// Nothing was written.
     Refused(EquipmentMoveRefusal),
     /// Whether it committed is unknown: the replay decides on the resend.
@@ -491,6 +493,7 @@ async fn item_move_inner<A: FreshAdmissionAuthority>(
     };
     match authority.move_equipment(actor, command, request).await {
         EquipmentMoveResult::Committed => moved(authority, actor, command, view).await,
+        EquipmentMoveResult::Busy => ItemMoveStep::HolderBusy(super::HolderBusy),
         EquipmentMoveResult::Unknown => ItemMoveStep::Disconnect,
         EquipmentMoveResult::Refused(refusal) => {
             ItemMoveStep::Result(admitted(equipment_outcome(refusal), selection), Vec::new())
@@ -606,13 +609,11 @@ async fn take_from_corpse<A: FreshAdmissionAuthority>(
     let result = authority
         .take_corpse_entry(actor, command, corpse, entry)
         .await;
-    if matches!(
-        result,
-        Err(CorpsePickupError::Transfer(ItemTransferError::Unavailable(
-            _
-        )))
-    ) {
-        return ItemMoveStep::Disconnect;
+    if let Err(CorpsePickupError::Transfer(ItemTransferError::Unavailable(error))) = &result {
+        return match super::checkout_outcome(error) {
+            Some(busy) => ItemMoveStep::HolderBusy(busy),
+            None => ItemMoveStep::Disconnect,
+        };
     }
     match outcome_of(&result) {
         ItemMoveOutcome::Moved => moved(authority, actor, command, view).await,

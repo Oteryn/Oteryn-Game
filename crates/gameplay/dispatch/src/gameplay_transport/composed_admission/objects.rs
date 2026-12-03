@@ -160,18 +160,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .and_then(|bytes| bytes.try_into().ok())
             .map(u64::from_be_bytes);
         let doors = map.facts.doors();
-        let permit = if key.and_then(|key| doors.opening_requirement(key)).is_some() {
-            let Some(permit) = self.spell_lane_permit().await else {
+        let (permit, optional_pvp) = if key.and_then(|key| doors.opening_requirement(key)).is_some()
+        {
+            let Some((permit, policy)) = self.queued_special_movement_policy(actor, session).await
+            else {
                 return UseOutcome::rejected();
             };
-            Some(permit)
+            (Some(permit), policy)
         } else {
-            None
-        };
-        let optional_pvp = if let Some(permit) = &permit {
-            self.special_movement_policy(permit, actor, session).await
-        } else {
-            None
+            (None, None)
         };
         let (mut runtime, mut spell_states) =
             crate::gameplay_transport::lock_runtime_and_spell_states(

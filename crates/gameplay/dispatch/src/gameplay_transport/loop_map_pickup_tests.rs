@@ -1228,18 +1228,23 @@ async fn busy_holder_after_mint(
 ) -> TestResult {
     use crate::durability::DurabilityRoot;
     use crate::gameplay_transport::{
-        HOLDER_TICKET_REGISTERED, loop_move::map_pickup::AFTER_MAP_MINT,
+        HOLDER_TICKET_REGISTERED,
+        loop_move::map_pickup::{AFTER_MAP_MINT, BEFORE_RECONCILE_MINT},
     };
     use std::sync::Arc;
     use tokio::sync::Notify;
 
     let barrier = Arc::new((Notify::new(), Notify::new()));
+    let reconcile = Arc::new((Notify::new(), Notify::new()));
     let registered = Arc::new(Notify::new());
     let moving = DurabilityRoot::with_holder_owner(HOLDER_TICKET_REGISTERED.scope(
         Arc::clone(&registered),
         AFTER_MAP_MINT.scope(
             std::cell::RefCell::new(Some(Arc::clone(&barrier))),
-            item_move(owner, actor, command, payload, SELECTION, false, items),
+            BEFORE_RECONCILE_MINT.scope(
+                std::cell::RefCell::new(Some(Arc::clone(&reconcile))),
+                item_move(owner, actor, command, payload, SELECTION, false, items),
+            ),
         ),
     ));
     tokio::pin!(moving);
@@ -1268,6 +1273,29 @@ async fn busy_holder_after_mint(
             .try_acquire()
             .ok_or("map pickup waited for the holder while holding the Channel lane")?,
     );
+    holder.run(|_, _| Box::pin(async { Ok(()) })).await?;
+    tokio::select! {
+        result = &mut moving => return Err(format!("pickup ended before reconciling its MINT receipt: {result:?}").into()),
+        () = reconcile.0.notified() => {}
+    }
+    let holder = tokio::time::timeout(
+        crate::gameplay_transport::COMMAND_HOLDER_WINDOW,
+        owner.root.issue_ready_semantic_pass(),
+    )
+    .await??;
+    reconcile.1.notify_one();
+    tokio::select! {
+        biased;
+        result = &mut moving => return Err(format!("busy MINT receipt read ended the pickup: {result:?}").into()),
+        () = registered.notified() => {}
+    }
+    drop(
+        owner
+            .spell_lane
+            .try_acquire()
+            .ok_or("MINT reconciliation retained the lane")?,
+    );
+    assert_eq!(mint_and_move_counts(pool).await?, (1, 0, 1));
     holder.run(|_, _| Box::pin(async { Ok(()) })).await?;
     assert!(matches!(
         moving.await,

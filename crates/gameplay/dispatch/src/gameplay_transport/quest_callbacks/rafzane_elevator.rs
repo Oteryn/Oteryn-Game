@@ -25,12 +25,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return None;
         }
         let result = tokio::time::timeout(std::time::Duration::from_secs(10), async {
-            let Some(permit) = self.spell_lane_permit().await else {
+            let Some((_permit, optional_pvp)) = self
+                .queued_special_movement_policy(actor, command.game_session_id)
+                .await
+            else {
                 return UseDisposition::Rejected;
             };
-            let optional_pvp = self
-                .special_movement_policy(&permit, actor, command.game_session_id)
-                .await;
             let (mut runtime, mut states) =
                 lock_runtime_and_spell_states(&self.runtime, &self.states.spell_states).await;
             if !runtime

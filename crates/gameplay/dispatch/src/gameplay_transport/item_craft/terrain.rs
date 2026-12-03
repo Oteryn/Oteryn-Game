@@ -1,5 +1,6 @@
 //! Carried terrain tools use the existing USE_WITH map route and durable item owner.
 use super::*;
+use crate::durability::character_authority::CharacterAuthorityError;
 use crate::durability::item_decay_retire::CorpseDecayFence;
 use crate::durability::terrain_tool::{TerrainMutation, TerrainScope};
 use crate::map::view::MapFacts;
@@ -249,7 +250,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .await
         })
         .await;
-        let (Ok(inventory), Some(index)) = (inventory, native.item_index()) else {
+        let inventory = match inventory {
+            Ok(inventory) => inventory,
+            Err(ItemUseError::Unavailable(error))
+                if let JamRouteError::Busy(holder) = checkout_failure(&error) =>
+            {
+                return Err(JamRouteError::Busy(holder));
+            }
+            Err(_) => return Ok(Some(UseOutcome::rejected())),
+        };
+        let Some(index) = native.item_index() else {
             return Ok(Some(UseOutcome::rejected()));
         };
         let tool = match intent.target {
@@ -632,7 +642,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             xp_fence.expected_character_revision = slot
                 .cursor(self.root, self.character)
                 .await
-                .map_err(|_| ())?;
+                .map_err(|error| match error {
+                    CharacterAuthorityError::Unavailable(error) => checkout_failure(&error),
+                    _ => JamRouteError::Failed,
+                })?;
             let experience = Box::new(TerrainExperience {
                 fence: xp_fence,
                 request: ExperienceAwardRequest {

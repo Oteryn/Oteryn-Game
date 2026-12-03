@@ -217,6 +217,7 @@ pub(super) async fn move_item(
     match result {
         Ok(Ok(_)) => LoopMoveResult::Committed,
         Ok(Err(error)) => refused(error),
+        Err(error) if super::super::checkout_outcome(&error).is_some() => LoopMoveResult::Busy,
         Err(_) => LoopMoveResult::Unknown,
     }
 }

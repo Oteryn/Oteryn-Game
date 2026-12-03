@@ -545,7 +545,7 @@ fn finish(
             Some(ItemMoveOutcome::Moved)
         }
         EquipmentMoveResult::Refused(refusal) => Some(super::item_move::equipment_outcome(refusal)),
-        EquipmentMoveResult::Unknown => None,
+        EquipmentMoveResult::Busy | EquipmentMoveResult::Unknown => None,
     }
 }
 

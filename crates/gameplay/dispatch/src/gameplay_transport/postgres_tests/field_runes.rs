@@ -3039,15 +3039,14 @@ async fn drive_player_field(
     }
     if scenario == Scenario::HolderBusy {
         use std::time::{Duration, Instant};
-        let mut permit = owner.spell_lane_permit().await.ok_or("field lane")?;
         let origin = owner
             .runtime
             .lock()
             .await
             .read_actor_position(target)
             .map_err(debug)?;
-        // Retain checkout for the entire command budget. No SQL transaction is
-        // open while waiting and neither Channel guard is held.
+        // Retain the checkout for the entire command budget. Wait outside the
+        // spell lane and Channel guards, as the production STEP preflight does.
         let held = owner.root.try_issue_semantic_pass()?;
         let started = Instant::now();
         let unavailable = owner.acquire_field_step_pass().await;
@@ -3064,7 +3063,7 @@ async fn drive_player_field(
         );
         {
             let mut turn = Some(crate::gameplay_transport::actor_spell::field_step_ingress::FieldStepTurn {
-                permit,
+                permit: owner.spell_lane_permit().await.ok_or("field lane")?,
                 runtime: owner.runtime.lock().await,
                 states: owner.states.spell_states.lock().await,
                 objects: Some(owner.door.lock().await),
@@ -3089,7 +3088,6 @@ async fn drive_player_field(
                 Err(crate::movement::MovementError::NotQualified)
             ));
             assert_eq!(turn.as_ref().ok_or("rejected step turn")?.runtime.read_actor_position(target).map_err(debug)?, origin);
-            permit = turn.take().ok_or("rejected step turn")?.permit;
         }
         held.run(|_, _| Box::pin(async { Ok(()) })).await?;
         let held = owner.root.try_issue_semantic_pass()?;
@@ -3113,7 +3111,7 @@ async fn drive_player_field(
         let now = owner.owner_now().get();
         {
             let mut turn = Some(FieldStepTurn {
-                permit,
+                permit: owner.spell_lane_permit().await.ok_or("field lane")?,
                 runtime: owner.runtime.lock().await,
                 states: owner.states.spell_states.lock().await,
                 objects: Some(owner.door.lock().await),
