@@ -1,7 +1,15 @@
 use super::*;
 use bevy::input_focus::tab_navigation::TabGroup;
 use oteryn_client_ui_bevy as source;
-pub(super) fn setup(mut commands: Commands, skins: Res<Skins>) {
+pub(super) fn setup(
+    mut commands: Commands,
+    skins: Res<Skins>,
+    #[cfg(target_os = "linux")] state: NonSend<State>,
+) {
+    #[cfg(target_os = "linux")]
+    let package_updates = state.package_updates;
+    #[cfg(not(target_os = "linux"))]
+    let package_updates = false;
     let entry = button(&mut commands, &skins, Action::Open, "Updates", 90.);
     commands.entity(entry).insert((
         GlobalZIndex(11),
@@ -51,7 +59,11 @@ pub(super) fn setup(mut commands: Commands, skins: Res<Skins>) {
     source::dialog_caption(
         &mut commands,
         panel,
-        "Updates and recovery — stable",
+        if package_updates {
+            "Updates"
+        } else {
+            "Updates and recovery — stable"
+        },
         skins.font.clone(),
     );
     let status = commands
@@ -71,6 +83,10 @@ pub(super) fn setup(mut commands: Commands, skins: Res<Skins>) {
         ),
         (Action::Close, "Hide (background work continues)"),
     ] {
+        if package_updates && action != Action::Close {
+            continue;
+        }
+        let label = if package_updates { tr!("Close") } else { label };
         let entity = button(&mut commands, &skins, action, label, 570.);
         commands.entity(panel).add_child(entity);
     }

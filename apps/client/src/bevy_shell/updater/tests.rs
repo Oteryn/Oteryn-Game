@@ -9,7 +9,7 @@ fn app() -> Result<App, Box<dyn std::error::Error>> {
         .init_asset::<Font>()
         .insert_non_send(HostOwner::new(None)?)
         .add_systems(Startup, ui::setup);
-    install(&mut app, None);
+    install_managed(&mut app, None);
     app.update();
     Ok(app)
 }
@@ -151,5 +151,29 @@ fn maintenance_button_opens_menu_with_external_assets() -> TestResult {
             assets.to_str().ok_or("asset path")?
         ]
     );
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn linux_updates_offer_the_package_notice_without_mutation_actions() -> TestResult {
+    let mut app = App::new();
+    app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+        .init_asset::<Image>()
+        .init_asset::<Font>()
+        .insert_non_send(HostOwner::new(None)?)
+        .add_systems(Startup, ui::setup);
+    install(&mut app, None);
+    app.update();
+    click(&mut app, Action::Open)?;
+    assert_eq!(
+        report(&app),
+        "Update the Oteryn Linux package, then sign in again."
+    );
+    for action in [Action::Check, Action::Download, Action::Maintain] {
+        assert!(button(&mut app, action).is_err());
+    }
+    click(&mut app, Action::Close)?;
+    assert!(!app.world().non_send::<State>().open);
     Ok(())
 }

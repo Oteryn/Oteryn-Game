@@ -1,4 +1,10 @@
 {
+ "Update the Oteryn Linux package at {manual_download_url}, then sign in again.": "Zaktualizuj pakiet Oteryn dla Linuksa z {manual_download_url}, a następnie zaloguj się ponownie.",
+ "Update the Oteryn Linux package, then sign in again.": "Zaktualizuj pakiet Oteryn dla Linuksa, a następnie zaloguj się ponownie.",
+ "Secure credential storage is unavailable. You will stay signed in only while Oteryn is running.": "Bezpieczny magazyn danych logowania jest niedostępny. Sesja logowania potrwa tylko do zamknięcia Oteryn.",
+ "Oteryn is already running.": "Oteryn jest już uruchomiony.",
+ "Cannot locate the Oteryn user data directory.": "Nie można znaleźć katalogu danych użytkownika Oteryn.",
+ "Cannot check for a running Oteryn client: {error}": "Nie można sprawdzić, czy klient Oteryn jest uruchomiony: {error}",
  "Guild filter abbreviation": "Gi",
  "Hide NPCs": "Ukryj NPC",
  "Hide guild members": "Ukryj członków gildii",
