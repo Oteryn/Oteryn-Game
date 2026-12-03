@@ -580,3 +580,9 @@ witness provenance and prior holds, and the index records witness status
 counts and input digests. The SOURCE snapshots and runtime admission fields
 retain their existing meanings. With no witness packets, the generator emits
 the same bytes as before.
+
+Published callback citations hash the pre-witness shard. The citation generator
+restores the recorded prior holds and readiness and removes the witness metadata
+before hashing. This keeps witness qualification from changing character-save
+pins, while recipe changes still change the citation. The Quest index continues
+to hash the actual emitted shards.

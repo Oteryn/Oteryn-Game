@@ -2,6 +2,8 @@
 import hashlib
 import json
 
+from quest_native_witness import source_shard_digest
+
 QUEST='oteryn:quest.hero_of_rathleton_quest'
 TRACK='oteryn:quest-progress/questpc7/hero/programme'
 KILLS='oteryn:quest-progress/questpc7/hero/constructs'
@@ -15,7 +17,7 @@ def build(root):
     if [(s['kind'],s['count']) for s in recipe['stages']] != [('explore',1),('use',1),('explore',1),('kill',10),('kill',1),('use',1),('complete',1)]:
         raise ValueError('QUESTPC7_HERO_RECIPE_DRIFT')
     region='content/world/placements/region-z14-x131-y124.b3'
-    sources=[f'canonical:{path}:1#/records/{index}/definition:sha256:{hashlib.sha256(raw).hexdigest()}',
+    sources=[f'canonical:{path}:1#/records/{index}/definition:sha256:{source_shard_digest(raw)}',
              f'{region}:1#selected-physical-dungeon:sha256:{hashlib.sha256((root/region).read_bytes()).hexdigest()}']
     rows=[]
     for name,trigger,x,y,appearance,before,after,message in [

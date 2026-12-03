@@ -1,5 +1,6 @@
 """Fixture-only tests for the post-SOURCE native witness projection."""
 import copy
+import hashlib
 import json
 import tempfile
 import unittest
@@ -7,6 +8,7 @@ from pathlib import Path
 
 import quest_tree_authoring as tree
 from quest_completion_authoring import digest
+from quest_native_witness import source_shard_digest
 from test_quest_tree_authoring import source_claim, source_quest
 
 QUEST_HOLD = {'code': 'quest_native_lowering_missing'}
@@ -84,6 +86,22 @@ class NativeWitnessTests(unittest.TestCase):
         self.apply()
         self.assertEqual(self.definition['missing_data'], [])
         self.assertEqual(self.definition['readiness'], 'definition_ready')
+
+    def test_published_citation_ignores_only_native_witness_projection(self):
+        shard = {'records': self.rows}
+        raw = json.dumps(shard, indent=2).encode('utf-8')
+        self.assertEqual(source_shard_digest(raw), hashlib.sha256(raw).hexdigest())
+
+        self.definition['missing_data'] = [QUEST_HOLD]
+        source_bytes = tree.compact(shard).encode('utf-8')
+        source_digest = hashlib.sha256(source_bytes).hexdigest()
+        self.write(self.witness())
+        self.apply()
+        self.assertEqual(self.definition['readiness'], 'definition_ready')
+        self.assertEqual(source_shard_digest(tree.compact(shard).encode('utf-8')), source_digest)
+
+        self.recipe['stages'].append({'key': 's2'})
+        self.assertNotEqual(source_shard_digest(tree.compact(shard).encode('utf-8')), source_digest)
 
     def write_reward_shard(self, path, *definitions):
         shard = self.root / path

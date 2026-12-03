@@ -312,3 +312,14 @@ def restore(definition):
     if provenance is not None:
         definition['missing_data'] = provenance['prior_holds']
         definition['readiness'] = provenance['prior_readiness']
+
+
+def source_shard_digest(raw):
+    """Hash the pre-witness shard for citations embedded in published plans."""
+    shard = decode_json(raw.decode('utf-8'))
+    definitions = [row['definition'] for row in shard['records']]
+    if any('native_witness' in definition for definition in definitions):
+        for definition in definitions:
+            restore(definition)
+        raw = (canonical(shard) + '\n').encode('utf-8')
+    return hashlib.sha256(raw).hexdigest()
