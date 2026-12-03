@@ -276,8 +276,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         self.mark_use_receipt(command, Some(UseReceipt::CrystalOutcome(disposition)));
     }
 
-    /// The lost entry carries the original scope. Receipt probes do not need
-    /// a live item handle and cannot start a new write or grant control.
+    /// Recover the original command in its retained loss scope. Live admission
+    /// verifies replacement authority first, since a proven Move can finish
+    /// its pending quest collection. Recovery does not grant control.
     pub(super) async fn recover_pending_use_receipt(&self, lost: &AdmittedSession) -> Option<()> {
         let ingress = &self.states.command_ingress;
         let Some((reference, wire, receipt)) = ingress.pending_use_receipt(lost.game_session_id)?

@@ -111,17 +111,46 @@ pub(super) async fn resume_replay_move(
             .command_ingress
             .pending_reconciliation(reference)
     );
+    let encode_resume = |material| {
+        encode_client_resume(&ClientResumeValue {
+            game_session_id: lost.game_session_id,
+            reconnect_material: material,
+            last_applied_server_sequence,
+            schema_revision: 1,
+            client_build_id: "item-mutation-receipt",
+            supported_capabilities: lost.continuity.selected_capabilities.as_slice(),
+        })
+        .map_err(debug)
+    };
+    let invalid = super::house_transfer_fixtures::RecoverySource::token(72)?;
+    let (claims, signature) = invalid.rsplit_once('.').ok_or("recovery token signature")?;
+    let replacement = if signature.starts_with('A') { 'B' } else { 'A' };
+    let invalid = format!("{claims}.{replacement}{}", &signature[1..]);
+    let invalid_transport =
+        Replacement(AuthenticatedTransportRefV1::decode(&[72; 16]).map_err(debug)?);
+    let (mut rejected, _peer) = tokio::io::duplex(1 << 20);
+    assert!(matches!(
+        admit_frame(
+            &mut rejected,
+            &encode_resume(invalid.as_bytes())?,
+            owner,
+            &invalid_transport,
+        )
+        .await,
+        Err(ConnectionEnd::ResumeUnavailable)
+    ));
+    assert!(
+        owner
+            .states
+            .command_ingress
+            .pending_reconciliation(reference),
+        "invalid recovery credentials must leave the original Move pending"
+    );
+
+    super::maintain_ready(owner.root).await?;
     let token = super::house_transfer_fixtures::RecoverySource::token(71)?;
     let new_transport = Replacement(AuthenticatedTransportRefV1::decode(&[71; 16]).map_err(debug)?);
-    let resume = encode_client_resume(&ClientResumeValue {
-        game_session_id: lost.game_session_id,
-        reconnect_material: token.as_bytes(),
-        last_applied_server_sequence,
-        schema_revision: 1,
-        client_build_id: "item-mutation-receipt",
-        supported_capabilities: lost.continuity.selected_capabilities.as_slice(),
-    })
-    .map_err(debug)?;
+    let resume = encode_resume(token.as_bytes())?;
     let original_id = reference.command_id().get();
     let (mut server, mut client) = tokio::io::duplex(1 << 20);
     let serving = async move {
