@@ -7,8 +7,12 @@
 
 use rustix::fd::{AsFd, OwnedFd};
 use rustix::fs::{AtFlags, CWD, FileType, Mode, OFlags, Uid};
+#[cfg(target_os = "linux")]
+use std::ffi::OsStr;
 use std::io::{Read, Write};
-use std::path::{Component, Path};
+#[cfg(target_os = "linux")]
+use std::os::unix::ffi::OsStrExt;
+use std::path::{Component, Components, Path};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 /// What a checked file may be.
@@ -50,6 +54,10 @@ pub enum FileError {
 const GROUP_OTHER_ALL: u32 = 0o077;
 const GROUP_OTHER_WRITE: u32 = 0o022;
 const STICKY: u32 = 0o1000;
+#[cfg(target_os = "linux")]
+const DIRECTORY_LOOKUP: OFlags = OFlags::PATH;
+#[cfg(not(target_os = "linux"))]
+const DIRECTORY_LOOKUP: OFlags = OFlags::RDONLY;
 
 /// The effective user of this process.
 #[must_use]
@@ -73,21 +81,83 @@ fn valid_entry_name(name: &str) -> bool {
     !name.is_empty() && name.len() <= 255 && name != "." && name != ".." && !name.contains('/')
 }
 
-/// Open a directory and require that it is owned by `owner` or root and not
-/// writable by group or others.
+/// Open a directory without following symlinks and apply the ownership and
+/// mode checks to every component from `/` through the directory itself.
 fn open_checked_directory(path: &Path, owner: u32) -> Result<OwnedFd, FileError> {
-    let directory = rustix::fs::openat(
-        CWD,
-        path,
-        OFlags::RDONLY | OFlags::DIRECTORY | OFlags::CLOEXEC,
+    open_directory(path, owner, DIRECTORY_LOOKUP).map_err(|error| match error {
+        FileError::Owner | FileError::Mode => FileError::Parent,
+        other => other,
+    })
+}
+
+/// Open the common directory of a listener certificate and private key once.
+/// On Linux the configured directory may be an active symlink owned by root or
+/// `owner`. Validate the selector's containing directory and the target's path.
+pub fn open_listener_pair_directory(path: &Path, owner: u32) -> Result<OwnedFd, FileError> {
+    let directory = open_checked_directory(path, owner);
+    #[cfg(target_os = "linux")]
+    if matches!(directory, Err(FileError::SymbolicLink)) {
+        return open_active_listener_directory(path, owner);
+    }
+    directory
+}
+
+#[cfg(target_os = "linux")]
+fn open_active_listener_directory(path: &Path, owner: u32) -> Result<OwnedFd, FileError> {
+    let (parent, name) = file_name(path)?;
+    let directory = open_checked_directory(parent, owner)?;
+    let selector = rustix::fs::openat(
+        &directory,
+        name,
+        OFlags::PATH | OFlags::NOFOLLOW | OFlags::CLOEXEC,
         Mode::empty(),
     )
     .map_err(|_| FileError::Unavailable)?;
-    let stat = rustix::fs::fstat(&directory).map_err(|_| FileError::Unavailable)?;
-    if (stat.st_uid != owner && stat.st_uid != 0) || stat.st_mode & GROUP_OTHER_WRITE != 0 {
-        return Err(FileError::Parent);
+    let stat = rustix::fs::fstat(&selector).map_err(|_| FileError::Unavailable)?;
+    if FileType::from_raw_mode(stat.st_mode) != FileType::Symlink {
+        return Err(FileError::SymbolicLink);
     }
-    Ok(directory)
+    if stat.st_uid != 0 && stat.st_uid != owner {
+        return Err(FileError::Owner);
+    }
+    let target =
+        rustix::fs::readlinkat(&selector, "", Vec::new()).map_err(|_| FileError::Unavailable)?;
+    let target = Path::new(OsStr::from_bytes(target.to_bytes()));
+    if target.is_absolute() {
+        return open_checked_directory(target, owner);
+    }
+    let target = target.strip_prefix(".").unwrap_or(target);
+    if target.as_os_str().is_empty() {
+        return Err(FileError::InvalidPath);
+    }
+    let mut components = target.components();
+    let directory = if components.clone().next() == Some(Component::ParentDir) {
+        components.next();
+        if components.as_path().as_os_str().is_empty() {
+            return Err(FileError::InvalidPath);
+        }
+        let expected =
+            open_checked_directory(parent.parent().ok_or(FileError::InvalidPath)?, owner)?;
+        let actual = rustix::fs::openat(
+            &directory,
+            "..",
+            DIRECTORY_LOOKUP | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC,
+            Mode::empty(),
+        )
+        .map_err(|_| FileError::Unavailable)?;
+        let expected_stat = rustix::fs::fstat(&expected).map_err(|_| FileError::Unavailable)?;
+        let actual_stat = rustix::fs::fstat(&actual).map_err(|_| FileError::Unavailable)?;
+        // A moved selector directory must not redirect a sibling lookup into another tree.
+        if (actual_stat.st_dev, actual_stat.st_ino) != (expected_stat.st_dev, expected_stat.st_ino)
+        {
+            return Err(FileError::Parent);
+        }
+        check_directory(&actual, owner, true)?;
+        actual
+    } else {
+        directory
+    };
+    open_directory_components(directory, components, owner, DIRECTORY_LOOKUP)
 }
 
 fn check_file(stat: &rustix::fs::Stat, class: FileClass, owner: u32) -> Result<(), FileError> {
@@ -196,53 +266,91 @@ fn open_entry(directory: &OwnedFd, name: &str) -> Result<(OwnedFd, rustix::fs::S
     Ok((file, stat))
 }
 
+/// Pin a validated directory for reading named files. On Linux this requires
+/// search access without granting directory enumeration or synchronization.
+pub fn open_read_directory(path: &Path, owner: u32) -> Result<OwnedFd, FileError> {
+    open_checked_directory(path, owner)
+}
+
 /// Validate the operator state directory and every ancestor up to `/`, each
 /// opened relative to its validated parent without following symbolic links.
 /// Each is owned by root or `invoking`, and none is writable by group or
 /// others, except a root-owned sticky ancestor. The directory itself must not
 /// be writable by group or others.
 pub fn open_state_directory(path: &Path, invoking: u32) -> Result<OwnedFd, FileError> {
-    if !path.is_absolute() {
+    // Publication needs a real directory handle for fsync.
+    open_directory(path, invoking, OFlags::RDONLY)
+}
+
+fn open_directory(path: &Path, owner: u32, final_access: OFlags) -> Result<OwnedFd, FileError> {
+    let mut components = path.components();
+    if components.next() != Some(Component::RootDir) {
         return Err(FileError::InvalidPath);
     }
-    let mut current = rustix::fs::openat(
+    let final_directory = components.as_path().as_os_str().is_empty();
+    let access = if final_directory {
+        final_access
+    } else {
+        DIRECTORY_LOOKUP
+    };
+    let root = rustix::fs::openat(
         CWD,
         "/",
-        OFlags::RDONLY | OFlags::DIRECTORY | OFlags::CLOEXEC,
+        access | OFlags::DIRECTORY | OFlags::CLOEXEC,
         Mode::empty(),
     )
     .map_err(|_| FileError::Unavailable)?;
-    let components: Vec<_> = path.components().collect();
-    let last = components.len().saturating_sub(1);
-    for (index, component) in components.iter().enumerate() {
-        match component {
-            Component::RootDir => {}
-            Component::Normal(name) => {
-                current = match rustix::fs::openat(
-                    &current,
-                    *name,
-                    OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC,
-                    Mode::empty(),
-                ) {
-                    Ok(next) => next,
-                    Err(rustix::io::Errno::LOOP | rustix::io::Errno::NOTDIR) => {
-                        return Err(FileError::SymbolicLink);
-                    }
-                    Err(_) => return Err(FileError::Unavailable),
-                };
+    check_directory(&root, owner, final_directory)?;
+    open_directory_components(root, components, owner, final_access)
+}
+
+fn open_directory_components(
+    mut directory: OwnedFd,
+    mut components: Components<'_>,
+    owner: u32,
+    final_access: OFlags,
+) -> Result<OwnedFd, FileError> {
+    while let Some(component) = components.next() {
+        let Component::Normal(name) = component else {
+            return Err(FileError::InvalidPath);
+        };
+        let final_directory = components.as_path().as_os_str().is_empty();
+        let access = if final_directory {
+            final_access
+        } else {
+            DIRECTORY_LOOKUP
+        };
+        directory = match rustix::fs::openat(
+            &directory,
+            name,
+            access | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC,
+            Mode::empty(),
+        ) {
+            Ok(next) => next,
+            Err(rustix::io::Errno::LOOP | rustix::io::Errno::NOTDIR) => {
+                return Err(FileError::SymbolicLink);
             }
-            _ => return Err(FileError::InvalidPath),
-        }
-        let stat = rustix::fs::fstat(&current).map_err(|_| FileError::Unavailable)?;
-        if stat.st_uid != 0 && stat.st_uid != invoking {
-            return Err(FileError::Owner);
-        }
-        let sticky_root = stat.st_uid == 0 && stat.st_mode & STICKY != 0;
-        if stat.st_mode & GROUP_OTHER_WRITE != 0 && (index == last || !sticky_root) {
-            return Err(FileError::Mode);
-        }
+            Err(_) => return Err(FileError::Unavailable),
+        };
+        check_directory(&directory, owner, final_directory)?;
     }
-    Ok(current)
+    Ok(directory)
+}
+
+fn check_directory(
+    directory: &OwnedFd,
+    owner: u32,
+    final_directory: bool,
+) -> Result<(), FileError> {
+    let stat = rustix::fs::fstat(directory).map_err(|_| FileError::Unavailable)?;
+    if stat.st_uid != 0 && stat.st_uid != owner {
+        return Err(FileError::Owner);
+    }
+    let sticky_root = stat.st_uid == 0 && stat.st_mode & STICKY != 0;
+    if stat.st_mode & GROUP_OTHER_WRITE != 0 && (final_directory || !sticky_root) {
+        return Err(FileError::Mode);
+    }
+    Ok(())
 }
 
 /// Create a new file relative to a validated directory: exclusive create,
@@ -353,6 +461,155 @@ mod tests {
         std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).expect("mode");
     }
 
+    #[cfg(target_os = "linux")]
+    fn create_private_directory(path: &Path) {
+        use std::os::unix::fs::DirBuilderExt;
+
+        std::fs::DirBuilder::new()
+            .mode(0o700)
+            .create(path)
+            .expect("fixture directory");
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o700))
+            .expect("fixture directory mode");
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn reads_and_opens_state_through_a_search_only_ancestor() {
+        let root = scratch("search-only");
+        let ancestor = root.join("ancestor");
+        let state = ancestor.join("state");
+        create_private_directory(&ancestor);
+        create_private_directory(&state);
+        write(&ancestor.join("secret"), 0o600);
+        std::fs::set_permissions(&ancestor, std::fs::Permissions::from_mode(0o100))
+            .expect("search-only permissions");
+        let me = effective_uid();
+        let secret = read_checked(&ancestor.join("secret"), FileClass::Secret, me, 64);
+        let published = open_state_directory(&state, me).and_then(|directory| {
+            create_exclusive(&directory, "request", None, b"complete")?;
+            read_in_owned_by_any(&directory, "request", FileClass::Secret, &[me], 64)
+        });
+        std::fs::set_permissions(&ancestor, std::fs::Permissions::from_mode(0o700))
+            .expect("restore ancestor permissions");
+        std::fs::remove_dir_all(&root).expect("remove scratch directory");
+        assert_eq!(secret.as_deref(), Ok(b"value".as_slice()));
+        assert_eq!(published.as_deref(), Ok(b"complete".as_slice()));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn listener_pair_keeps_its_directory_across_active_rotation() {
+        let root = scratch("listener-rotation");
+        for (generation, content) in [("version-1", b"old"), ("version-2", b"new")] {
+            let directory = root.join(generation);
+            create_private_directory(&directory);
+            for name in ["chain", "key"] {
+                let file = directory.join(name);
+                write(&file, 0o600);
+                std::fs::write(&file, content).expect("fixture material");
+            }
+        }
+        let active = root.join("active");
+        let next = root.join("next");
+        symlink("version-1", &active).expect("active directory");
+        symlink(root.join("version-2"), &next).expect("next directory");
+        let me = effective_uid();
+        let old = open_listener_pair_directory(&active, me).expect("open active pair");
+        let read = |directory: &OwnedFd, name| read_in(directory, name, FileClass::Secret, me, 64);
+        assert_eq!(read(&old, "chain").as_deref(), Ok(b"old".as_slice()));
+        std::fs::rename(next, &active).expect("activate second pair");
+        assert_eq!(read(&old, "key").as_deref(), Ok(b"old".as_slice()));
+        let new = open_listener_pair_directory(&active, me).expect("open renewed pair");
+        assert_eq!(read(&new, "chain").as_deref(), Ok(b"new".as_slice()));
+        assert_eq!(read(&new, "key").as_deref(), Ok(b"new".as_slice()));
+        assert_eq!(
+            read_checked(&active.join("key"), FileClass::Secret, me, 64),
+            Err(FileError::SymbolicLink)
+        );
+        std::fs::remove_dir_all(&root).expect("remove scratch directory");
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn read_directory_opens_bulletin_under_search_only_parent() {
+        let root = scratch("bulletin-search-only");
+        let parent = root.join("operator");
+        create_private_directory(&parent);
+        write(&parent.join("bulletin.json"), 0o644);
+        std::fs::set_permissions(&parent, std::fs::Permissions::from_mode(0o111))
+            .expect("search-only parent");
+        let me = effective_uid();
+        let directory = open_read_directory(&parent, me).expect("pin reader directory");
+        let flags = rustix::fs::fcntl_getfl(&directory).expect("reader descriptor access mode");
+        let bulletin = read_in(&directory, "bulletin.json", FileClass::Trusted, me, 64);
+        std::fs::set_permissions(&parent, std::fs::Permissions::from_mode(0o700))
+            .expect("restore parent permissions");
+        std::fs::remove_dir_all(&root).expect("remove scratch directory");
+        assert!(flags.contains(OFlags::PATH));
+        assert_eq!(bulletin.as_deref(), Ok(b"value".as_slice()));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn listener_pair_pins_a_relative_sibling_version_across_rotation() {
+        let root = scratch("listener-sibling");
+        let selector_dir = root.join("selection");
+        let versions = root.join("versions");
+        create_private_directory(&selector_dir);
+        create_private_directory(&versions);
+        for (generation, content) in [("v1", b"old"), ("v2", b"new")] {
+            let directory = versions.join(generation);
+            create_private_directory(&directory);
+            for name in ["chain", "key"] {
+                let file = directory.join(name);
+                write(&file, 0o600);
+                std::fs::write(&file, content).expect("fixture material");
+            }
+        }
+        let active = selector_dir.join("active");
+        let next = selector_dir.join("next");
+        symlink("../versions/v1", &active).expect("first selector");
+        symlink("../versions/v2", &next).expect("next selector");
+        let me = effective_uid();
+        let old = open_listener_pair_directory(&active, me).expect("pin first version");
+        let read = |directory: &OwnedFd, name| read_in(directory, name, FileClass::Secret, me, 64);
+        assert_eq!(read(&old, "chain").as_deref(), Ok(b"old".as_slice()));
+        std::fs::rename(next, &active).expect("activate next pair");
+        assert_eq!(read(&old, "key").as_deref(), Ok(b"old".as_slice()));
+        let new = open_listener_pair_directory(&active, me).expect("pin next version");
+        assert_eq!(read(&new, "chain").as_deref(), Ok(b"new".as_slice()));
+        assert_eq!(read(&new, "key").as_deref(), Ok(b"new".as_slice()));
+        std::fs::remove_dir_all(&root).expect("remove scratch directory");
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn listener_pair_validates_its_active_target() {
+        let root = scratch("listener-target");
+        let version = root.join("version");
+        std::fs::create_dir(&version).expect("versioned directory");
+        let active = root.join("active");
+        symlink("version", &active).expect("active directory");
+        std::fs::set_permissions(&version, std::fs::Permissions::from_mode(0o770))
+            .expect("group writable version");
+        let me = effective_uid();
+        assert_eq!(
+            open_listener_pair_directory(&active, me).err(),
+            Some(FileError::Mode)
+        );
+        std::fs::set_permissions(&version, std::fs::Permissions::from_mode(0o700))
+            .expect("restore version permissions");
+        std::fs::remove_file(&active).expect("remove active directory selector");
+        symlink("version", root.join("alias")).expect("version alias");
+        symlink("alias", &active).expect("active directory");
+        assert_eq!(
+            open_listener_pair_directory(&active, me).err(),
+            Some(FileError::SymbolicLink)
+        );
+        std::fs::remove_dir_all(&root).expect("remove scratch directory");
+    }
+
     #[test]
     fn secret_files_require_owner_mode_regular_and_no_symlink() {
         let me = effective_uid();
@@ -398,6 +655,17 @@ mod tests {
         assert_eq!(
             read_checked(Path::new("relative"), FileClass::Secret, me, 64),
             Err(FileError::InvalidPath)
+        );
+        let ancestor = directory.join("ancestor");
+        let child = ancestor.join("child");
+        std::fs::create_dir_all(&child).expect("nested parent directories");
+        std::fs::set_permissions(&ancestor, std::fs::Permissions::from_mode(0o770))
+            .expect("mutable ancestor mode");
+        let nested_secret = child.join("secret");
+        write(&nested_secret, 0o600);
+        assert_eq!(
+            read_checked(&nested_secret, FileClass::Secret, me, 64),
+            Err(FileError::Parent)
         );
         std::fs::set_permissions(&directory, std::fs::Permissions::from_mode(0o770))
             .expect("parent mode");

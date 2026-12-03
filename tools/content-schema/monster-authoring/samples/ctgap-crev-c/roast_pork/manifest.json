@@ -1243,13 +1243,13 @@
       "destination": "/monster/loot/entries/4/max_count"
     },
     {
-      "source_index": 3,
-      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
-      "source_line": 890,
-      "source_field": "probability_percent",
+      "source_index": 0,
+      "source_file": "Roast Pork",
+      "source_line": 54,
+      "source_field": "loot",
       "kind": "field",
       "status": "mapped",
-      "resolution": "NEEDS VERIFICATION. Zero is the converter fallback for an unstated probability. The entry is disabled pending qualified loot statistics.",
+      "resolution": "English TibiaWiki revision 1192104 lists Leberkassemmel as very rare. The existing Oteryn rarity calibration supplies 2232 ppm as a balance estimate.",
       "destination": "/monster/loot/entries/4/probability_percent"
     },
     {

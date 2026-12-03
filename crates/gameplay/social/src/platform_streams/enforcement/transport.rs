@@ -1,6 +1,9 @@
 //! Purpose-separated enforcement clients. Construction validates the whole group before use.
 use super::*;
-use crate::premium::client::{ClientConfigError, PremiumClientConfig, platform_http};
+use crate::premium::client::{
+    ClientConfigError, PremiumClientConfig, platform_http, read_platform_pem,
+};
+use oteryn_gameplay_node_files::secure_file::FileClass;
 use std::{ffi::OsString, time::Duration};
 
 pub const READER_IDENTITY_VAR: &str = "OTERYN_PLATFORM_ENFORCEMENT_READER_CLIENT_IDENTITY_PEM";
@@ -22,11 +25,7 @@ impl Clients {
         if !super::enabled_value(lookup(ENABLED_VAR))? {
             return Ok(None);
         }
-        let read = |var: &'static str| {
-            lookup(var)
-                .and_then(|path| std::fs::read(path).ok())
-                .ok_or(ClientConfigError::Invalid(var))
-        };
+        let read = |var: &'static str| read_platform_pem(lookup(var), var, FileClass::Secret);
         // Resolve identities first so a missing purpose fails with its own configuration key.
         let reader = read(READER_IDENTITY_VAR)?;
         let results = read(RESULTS_IDENTITY_VAR)?;
@@ -74,7 +73,11 @@ impl Clients {
         let origin = lookup(super::super::STREAMS_URL_VAR)
             .and_then(|value| value.into_string().ok())
             .ok_or(ClientConfigError::Invalid(super::super::STREAMS_URL_VAR))?;
-        let ca = read(super::super::STREAMS_PLATFORM_CA_VAR)?;
+        let ca = read_platform_pem(
+            lookup(super::super::STREAMS_PLATFORM_CA_VAR),
+            super::super::STREAMS_PLATFORM_CA_VAR,
+            FileClass::Trusted,
+        )?;
         let (reader, url) = platform_http(&PremiumClientConfig {
             origin: origin.clone(),
             identity_pem: reader,
@@ -246,22 +249,15 @@ mod tests {
     #[test]
     fn enforcement_reader_results_identity_overlap_is_rejected()
     -> Result<(), Box<dyn std::error::Error>> {
+        use crate::platform_streams::tests::IdentityFiles;
         use std::collections::HashMap;
-        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-        let directory = std::env::temp_dir().join(format!(
-            "enforcement-identities-{}-{}",
-            std::process::id(),
-            NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-        ));
-        std::fs::create_dir(&directory)?;
-        let first = directory.join("reader.pem");
-        let second = directory.join("results.pem");
-        std::fs::write(
-            &first,
+        let identities = IdentityFiles::new()?;
+        let first = identities.write(
+            "reader.pem",
             "-----BEGIN CERTIFICATE-----\nYQ==\n-----END CERTIFICATE-----\n",
         )?;
-        std::fs::write(
-            &second,
+        let second = identities.write(
+            "results.pem",
             "-----BEGIN CERTIFICATE-----\nYg==\n-----END CERTIFICATE-----\n",
         )?;
         for results in [&first, &second] {
@@ -281,7 +277,6 @@ mod tests {
                 Err(ClientConfigError::Invalid(RESULTS_IDENTITY_VAR))
             ));
         }
-        std::fs::remove_dir_all(directory)?;
         Ok(())
     }
 }

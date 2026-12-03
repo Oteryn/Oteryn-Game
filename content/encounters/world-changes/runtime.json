@@ -7,6 +7,17 @@
       "sources": ["oteryn:production/crates/gameplay/world-change/src/daily.rs#fury_gates"]
     },
     {
+      "key": "granary_watch",
+      "schedule": {"kind": "at_reset", "chance_permille": 1000},
+      "counter": {
+        "creature": "oteryn:creature.rat",
+        "kills": 3,
+        "initial_active": true,
+        "active_on_goal": false
+      },
+      "sources": ["oteryn:original/granary_watch"]
+    },
+    {
       "key": "grimvale",
       "schedule": {"kind": "native_daily", "change": "grimvale"},
       "sources": ["oteryn:production/crates/gameplay/world-change/src/daily.rs#grimvale_full_moon"]

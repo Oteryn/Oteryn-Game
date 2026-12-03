@@ -130,7 +130,7 @@
         {"item": {"family": "Item", "key": "oteryn:item.tibia.i10439", "revision": "definition-r1"}, "min_count": 1, "max_count": 1, "probability_percent": 0, "skip_later_same_item_after_success": false},
         {"item": {"family": "Item", "key": "oteryn:item.tibia.i10386", "revision": "definition-r1"}, "min_count": 1, "max_count": 1, "probability_percent": 0, "skip_later_same_item_after_success": false},
         {"item": {"family": "Item", "key": "oteryn:item.tibia.i10444", "revision": "definition-r1"}, "min_count": 1, "max_count": 1, "probability_percent": 100, "skip_later_same_item_after_success": false},
-        {"item": {"family": "Item", "key": "oteryn:item.tibia.i3037", "revision": "definition-r1"}, "min_count": 1, "max_count": 1, "probability_percent": 0, "skip_later_same_item_after_success": false}
+        {"item": {"family": "Item", "key": "oteryn:item.tibia.i3037", "revision": "definition-r1"}, "min_count": 1, "max_count": 1, "probability_percent": 0.8402, "skip_later_same_item_after_success": false}
       ],
       "algorithm": "IndependentBernoulli"
     }
@@ -200,7 +200,7 @@
       "same_creature_match": false
     },
     "completion": {
-      "defaulted_fields": 75,
+      "defaulted_fields": 74,
       "executable_abilities": [
         "Melee",
         "Invisibility"
@@ -522,7 +522,7 @@
       {"source_index": 10, "source_file": "Yellow Gem", "source_line": 6, "source_field": "itemid", "kind": "dependency", "status": "mapped", "resolution": "Archive ID resolves to an existing Item definition.", "destination": "/monster/loot/entries/8/item"},
       {"source_index": 11, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 889, "source_field": "min_count", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. No exact quantity stated. The converter defaults each count to one.", "destination": "/monster/loot/entries/8/min_count"},
       {"source_index": 11, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 889, "source_field": "max_count", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. No exact quantity stated. The converter defaults each count to one.", "destination": "/monster/loot/entries/8/max_count"},
-      {"source_index": 11, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 889, "source_field": "probability_percent", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. Missing numeric chance uses zero in the converter. The Wiki rarity, if present, remains source evidence.", "destination": "/monster/loot/entries/8/probability_percent"},
+      {"source_index": 0, "source_file": "Flamecaller Zazrak", "source_line": 57, "source_field": "loot", "kind": "field", "status": "mapped", "resolution": "English TibiaWiki revision 1181415 lists Yellow Gem as rare. The existing Oteryn rarity calibration supplies 8402 ppm as a balance estimate.", "destination": "/monster/loot/entries/8/probability_percent"},
       {"source_index": 11, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 889, "source_field": "skip_later_same_item_after_success", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. Unstated uniqueness uses false in the converter.", "destination": "/monster/loot/entries/8/skip_later_same_item_after_success"}
     ]
   },

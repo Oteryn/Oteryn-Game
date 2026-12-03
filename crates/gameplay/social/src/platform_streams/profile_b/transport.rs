@@ -4,7 +4,10 @@ use crate::platform_streams::enforcement::transport::{
     Failure, READER_IDENTITY_VAR, RESULTS_IDENTITY_VAR,
 };
 use crate::platform_streams::{self, STREAMS_PLATFORM_CA_VAR, STREAMS_URL_VAR};
-use crate::premium::client::{ClientConfigError, PremiumClientConfig, platform_http};
+use crate::premium::client::{
+    ClientConfigError, PremiumClientConfig, platform_http, read_platform_pem,
+};
+use oteryn_gameplay_node_files::secure_file::FileClass;
 use std::{
     ffi::OsString,
     sync::{
@@ -90,11 +93,7 @@ impl Clients {
         if !authority && !changes {
             return Ok(None);
         }
-        let read = |key: &'static str| {
-            lookup(key)
-                .and_then(|v| std::fs::read(v).ok())
-                .ok_or(ClientConfigError::Invalid(key))
-        };
+        let read = |key: &'static str| read_platform_pem(lookup(key), key, FileClass::Secret);
         let mut own = Vec::new();
         for (enabled, key) in [
             (authority, AUTHORITY_IDENTITY_VAR),
@@ -136,7 +135,11 @@ impl Clients {
         let origin = lookup(STREAMS_URL_VAR)
             .and_then(|v| v.into_string().ok())
             .ok_or(ClientConfigError::Invalid(STREAMS_URL_VAR))?;
-        let ca = read(STREAMS_PLATFORM_CA_VAR)?;
+        let ca = read_platform_pem(
+            lookup(STREAMS_PLATFORM_CA_VAR),
+            STREAMS_PLATFORM_CA_VAR,
+            FileClass::Trusted,
+        )?;
         let mut authority_client = None;
         let mut changes_client = None;
         for (key, pem) in own {

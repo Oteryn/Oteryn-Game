@@ -5,6 +5,7 @@ use super::*;
 pub(super) struct ReceivedResult {
     pub(super) command_id: u64,
     pub(super) status: CommandStatus,
+    pub(super) error_code: u32,
     pub(super) server_sequence: u64,
     pub(super) payload: Vec<u8>,
 }
