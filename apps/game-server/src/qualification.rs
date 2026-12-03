@@ -330,20 +330,29 @@ fn pem_der(path: &str, label: &str) -> TestResult<Vec<u8>> {
 }
 
 fn producer_descriptor(authority: &str, cert: &str, key: &str) -> TestResult<ProducerDescriptor> {
+    producer_descriptor_with_leaf(authority, cert, key).map(|(descriptor, _)| descriptor)
+}
+
+fn producer_descriptor_with_leaf(
+    authority: &str,
+    cert: &str,
+    key: &str,
+) -> TestResult<(ProducerDescriptor, CertificateDer<'static>)> {
     let port = required("WP5_S3A_PORT")?.parse::<u16>()?;
     let ca = pem_der(&required("WP5_S3A_CA_CERT")?, "CERTIFICATE")?;
-    let client = pem_der(&required(cert)?, "CERTIFICATE")?;
+    let client = CertificateDer::from(pem_der(&required(cert)?, "CERTIFICATE")?);
     let key = pem_der(&required(key)?, "PRIVATE KEY")?;
     let server_name = env::var("WP5_S3A_SERVER_NAME").unwrap_or_else(|_| "source.test".into());
-    Ok(ProducerDescriptor::new(
+    let descriptor = ProducerDescriptor::new(
         authority.into(),
         ("127.0.0.1".into(), port),
         server_name.clone(),
         server_name,
         vec![CertificateDer::from(ca)],
-        vec![CertificateDer::from(client)],
+        vec![client.clone()],
         PrivateKeyDer::try_from(key)?,
-    )?)
+    )?;
+    Ok((descriptor, client))
 }
 
 fn hex32(text: &str) -> TestResult<[u8; 32]> {
@@ -1656,7 +1665,7 @@ async fn seam_flow(accounts: &[String; 2], key_id: &str, signing: &SigningKey) -
             )
         })
         .transpose()?;
-    let descriptor = producer_descriptor(
+    let (descriptor, evidence_leaf) = producer_descriptor_with_leaf(
         &source_authority(),
         "WP5_S3A_CLIENT_CERT",
         "WP5_S3A_CLIENT_KEY",
@@ -1948,7 +1957,7 @@ async fn seam_flow(accounts: &[String; 2], key_id: &str, signing: &SigningKey) -
         .fetch_one(&mut operator)
         .await?;
     operator.close().await?;
-    let intents = producer_descriptor(
+    let (intents, intent_leaf) = producer_descriptor_with_leaf(
         native_admission_source::CHARACTER_BOOTSTRAP_INTENT_ISSUER,
         "WP5_S3B_INTENT_CLIENT_CERT",
         "WP5_S3B_INTENT_CLIENT_KEY",
@@ -1975,11 +1984,17 @@ async fn seam_flow(accounts: &[String; 2], key_id: &str, signing: &SigningKey) -
 
     // D4: let every pre-seeded observation age past the five-second bound, so
     // an admission can only succeed on evidence fetched for that attempt.
-    let fresh_evidence = crate::FreshEvidenceSource::new(producer_descriptor(
+    let (fresh_descriptor, fresh_evidence_leaf) = producer_descriptor_with_leaf(
         &source_authority(),
         "WP5_S3A_CLIENT_CERT",
         "WP5_S3A_CLIENT_KEY",
-    )?);
+    )?;
+    let fresh_evidence = crate::FreshEvidenceSource::new(fresh_descriptor);
+    let (premium_client, stream_pullers) = crate::node::serve::prepare_platform_stream_clients(
+        |key| env::var_os(key),
+        [&evidence_leaf, &intent_leaf, &fresh_evidence_leaf],
+    )
+    .map_err(|error| error.to_string())?;
     tokio::time::sleep(Duration::from_secs(6)).await;
     evidence("evidence=on_demand pre_seeded_age_seconds>5");
 
@@ -2007,9 +2022,10 @@ async fn seam_flow(accounts: &[String; 2], key_id: &str, signing: &SigningKey) -
             entry_deadline: Duration::from_secs(20),
         },
         GameplaySeamOwners {
+            premium_client,
             platform_enforcement_enabled: false,
             soulpit_template: None,
-        cast: None,
+            cast: None,
             gameplay_idle_policy: Default::default(),
             store_purchases: Default::default(),
             store: None,
@@ -2108,6 +2124,7 @@ async fn seam_flow(accounts: &[String; 2], key_id: &str, signing: &SigningKey) -
     let mut serve = pin!(serve);
     let mut clients = pin!(clients);
     let mut client_result = None;
+    let platform_streams = crate::gameplay_transport::spawn_platform_streams(&root, stream_pullers);
     let served = poll_fn(|context| {
         if client_result.is_none()
             && let Poll::Ready(result) = clients.as_mut().poll(context)
@@ -2123,6 +2140,7 @@ async fn seam_flow(accounts: &[String; 2], key_id: &str, signing: &SigningKey) -
         }
     })
     .await;
+    drop(platform_streams);
     match client_result {
         Some(result) => result?,
         None => return Err(format!("listener ended before the client cases: {served:?}").into()),
@@ -2167,6 +2185,27 @@ async fn seam_flow(accounts: &[String; 2], key_id: &str, signing: &SigningKey) -
     }
     evidence("grace_expiry runtime_released_actors=2 marks_left=0");
     evidence("shutdown=drained FORMAL_ADR0007_QA_TIER1_TIER2=NOT_EVALUATED");
+    Ok(())
+}
+
+#[cfg(test)]
+#[test]
+fn physical_seam_keeps_prepared_streams_until_listener_drains() -> TestResult {
+    let (_, seam) = include_str!("qualification.rs")
+        .split_once("async fn seam_flow(")
+        .ok_or("physical seam entry")?;
+    let preparation = seam
+        .find("prepare_platform_stream_clients(")
+        .ok_or("shared client preparation")?;
+    let spawn = seam
+        .find("spawn_platform_streams(&root, stream_pullers)")
+        .ok_or("prepared streams are started")?;
+    let poll = seam.find("let served = poll_fn(").ok_or("listener poll")?;
+    let drain = seam.find("shutdown.cancel()").ok_or("listener drain")?;
+    let stop = seam
+        .find("drop(platform_streams)")
+        .ok_or("stream shutdown")?;
+    assert!(preparation < spawn && spawn < poll && poll < drain && drain < stop);
     Ok(())
 }
 
