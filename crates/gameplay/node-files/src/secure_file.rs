@@ -73,21 +73,13 @@ fn valid_entry_name(name: &str) -> bool {
     !name.is_empty() && name.len() <= 255 && name != "." && name != ".." && !name.contains('/')
 }
 
-/// Open a directory and require that it is owned by `owner` or root and not
-/// writable by group or others.
+/// Open a directory without following symlinks and apply the ownership and
+/// mode checks to every component from `/` through the directory itself.
 fn open_checked_directory(path: &Path, owner: u32) -> Result<OwnedFd, FileError> {
-    let directory = rustix::fs::openat(
-        CWD,
-        path,
-        OFlags::RDONLY | OFlags::DIRECTORY | OFlags::CLOEXEC,
-        Mode::empty(),
-    )
-    .map_err(|_| FileError::Unavailable)?;
-    let stat = rustix::fs::fstat(&directory).map_err(|_| FileError::Unavailable)?;
-    if (stat.st_uid != owner && stat.st_uid != 0) || stat.st_mode & GROUP_OTHER_WRITE != 0 {
-        return Err(FileError::Parent);
-    }
-    Ok(directory)
+    open_state_directory(path, owner).map_err(|error| match error {
+        FileError::Owner | FileError::Mode => FileError::Parent,
+        other => other,
+    })
 }
 
 fn check_file(stat: &rustix::fs::Stat, class: FileClass, owner: u32) -> Result<(), FileError> {
@@ -398,6 +390,17 @@ mod tests {
         assert_eq!(
             read_checked(Path::new("relative"), FileClass::Secret, me, 64),
             Err(FileError::InvalidPath)
+        );
+        let ancestor = directory.join("ancestor");
+        let child = ancestor.join("child");
+        std::fs::create_dir_all(&child).expect("nested parent directories");
+        std::fs::set_permissions(&ancestor, std::fs::Permissions::from_mode(0o770))
+            .expect("mutable ancestor mode");
+        let nested_secret = child.join("secret");
+        write(&nested_secret, 0o600);
+        assert_eq!(
+            read_checked(&nested_secret, FileClass::Secret, me, 64),
+            Err(FileError::Parent)
         );
         std::fs::set_permissions(&directory, std::fs::Permissions::from_mode(0o770))
             .expect("parent mode");

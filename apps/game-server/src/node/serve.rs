@@ -3791,6 +3791,27 @@ fn platform_client_identities(
     Ok(identities)
 }
 
+fn security_stream_startup(
+    lookup: impl Fn(&str) -> Option<std::ffi::OsString>,
+) -> Result<(), BootError> {
+    use oteryn_gameplay_social::platform_streams::{
+        SANCTIONS_ENABLED_VAR, SECURITY_REVOCATIONS_ENABLED_VAR, StreamPuller, enabled,
+    };
+    let sanctions = enabled(SANCTIONS_ENABLED_VAR, lookup(SANCTIONS_ENABLED_VAR))
+        .map_err(|_| invalid(SANCTIONS_ENABLED_VAR))?;
+    let revocations = enabled(
+        SECURITY_REVOCATIONS_ENABLED_VAR,
+        lookup(SECURITY_REVOCATIONS_ENABLED_VAR),
+    )
+    .map_err(|_| invalid(SECURITY_REVOCATIONS_ENABLED_VAR))?;
+    if !sanctions && !revocations {
+        return Ok(());
+    }
+    StreamPuller::from_lookup(lookup)
+        .map(|_| ())
+        .map_err(|crate::premium::client::ClientConfigError::Invalid(key)| invalid(key))
+}
+
 fn profile_b_startup(
     lookup: impl Fn(&str) -> Option<std::ffi::OsString>,
     others: impl FnOnce() -> Result<Vec<(&'static str, Vec<u8>)>, BootError>,
@@ -3864,6 +3885,7 @@ async fn boot_and_serve(
     signalled: &CancellationToken,
 ) -> Result<(), BootError> {
     let config = &material.config;
+    security_stream_startup(|key| std::env::var_os(key))?;
     let profile_b_clients = profile_b_startup(
         |key| std::env::var_os(key),
         || platform_client_identities(config),
@@ -4119,10 +4141,10 @@ async fn boot_and_serve(
     // D3 step 9: three loops under one shutdown token.
     let shutdown = CancellationToken::new();
     let listener_config = GameplayListenerConfig {
-        bulletin_source: std::env::var_os("OTERYN_BULLETIN_FILE").map(|path| {
-            std::sync::Arc::new(crate::gameplay_transport::bulletin::BulletinSource::new(
-                path.into(),
-            ))
+        bulletin_source: std::env::var_os("OTERYN_BULLETIN_FILE").and_then(|path| {
+            crate::gameplay_transport::bulletin::BulletinSource::new(path.into())
+                .ok()
+                .map(std::sync::Arc::new)
         }),
         server_motd: config.server_motd.clone(),
         certificates: material.gameplay_chain.clone(),
@@ -4276,6 +4298,28 @@ mod future_stack_tests;
 mod tests {
     #![allow(clippy::expect_used)]
     use super::*;
+
+    #[test]
+    fn enabled_security_streams_must_validate_before_readiness() {
+        use oteryn_gameplay_social::platform_streams::{
+            LOYALTY_ENABLED_VAR, SANCTIONS_ENABLED_VAR, SECURITY_REVOCATIONS_ENABLED_VAR,
+        };
+        assert!(security_stream_startup(|_| None).is_ok());
+        assert!(
+            security_stream_startup(|key| {
+                (key == LOYALTY_ENABLED_VAR).then(|| std::ffi::OsString::from("true"))
+            })
+            .is_ok()
+        );
+        for enabled in [SANCTIONS_ENABLED_VAR, SECURITY_REVOCATIONS_ENABLED_VAR] {
+            assert!(
+                security_stream_startup(|key| {
+                    (key == enabled).then(|| std::ffi::OsString::from("true"))
+                })
+                .is_err()
+            );
+        }
+    }
 
     #[test]
     fn unprivileged_qualification_control_peer_requires_feature_and_setting() {
@@ -5707,7 +5751,7 @@ assignment_epoch = 1
 
     #[test]
     fn serving_configuration_is_validated_before_readiness() {
-        // Guard the composition boundary: either fallible environment loader must
+        // Guard the composition boundary: each fallible environment loader must
         // finish before publishing a ready node, including on early boot errors.
         let source = include_str!("serve.rs");
         let boot = source
@@ -5718,7 +5762,11 @@ assignment_epoch = 1
         let publication = boot
             .find("readiness.publish(true,")
             .expect("ready publication");
-        for loader in ["CastRuntimeConfig::from_env(", "CoinClient::configured()"] {
+        for loader in [
+            "security_stream_startup(",
+            "CastRuntimeConfig::from_env(",
+            "CoinClient::configured()",
+        ] {
             assert!(
                 boot.find(loader).expect("serving configuration loader") < publication,
                 "{loader} can reject boot after ready=true was committed"
