@@ -20,8 +20,9 @@ use oteryn_gameplay_quests::quest::{rotten_blood as rotten, world_callbacks::Pos
 use oteryn_protocol_oteryn::{CommandStatus, boss_encounter as wire};
 use std::time::Duration;
 
+const MALICE: (Room, &str) = (Room::GoshnarsMalice, "oteryn:creature.goshnar_s_malice");
 const SOUL_WAR: &[(Room, &str)] = &[
-    (Room::GoshnarsMalice, "oteryn:creature.goshnar_s_malice"),
+    MALICE,
     (Room::GoshnarsGreed, "oteryn:creature.goshnar_s_greed"),
     (Room::GoshnarsSpite, "oteryn:creature.goshnar_s_spite"),
     (Room::GoshnarsCruelty, "oteryn:creature.goshnar_s_cruelty"),
@@ -47,7 +48,7 @@ fn w11_world_soul_war_levers_victories_and_one_chest_postgres() -> TestResult {
         return Ok(());
     };
     super::kill_reward_e2e_fixtures::scenario_thread::run_async(async move |_| {
-        journey(admin, SOUL_WAR, true).await
+        journey(admin, Journey::SoulWar).await
     })
 }
 
@@ -57,7 +58,17 @@ fn w11_world_rotten_blood_paid_access_levers_and_one_outfit_postgres() -> TestRe
         return Ok(());
     };
     super::kill_reward_e2e_fixtures::scenario_thread::run_async(async move |_| {
-        journey(admin, ROTTEN_BLOOD, false).await
+        journey(admin, Journey::RottenBlood).await
+    })
+}
+
+#[test]
+fn w11_world_malice_soul_cage_and_return_postgres() -> TestResult {
+    let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+        return Ok(());
+    };
+    super::kill_reward_e2e_fixtures::scenario_thread::run_async(async move |_| {
+        journey(admin, Journey::Malice).await
     })
 }
 
@@ -90,9 +101,22 @@ fn lever(key: &str) -> TestResult<Position> {
     })
 }
 
-async fn journey(admin: String, chain: &[(Room, &str)], soul_war: bool) -> TestResult {
+enum Journey {
+    SoulWar,
+    RottenBlood,
+    Malice,
+}
+
+async fn journey(admin: String, case: Journey) -> TestResult {
     reset();
-    let &(_, final_key) = chain.last().ok_or("endgame final")?;
+    let (chain, soul_war, name) = match case {
+        Journey::SoulWar => (SOUL_WAR, true, "w11_world_soul"),
+        Journey::RottenBlood => (ROTTEN_BLOOD, false, "w11_world_rotten"),
+        Journey::Malice => (std::slice::from_ref(&MALICE), true, "w11_world_malice"),
+    };
+    let full_chain = !matches!(case, Journey::Malice);
+    let source_chain = if soul_war { SOUL_WAR } else { ROTTEN_BLOOD };
+    let &(_, final_key) = source_chain.last().ok_or("endgame final")?;
     let start = lever(final_key)?;
     let (scene, world, entry_pin) =
         super::srx3_soul_war_world_fixture_fixtures::source_world_with_bundle(
@@ -125,11 +149,6 @@ async fn journey(admin: String, chain: &[(Room, &str)], soul_war: bool) -> TestR
         rooms.push((kind, room));
     }
 
-    let name = if soul_war {
-        "w11_world_soul"
-    } else {
-        "w11_world_rotten"
-    };
     let h = Harness::create_with_admission_seed(admin, name, false, false).await?;
     let evidence = super::house_transfer_fixtures::RecoverySource::start(&h).await?;
     super::house_transfer_fixtures::prepare_owned_session(&h).await?;
@@ -217,13 +236,15 @@ async fn journey(admin: String, chain: &[(Room, &str)], soul_war: bool) -> TestR
         super::activity_runtime_fixtures::allocate_ready_instance(&h, 218 + u8::try_from(index)?)
             .await?;
     }
-    let (_, refused, barrier) =
-        super::boss_activity_fixtures::exchange(&owner, &mut admitted, final_key, false).await?;
-    assert_eq!(
-        refused,
-        wire::BossActivityReply::Refused(wire::BossActivityRefusal::AuthorityRejected)
-    );
-    assert!(barrier.is_none());
+    if full_chain {
+        let (_, refused, barrier) =
+            super::boss_activity_fixtures::exchange(&owner, &mut admitted, final_key, false).await?;
+        assert_eq!(
+            refused,
+            wire::BossActivityReply::Refused(wire::BossActivityRefusal::AuthorityRejected)
+        );
+        assert!(barrier.is_none());
+    }
 
     // Each Soul War target gets a new combat command, including across rooms.
     let mut next_combat_id = 32101;
@@ -348,15 +369,16 @@ async fn journey(admin: String, chain: &[(Room, &str)], soul_war: bool) -> TestR
             &owner,
             &mut admitted,
             soul_war,
-            index + 1 == chain.len(),
+            full_chain && index + 1 == chain.len(),
             u8::try_from(index + 1)?,
         )
         .await?;
     }
 
-    if soul_war {
+    if matches!(case, Journey::SoulWar) {
         claim_soul_reward(&h, &mut owner, &mut admitted).await?;
-    } else {
+    }
+    if matches!(case, Journey::RottenBlood) {
         let outfit = "oteryn:appearance-grant/quest/rotten-blood/decaying-defender-base";
         let rows: (i64, i64) = sqlx::query_as(
             "SELECT (SELECT count(*) FROM game_account_appearance_unlocks WHERE unlock_key=$1),
