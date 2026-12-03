@@ -107,6 +107,29 @@ tokio::task_local! {
 tokio::task_local! {
     static HOLDER_DEADLINE: Option<TokioInstant>;
     static HOLDER_CONTENTION: Option<Arc<AtomicBool>>;
+    static CHECKOUT_REFUSED: Option<Arc<AtomicBool>>;
+}
+
+pub(super) use holder_queue::NoHolderWait;
+
+pub fn holder_wait_forbidden() -> bool {
+    holder_queue::holder_wait_forbidden()
+}
+
+pub async fn observe_checkout_refusal<F: Future>(future: F) -> (F::Output, bool) {
+    let refused = Arc::new(AtomicBool::new(false));
+    let result = CHECKOUT_REFUSED
+        .scope(Some(Arc::clone(&refused)), future)
+        .await;
+    (result, refused.load(Ordering::Relaxed))
+}
+
+fn note_checkout_refusal() {
+    let _ = CHECKOUT_REFUSED.try_with(|refused| {
+        if let Some(refused) = refused {
+            refused.store(true, Ordering::Relaxed);
+        }
+    });
 }
 
 /// Observe a checkout refusal before a returning owner can clear the evidence.
@@ -1656,9 +1679,14 @@ impl DurabilityRoot {
         let owner = holder_queue::spawned_for(holder_queue::current_owner(), future);
         let operation = foreground::inherit_operation(owner);
         let contention = HOLDER_CONTENTION.try_with(Clone::clone).ok().flatten();
-        self.spawn_on_runtime(
-            HOLDER_CONTENTION.scope(contention, HOLDER_DEADLINE.scope(holder_deadline(), operation)),
-        )
+        let refused = CHECKOUT_REFUSED.try_with(Clone::clone).ok().flatten();
+        self.spawn_on_runtime(CHECKOUT_REFUSED.scope(
+            refused,
+            HOLDER_CONTENTION.scope(
+                contention,
+                HOLDER_DEADLINE.scope(holder_deadline(), operation),
+            ),
+        ))
     }
 
     fn spawn_on_runtime<F>(&self, future: F) -> tokio::task::JoinHandle<F::Output>
@@ -1710,6 +1738,10 @@ impl DurabilityRoot {
     pub async fn await_ready(&self) -> Result<(), DurabilityError> {
         if self.is_ready() {
             return Ok(());
+        }
+        if holder_wait_forbidden() {
+            note_checkout_refusal();
+            return Err(DurabilityError::RootUnavailable);
         }
         self.request_ready();
         let maintenance = self.maintain_ready_once();
@@ -1777,6 +1809,7 @@ impl DurabilityRoot {
             self.request_ready();
         }
         record_refused_checkout(&self.holder_owner, site);
+        note_checkout_refusal();
         Err(DurabilityError::RootUnavailable)
     }
 
@@ -1874,7 +1907,7 @@ impl DurabilityRoot {
 
     /// Reserve the holder only through this operation's remaining budget.
     pub fn holder_waiter_by(&self, deadline: TokioInstant) -> Option<HolderWaiter> {
-        if holder_queue::is_background() {
+        if holder_wait_forbidden() || holder_queue::is_background() {
             return None;
         }
         let deadline = holder_deadline().map_or(deadline, |outer| outer.min(deadline));
@@ -1909,7 +1942,14 @@ impl DurabilityRoot {
         earliest: tokio::time::Instant,
         latest: tokio::time::Instant,
     ) -> bool {
-        let ready = self.holder_queue.lock().ok()
+        if holder_wait_forbidden() {
+            note_checkout_refusal();
+            return false;
+        }
+        let ready = self
+            .holder_queue
+            .lock()
+            .ok()
             .and_then(|queue| queue.notification(holder_queue::current_owner()))
             .unwrap_or_else(|| Arc::clone(&self.holder_returned));
         let mut waited = false;
@@ -2107,6 +2147,10 @@ impl DurabilityRoot {
         if !holder_queue::is_background() {
             return true;
         }
+        if holder_wait_forbidden() {
+            note_checkout_refusal();
+            return false;
+        }
         let returned = self.holder_return_notification();
         let now = Instant::now();
         let deadline = now + foreground::BACKGROUND_HANDOFF;
@@ -2138,6 +2182,10 @@ impl DurabilityRoot {
         earliest: tokio::time::Instant,
         latest: tokio::time::Instant,
     ) {
+        if holder_wait_forbidden() {
+            note_checkout_refusal();
+            return;
+        }
         let mut returned = std::pin::pin!(self.holder_returned.notified());
         returned.as_mut().enable();
         if self.is_ready() {
@@ -2241,6 +2289,7 @@ impl DurabilityRoot {
                     note_holder_contention(true);
                 }
                 record_refused_checkout(&self.holder_owner, caller);
+                note_checkout_refusal();
                 DurabilityError::RootUnavailable
             })
     }

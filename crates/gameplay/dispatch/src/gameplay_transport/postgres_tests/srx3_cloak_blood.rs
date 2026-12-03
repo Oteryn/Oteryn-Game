@@ -521,7 +521,7 @@ async fn busy_holder_step(
     session: crate::foundation::GameSessionId,
     entered: oteryn_protocol_oteryn::world_spatial::StepDirection,
 ) -> TestResult {
-    use crate::durability::{DurabilityError, DurabilityRoot};
+    use crate::durability::DurabilityRoot;
     use crate::gameplay_transport::HOLDER_TICKET_REGISTERED;
     use oteryn_protocol_oteryn::world_spatial::{StepDirection, StepDisposition};
     use std::sync::Arc;
@@ -533,8 +533,8 @@ async fn busy_holder_step(
     .await??;
     assert!(
         matches!(
-            owner.try_spell_lane_permit().await,
-            Err(DurabilityError::RootUnavailable)
+            owner.try_spell_lane_permit().await.checkout_outcome(),
+            crate::gameplay_transport::CheckoutOutcome::Busy(_)
         ),
         "a busy holder on a retained blood STEP is the holder class"
     );

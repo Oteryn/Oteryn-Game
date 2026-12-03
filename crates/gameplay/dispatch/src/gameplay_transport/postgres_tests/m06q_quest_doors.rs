@@ -63,6 +63,21 @@ fn m06_next_step_waits_in_holder_fifo_for_pending_door_callback() -> TestResult 
 }
 
 #[test]
+fn m06_holder_fifo_permit_refuses_holder_wait_on_first_poll() -> TestResult {
+    closing_case(true, false, DoorInterleave::HolderWaitUnderLane, false)
+}
+
+#[test]
+fn m06_holder_fifo_parks_door_after_drain_entry_control_loss() -> TestResult {
+    closing_case(
+        true,
+        false,
+        DoorInterleave::BusyHolder(DoorContention::ControlLossBeforeCallback),
+        false,
+    )
+}
+
+#[test]
 fn m06_next_step_waits_for_pending_door_with_cold_ground_projection() -> TestResult {
     closing_case(
         true,
@@ -254,6 +269,7 @@ enum DoorInterleave {
     SpecialPolicyBusy,
     /// An inbox observation's lane permit meets a checked-out holder.
     InboxLaneBusy,
+    HolderWaitUnderLane,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -264,6 +280,7 @@ enum DoorContention {
     RetainedTrade,
     RetainedTradeBeforeDoor,
     TradeCheckout,
+    ControlLossBeforeCallback,
 }
 
 fn closing_case(
@@ -791,6 +808,31 @@ fn scenario(
                 next,
             )
             .await?;
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            return harness.cleanup().await;
+        }
+        if matches!(interleave, DoorInterleave::HolderWaitUnderLane) {
+            let holder = owner.root.issue_ready_semantic_pass().await?;
+            let permit = owner.spell_lane.try_acquire().ok_or("test lane")?;
+            let first = {
+                let mut attempted = std::pin::pin!(owner.root.issue_ready_semantic_pass());
+                std::future::poll_fn(|context| {
+                    std::task::Poll::Ready(std::future::Future::poll(attempted.as_mut(), context))
+                })
+                .await
+            };
+            let std::task::Poll::Ready(checkout) = first else {
+                return Err("a holder wait must not yield while the spell lane is held".into());
+            };
+            assert!(matches!(
+                crate::gameplay_transport::CheckoutResult::classify(checkout).checkout_outcome(),
+                crate::gameplay_transport::CheckoutOutcome::Busy(_)
+            ));
+            drop(permit);
+            assert!(!crate::durability::holder_wait_forbidden());
+            holder.run(|_, _| Box::pin(async { Ok(()) })).await?;
             drop(owner);
             drop(authority);
             drop(seal);
@@ -1855,7 +1897,7 @@ async fn step_queued_behind_boss_publication(
     fence: crate::durability::item_transfer::CurrentCharacterItemFence,
     in_preflight: bool,
 ) -> TestResult {
-    use crate::durability::{DurabilityError, DurabilityRoot};
+    use crate::durability::DurabilityRoot;
     use crate::gameplay_transport::paced_movement::STEP_PREFLIGHT_BARRIER;
     use crate::gameplay_transport::{COMMAND_HOLDER_WINDOW, HOLDER_TICKET_REGISTERED};
     use oteryn_protocol_oteryn::world_spatial::{StepDirection, StepDisposition};
@@ -1881,8 +1923,8 @@ async fn step_queued_behind_boss_publication(
         .player_trades
         .retain_test_request(binding, trade_fence)?;
     assert!(matches!(
-        owner.try_spell_lane_permit().await,
-        Err(DurabilityError::RootUnavailable)
+        owner.try_spell_lane_permit().await.checkout_outcome(),
+        crate::gameplay_transport::CheckoutOutcome::Busy(_)
     ));
     let registered = Arc::new(Notify::new());
     let step = DurabilityRoot::with_holder_owner(HOLDER_TICKET_REGISTERED.scope(
@@ -1967,6 +2009,37 @@ async fn step_behind_pending_door(
         () = barrier.0.notified() => {}
         result = &mut leave => return Err(format!("STEP ended before the door callback: {result:?}").into()),
     }
+    if contention == DoorContention::ControlLossBeforeCallback {
+        owner
+            .runtime
+            .lock()
+            .await
+            .record_control_loss(
+                actor,
+                session,
+                crate::foundation::ControlLossMark {
+                    epoch: 1,
+                    grace_deadline: i64::MAX,
+                },
+            )
+            .map_err(debug)?;
+        barrier.1.notify_one();
+        assert_eq!(leave.await.0.disposition, StepDisposition::Moved);
+        assert!(
+            map.enterable(doorway),
+            "the lost session must not close the door"
+        );
+        assert!(owner.states.step_publications.contains(actor, session));
+        owner
+            .runtime
+            .lock()
+            .await
+            .restore_control(actor, session, 1)
+            .map_err(debug)?;
+        assert!(owner.settle_step_publications(actor, session).await);
+        assert!(!owner.states.step_publications.contains(actor, session));
+        return Ok(());
+    }
     let mut holder = tokio::time::timeout(
         crate::gameplay_transport::COMMAND_HOLDER_WINDOW,
         owner.root.issue_ready_semantic_pass(),
@@ -1992,8 +2065,8 @@ async fn step_behind_pending_door(
             .player_trades
             .retain_test_request(binding, trade_fence)?;
         assert!(matches!(
-            owner.try_spell_lane_permit().await,
-            Err(DurabilityError::RootUnavailable)
+            owner.try_spell_lane_permit().await.checkout_outcome(),
+            crate::gameplay_transport::CheckoutOutcome::Busy(_)
         ));
         if contention == DoorContention::TradeCheckout {
             retain_trade_accept(owner, trade_fence.game_session_id)?;

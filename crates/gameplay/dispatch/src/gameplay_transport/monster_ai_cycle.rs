@@ -280,8 +280,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .drain_selected_primal_source_work(&permit, now.get())
             .await
         {
-            Ok(true) | Err(()) => return,
+            Ok(true) | Err(super::LaneStepError::Unavailable) => return,
             Ok(false) => {}
+            Err(super::LaneStepError::Busy(super::HolderBusy)) => {
+                drop(permit);
+                let _ = self.queued_spell_lane().await;
+                return;
+            }
         }
         #[cfg(test)]
         trace.set("ai_health_names");

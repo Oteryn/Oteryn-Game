@@ -190,7 +190,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .clone()
     }
 
-    pub(super) async fn resolve_spite_steps(&self, permit: &SpellLanePermit) -> bool {
+    pub(super) async fn resolve_spite_steps(
+        &self,
+        permit: &SpellLanePermit,
+    ) -> Result<bool, super::LaneStepError> {
         #[cfg(test)]
         if super::paced_movement::STEP_SPITE_RESOLUTION_FAULT.try_with(|(actor, session, fired)| {
             if !fired.get() && self.states.step_publications.contains(*actor, *session) {
@@ -201,12 +204,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
         }) == Ok(true)
         {
-            return false;
+            return Ok(false);
         }
         // A preceding field COMMIT must install or prove rollback first. The
         // retained source reservation already protects this exact translation.
         if permit.has_unresolved() {
-            return false;
+            return Ok(false);
         }
         // Every entry is one actual admitted actor's already committed movement;
         // a pass snapshots that finite queue, without a new retry budget.
@@ -221,20 +224,23 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .map(|pending| pending.movement.callback_count().saturating_add(1))
             .sum::<usize>();
         for _ in 0..count {
-            if self.resolve_one_spite_step(permit).await.is_err() {
-                return false;
-            }
+            self.resolve_one_spite_step(permit).await?;
         }
-        self.states
+        Ok(self
+            .states
             .spell_states
             .lock()
             .await
             .spite_steps
             .pending
-            .is_empty()
+            .is_empty())
     }
 
-    async fn resolve_one_spite_step(&self, permit: &SpellLanePermit) -> Result<(), ()> {
+    async fn resolve_one_spite_step(
+        &self,
+        permit: &SpellLanePermit,
+    ) -> Result<(), super::LaneStepError> {
+        use super::{CheckoutOutcome, CheckoutResult, LaneStepError};
         let pending = self
             .states
             .spell_states
@@ -264,15 +270,20 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     let mut states = self.states.spell_states.lock().await;
                     finish(&mut runtime, &mut states, &pending)
                 }
-            };
+            }
+            .map_err(LaneStepError::from);
         }
         if pending.selected.is_none() {
             let fence = self
-                .current_quest_fence(pending.movement.session())
-                .await?
-                .ok_or(())?;
+                .current_quest_fence_durable(pending.movement.session())
+                .await;
+            let fence = match CheckoutResult::classify(fence).checkout_outcome() {
+                CheckoutOutcome::Acquired(Some(fence)) => fence,
+                CheckoutOutcome::Busy(busy) => return Err(LaneStepError::Busy(busy)),
+                _ => return Err(LaneStepError::Unavailable),
+            };
             if !pending.movement.matches_fence(&fence.item_fence()) {
-                return Err(());
+                return Err(LaneStepError::Unavailable);
             }
             {
                 let runtime = self.runtime.lock().await;
@@ -291,7 +302,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     pending.movement.target().clone(),
                 )
                 .await
-                .map_err(|_| ())?;
+                .map_err(LaneStepError::classify_spell_item)?;
             let mut runtime = self.runtime.lock().await;
             let mut states = self.states.spell_states.lock().await;
             runtime
@@ -383,7 +394,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 | QuestTransitionOutcome::AlreadyCommitted(receipt),
             ) => {
                 let [change] = receipt.changes.as_slice() else {
-                    return Err(());
+                    return Err(LaneStepError::Unavailable);
                 };
                 if receipt.character_id != fence.character_id
                     || receipt.cause != request.cause
@@ -392,7 +403,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     || receipt.completes
                     || receipt.experience.is_some()
                 {
-                    return Err(());
+                    return Err(LaneStepError::Unavailable);
                 }
                 Some(match input.kind() {
                     SourceStepKind::SpiteFire
@@ -410,10 +421,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             reset: change.before == 1,
                         }
                     }
-                    _ => return Err(()),
+                    _ => return Err(LaneStepError::Unavailable),
                 })
             }
-            Err(CharacterProgressionError::Unavailable(_)) => return Err(()),
+            Err(CharacterProgressionError::Unavailable(error)) => {
+                return Err(super::checkout_outcome(error)
+                    .map_or(LaneStepError::Unavailable, LaneStepError::Busy));
+            }
             Ok(QuestTransitionOutcome::Refused(_) | QuestTransitionOutcome::ObligationClosed)
             | Err(_) => None,
         };
@@ -439,7 +453,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     next,
                 )
             {
-                return Err(());
+                return Err(LaneStepError::Unavailable);
             }
         }
         if committed.is_some() {

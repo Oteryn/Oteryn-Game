@@ -33,7 +33,7 @@ pub(super) mod terrain;
 #[cfg(test)]
 tokio::task_local! {
     pub(super) static HARVEST_OPERAND_BARRIER: std::sync::Arc<tokio::sync::Barrier>;
-    pub(super) static CRAFT_RECEIPT_BARRIER: std::sync::Arc<tokio::sync::Barrier>;
+    pub(super) static CRAFT_RECEIPT_BARRIER: std::cell::RefCell<Option<std::sync::Arc<tokio::sync::Barrier>>>;
 }
 
 pub(super) async fn dispatch<A: FreshAdmissionAuthority>(
@@ -210,6 +210,44 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             Ok(None) => {}
             Err(()) => return None,
         }
+        let budget = AdmissionRetryBudget::for_command(self.root);
+        loop {
+            let mut lane_busy = false;
+            let (outcome, refused) =
+                crate::durability::observe_checkout_refusal(self.use_cooking_conversion_once(
+                    actor,
+                    command,
+                    &intent,
+                    source,
+                    target,
+                    &mut lane_busy,
+                ))
+                .await;
+            if !(refused || lane_busy)
+                || outcome
+                    .as_ref()
+                    .is_some_and(|result| result.disposition == UseDisposition::Committed)
+            {
+                return outcome;
+            }
+            if !budget
+                .retries_unavailable(AdmissionRefusal::Unavailable)
+                .await
+            {
+                return outcome;
+            }
+        }
+    }
+
+    async fn use_cooking_conversion_once(
+        &self,
+        actor: ExactActorRef,
+        command: UseCommand,
+        intent: &UseIntent,
+        source: Option<ItemKey>,
+        target: Option<ItemKey>,
+        lane_busy: &mut bool,
+    ) -> Option<UseOutcome> {
         let disposition = |d| {
             Some(UseOutcome {
                 disposition: d,
@@ -225,8 +263,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return disposition(UseDisposition::Rejected);
         };
         self.mark_use_receipt(command, Some(super::session_ingress::UseReceipt::Craft));
-        let permit = self.queued_spell_lane_permit().await?;
-        let Ok(encoded) = oteryn_protocol_oteryn::world_object::encode_item_use_intent(&intent)
+        let permit = match self.try_spell_lane_permit().await.checkout_outcome() {
+            super::CheckoutOutcome::Acquired(permit) => permit,
+            super::CheckoutOutcome::Busy(_) => {
+                *lane_busy = true;
+                return None;
+            }
+            super::CheckoutOutcome::Failed(_) => return None,
+        };
+        let Ok(encoded) = oteryn_protocol_oteryn::world_object::encode_item_use_intent(intent)
         else {
             return disposition(UseDisposition::Rejected);
         };
@@ -244,7 +289,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         // Replay precedes current handles and custody, including input retirement and reconnect.
         #[cfg(test)]
-        if let Ok(barrier) = CRAFT_RECEIPT_BARRIER.try_with(std::sync::Arc::clone) {
+        if let Ok(Some(barrier)) =
+            CRAFT_RECEIPT_BARRIER.try_with(|barrier| barrier.borrow_mut().take())
+        {
             barrier.wait().await;
             barrier.wait().await;
         }

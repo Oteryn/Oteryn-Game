@@ -38,6 +38,11 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
     async fn staff_refresh(&self, admitted: AdmittedSession) -> bool {
         self.refresh_staff(admitted).await
     }
+
+    fn item_move_holder_root(&self) -> Option<&crate::durability::DurabilityRoot> {
+        Some(self.root)
+    }
+
     #[cfg(test)]
     fn test_durability_root(&self) -> Option<&crate::durability::DurabilityRoot> {
         Some(self.root)

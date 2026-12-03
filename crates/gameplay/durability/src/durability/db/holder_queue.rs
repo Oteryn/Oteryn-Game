@@ -10,11 +10,12 @@
 //! Tickets are keyed by the owning task, or by an explicit scope for independent futures polled
 //! in one task. Root tasks spawned on an owner's behalf inherit its key. A future driven outside
 //! any task by its thread's `block_on` is keyed by that thread.
-use std::sync::{Arc, Mutex};
+use std::collections::HashMap;
+use std::sync::{Arc, LazyLock, Mutex};
 use tokio::{sync::Notify, time::Instant};
 
 /// An independent future scope, its owning task, or the thread driving it outside any task.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Hash, PartialEq, Eq)]
 pub(super) enum OwnerKey {
     Background(u64),
     Scoped(u64),
@@ -40,6 +41,43 @@ pub(super) fn current_owner() -> OwnerKey {
             OwnerKey::Task,
         )
     })
+}
+
+static NO_HOLDER_WAIT: LazyLock<Mutex<HashMap<OwnerKey, usize>>> = LazyLock::new(Mutex::default);
+
+pub(in crate::durability) struct NoHolderWait(OwnerKey);
+
+impl NoHolderWait {
+    pub(in crate::durability) fn enter() -> Self {
+        let owner = current_owner();
+        *NO_HOLDER_WAIT
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .entry(owner)
+            .or_default() += 1;
+        Self(owner)
+    }
+}
+
+impl Drop for NoHolderWait {
+    fn drop(&mut self) {
+        let mut owners = NO_HOLDER_WAIT
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let std::collections::hash_map::Entry::Occupied(mut entry) = owners.entry(self.0) {
+            *entry.get_mut() -= 1;
+            if *entry.get() == 0 {
+                entry.remove();
+            }
+        }
+    }
+}
+
+pub(super) fn holder_wait_forbidden() -> bool {
+    NO_HOLDER_WAIT
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .contains_key(&current_owner())
 }
 
 /// Runs `future` as work of `owner`, so its checkouts keep the owner's place.

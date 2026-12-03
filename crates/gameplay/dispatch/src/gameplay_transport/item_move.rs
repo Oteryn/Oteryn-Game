@@ -195,6 +195,7 @@ pub(super) enum ItemMoveStep {
     /// PARITY-REFUSAL-DETAIL-1: a refusal without deltas whose cause its outcome folds; the
     /// detail reaches only a session that selected capability 66.
     Refused(ItemMoveOutcome, RefusalDetail),
+    HolderBusy(super::HolderBusy),
     /// The same command can be tried again without sequencing it.
     Retry,
     /// The outcome is unknown or a committed view cannot be shown: end the connection without
@@ -375,13 +376,15 @@ async fn item_move_inner<A: FreshAdmissionAuthority>(
     match authority.committed_item_move(actor, command).await {
         Ok(Some(_)) => return moved(authority, actor, command, view).await,
         Ok(None) => {}
-        Err(ItemTransferError::Unavailable(error))
-            if super::checkout_outcome(&error).is_some()
-                || super::loop_move::retryable_move_error(&error) =>
-        {
-            return ItemMoveStep::Retry;
+        Err(ItemTransferError::Unavailable(error)) => {
+            if let Some(busy) = super::checkout_outcome(&error) {
+                return ItemMoveStep::HolderBusy(busy);
+            }
+            if super::loop_move::retryable_move_error(&error) {
+                return ItemMoveStep::Retry;
+            }
+            return ItemMoveStep::Disconnect;
         }
-        Err(ItemTransferError::Unavailable(_)) => return ItemMoveStep::Disconnect,
         Err(_) => return ItemMoveStep::Result(ItemMoveOutcome::Rejected, Vec::new()),
     }
     match authority.committed_equipment_move(actor, command).await {

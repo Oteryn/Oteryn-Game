@@ -1227,12 +1227,12 @@ async fn move_loop_item_attempt(
     let refused = LoopMoveResult::Refused;
     // Lock order (SPELL-LOCK-2 §1.2): the lane before any Channel guard; the move is a key-33
     // writer. `None` is retryable with no side effect while the lane is fenced.
-    let Ok(permit) = admission
-        .try_spell_lane_permit()
-        .await
-        .map_err(|error| super::checkout_outcome(&error))
-    else {
-        return LoopMoveResult::Busy;
+    let permit = match admission.try_spell_lane_permit().await.checkout_outcome() {
+        crate::gameplay_transport::CheckoutOutcome::Acquired(permit) => permit,
+        crate::gameplay_transport::CheckoutOutcome::Busy(_) => return LoopMoveResult::Busy,
+        crate::gameplay_transport::CheckoutOutcome::Failed(_) => {
+            return refused(LoopMoveRefusal::Stale);
+        }
     };
     if admission.source_boss_publishing(command.game_session_id) {
         return LoopMoveResult::Busy;
@@ -1353,6 +1353,7 @@ async fn move_loop_item_attempt(
             Ok(Ok(DepotSearchRetrieval::Retrieved(0))) => refused(LoopMoveRefusal::NoRoom),
             Ok(Ok(DepotSearchRetrieval::Retrieved(_))) => LoopMoveResult::Committed,
             Ok(Err(error)) => refused(error),
+            Err(error) if super::checkout_outcome(&error).is_some() => LoopMoveResult::Busy,
             Err(_) => LoopMoveResult::Unknown,
         };
     }
@@ -1415,12 +1416,12 @@ async fn move_loop_item_attempt(
             })
     });
     let mut permit = if pickup.is_some() || matches!(request.target, LoopTarget::Ground(_)) {
-        let Ok(permit) = admission
-            .try_spell_lane_permit()
-            .await
-            .map_err(|error| super::checkout_outcome(&error))
-        else {
-            return LoopMoveResult::Busy;
+        let permit = match admission.try_spell_lane_permit().await.checkout_outcome() {
+            crate::gameplay_transport::CheckoutOutcome::Acquired(permit) => permit,
+            crate::gameplay_transport::CheckoutOutcome::Busy(_) => return LoopMoveResult::Busy,
+            crate::gameplay_transport::CheckoutOutcome::Failed(_) => {
+                return refused(LoopMoveRefusal::Stale);
+            }
         };
         let (runtime, states) = ground_teleport::move_guards(admission).await;
         if admission.source_boss_publishing(command.game_session_id)
@@ -1615,6 +1616,7 @@ async fn move_loop_item_attempt(
         {
             Ok(true) => seed_target,
             Ok(false) => None,
+            Err(error) if super::checkout_outcome(&error).is_some() => return LoopMoveResult::Busy,
             Err(_) => return LoopMoveResult::Unknown,
         }
     } else {
@@ -2258,31 +2260,37 @@ async fn observe_container_with_house_capacity_inner(
     if named_house {
         return house_container::observe(admission, actor, fence, target, house_capacity_v2).await;
     }
-    if let Some(requested) = match target {
+    let inbox = match target {
         ItemKey::Inbox => Some(crate::durability::item_loop_move::MailInboxRead::Locker),
         ItemKey::InboxEntry(item) => Some(
             crate::durability::item_loop_move::MailInboxRead::Parcel(item),
         ),
         _ => None,
-    } {
-        let _permit = admission.queued_spell_lane_permit().await?;
-        return super::inbox_container::observe(admission, actor, fence?, requested).await;
-    }
+    };
     if matches!(target, ItemKey::BrowseField { .. }) {
         return super::browse_field::observe(admission, actor, fence, target).await;
     }
     if matches!(target, ItemKey::MapBase { .. }) {
         return map_sources::observe(admission, actor, fence, target).await;
     }
-    let ItemKey::Instance(container) = target else {
-        return None;
-    };
     let fence = fence?;
     // A busy holder met under the lane is retried here, after the lane is released.
     let budget = super::AdmissionRetryBudget::for_command(admission.root);
     loop {
         let observed = super::without_holder_wait(async {
-            Ok(observe_loop_container(admission, actor, fence, container).await)
+            Ok(if let Some(requested) = inbox {
+                if let Some(_permit) = super::flag_lane_checkout(
+                    admission.try_spell_lane_permit().await.checkout_outcome(),
+                ) {
+                    super::inbox_container::observe(admission, actor, fence, requested).await
+                } else {
+                    None
+                }
+            } else if let ItemKey::Instance(container) = target {
+                observe_loop_container(admission, actor, fence, container).await
+            } else {
+                None
+            })
         })
         .await;
         match observed {
@@ -2307,11 +2315,9 @@ async fn observe_loop_container(
 ) -> Option<ContainerObservation> {
     // Retain the Channel lane across current position and durable custody reads.
     // The resulting view is historical data, never permission for a later write.
-    let permit = admission
-        .try_spell_lane_permit()
-        .await
-        .map_err(super::flag_checkout)
-        .ok()?;
+    let permit = crate::gameplay_transport::flag_lane_checkout(
+        admission.try_spell_lane_permit().await.checkout_outcome(),
+    )?;
     if admission
         .runtime
         .lock()

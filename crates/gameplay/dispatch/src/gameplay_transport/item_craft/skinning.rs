@@ -32,10 +32,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         source: Option<ItemKey>,
         target: Option<ItemKey>,
     ) -> Result<Option<UseOutcome>, super::terrain::JamRouteError> {
-        use super::terrain::JamRouteError;
-        let busy = |error: &crate::durability::DurabilityError| {
-            JamRouteError::from(super::super::checkout_outcome(error))
-        };
+        use super::terrain::{JamRouteError, checkout_failure as busy};
         let Some(fence) = command.item_fence else {
             return Ok(None);
         };
@@ -63,7 +60,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         } else {
             None
         };
-        let permit = self.try_spell_lane_permit().await.map_err(|e| busy(&e))?;
+        let permit = match self.try_spell_lane_permit().await.checkout_outcome() {
+            crate::gameplay_transport::CheckoutOutcome::Acquired(permit) => permit,
+            crate::gameplay_transport::CheckoutOutcome::Busy(holder) => {
+                return Err(JamRouteError::Busy(holder));
+            }
+            crate::gameplay_transport::CheckoutOutcome::Failed(_) => {
+                return Err(JamRouteError::Failed);
+            }
+        };
         let outcome = |disposition| {
             Some(UseOutcome {
                 disposition,
@@ -243,7 +248,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .commit_agent_jam(&permit, command, tool, request.craft.intent)
                 .await
                 .map(Some)
-                .map_err(JamRouteError::from);
+                .map_err(|busy| busy.map_or(JamRouteError::Failed, JamRouteError::Busy));
         }
         request.craft.source = tool;
         request.corpse = corpse;

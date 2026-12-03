@@ -106,12 +106,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let fence = command.item_fence?;
         // Tool classification reads the durable inventory too. Serialize it with
         // the pick owner so a competing probe cannot consume its semantic pass.
-        let mut permit = match self.try_spell_lane_permit().await {
-            Ok(permit) => permit,
-            Err(error) => {
-                *busy = super::checkout_outcome(&error);
+        let mut permit = match self.try_spell_lane_permit().await.checkout_outcome() {
+            super::CheckoutOutcome::Acquired(permit) => permit,
+            super::CheckoutOutcome::Busy(holder) => {
+                *busy = Some(holder);
                 return Some(None);
             }
+            super::CheckoutOutcome::Failed(_) => return Some(None),
         };
         let inventory = match self
             .root
@@ -296,11 +297,19 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         &self,
         permit: &mut SpellLanePermit,
         pending: PendingFieldRemoval,
-    ) {
+    ) -> super::CheckoutResult<()> {
         let mut window = permit.open_commit_window(pending, park);
         window.mark_already_committed();
-        let Ok(pass) = self.root.try_issue_semantic_pass() else {
-            return;
+        let pass = match super::CheckoutResult::classify(self.root.try_issue_semantic_pass())
+            .checkout_outcome()
+        {
+            super::CheckoutOutcome::Acquired(pass) => pass,
+            super::CheckoutOutcome::Busy(busy) => {
+                return super::CheckoutResult(super::CheckoutOutcome::Busy(busy));
+            }
+            super::CheckoutOutcome::Failed(error) => {
+                return super::CheckoutResult(super::CheckoutOutcome::Failed(error));
+            }
         };
         let mut context = (self, &mut window);
         let result = pass.run_with_context(&mut context, |holder, deadline, context| Box::pin(async move {
@@ -318,10 +327,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
             crate::durability::pvp_live::commit_live_pvp_transaction(tx, deadline, window).await
         })).await;
-        if result.is_ok() {
-            window.install();
-            self.states.loop_ground.invalidate();
+        if let Err(error) = result {
+            return super::CheckoutResult::classify(Err(error));
         }
+        window.install();
+        self.states.loop_ground.invalidate();
+        super::CheckoutResult(super::CheckoutOutcome::Acquired(()))
     }
 }
 

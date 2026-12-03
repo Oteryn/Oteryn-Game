@@ -74,7 +74,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         command_id: u64,
         mut modes: ExpertFightModes,
     ) -> Result<AttackIntentDisposition, DurabilityError> {
-        let permit = self.try_spell_lane_permit().await?;
+        let permit = self.queued_spell_lane().await?;
         let runtime = self.runtime.lock().await;
         let states = self.states.spell_states.lock().await;
         if states.get(&runtime, actor, session).is_none() {

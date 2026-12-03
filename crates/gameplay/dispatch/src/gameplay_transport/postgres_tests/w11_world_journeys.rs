@@ -775,7 +775,7 @@ async fn settle_phase_death(
         // The uncredited writer releases this exact pin after its terminal ACK.
         while view.runtime.lock().await.corpse_projection_pinned(actor) {
             view.root.await_ready().await?;
-            let permit = view.try_spell_lane_permit().await?;
+            let permit = view.queued_spell_lane().await?;
             assert!(view.drain_uncredited_source_corpse(&permit).await);
             tokio::task::yield_now().await;
         }

@@ -247,7 +247,7 @@ fn scenario(award: Option<BakingAward>, cake: Option<(&'static str, &'static str
         // Hold the connection only after the earlier USE probes have completed.
         let barrier = std::sync::Arc::new(tokio::sync::Barrier::new(2));
         let probing = crate::gameplay_transport::item_craft::CRAFT_RECEIPT_BARRIER.scope(
-            barrier.clone(),
+            std::cell::RefCell::new(Some(barrier.clone())),
             owner.use_craft(
                 deps.actor,
                 crate::gameplay_transport::connection::UseCommand {

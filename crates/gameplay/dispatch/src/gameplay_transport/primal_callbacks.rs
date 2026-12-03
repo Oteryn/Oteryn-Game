@@ -384,7 +384,7 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
         &self,
         permit: &crate::durability::spell_owner_commit::SpellLanePermit,
         now: u64,
-    ) -> Result<bool, ()> {
+    ) -> Result<bool, super::LaneStepError> {
         let room = self.rooms().gate_monster_ai().ok_or(())?;
         if room.pinned_activity_source_room()
             != Some(crate::content::bosses::activity_template::PinnedActivitySourceRoom::Primal)
@@ -402,7 +402,7 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
                 || room.compiled().server_digest() != native.source_digest()
                 || !native.qualifies_primal_callbacks(native.source_digest())
             {
-                return Err(());
+                return Err(super::LaneStepError::Unavailable);
             }
             let states = self.states.spell_states.try_lock().map_err(|_| ())?;
             if states.source_death_action.is_some()
@@ -710,7 +710,7 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
 /// player or client item-use request cannot enqueue an entry callback.
 pub(super) async fn step_in(
     owner: &super::ComposedFreshAdmission<'_, '_, '_>,
-    permit: &crate::durability::spell_owner_commit::SpellLanePermit,
+    _permit: &crate::durability::spell_owner_commit::SpellLanePermit,
     actor: ExactActorRef,
     session: crate::foundation::GameSessionId,
     committed: crate::foundation::MovementPositionSnapshot,
@@ -765,7 +765,6 @@ pub(super) async fn step_in(
                 applied_events: std::sync::atomic::AtomicUsize::new(0),
             }));
     }
-    let _ = owner.resolve_primal_pod_steps(permit).await;
 }
 impl super::ComposedFreshAdmission<'_, '_, '_> {
     /// The existing lane acquisition resolves this retained source before any
@@ -774,7 +773,7 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
     pub(super) async fn resolve_primal_pod_steps(
         &self,
         permit: &crate::durability::spell_owner_commit::SpellLanePermit,
-    ) -> bool {
+    ) -> Result<(), super::LaneStepError> {
         for _ in 0..5 {
             let pending = {
                 self.states
@@ -787,17 +786,12 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
                     .map(std::sync::Arc::clone)
             };
             let Some(pending) = pending else {
-                return true;
+                return Ok(());
             };
-            if self
-                .resolve_one_primal_pod_step(permit, &pending, self.owner_now().get(), None)
-                .await
-                .is_err()
-            {
-                return false;
-            }
+            self.resolve_one_primal_pod_step(permit, &pending, self.owner_now().get(), None)
+                .await?;
         }
-        true
+        Ok(())
     }
 
     async fn resolve_one_primal_pod_step(
@@ -806,12 +800,13 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
         pending: &std::sync::Arc<PendingPodStep>,
         execution_now: u64,
         selected_due: Option<u64>,
-    ) -> Result<(), ()> {
+    ) -> Result<(), super::LaneStepError> {
+        use super::LaneStepError;
         let receipt = self
             .root
             .commit_primal_pod_step(permit, self.character, self.holder, &pending.source)
             .await
-            .map_err(|_| ())?;
+            .map_err(LaneStepError::classify_spell_item)?;
         self.states.loop_ground.invalidate();
         let runtime = self.runtime.lock().await;
         let mut states = self.states.spell_states.lock().await;
@@ -833,7 +828,7 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
                 || selected_primal_source_due(&runtime, &states, native, execution_now)?
                     != Some(due)
             {
-                return Err(());
+                return Err(LaneStepError::Unavailable);
             }
         }
         let Some(index) = states
@@ -872,7 +867,7 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
                         .primal_callbacks
                         .steps
                         .insert(index, std::sync::Arc::clone(pending));
-                    return Err(());
+                    return Err(LaneStepError::Unavailable);
                 };
                 let now =
                     crate::foundation::owner_timer::SemanticTimeMicros::from_micros(execution_now);
@@ -890,7 +885,7 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
                         .primal_callbacks
                         .steps
                         .insert(index, std::sync::Arc::clone(pending));
-                    return Err(());
+                    return Err(LaneStepError::Unavailable);
                 }
                 if let Some(room) = self.effective_rooms().gate_field_step_ingress()
                     && let Ok(at) = runtime.read_actor_position(pending.actor)

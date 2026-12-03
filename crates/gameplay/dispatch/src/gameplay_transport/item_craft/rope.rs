@@ -102,10 +102,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Some(map) = self.bundle_map() else {
             return Ok(None);
         };
-        let permit = match self.try_spell_lane_permit().await {
-            Ok(permit) => permit,
-            Err(error) if super::super::checkout_outcome(&error).is_some() => return Err(busy()),
-            Err(_) => return Err(RopeUseError::Preflight),
+        let permit = match self.try_spell_lane_permit().await.checkout_outcome() {
+            crate::gameplay_transport::CheckoutOutcome::Acquired(permit) => permit,
+            crate::gameplay_transport::CheckoutOutcome::Busy(holder) => {
+                return Err(RopeUseError::HolderBusy(holder));
+            }
+            crate::gameplay_transport::CheckoutOutcome::Failed(_) => {
+                return Err(RopeUseError::Preflight);
+            }
         };
         let inventory = self
             .root
@@ -182,9 +186,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             Err(_) => return Err(busy()),
             Ok(Err(_)) => return Ok(Some(UseOutcome::rejected())),
         }
-        let optional_pvp = self
-            .special_movement_policy(&permit, actor, command.game_session_id)
-            .await;
+        let optional_pvp = crate::gameplay_transport::without_holder_wait(async {
+            Ok(self
+                .special_movement_policy(&permit, actor, command.game_session_id)
+                .await)
+        })
+        .await
+        .map_err(RopeUseError::HolderBusy)?;
         let mut runtime = self.runtime.lock().await;
         let mut states = self.states.spell_states.lock().await;
         let now = self.owner_now();
@@ -245,11 +253,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             .filter(|at| at.revision() == revision);
                         let doorway = self.departed_doorway(origin);
                         drop((states, runtime));
-                        if self
-                            .close_departed_door(&permit, actor, session, doorway, revision)
-                            .await
-                            .is_err()
-                            && let Some(committed) = committed
+                        if !matches!(
+                            self.close_departed_door(&permit, actor, session, doorway, revision)
+                                .await,
+                            Ok(super::super::paced_movement::special_movement::DoorClose::Done)
+                        ) && let Some(committed) = committed
                         {
                             // Settled after the lane, under the pulled player's own key.
                             self.defer_departed_door(actor, session, doorway, committed)
@@ -314,11 +322,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .filter(|at| at.revision() == revision);
                 let doorway = self.departed_doorway(origin);
                 drop((states, runtime));
-                if self
-                    .close_departed_door(&permit, actor, command.game_session_id, doorway, revision)
-                    .await
-                    .is_err()
-                    && let Some(committed) = committed
+                if !matches!(
+                    self.close_departed_door(
+                        &permit,
+                        actor,
+                        command.game_session_id,
+                        doorway,
+                        revision
+                    )
+                    .await,
+                    Ok(super::super::paced_movement::special_movement::DoorClose::Done)
+                ) && let Some(committed) = committed
                 {
                     // Keyed by the committed climb; settled after the lane is released.
                     self.defer_departed_door(actor, command.game_session_id, doorway, committed)

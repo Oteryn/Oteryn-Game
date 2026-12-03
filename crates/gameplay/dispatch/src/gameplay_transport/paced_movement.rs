@@ -7,6 +7,7 @@ pub(super) mod drunk;
 pub use autowalk::{AutoWalkRoute, AutoWalkTarget};
 pub(super) mod monster_trap;
 pub(super) mod special_movement;
+use special_movement::DoorClose;
 pub(super) use special_movement::door_east_enterable;
 pub(super) mod underwater_drown;
 
@@ -329,7 +330,7 @@ impl PendingStepPublication {
     /// A departed-door close is keyed by its character session: a control loss parks
     /// it for the resume instead of dropping it with the lost transport.
     fn parks_door_close(&self) -> bool {
-        self.doorway.is_some() && self.phase <= StepCallback::Door
+        self.doorway.is_some_and(|doorway| doorway.has_door())
     }
 
     fn same_step(&self, other: &Self) -> bool {
@@ -438,21 +439,20 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         // before preflight. The preflight may itself wait for a busy holder.
         let mut tickets = StepTickets::default();
         loop {
-            let permit = match self.try_spell_lane_permit().await {
-                Ok(permit) => permit,
+            let permit = match self.try_spell_lane_permit().await.checkout_outcome() {
+                crate::gameplay_transport::CheckoutOutcome::Acquired(permit) => permit,
                 // A retained writer met a busy holder; its lane is released. Queue once
                 // through the FIFO, then fail closed at the command's window.
-                Err(error)
-                    if super::checkout_outcome(&error).is_some()
-                        && tickets
-                            .lane
-                            .get_or_insert_with(|| AdmissionRetryBudget::for_command(self.root))
-                            .retries_unavailable(AdmissionRefusal::Unavailable)
-                            .await =>
+                crate::gameplay_transport::CheckoutOutcome::Busy(_)
+                    if tickets
+                        .lane
+                        .get_or_insert_with(|| AdmissionRetryBudget::for_command(self.root))
+                        .retries_unavailable(AdmissionRefusal::Unavailable)
+                        .await =>
                 {
                     continue;
                 }
-                Err(_) => {
+                _ => {
                     #[cfg(test)]
                     eprintln!("M25 movement preflight rejected at {}", line!());
                     operator_event("event=step_rejected_lane");
@@ -530,19 +530,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let needs_objects = needs_field_pass || (!source_doors && self.bundle_map().is_none());
         let optional_pvp = self.observe_special_movement_policy(actor, session).await;
         let (permit, mut runtime, states, objects, field_pass) = loop {
-            let permit = match self.try_spell_lane_permit().await {
-                Ok(permit) => permit,
-                Err(error)
-                    if super::checkout_outcome(&error).is_some()
-                        && tickets
-                            .preflight
-                            .get_or_insert_with(|| AdmissionRetryBudget::for_command(self.root))
-                            .retries_unavailable(Unavailable)
-                            .await =>
+            let permit = match self.try_spell_lane_permit().await.checkout_outcome() {
+                crate::gameplay_transport::CheckoutOutcome::Acquired(permit) => permit,
+                crate::gameplay_transport::CheckoutOutcome::Busy(_)
+                    if tickets
+                        .preflight
+                        .get_or_insert_with(|| AdmissionRetryBudget::for_command(self.root))
+                        .retries_unavailable(Unavailable)
+                        .await =>
                 {
                     continue;
                 }
-                Err(_) => {
+                _ => {
                     operator_event("event=step_rejected_lane");
                     return (StepOutcome::rejected(), None);
                 }
@@ -1116,12 +1115,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         // Normal lane entry resolves the field/spite/cloak receipts first.
         {
-            let _permit = match self.try_spell_lane_permit().await {
-                Ok(permit) => permit,
-                Err(error) if super::checkout_outcome(&error).is_some() => {
+            let _permit = match self.try_spell_lane_permit().await.checkout_outcome() {
+                crate::gameplay_transport::CheckoutOutcome::Acquired(permit) => permit,
+                crate::gameplay_transport::CheckoutOutcome::Busy(_) => {
                     return Some(StepDrainResult::HolderBusy);
                 }
-                Err(_) => return None,
+                _ => return None,
             };
             let mut runtime = self.runtime.lock().await;
             let mut states = self.states.spell_states.lock().await;
@@ -1178,6 +1177,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .root
                     .without_holder_reservation(self.runtime.lock())
                     .await;
+                if step.parks_door_close()
+                    && runtime
+                        .player_control_facts(actor, session)
+                        .is_ok_and(|facts| facts.control_loss.is_some())
+                {
+                    return Some(StepDrainResult::Parked);
+                }
                 self.states.chat.close_out_of_range(&runtime, session);
                 publications
                     .pending
@@ -1186,6 +1192,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .retain(|other| !other.same_step(&step));
                 return Some(StepDrainResult::Complete(Some(step.at)));
             }
+            let mut parked = false;
             let callback = Box::pin(async {
                 #[cfg(test)]
                 if let Ok(Some(barrier)) = STEP_CALLBACK_BARRIER.try_with(|(phase, barrier)| {
@@ -1197,11 +1204,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 let phase = match step.phase {
                     StepCallback::Local | StepCallback::Done => return None,
                     StepCallback::RottenMovement => {
-                        let permit = self
-                            .try_spell_lane_permit()
-                            .await
-                            .map_err(super::flag_checkout)
-                            .ok()?;
+                        let permit = crate::gameplay_transport::flag_lane_checkout(
+                            self.try_spell_lane_permit().await.checkout_outcome(),
+                        )?;
                         match self.resolve_rotten_movement_callbacks(&permit).await {
                             // A callback with a known non-busy failure keeps its own
                             // source cursor; the committed STEP continues as before.
@@ -1227,11 +1232,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         StepCallback::Primal
                     }
                     StepCallback::Primal => {
-                        let permit = self
-                            .try_spell_lane_permit()
-                            .await
-                            .map_err(super::flag_checkout)
-                            .ok()?;
+                        let permit = crate::gameplay_transport::flag_lane_checkout(
+                            self.try_spell_lane_permit().await.checkout_outcome(),
+                        )?;
                         super::primal_callbacks::step_in(
                             self, &permit, actor, session, step.at, step.now,
                         )
@@ -1239,11 +1242,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         StepCallback::Rotten
                     }
                     StepCallback::Rotten => {
-                        let permit = self
-                            .try_spell_lane_permit()
-                            .await
-                            .map_err(super::flag_checkout)
-                            .ok()?;
+                        let permit = crate::gameplay_transport::flag_lane_checkout(
+                            self.try_spell_lane_permit().await.checkout_outcome(),
+                        )?;
                         super::rotten_blood_callbacks::step_in(
                             self, &permit, actor, session, step.at, step.now,
                         )
@@ -1255,11 +1256,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         StepCallback::Snow
                     }
                     StepCallback::Snow => {
-                        let permit = self
-                            .try_spell_lane_permit()
-                            .await
-                            .map_err(super::flag_checkout)
-                            .ok()?;
+                        let permit = crate::gameplay_transport::flag_lane_checkout(
+                            self.try_spell_lane_permit().await.checkout_outcome(),
+                        )?;
                         if let Some(event) = snowbunny_progress_operation(
                             step.snow_origin,
                             actor.placement_identity(),
@@ -1272,13 +1271,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         StepCallback::Door
                     }
                     StepCallback::Door => {
-                        let permit = self
-                            .try_spell_lane_permit()
-                            .await
-                            .map_err(super::flag_checkout)
-                            .ok()?;
-                        if let Some(doorway) = step.doorway
-                            && self
+                        let permit = crate::gameplay_transport::flag_lane_checkout(
+                            self.try_spell_lane_permit().await.checkout_outcome(),
+                        )?;
+                        if let Some(doorway) = step.doorway.filter(|doorway| doorway.has_door()) {
+                            match self
                                 .close_departed_door(
                                     &permit,
                                     actor,
@@ -1287,10 +1284,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                                     step.translated.revision(),
                                 )
                                 .await
-                                .is_err()
-                        {
-                            super::NO_HOLDER_WAIT.with(|blocked| blocked.set(true));
-                            return None;
+                            {
+                                Ok(DoorClose::Done) => {}
+                                Ok(DoorClose::Parked) => {
+                                    parked = true;
+                                    return None;
+                                }
+                                Err(busy) => {
+                                    super::flag_busy(busy);
+                                    return None;
+                                }
+                            }
                         }
                         match step.kind {
                             PublicationKind::Step(_) => StepCallback::Citizen,
@@ -1308,11 +1312,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         StepCallback::Soulpit
                     }
                     StepCallback::Soulpit => {
-                        let permit = self
-                            .try_spell_lane_permit()
-                            .await
-                            .map_err(super::flag_checkout)
-                            .ok()?;
+                        let permit = crate::gameplay_transport::flag_lane_checkout(
+                            self.try_spell_lane_permit().await.checkout_outcome(),
+                        )?;
                         if step.origin.is_some() {
                             step.at = self
                                 .soulpit_lobby_step(&permit, actor, session, step.at)
@@ -1321,11 +1323,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         StepCallback::Quest
                     }
                     StepCallback::Quest => {
-                        let permit = self
-                            .try_spell_lane_permit()
-                            .await
-                            .map_err(super::flag_checkout)
-                            .ok()?;
+                        let permit = crate::gameplay_transport::flag_lane_checkout(
+                            self.try_spell_lane_permit().await.checkout_outcome(),
+                        )?;
                         if let Some(origin) = step.origin {
                             step.at = self
                                 .step_quest_callback(&permit, actor, session, origin, step.at)
@@ -1334,11 +1334,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         StepCallback::Grizzly
                     }
                     StepCallback::Grizzly => {
-                        let permit = self
-                            .try_spell_lane_permit()
-                            .await
-                            .map_err(super::flag_checkout)
-                            .ok()?;
+                        let permit = crate::gameplay_transport::flag_lane_checkout(
+                            self.try_spell_lane_permit().await.checkout_outcome(),
+                        )?;
                         if let Some(origin) = step.origin {
                             step.at = self
                                 .step_grizzly_boss(&permit, actor, session, origin, step.at)
@@ -1353,11 +1351,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         StepCallback::Cake
                     }
                     StepCallback::Cake => {
-                        let permit = self
-                            .try_spell_lane_permit()
-                            .await
-                            .map_err(super::flag_checkout)
-                            .ok()?;
+                        let permit = crate::gameplay_transport::flag_lane_checkout(
+                            self.try_spell_lane_permit().await.checkout_outcome(),
+                        )?;
                         if step.origin.is_some() {
                             self.cake_errand_step(&permit, actor, session, step.at)
                                 .await;
@@ -1389,6 +1385,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             } else {
                 callback.await
             };
+            if parked {
+                return Some(StepDrainResult::Parked);
+            }
             step.phase = next?;
             let mut pending = self.states.step_publications.pending.lock().ok()?;
             *pending.iter_mut().find(|other| other.same_step(&step))? = step;

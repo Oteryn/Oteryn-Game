@@ -93,12 +93,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         deadline: tokio::time::Instant,
     ) -> Option<CommandOutcome> {
         let (permit, runtime) = loop {
-            let permit = match self.try_spell_lane_permit().await {
-                Ok(permit) => permit,
-                Err(crate::durability::DurabilityError::RootUnavailable) => {
+            let permit = match self.try_spell_lane_permit().await.checkout_outcome() {
+                crate::gameplay_transport::CheckoutOutcome::Acquired(permit) => permit,
+                crate::gameplay_transport::CheckoutOutcome::Busy(_) => {
                     return Some(CommandOutcome::budget_exhausted());
                 }
-                Err(_) => return None,
+                crate::gameplay_transport::CheckoutOutcome::Failed(_) => return None,
             };
             let runtime = self.runtime.lock().await;
             let staged = self

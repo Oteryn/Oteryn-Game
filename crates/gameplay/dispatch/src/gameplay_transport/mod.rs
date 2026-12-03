@@ -1603,6 +1603,68 @@ pub(super) fn checkout_outcome(error: &crate::durability::DurabilityError) -> Op
     matches!(error, crate::durability::DurabilityError::RootUnavailable).then_some(HolderBusy)
 }
 
+#[must_use = "handle holder contention before dropping a checkout"]
+struct CheckoutResult<T>(CheckoutOutcome<T>);
+
+enum CheckoutOutcome<T> {
+    Acquired(T),
+    Busy(HolderBusy),
+    Failed(crate::durability::DurabilityError),
+}
+
+#[derive(Debug)]
+enum LaneStepError {
+    Busy(HolderBusy),
+    Unavailable,
+}
+
+impl From<()> for LaneStepError {
+    fn from(_: ()) -> Self {
+        Self::Unavailable
+    }
+}
+
+impl LaneStepError {
+    fn classify_spell_item(
+        error: crate::durability::spell_item_transaction::SpellItemError,
+    ) -> Self {
+        use crate::durability::spell_item_transaction::SpellItemError;
+        match error {
+            SpellItemError::Durability(error) => {
+                checkout_outcome(&error).map_or(Self::Unavailable, Self::Busy)
+            }
+            _ => Self::Unavailable,
+        }
+    }
+}
+
+impl<T> CheckoutResult<T> {
+    fn classify(result: Result<T, crate::durability::DurabilityError>) -> Self {
+        Self(match result {
+            Ok(value) => CheckoutOutcome::Acquired(value),
+            Err(error) => match checkout_outcome(&error) {
+                Some(busy) => CheckoutOutcome::Busy(busy),
+                None => CheckoutOutcome::Failed(error),
+            },
+        })
+    }
+
+    fn checkout_outcome(self) -> CheckoutOutcome<T> {
+        self.0
+    }
+}
+
+fn flag_lane_checkout<T>(outcome: CheckoutOutcome<T>) -> Option<T> {
+    match outcome {
+        CheckoutOutcome::Acquired(value) => Some(value),
+        CheckoutOutcome::Busy(busy) => {
+            flag_busy(busy);
+            None
+        }
+        CheckoutOutcome::Failed(_) => None,
+    }
+}
+
 /// [`checkout_outcome`] for a lane-held read whose caller sees no error: a busy
 /// holder flags the enclosing attempt ([`NO_HOLDER_WAIT`]), which then retries
 /// outside the lane through the holder FIFO instead of reading it as absent.
@@ -1754,10 +1816,11 @@ impl<'r> AdmissionRetryBudget<'r> {
     /// (NODEBOOT-1). Any other retry after a return starts no earlier than
     /// [`HOLDER_RETRY_FLOOR`].
     async fn retries_unavailable(&self, refusal: AdmissionRefusal) -> bool {
-        if refusal == AdmissionRefusal::Unavailable
-            && NO_HOLDER_WAIT.try_with(|blocked| blocked.set(true)).is_ok()
-        {
-            return false;
+        if refusal == AdmissionRefusal::Unavailable {
+            let guarded_attempt = NO_HOLDER_WAIT.try_with(|blocked| blocked.set(true)).is_ok();
+            if guarded_attempt || crate::durability::holder_wait_forbidden() {
+                return false;
+            }
         }
         let now = tokio::time::Instant::now();
         let join_budget = crate::durability::holder_deadline().is_some();
@@ -1805,6 +1868,9 @@ impl<'r> AdmissionRetryBudget<'r> {
     /// A changed snapshot or database row lock conflict needs a fresh read.
     /// Release any checkout reservation while backing off.
     async fn retries_changed_snapshot(&self) -> bool {
+        if crate::durability::holder_wait_forbidden() {
+            return false;
+        }
         if let Some(Some(waiter)) = self.waiter.get() {
             waiter.stop_waiting();
         }

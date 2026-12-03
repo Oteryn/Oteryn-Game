@@ -330,6 +330,17 @@ pub(super) async fn move_map_item(
                 MapItemMintOutcome::Committed(minted)
                 | MapItemMintOutcome::AlreadyCommitted(minted),
             ) => Ok(Some(minted)),
+            Err(MapItemMintError::Unavailable(error))
+                if super::super::checkout_outcome(&error).is_some() =>
+            {
+                let _ = pickup::settle_origin(
+                    &mut overlay,
+                    placement_key,
+                    MintResolution::ProvenNotCommitted,
+                );
+                pending_origin(ground_cache, placement_key, None);
+                return LoopMoveResult::Busy;
+            }
             // An uncertain commit keeps the origin hidden until reconciliation proves its state.
             Err(MapItemMintError::Unavailable(_)) => {
                 admission

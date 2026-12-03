@@ -98,7 +98,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return Err(DurabilityError::Unavailable);
         }
-        let permit = self.try_spell_lane_permit().await?;
+        let permit = self.queued_spell_lane().await?;
         let runtime = self.runtime.lock().await;
         runtime
             .assert_actor_spell_unreserved(actor)

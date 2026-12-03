@@ -52,6 +52,7 @@ impl SpellLaneState {
 pub struct SpellLanePermit {
     scope: RuntimeScopeRefV1,
     guard: tokio::sync::OwnedMutexGuard<SpellLaneState>,
+    _no_holder_wait: db::NoHolderWait,
 }
 
 /// Predecessor of a detached current-map observation on this exact lane.
@@ -118,10 +119,7 @@ impl SpellLane {
             done.await;
         };
         guard.acquisitions = guard.acquisitions.wrapping_add(1);
-        let permit = SpellLanePermit {
-            scope: self.scope,
-            guard,
-        };
+        let permit = SpellLanePermit::new(self.scope, guard);
         if permit.has_unresolved() {
             Err(UnresolvedLane { permit })
         } else {
@@ -137,14 +135,14 @@ impl SpellLane {
             return None;
         }
         guard.acquisitions = guard.acquisitions.wrapping_add(1);
-        Some(SpellLanePermit { scope: self.scope, guard })
+        Some(SpellLanePermit::new(self.scope, guard))
     }
 
     /// Publish detached DATA only if no spell-lane owner has intervened.
     pub fn try_resume_read(&self, fence: &SpellLaneReadFence) -> Option<SpellLanePermit> {
         let mut guard = self.try_observe_unchanged(fence)?._guard;
         guard.acquisitions = guard.acquisitions.wrapping_add(1);
-        Some(SpellLanePermit { scope: self.scope, guard })
+        Some(SpellLanePermit::new(self.scope, guard))
     }
 
     /// Capture a predecessor for read-only work without reserving the lane.
@@ -177,10 +175,8 @@ impl SpellLane {
     /// A caller already holding a SQL transaction must roll it back if the
     /// current lane owner or a pending receipt prevents immediate acquisition.
     pub fn try_acquire_unparked(&self) -> Option<SpellLanePermit> {
-        let mut permit = SpellLanePermit {
-            scope: self.scope,
-            guard: Arc::clone(&self.state).try_lock_owned().ok()?,
-        };
+        let mut permit =
+            SpellLanePermit::new(self.scope, Arc::clone(&self.state).try_lock_owned().ok()?);
         if permit.guard.detached.is_some() || permit.has_unresolved() {
             return None;
         }
@@ -221,6 +217,13 @@ impl UnresolvedLane {
 }
 
 impl SpellLanePermit {
+    fn new(scope: RuntimeScopeRefV1, guard: tokio::sync::OwnedMutexGuard<SpellLaneState>) -> Self {
+        Self {
+            scope,
+            guard,
+            _no_holder_wait: db::NoHolderWait::enter(),
+        }
+    }
     /// The physical successor is prepared. Leave a receipt marker in the
     /// live lane, and return its mutex before sending COMMIT to PostgreSQL.
     pub fn detach_receipt<T: Send + 'static>(
@@ -253,10 +256,7 @@ impl SpellLanePermit {
     #[cfg(any(test, feature = "test-support"))]
     pub(crate) async fn fresh_mint_scope(scope: RuntimeScopeRefV1) -> Self {
         let lane = SpellLane::for_scope(scope);
-        Self {
-            scope,
-            guard: Arc::clone(&lane.state).lock_owned().await,
-        }
+        Self::new(scope, Arc::clone(&lane.state).lock_owned().await)
     }
 
     /// The permit of a fresh lane, which never holds a parked attempt: for the PostgreSQL test
@@ -275,10 +275,7 @@ impl SpellLanePermit {
     #[cfg(any(test, feature = "test-support"))]
     pub(crate) async fn of_fresh_scope_lane(scope: RuntimeScopeRefV1) -> Self {
         let lane = SpellLane::for_scope(scope);
-        Self {
-            scope,
-            guard: Arc::clone(&lane.state).lock_owned().await,
-        }
+        Self::new(scope, Arc::clone(&lane.state).lock_owned().await)
     }
 
     #[cfg(any(test, feature = "test-support"))]
@@ -288,10 +285,7 @@ impl SpellLanePermit {
     )]
     pub async fn of_fresh_lane(world_id: WorldId, channel_id: ChannelId) -> Self {
         let lane = SpellLane::new(world_id, channel_id);
-        Self {
-            scope: lane.scope,
-            guard: Arc::clone(&lane.state).lock_owned().await,
-        }
+        Self::new(lane.scope, Arc::clone(&lane.state).lock_owned().await)
     }
 
     pub fn world_id(&self) -> WorldId {
@@ -434,7 +428,10 @@ impl<T: Send + 'static> DetachedSpellReceipt<T> {
         }
         guard.detached = None;
         self.marker.done.notify_waiters();
-        Some((SpellLanePermit { scope: self.lane.scope, guard }, held(self.attempt.take())))
+        Some((
+            SpellLanePermit::new(self.lane.scope, guard),
+            held(self.attempt.take()),
+        ))
     }
 }
 

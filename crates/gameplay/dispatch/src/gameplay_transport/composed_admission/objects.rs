@@ -350,11 +350,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             // Pinned at the commit, under the same owner turn as the movement.
             let doorway = self.departed_doorway(expected.position());
             drop((spell_states, runtime));
-            if self
-                .close_departed_door(permit, actor, session, doorway, snapshot.revision())
-                .await
-                .is_err()
-            {
+            if !matches!(
+                self.close_departed_door(permit, actor, session, doorway, snapshot.revision())
+                    .await,
+                Ok(crate::gameplay_transport::paced_movement::special_movement::DoorClose::Done)
+            ) {
                 // The movement stays committed; its close is settled after the lane.
                 self.defer_departed_door(actor, session, doorway, snapshot)
                     .await;

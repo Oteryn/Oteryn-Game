@@ -393,26 +393,6 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
                 }
                 _ => crate::player_lethal::PlayerHitKind::Mitigated,
             };
-            // PAR-M10: environment drown has no source actor; it is dealt like a creature hit.
-            if !agony
-                && crate::gameplay_transport::paced_movement::underwater_drown::is_environment_drown(
-                    &tick.provenance,
-                )
-            {
-                next = crate::spell::actor_conditions::stage_typed_hit_with_shielding(
-                    &next,
-                    amount,
-                    hit_kind,
-                    now_us,
-                    captured.shielding,
-                )
-                .map_err(|_| DurabilityError::Unavailable)?
-                .0;
-                if next.vitals().health == 0 {
-                    break;
-                }
-                continue;
-            }
             let ruse = amount > 0
                 && ruse_dodges_at(
                     captured.content_digest,
@@ -421,15 +401,6 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
                     &now_us.to_le_bytes(),
                     next.revision(),
                 );
-            // A successful dodge never reaches equipment absorption or its charge writer.
-            let protect = async |tx: &mut Type2Transaction<'_>, element, damage| {
-                if ruse {
-                    Ok(damage)
-                } else {
-                    self.equipped_field_damage(tx, read, element, damage, initial, cycle)
-                        .await
-                }
-            };
             let stage_hit = |state: &PlayerSpellState, magnitude| {
                 stage_typed_hit_after_ruse_with_shielding(
                     state,
@@ -440,6 +411,29 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
                     captured.shielding,
                 )
                 .map(|(next, damage, _)| (next, damage))
+            };
+            // PAR-M10: environment drown has no source actor; it is dealt like a creature hit.
+            if !agony
+                && crate::gameplay_transport::paced_movement::underwater_drown::is_environment_drown(
+                    &tick.provenance,
+                )
+            {
+                next = stage_hit(&next, amount)
+                    .map_err(|_| DurabilityError::Unavailable)?
+                    .0;
+                if next.vitals().health == 0 {
+                    break;
+                }
+                continue;
+            }
+            // A successful dodge never reaches equipment absorption or its charge writer.
+            let protect = async |tx: &mut Type2Transaction<'_>, element, damage| {
+                if ruse {
+                    Ok(damage)
+                } else {
+                    self.equipped_field_damage(tx, read, element, damage, initial, cycle)
+                        .await
+                }
             };
             if tick.provenance.source_kind
                 == oteryn_gameplay_foundation::foundation::condition::ConditionSourceKind::Creature

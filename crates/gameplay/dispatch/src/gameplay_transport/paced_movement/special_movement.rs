@@ -848,7 +848,17 @@ pub(in crate::gameplay_transport) struct DepartedDoorway {
     doors: [Option<(u64, u64)>; DOORWAY_DOORS],
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(in crate::gameplay_transport) enum DoorClose {
+    Done,
+    Parked,
+}
+
 impl DepartedDoorway {
+    pub(super) fn has_door(&self) -> bool {
+        self.doors.iter().any(Option::is_some)
+    }
+
     fn revision(&self, key: u64) -> Option<u64> {
         self.doors
             .iter()
@@ -899,16 +909,19 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
         session: GameSessionId,
         doorway: DepartedDoorway,
         movement_revision: u64,
-    ) -> Result<(), crate::gameplay_transport::HolderBusy> {
+    ) -> Result<DoorClose, crate::gameplay_transport::HolderBusy> {
         use crate::gameplay_transport::NO_HOLDER_WAIT;
         NO_HOLDER_WAIT
             .scope(std::cell::Cell::new(false), async {
-                self.close_departed_door_once(permit, actor, session, doorway, movement_revision)
+                let outcome = self
+                    .close_departed_door_once(permit, actor, session, doorway, movement_revision)
                     .await;
-                if NO_HOLDER_WAIT.with(std::cell::Cell::get) {
+                if outcome == DoorClose::Parked {
+                    Ok(outcome)
+                } else if NO_HOLDER_WAIT.with(std::cell::Cell::get) {
                     Err(crate::gameplay_transport::HolderBusy)
                 } else {
-                    Ok(())
+                    Ok(outcome)
                 }
             })
             .await
@@ -921,16 +934,26 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
         session: GameSessionId,
         doorway: DepartedDoorway,
         movement_revision: u64,
-    ) {
+    ) -> DoorClose {
         use crate::gameplay_transport::{connection::UseCommand, item_view::ItemKey, loop_move};
+        match self
+            .runtime
+            .lock()
+            .await
+            .player_control_facts(actor, session)
+        {
+            Ok(facts) if facts.control_loss.is_some() => return DoorClose::Parked,
+            Ok(_) => {}
+            Err(_) => return DoorClose::Done,
+        }
         let origin = doorway.origin;
         use crate::map::door::{DoorStepOut, DoorTileItem, door_step_out};
         use crate::map::overlay::AddedItem;
         let (Some(map), Some(position)) = (self.bundle_map(), tile_position(origin)) else {
-            return;
+            return DoorClose::Done;
         };
         let Some(entries) = tile_entries(map, origin) else {
-            return;
+            return DoorClose::Done;
         };
         let doors: Vec<_> = entries
             .entries
@@ -946,25 +969,24 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
             .copied()
             .collect();
         if doors.is_empty() {
-            return;
+            return DoorClose::Done;
         }
         let (index, east_enterable) = {
             let runtime = self.runtime.lock().await;
-            if !runtime
-                .player_control_facts(actor, session)
-                .is_ok_and(|facts| facts.control_loss.is_none())
-            {
-                return;
+            match runtime.player_control_facts(actor, session) {
+                Ok(facts) if facts.control_loss.is_some() => return DoorClose::Parked,
+                Ok(_) => {}
+                Err(_) => return DoorClose::Done,
             }
             let Ok(at) = runtime.read_actor_position(actor) else {
-                return;
+                return DoorClose::Done;
             };
             let Some(at) = tile_position(at.position()) else {
-                return;
+                return DoorClose::Done;
             };
             if crate::gameplay_transport::map_door::doorway_occupied(&runtime, actor, at, position)
             {
-                return;
+                return DoorClose::Done;
             }
             let east_enterable = door_east_enterable(self, &runtime, map, actor, at, position);
             (
@@ -976,13 +998,13 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
             )
         };
         let Some(index) = index else {
-            return;
+            return DoorClose::Done;
         };
         let Some(native) = self
             .active_generation
             .and_then(crate::content::ActiveGeneration::native_gameplay)
         else {
-            return;
+            return DoorClose::Done;
         };
         let movable = |facts: &EntryFacts| {
             use crate::content::ReferenceItemField;
@@ -1007,7 +1029,7 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
         let Ok(ground) =
             loop_move::loop_ground_in_lane(self, permit, map.overlay.base(), index).await
         else {
-            return;
+            return DoorClose::Done;
         };
         let mut items = Vec::new();
         for (key, facts) in &entries.entries {
@@ -1015,7 +1037,7 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
                 continue;
             }
             let Some((_, ordinal)) = crate::map::view::placement_of(*key) else {
-                return;
+                return DoorClose::Done;
             };
             if ground
                 .overlay()
@@ -1042,7 +1064,7 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
                 // Corpses have a separate runtime/custody owner and never enter this loop-drop
                 // projection. Temporal fields are immovable and are left on their own lane.
                 let Some(facts) = ground.facts(&map.facts).added_entry(entry.item()) else {
-                    return;
+                    return DoorClose::Done;
                 };
                 items.push(DoorTileItem {
                     item: ItemKey::Instance(item.item_instance_id),
@@ -1072,7 +1094,7 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
             } else {
                 let retry = crate::gameplay_transport::AdmissionRetryBudget::for_command(self.root);
                 let Ok(Some(fence)) = self.current_quest_fence_within(&retry, session).await else {
-                    return;
+                    return DoorClose::Done;
                 };
                 Some(fence.item_fence())
             };
@@ -1093,7 +1115,7 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
                         hasher.update(bundle_digest);
                         hasher.update(placement_key.to_be_bytes());
                     }
-                    _ => return,
+                    _ => return DoorClose::Done,
                 }
                 let digest = hasher.finalize();
                 let mut id = [0; 8];
@@ -1122,23 +1144,22 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
                     LoopMoveResult::Committed => {}
                     LoopMoveResult::Retry | LoopMoveResult::Busy => {
                         crate::gameplay_transport::NO_HOLDER_WAIT.with(|blocked| blocked.set(true));
-                        return;
+                        return DoorClose::Done;
                     }
-                    _ => return,
+                    _ => return DoorClose::Done,
                 }
             }
             let runtime = self.runtime.lock().await;
-            if !runtime
-                .player_control_facts(actor, session)
-                .is_ok_and(|facts| facts.control_loss.is_none())
-            {
-                return;
+            match runtime.player_control_facts(actor, session) {
+                Ok(facts) if facts.control_loss.is_some() => return DoorClose::Parked,
+                Ok(_) => {}
+                Err(_) => return DoorClose::Done,
             }
             let Ok(at) = runtime.read_actor_position(actor) else {
-                return;
+                return DoorClose::Done;
             };
             let Some(at) = tile_position(at.position()) else {
-                return;
+                return DoorClose::Done;
             };
             let occupied = crate::gameplay_transport::map_door::doorway_occupied(
                 &runtime, actor, at, position,
@@ -1151,10 +1172,11 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
                     .toggle(key, revision, occupied, u32::MAX, true),
                 Some(crate::map::door::DoorUse::Toggled { open: false, .. })
             ) {
-                return;
+                return DoorClose::Done;
             }
             items.clear();
         }
+        DoorClose::Done
     }
 }
 
