@@ -985,9 +985,6 @@ where
                     return Err(ConnectionEnd::ResumeUnavailable);
                 }
             };
-            if tokio::time::Instant::now() >= deadline {
-                return Err(join_unavailable(stream, resumed, 0).await);
-            }
             let continuity = resumed.continuity;
             // CAP-NEG-1: the resumed session keeps its original selection. The owning authority
             // refuses a resume that cannot keep it before committing; this never acknowledges one.
@@ -999,8 +996,11 @@ where
             }
             // A real activity receipt/current owner supplies the exact scope;
             // no House acknowledgement or unsolicited command result is used.
-            let Ok(Ok(activity_scope)) =
-                tokio::time::timeout_at(deadline, authority.activity_scope_snapshot(resumed)).await
+            let Ok(activity_scope) = crate::durability::with_holder_deadline(
+                deadline,
+                authority.activity_scope_snapshot(resumed),
+            )
+            .await
             else {
                 super::operator_event(&format!(
                     "event=resume_bootstrap_failed phase=activity_scope code={}",
@@ -1040,8 +1040,9 @@ where
                 fast_reconnect_exchange::retain_acceptance(confirmation, resumed, accepted);
             }
             let generation = continuity.connection_generation;
-            let Ok(Ok(house_ack)) =
-                tokio::time::timeout_at(deadline, authority.house_scope_ack(resumed)).await
+            let Ok(house_ack) =
+                crate::durability::with_holder_deadline(deadline, authority.house_scope_ack(resumed))
+                    .await
             else {
                 return Err(join_unavailable(stream, resumed, generation).await);
             };
@@ -1162,7 +1163,7 @@ where
             return Err(ConnectionEnd::AdmissionRefused(refusal));
         }
     };
-    if join_requires_recovery() || tokio::time::Instant::now() >= deadline {
+    if join_requires_recovery() {
         return Err(join_unavailable(stream, admitted, 0).await);
     }
     admitted.continuity.selected_capabilities = selected;
@@ -1849,9 +1850,7 @@ async fn write_join_frame<S: AsyncWrite + Unpin>(
     generation: u64,
     deadline: tokio::time::Instant,
 ) -> Result<(), ConnectionEnd> {
-    if tokio::time::Instant::now() >= deadline {
-        return Err(join_unavailable(stream, admitted, generation).await);
-    }
+    // The deadline bounds only a write that waits for the peer; a ready write still runs.
     let mut started = false;
     match tokio::time::timeout_at(
         deadline,
@@ -1928,9 +1927,8 @@ pub(super) async fn join_stage<T>(
     stage: impl Future<Output = T>,
 ) -> Option<T> {
     if let Some(deadline) = deadline {
-        if tokio::time::Instant::now() >= deadline {
-            return None;
-        }
+        // The join deadline bounds holder waits only; a stage that starts after it
+        // still runs and is refused only if it has to wait for the holder.
         Some(crate::durability::with_holder_deadline(deadline, stage).await)
     } else {
         Some(stage.await)

@@ -54,6 +54,16 @@ fn productive_join_stage_outlives_wait_deadline() {
 }
 
 #[test]
+fn join_stage_started_after_wait_deadline_still_runs() {
+    run_paused(async {
+        let deadline = tokio::time::Instant::now();
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        let joined = connection::join_stage(Some(deadline), async { "joined" }).await;
+        assert_eq!(joined, Some("joined"));
+    });
+}
+
+#[test]
 fn unavailable_wait_past_join_deadline_is_refused() {
     run_paused(async {
         let session = GameSessionId::decode(&uuid_v7(0x40)).expect("session");
