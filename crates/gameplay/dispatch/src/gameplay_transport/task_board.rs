@@ -260,6 +260,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .await
             {
                 Ok(backpack) => backpack,
+                Err(crate::durability::item_transfer::ItemTransferError::Unavailable(error)) => {
+                    super::flag_checkout(error);
+                    return TaskBoardReply::Unavailable;
+                }
                 Err(_) => return TaskBoardReply::Rejected,
             };
             let runtime = self.runtime.lock().await;
@@ -292,11 +296,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         let result = match self.commit_task_board(fence, request, Some(&permit)).await {
             Ok(result) => result,
-            Err(
-                crate::durability::character_progression::CharacterProgressionError::Unavailable(
-                    crate::durability::DurabilityError::RootUnavailable,
-                ),
-            ) => return TaskBoardReply::Rejected,
+            Err(crate::durability::character_progression::CharacterProgressionError::Unavailable(error)) => {
+                super::flag_checkout(error);
+                return TaskBoardReply::Unavailable;
+            }
             Err(_) => return TaskBoardReply::Unavailable,
         };
         drop(permit);
