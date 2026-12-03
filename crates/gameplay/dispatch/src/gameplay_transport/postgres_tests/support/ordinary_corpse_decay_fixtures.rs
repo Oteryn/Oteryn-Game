@@ -77,14 +77,6 @@ pub(super) async fn exercise_drag(
     admitted: &AdmittedSession,
     h: &Harness,
 ) -> TestResult {
-    use crate::durability::item_decay_retire::{CorpseDecayFence, DecayRetireStep};
-    use crate::gameplay_transport::connection::UseCommand;
-    use crate::gameplay_transport::item_move::{
-        LoopMove, LoopMoveRefusal, LoopMoveResult, LoopTarget,
-    };
-    use crate::gameplay_transport::item_view::ItemKey;
-    use oteryn_protocol_oteryn::item_view::WorldTilePosition;
-
     owner
         .active_generation
         .and_then(|generation| generation.native_gameplay())
@@ -98,6 +90,30 @@ pub(super) async fn exercise_drag(
         60000,
     )
     .await?;
+    pin_corpse_assertions(|| assert_corpse_drag(owner, admitted, h, death)).await
+}
+
+#[inline(never)]
+fn pin_corpse_assertions<F: std::future::Future>(make: impl FnOnce() -> F) -> std::pin::Pin<Box<F>> {
+    Box::pin(make())
+}
+
+// Run the native move and expiry futures only after death and its durable
+// publication have settled, outside their caller's polling frame.
+async fn assert_corpse_drag(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &AdmittedSession,
+    h: &Harness,
+    death: crate::foundation::ExactActorRef,
+) -> TestResult {
+    use crate::durability::item_decay_retire::{CorpseDecayFence, DecayRetireStep};
+    use crate::gameplay_transport::connection::UseCommand;
+    use crate::gameplay_transport::item_move::{
+        LoopMove, LoopMoveRefusal, LoopMoveResult, LoopTarget,
+    };
+    use crate::gameplay_transport::item_view::ItemKey;
+    use oteryn_protocol_oteryn::item_view::WorldTilePosition;
+
     let actor = admitted.runtime_actor.ok_or("actor")?;
     let (at, before, native_map_digest) = {
         let runtime = owner.runtime.lock().await;
