@@ -1322,7 +1322,7 @@ def convert_tree(stage) -> int:
     npc_declarations = [
         row for row in declarations["records"] if row.get("kind") == "NPC"
     ]
-    if len(npc_declarations) != 1292:
+    if len(npc_declarations) != 1293:
         raise RuntimeError(f"NPC_SOURCE_COUNT_MISMATCH:{len(npc_declarations)}")
 
     npc_rows = []
@@ -1452,7 +1452,7 @@ def convert_tree(stage) -> int:
     dialogue_declarations = [
         row for row in declarations["records"] if row.get("kind") == "Dialogue"
     ]
-    if len(dialogue_declarations) != 855:
+    if len(dialogue_declarations) != 856:
         raise RuntimeError(
             f"DIALOGUE_SOURCE_COUNT_MISMATCH:{len(dialogue_declarations)}"
         )

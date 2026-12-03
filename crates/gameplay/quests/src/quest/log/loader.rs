@@ -196,12 +196,48 @@ fn parse(quests: &str, texts: &str, lowered: &LoweredQuestState) -> Result<Loade
     if let Some(journal) = make_believe_journal(lowered) {
         entries.push(journal);
     }
+    if let Some(journal) = lantern_standard_journal(lowered) {
+        entries.push(journal);
+    }
     super::super::world_change_journals::append_journals(&mut entries)?;
     let catalogue = QuestLogCatalogue::new(lowered.catalogue(), entries)
         .map_err(|e| format!("journal catalogue: {e:?}"))?;
     Ok(LoadedQuestLog {
         content: QuestLogContent::new(catalogue, Vec::new()),
         exclusions,
+    })
+}
+
+fn lantern_standard_journal(lowered: &LoweredQuestState) -> Option<QuestLogQuest> {
+    let track = lowered
+        .catalogue()
+        .track("oteryn:quest-progress/lantern-standard/stage")?;
+    Some(QuestLogQuest {
+        key: track.quest.clone(),
+        title: "The Lantern Standard".into(),
+        kind: QuestLogKind::Storyline,
+        shown_in_quest_log: true,
+        start: Some((track.key.clone(), 1)),
+        hide_when_completed: false,
+        missions: vec![QuestLogMission {
+            name: "Clear the signal yard".into(),
+            track: track.key.clone(),
+            start_value: 1,
+            end_value: 3,
+            journal: QuestJournal::PerStage(
+                [
+                    (
+                        1,
+                        "Inspect the yard four paces west and one south of Zella.",
+                    ),
+                    (2, "The yard is clear. Return to Zella and say report."),
+                    (3, "Zella signed the signal book for the next watch."),
+                ]
+                .into_iter()
+                .map(|(value, text)| (value, super::JournalText::Text(text.into())))
+                .collect(),
+            ),
+        }],
     })
 }
 

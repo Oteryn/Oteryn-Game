@@ -128,3 +128,65 @@ fn quest_log_content_rejects_corrupt_captured_prose() {
     texts["texts"][0]["text"] = "corrupted".into();
     assert!(parse(QUESTS, &texts.to_string(), &lowered).is_err());
 }
+
+#[test]
+fn lantern_standard_requires_inspection_and_keeps_its_completed_journal() {
+    use crate::quest::{loader, reward_callbacks, world_callbacks};
+    use std::collections::BTreeMap;
+
+    let lowered = loader::load_embedded_quest_state("content-1").expect("state catalogue");
+    let catalogue = lowered.catalogue();
+    let callbacks = reward_callbacks::offered_for(catalogue).expect("NPC callbacks");
+    let world = world_callbacks::load_for(catalogue).expect("World callbacks");
+    let quest = "oteryn:quest.authored.lantern_standard";
+    let track = "oteryn:quest-progress/lantern-standard/stage";
+    let assign = "oteryn:quest-reward/lantern-standard/assign";
+    let inspect = "oteryn:quest-callback/lantern-standard/inspect";
+    let report = "oteryn:quest-reward/lantern-standard/report";
+    for key in [assign, report] {
+        let callback = callbacks.iter().find(|row| row.key == key).expect(key);
+        assert_eq!(callback.npc, "oteryn:npc.zella_fenwick");
+    }
+    let marker = world.iter().find(|row| row.key == inspect).expect(inspect);
+    assert_eq!(marker.trigger, world_callbacks::Trigger::StepIn);
+    assert_eq!(
+        marker.selector.position,
+        Some(world_callbacks::Position {
+            x: 32555,
+            y: 32490,
+            floor: -7,
+        })
+    );
+
+    for (stage, allowed) in [
+        (0, Some(assign)),
+        (1, Some(inspect)),
+        (2, Some(report)),
+        (3, None),
+    ] {
+        let state = BTreeMap::from([(track.to_owned(), stage)]);
+        for key in [assign, inspect, report] {
+            let transition = catalogue.transition(key).expect(key);
+            assert_eq!(transition.quest, quest);
+            assert_eq!(transition.completes, key == report);
+            let decision = catalogue.evaluate(transition, &state, 0);
+            assert_eq!(decision.is_ok(), allowed == Some(key), "{stage}: {key}");
+            if let Ok(changes) = decision {
+                assert_eq!(changes.len(), 1);
+                assert_eq!(changes[0].after, stage + 1);
+            }
+        }
+    }
+
+    let loaded = load_embedded_quest_log(&lowered).expect("production journal");
+    let journal = loaded
+        .content
+        .active()
+        .quests()
+        .iter()
+        .find(|row| row.key == quest)
+        .expect("Lantern Standard journal");
+    assert_eq!(journal.start, Some((track.into(), 1)));
+    assert_eq!(journal.missions[0].end_value, 3);
+    assert!(!journal.hide_when_completed);
+}

@@ -24,7 +24,7 @@
     },
     "Dialogue": {
       "index": "content/dialogues/definitions/index.json",
-      "records": 855
+      "records": 856
     },
     "Document": {
       "index": "content/documents/index.json",
@@ -60,11 +60,11 @@
     },
     "NPC": {
       "index": "content/npcs/definitions/index.json",
-      "records": 1292
+      "records": 1293
     },
     "Presentation": {
       "index": "content/presentations/definitions/index.json",
-      "records": 3428
+      "records": 3429
     },
     "Proficiency": {
       "index": "content/proficiencies/index.json",
@@ -355,7 +355,7 @@
       "path": "content/dialogues/definitions/dialogues-00000-00499.json"
     },
     {
-      "path": "content/dialogues/definitions/dialogues-00500-00854.json"
+      "path": "content/dialogues/definitions/dialogues-00500-00855.json"
     },
     {
       "path": "content/dialogues/definitions/index.json"
@@ -667,7 +667,7 @@
       "path": "content/npcs/definitions/npcs-00500-00999.json"
     },
     {
-      "path": "content/npcs/definitions/npcs-01000-01291.json"
+      "path": "content/npcs/definitions/npcs-01000-01292.json"
     },
     {
       "path": "content/presentations/bindings/client-ids.json"
@@ -706,7 +706,7 @@
       "path": "content/presentations/definitions/presentations-02500-02999.json"
     },
     {
-      "path": "content/presentations/definitions/presentations-03000-03427.json"
+      "path": "content/presentations/definitions/presentations-03000-03428.json"
     },
     {
       "path": "content/presentations/definitions/spell-native-profiles.json"

@@ -8,7 +8,7 @@
     "Encounter": 108,
     "Formula": 6487,
     "Loot": 41,
-    "Presentation": 3428
+    "Presentation": 3429
   },
   "editor_entry_counts": {
     "Item": 165,
@@ -19,7 +19,7 @@
     "Behavior": 3428,
     "Charm": 25,
     "Creature": 2136,
-    "Dialogue": 855,
+    "Dialogue": 856,
     "Document": 1609,
     "Effect": 6148,
     "Encounter": 108,
@@ -28,8 +28,8 @@
     "Item": 34139,
     "Loot": 1360,
     "Mount": 252,
-    "NPC": 1292,
-    "Presentation": 3428,
+    "NPC": 1293,
+    "Presentation": 3429,
     "Proficiency": 443,
     "Quest": 352,
     "RewardClaim": 346,
@@ -47,10 +47,10 @@
     "taxonomy": 12250
   },
   "legacy_blobs": {
-    "declarations": "a2f79f71918f2e3e7632e06eb5a32c1feb11a1b4",
+    "declarations": "a05d6cb157bdb0b7a3b4b6183e7782348121e6f0",
     "editor": "ec0ee6cb9195cb6db3f12b1f226fbbf0cac536e7",
     "imports": "f6bd90d2230241dce2e6467d2df4719659635861",
-    "reference": "55eb6adcee1f13488cd7136ed384bd402e1dd6b7",
+    "reference": "df182552518069bbf84b6b1fb1f371ce276b011a",
     "sources": "bc97030fa2dbd6ae43884dd419ab739241878572"
   },
   "project_revision": "tree-npc-reviewed-definitions-r1",
