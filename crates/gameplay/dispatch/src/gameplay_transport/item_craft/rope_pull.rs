@@ -1,7 +1,8 @@
 use super::*;
 use crate::content::CollisionClass;
-use crate::foundation::GameSessionId;
+use crate::foundation::{GameSessionId, SourceStepCommitProof};
 use crate::gameplay_transport::loop_move::LoopGroundOverlay;
+use crate::gameplay_transport::paced_movement::special_movement::ghost_swimming_blocked;
 use crate::gameplay_transport::world_map::MapViewSource;
 use crate::map::boot::BundleMap;
 use crate::map::floor::{self, BundleDoors, CellBlocker};
@@ -11,7 +12,10 @@ use oteryn_gameplay_entities::SceneActorKind;
 
 // Crystal 201189f8 data-global/scripts/lib/register_actions.lua:1,337.
 // The selected entry must be the hole, including a currently opened terrain transform.
-pub(super) fn is_hole(map: &MapViewSource<'_, impl MapFacts>, placement: u64) -> bool {
+pub(in crate::gameplay_transport) fn is_hole(
+    map: &MapViewSource<'_, impl MapFacts>,
+    placement: u64,
+) -> bool {
     let Some((pos, ordinal)) = view::placement_of(placement) else {
         return false;
     };
@@ -230,6 +234,10 @@ pub(super) fn pull(
                         .ok()
                     })
                     .ok_or(impossible)?;
+                let (_, _, destination, _) = proof.parts();
+                if ghost_swimming_blocked(runtime, map, target.actor, destination) {
+                    return Err(impossible);
+                }
                 let after = runtime.commit_source_step(proof).map_err(|_| impossible)?;
                 if let Some(state) = states.get_mut(runtime, target.actor, session) {
                     state

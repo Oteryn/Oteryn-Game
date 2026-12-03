@@ -29,7 +29,7 @@ mod bed_sleep_production;
 mod boss_activity;
 pub mod bulletin;
 mod bundle_chest;
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod bundle_gates_tests;
 mod bundle_ladder;
 mod bundle_map_position;
@@ -41,7 +41,7 @@ mod channel_states;
 mod character_gameplay_fence;
 mod character_home_town;
 mod character_progression_binding;
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod character_progression_binding_tests;
 pub mod charm;
 mod chat_intent;
@@ -61,6 +61,8 @@ mod control_loss_reconciliation;
 mod corpse_decay;
 mod cosmetic_item_use;
 mod creature_field;
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
+mod crystal_map_traversal_tests;
 mod dawnport_departure;
 mod dawnport_trial;
 /// DEATH-ML-LOSS-1 (CP D1433, #2193 Codex P1 4304911165) on PostgreSQL 18.6: a trained actor
@@ -83,6 +85,7 @@ mod field_removal;
 mod first_vocation_vitals;
 pub mod fresh_evidence;
 mod furniture_catalog;
+mod game_reconnect_key;
 pub mod gameplay_drain;
 mod gameplay_idle_presence;
 mod grizzly_boss;
@@ -118,7 +121,7 @@ mod last_position;
 mod level_up_live;
 mod listener;
 mod logout;
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod logout_tests;
 mod loop_move;
 mod loop_training;
@@ -235,7 +238,7 @@ mod spite_global;
 mod spite_step;
 mod stash;
 mod tcp_tls;
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[allow(clippy::expect_used)]
 mod tests;
 mod tibiadrome;
@@ -248,6 +251,9 @@ mod tutorial_corruptor;
 mod tutorial_movement;
 mod tutorial_session;
 mod use_receipt_recovery;
+#[cfg(test)]
+#[path = "../../tests/support/value_command_guard.rs"]
+mod value_command_inventory;
 mod viola_book;
 mod vip_presence;
 mod vocation_choice;
@@ -268,7 +274,10 @@ use bundle_map_position::bundle_map_position;
 #[cfg(test)]
 use bundle_map_position::bundle_world_map;
 pub use coin_market::reconcile_coin_market;
+#[doc(hidden)]
+pub use connection::join_recovery::UnpublishedJoin;
 pub use connection::{GameplayIdlePolicy, IDLE_LIVENESS, quest_log};
+pub use item_move::CorpsePickupError;
 pub use last_position::LastPositionFlush;
 pub use npc_command::validate_quest_reward_offers;
 pub use npc_talk::NpcTalkBook;
@@ -325,7 +334,6 @@ use connection::{
     AccountAchievementsReply, AdmissionRefusal, AdmittedSession, ConnectionIdentifiers,
     ControlLossResult, ControllerBinding, FirstEntryOutcome, FreshAdmissionAttempt,
     FreshAdmissionAuthority, GraceExpiryResult, SessionContinuity, StepOutcome, UseOutcome,
-    admit_frame, serve_admitted,
 };
 pub use fresh_evidence::{EvidenceUnavailable, FreshEvidenceSource};
 use kill_reward::{KillRelease, KillReleaseMark, ReleaseEnd};
@@ -497,6 +505,7 @@ pub enum GameplayServeError {
     InvalidLimits,
     /// The TLS material cannot form a TLS 1.3 server configuration.
     InvalidTls(rustls::Error),
+    InvalidReconnectSigningKey,
     /// Boss activation or an owner timer failed closed; this generation cannot serve.
     OwnerUnavailable,
 }
@@ -506,6 +515,9 @@ impl std::fmt::Display for GameplayServeError {
         match self {
             Self::OwnerUnavailable => formatter.write_str("gameplay owner unavailable"),
             Self::InvalidLimits => formatter.write_str("invalid gameplay listener limits"),
+            Self::InvalidReconnectSigningKey => {
+                formatter.write_str("invalid Game reconnect signing key")
+            }
             Self::InvalidTls(error) => write!(formatter, "invalid gameplay TLS material: {error}"),
         }
     }
@@ -1320,6 +1332,26 @@ fn achievement_notification_text(name: &str) -> String {
     format!("Congratulations! You earned the achievement {name}.")
 }
 
+/// Acquire both commit owners without parking the Channel behind contended spell state.
+async fn lock_runtime_and_spell_states<'a>(
+    runtime: &'a tokio::sync::Mutex<ChannelRuntimeV1>,
+    states: &'a tokio::sync::Mutex<actor_spell::ChannelSpellStates>,
+) -> (
+    tokio::sync::MutexGuard<'a, ChannelRuntimeV1>,
+    tokio::sync::MutexGuard<'a, actor_spell::ChannelSpellStates>,
+) {
+    loop {
+        let runtime = runtime.lock().await;
+        if let Ok(states) = states.try_lock() {
+            return (runtime, states);
+        }
+        // Existing spell work can hold states while waiting for Runtime.
+        // Yield both owners so neither lock order can strand the Channel.
+        drop(runtime);
+        drop(states.lock().await);
+    }
+}
+
 fn achievement_notification(notice: &connection::EarnedNotice) -> Option<String> {
     match notice {
         connection::EarnedNotice::Earned(earned) => {
@@ -1522,7 +1554,10 @@ impl<'r> AdmissionRetryBudget<'r> {
     /// [`COMMAND_HOLDER_WINDOW`], then the command fails closed as before.
     fn for_command(root: &'r DurabilityRoot) -> Self {
         Self {
-            deadline: tokio::time::Instant::now() + COMMAND_HOLDER_WINDOW,
+            deadline: {
+                let ordinary = tokio::time::Instant::now() + COMMAND_HOLDER_WINDOW;
+                crate::durability::holder_deadline().unwrap_or(ordinary)
+            },
             backoff: RECONCILE_BACKOFF,
             stale_rounds: FRESH_ADMISSION_ROUNDS,
             root: Some(root),
@@ -1531,12 +1566,28 @@ impl<'r> AdmissionRetryBudget<'r> {
         }
     }
 
+    /// Optional enrichment issues one ready attempt and never queues behind a
+    /// required join stage.
+    fn for_optional_read(root: &'r DurabilityRoot) -> Self {
+        Self {
+            deadline: tokio::time::Instant::now(),
+            _foreground: None,
+            backoff: RECONCILE_BACKOFF,
+            stale_rounds: FRESH_ADMISSION_ROUNDS,
+            root: Some(root),
+            waiter: std::sync::OnceLock::new(),
+        }
+    }
+
     /// [`Self::new`] whose retries wait for `root`'s holder instead of sleeping blind
     /// (NODEBOOT-1).
     fn for_root(game_session_id: &GameSessionId, root: &'r DurabilityRoot) -> Self {
+        let budget = Self::new(game_session_id);
         Self {
             root: Some(root),
-            ..Self::new(game_session_id)
+            deadline: crate::durability::holder_deadline()
+                .map_or(budget.deadline, |deadline| deadline.min(budget.deadline)),
+            ..budget
         }
     }
 
@@ -1568,7 +1619,9 @@ impl<'r> AdmissionRetryBudget<'r> {
     /// which may itself have waited for a Familiar restore.
     fn for_post_entry(mut self) -> Self {
         drop(self.waiter.take());
-        self.deadline = tokio::time::Instant::now() + crate::durability::ROOT_RECOVERY_WINDOW;
+        self.deadline = crate::durability::holder_deadline().unwrap_or_else(|| {
+            tokio::time::Instant::now() + crate::durability::ROOT_RECOVERY_WINDOW
+        });
         self
     }
 
@@ -1590,7 +1643,11 @@ impl<'r> AdmissionRetryBudget<'r> {
     /// [`HOLDER_RETRY_FLOOR`].
     async fn retries_unavailable(&self, refusal: AdmissionRefusal) -> bool {
         let now = tokio::time::Instant::now();
-        if refusal != AdmissionRefusal::Unavailable || now + self.backoff >= self.deadline {
+        let join_budget = crate::durability::holder_deadline().is_some();
+        if refusal != AdmissionRefusal::Unavailable
+            || now >= self.deadline
+            || (!join_budget && now + self.backoff >= self.deadline)
+        {
             // A given-up owner holds no later owner back.
             if let Some(Some(waiter)) = self.waiter.get() {
                 waiter.stop_waiting();
@@ -1601,7 +1658,7 @@ impl<'r> AdmissionRetryBudget<'r> {
             Some(root) => {
                 let _ = self.waiter.get_or_init(|| root.holder_waiter());
                 let earliest = now + HOLDER_RETRY_FLOOR;
-                let latest = now + self.backoff;
+                let latest = (now + self.backoff).min(self.deadline);
                 if !root.wait_holder_turn(earliest, latest).await {
                     // A retired holder cannot emit a return notification. Service
                     // real readiness within this same retry window, then retry on
@@ -1615,9 +1672,9 @@ impl<'r> AdmissionRetryBudget<'r> {
                     tokio::time::sleep_until(retry_at).await;
                 }
             }
-            None => tokio::time::sleep(self.backoff).await,
+            None => tokio::time::sleep_until((now + self.backoff).min(self.deadline)).await,
         }
-        true
+        tokio::time::Instant::now() < self.deadline
     }
 
     /// Runs one durable `step` of the attempt, retrying an unavailable outcome (such as a
@@ -1644,7 +1701,10 @@ impl<'r> AdmissionRetryBudget<'r> {
         &self,
         mut step: impl AsyncFnMut() -> Result<T, crate::durability::DurabilityError>,
     ) -> Result<T, crate::durability::DurabilityError> {
+        let mut first_error = None;
+        let mut attempts = 0;
         loop {
+            attempts += 1;
             match step().await {
                 Err(
                     error @ (crate::durability::DurabilityError::RootUnavailable
@@ -1656,8 +1716,16 @@ impl<'r> AdmissionRetryBudget<'r> {
                     {
                         return Err(error);
                     }
+                    first_error.get_or_insert(error);
                 }
-                result => return result,
+                result => {
+                    if result.is_ok()
+                        && let Some(error) = first_error
+                    {
+                        charm_progression::guard_recovered(&error, attempts);
+                    }
+                    return result;
+                }
             }
         }
     }

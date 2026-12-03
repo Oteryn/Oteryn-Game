@@ -209,6 +209,16 @@ impl DurabilityRoot {
                         firing_id: candidate.firing_id, bundle_digest: request.bundle_digest,
                     }
                 } else if let Some(lua_candidate) = &candidate.lua {
+                    // The reset spawn can belong to another Channel. Its World clock
+                    // is locked through the admission commit, including the first claim.
+                    if candidate.key.as_str() == "raid:venore.the_old_widow"
+                        && request.now_ms >= before.next_check_at_ms
+                        && super::super::boss_encounter::world_boss_is_active(
+                            &mut tx, request.world, "oteryn:creature.the_old_widow",
+                        ).await.map_err(|_| DurabilityError::Unavailable)?
+                    {
+                        continue;
+                    }
                     let running = before.latest_firing.as_ref()
                         .is_some_and(|firing| firing.state == FiringState::Running);
                     let selected = match lua::selected(&mut tx, request.world, &candidate.key,
@@ -258,8 +268,14 @@ impl DurabilityRoot {
                         firing_id: candidate.firing_id, bundle_digest: request.bundle_digest,
                     }
                 };
-                let planned = before.plan(request.world, &candidate.key, definition, action)
-                    .map_err(|_| DurabilityError::InvalidStoredState)?;
+                // Reserve randomly selected raids ahead of the first wave.
+                // Calendar and scripted fixed starts follow their source clocks.
+                let planned = if matches!(definition.policy, RaidPolicy::Random { .. })
+                    || candidate.lua.is_some() {
+                    before.plan_with_advance_warning(request.world, &candidate.key, definition, action)
+                } else {
+                    before.plan(request.world, &candidate.key, definition, action)
+                }.map_err(|_| DurabilityError::InvalidStoredState)?;
                 if planned.after() == planned.before() { continue; }
                 storage::write_transition(&mut tx, request.world, &candidate.key, &planned).await
                     .map_err(|_| DurabilityError::Unavailable)?;

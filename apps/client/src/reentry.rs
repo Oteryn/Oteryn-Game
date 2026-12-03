@@ -61,6 +61,14 @@ impl Reentry {
         self.state == EntryState::Entering
     }
 
+    #[cfg(all(target_os = "linux", bevy_shell))]
+    pub(crate) fn take_storage_notice(&self) -> bool {
+        self.client
+            .native_login
+            .as_ref()
+            .is_some_and(|config| config.device_sessions.take_storage_notice())
+    }
+
     pub fn take_bulletin(&mut self) -> Option<String> {
         self.bulletin.take()
     }
@@ -119,19 +127,30 @@ impl Reentry {
         self.request_entry(true)
     }
 
+    pub(crate) fn prepare_attempt(
+        mut config: crate::NativeLoginConfig,
+        require_character_picker: bool,
+    ) -> crate::NativeLoginConfig {
+        // Route explicit sign-in to the selector for automatic entry.
+        config.require_character_picker = require_character_picker
+            || (!config.character_id.is_empty() && config.channel_switch.is_none());
+        if require_character_picker {
+            config.training_queue.clear();
+        }
+        config
+    }
+
     fn request_entry(&mut self, require_character_picker: bool) -> bool {
         if !self.state.begin() {
             return false;
         }
         let (sender, receiver) = mpsc::channel();
         self.pending = Some(receiver);
-        let mut config = self.client.native_login.clone();
-        if let Some(config) = &mut config {
-            config.require_character_picker = require_character_picker;
-            if require_character_picker {
-                config.training_queue.clear();
-            }
-        }
+        let mut config = self
+            .client
+            .native_login
+            .clone()
+            .map(|config| Self::prepare_attempt(config, require_character_picker));
         let cancellation = self.client.runtime.cancellation();
         let attempt_cancellation = CancellationToken::new();
         self.attempt_cancellation = Some(attempt_cancellation.clone());
@@ -234,6 +253,15 @@ impl Reentry {
 
     /// Both initial admission and subsequent admissions start play through this same path.
     pub fn poll(&mut self) -> Option<Result<(PlayView, PlayLink), GameplayEntryError>> {
+        self.poll_with_admission(|_| ())
+            .map(|result| result.map(|(view, link, ())| (view, link)))
+    }
+
+    /// Projects admission details for the caller before the session moves into play.
+    pub fn poll_with_admission<T>(
+        &mut self,
+        project: impl FnOnce(&AdmittedSession) -> T,
+    ) -> Option<Result<(PlayView, PlayLink, T), GameplayEntryError>> {
         let result = match self.pending.as_ref()?.try_recv() {
             Ok(result) => result,
             Err(TryRecvError::Empty) => return None,
@@ -266,14 +294,14 @@ impl Reentry {
         self.last_wait_text = None;
         let result = result.and_then(|admitted| {
             let bulletin = admitted.bulletin().map(str::to_owned);
-            let play = self.client.start_play(admitted)?;
+            let details = project(&admitted);
+            let (view, link) = self.client.start_play(admitted)?;
             self.bulletin = bulletin;
-            Ok(play)
+            Ok((view, link, details))
         });
-        self.training_completion = result
-            .as_ref()
-            .ok()
-            .map(|(_, link)| Box::new(link.training_completion()) as Box<dyn Fn() -> bool + Send>);
+        self.training_completion = result.as_ref().ok().map(|(_, link, _)| {
+            Box::new(link.training_completion()) as Box<dyn Fn() -> bool + Send>
+        });
         if result.is_err()
             && let Some(config) = &self.client.native_login
         {

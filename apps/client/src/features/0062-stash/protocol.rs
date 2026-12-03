@@ -4,6 +4,9 @@ use crate::play::{
 };
 use oteryn_client_runtime::stash::StashResponse;
 
+#[cfg(any(test, bevy_shell))]
+#[path = "prices.rs"]
+mod prices;
 #[path = "reverse.rs"]
 mod reverse;
 impl Outbox {
@@ -18,15 +21,24 @@ impl Outbox {
         lock(&self.0).stash.selected = selected;
     }
     pub(in crate::play) fn stash_result(&self, response: &StashResponse) {
-        oteryn_client_ui::stash::apply_result(&mut lock(&self.0).stash, response);
+        let mut mailbox = lock(&self.0);
+        #[cfg(any(test, bevy_shell))]
+        mailbox.invalidate_stash_prices();
+        oteryn_client_ui::stash::apply_result(&mut mailbox.stash, response);
     }
 }
 
 impl Mailbox {
     pub(in crate::play) fn stash_end(&mut self) {
+        #[cfg(any(test, bevy_shell))]
+        self.invalidate_stash_prices();
         self.stash = oteryn_client_ui::stash::StashPanel {
+            query: std::mem::take(&mut self.stash.query),
+            category: std::mem::take(&mut self.stash.category),
+            trader: std::mem::take(&mut self.stash.trader),
             sort: self.stash.sort,
-            sort_edit: self.stash.sort_edit,
+            reverse: self.stash.reverse,
+            preferences_edit: self.stash.preferences_edit,
             ..Default::default()
         };
     }

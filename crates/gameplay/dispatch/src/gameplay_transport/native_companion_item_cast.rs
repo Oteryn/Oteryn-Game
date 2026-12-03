@@ -452,6 +452,7 @@ pub(super) async fn prepare_direct(
         .stage_spell_batch(&batch)
         .map_err(|_| SpellCastDisposition::Rejected)?;
     Ok(PreparedNativeCombatCast {
+        shield_slam_debuff: None,
         outgoing_charms: None,
         leech_inputs: Vec::new(),
         item_spell_leech: (0, 0),
@@ -712,6 +713,7 @@ pub(super) async fn prepare_with_current_restrictions(
         .map_err(|_| SpellCastDisposition::Rejected)?;
     let players = vec![(b.actor, b.session, before.clone())];
     let cast = PreparedNativeCombatCast {
+        shield_slam_debuff: None,
         outgoing_charms: None,
         leech_inputs: Vec::new(),
         item_spell_leech: (0, 0),
@@ -895,7 +897,7 @@ fn qualify_current_black_skull(
         .ok_or(SpellCastDisposition::NotAvailable)
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod restriction_authority_tests {
     #![allow(clippy::expect_used)]
     use super::*;

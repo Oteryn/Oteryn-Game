@@ -4,7 +4,8 @@ use super::*;
 use std::borrow::Cow;
 use std::sync::OnceLock;
 
-const MAX_OFFERS: usize = 640;
+// Bound the composed catalogue, including the 771 offers in the Shaman test overlay.
+const MAX_OFFERS: usize = 784;
 const SHARED_OFFERS: &str =
     include_str!("../../../../../../../content/quests/shared-reward-offers.json");
 const SOURCES: &[&str] = &[
@@ -15,23 +16,33 @@ const SOURCES: &[&str] = &[
     include_str!("../../../../../../../content/quests/npc-offers/an-interest-in-botany.json"),
     include_str!("../../../../../../../content/quests/npc-offers/ape-city.json"),
     include_str!("../../../../../../../content/quests/npc-offers/classic-quests.json"),
+    include_str!("../../../../../../../content/quests/npc-offers/emael-catalysts.json"),
     include_str!("../../../../../../../content/quests/npc-offers/explorer-society.json"),
+    include_str!("../../../../../../../content/quests/npc-offers/frosty-sleighs.json"),
     include_str!("../../../../../../../content/quests/npc-offers/l6-stories.json"),
     include_str!("../../../../../../../content/quests/npc-offers/m09-rookie.json"),
     include_str!("../../../../../../../content/quests/npc-offers/m16-targuna-marker.json"),
+    include_str!("../../../../../../../content/quests/npc-offers/make-believe.json"),
+    include_str!("../../../../../../../content/quests/npc-offers/qc-programmes.json"),
+    include_str!("../../../../../../../content/quests/npc-offers/qc-twenty-miles.json"),
     include_str!("../../../../../../../content/quests/npc-offers/nomads-land.json"),
     include_str!("../../../../../../../content/quests/npc-offers/qd-steal-from-thieves.json"),
     include_str!("../../../../../../../content/quests/npc-offers/qnpcfx-koshei.json"),
     include_str!("../../../../../../../content/quests/npc-offers/qnpcfx-m10.json"),
     include_str!("../../../../../../../content/quests/npc-offers/rookgaard-exchanges.json"),
+    include_str!("../../../../../../../content/quests/npc-offers/stampor.json"),
     include_str!("../../../../../../../content/quests/npc-offers/threatened-dreams.json"),
     include_str!("../../../../../../../content/quests/npc-offers/classic-missions.json"),
     include_str!("../../../../../../../content/quests/npc-offers/newhaven-gustavo.json"),
     include_str!("../../../../../../../content/quests/npc-offers/quest-contacts.json"),
     include_str!("../../../../../../../content/quests/npc-offers/tibia-tales.json"),
     include_str!("../../../../../../../content/quests/npc-offers/too-hot-to-handle.json"),
+    include_str!("../../../../../../../content/quests/npc-offers/top-of-the-city.json"),
     include_str!("../../../../../../../content/quests/npc-offers/tower-defence.json"),
+    include_str!("../../../../../../../content/quests/npc-offers/travora-tickets.json"),
+    include_str!("../../../../../../../content/quests/npc-offers/unnatural-selection-journey.json"),
     include_str!("../../../../../../../content/quests/npc-offers/vampire-hunter.json"),
+    include_str!("../../../../../../../content/quests/npc-offers/wrath-city.json"),
 ];
 
 pub(super) fn load(
@@ -75,12 +86,19 @@ fn parse(sources: &[&str]) -> Option<Offers> {
 fn valid(offers: &[Offer]) -> bool {
     offers.len() <= MAX_OFFERS
         && !offers.iter().any(|offer| {
-            offer.requires.len() > 8
+            // Only the two Explorer Society leaders share these source offers.
+            offer.shared_with.as_deref().is_some_and(|other| {
+                offer.npc != "oteryn:npc.angus" || other != "oteryn:npc.mortimer"
+            }) || !offer.valid_travora_sharing()
+                || offer.requires.len() > 8
                 || offer.inventory.len() > 8
                 || offer.inventory.iter().any(|rule| {
                     !rule.item.starts_with("oteryn:item.") || rule.minimum > rule.maximum
                 })
                 || offer.minimum_level == Some(0)
+                || offer
+                    .maximum_level
+                    .is_some_and(|max| offer.minimum_level.is_none_or(|min| max < min))
                 || offer.failure_reply.len() > 8
                 || offer.failure_reply.iter().any(|line| {
                     line.is_empty() || line.len() > 512 || line.chars().any(char::is_control)
@@ -88,9 +106,137 @@ fn valid(offers: &[Offer]) -> bool {
         })
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn offer_budget_covers_train_nine_with_the_shaman_candidate_shard() -> Result<(), String> {
+        let mut sources = SOURCES.to_vec();
+        sources.push(include_str!(
+            "../../../../../../../content/quests/npc-offers/shaman-outfits.json"
+        ));
+        let composed = parse(&sources).ok_or("train 9 offer catalogue exceeds its budget")?;
+        let live = embedded().ok_or("registered quest offers")?;
+        assert!(composed.offers.len() > live.offers.len());
+        Ok(())
+    }
+
+    #[test]
+    fn frosty_opens_the_colour_menu_for_percht_skull() -> Result<(), String> {
+        let registered = embedded().ok_or("registered quest offers")?;
+        let opening = registered
+            .offers
+            .iter()
+            .find(|offer| offer.matches_npc("oteryn:npc.frosty") && offer.next_topic == 4)
+            .ok_or("Frosty's skull offer")?;
+        assert!(opening.matches_topic(0));
+        assert!(opening.matches_keyword("percht skull"));
+        assert!(opening.matches_keyword("skull"));
+        Ok(())
+    }
+
+    #[test]
+    fn emael_catalysts_quote_only_the_two_admitted_paid_recipes() -> Result<(), String> {
+        const EMAEL: &str = "oteryn:npc.emael";
+        let state = oteryn_gameplay_quests::quest::loader::load_embedded_quest_state("content-1")
+            .map_err(|error| format!("{error:?}"))?;
+        let catalogue = state.catalogue();
+        let tracks = std::collections::BTreeMap::new();
+        let offers = &embedded().ok_or("registered quest offers")?.offers;
+        let offer = |topic, text| {
+            let mut matching = offers
+                .iter()
+                .filter(|offer| offer.admits(EMAEL, topic, text, catalogue, &tracks, None));
+            let first = matching.next()?;
+            assert!(
+                matching.next().is_none(),
+                "ambiguous Emael offer: {topic}/{text}"
+            );
+            Some(first.next_topic)
+        };
+        assert_eq!(offer(0, "catalyst"), Some(1));
+        assert_eq!(offer(1, "no"), Some(0));
+
+        let callbacks = reward_callbacks::offered_for(catalogue)?;
+        let emael: Vec<_> = callbacks
+            .iter()
+            .filter(|callback| callback.npc == EMAEL)
+            .collect();
+        assert_eq!(emael.len(), 2);
+        for (keyword, topic, item, count) in [
+            ("lesser", 2, "oteryn:item.tibia.i54266", 20),
+            ("proficiency", 3, "oteryn:item.tibia.i51588", 4),
+        ] {
+            assert_eq!(offer(0, keyword), None);
+            assert_eq!(offer(1, keyword), Some(topic));
+            assert_eq!(offer(topic, "no"), Some(0));
+            assert_eq!(offer(topic, "yes"), None);
+            let callback = emael
+                .iter()
+                .find(|callback| callback.topic == topic)
+                .ok_or_else(|| format!("missing paid confirmation for {keyword}"))?;
+            assert_eq!(
+                callback.key,
+                format!("oteryn:quest-reward/emael/{keyword}-catalysts")
+            );
+            assert!(super::super::matches_reward_keyword(callback, "yes"));
+            assert!(!super::super::matches_reward_keyword(callback, "no"));
+            assert_eq!(callback.take.len(), 1);
+            assert_eq!(callback.take[0].item, item);
+            assert_eq!(callback.take[0].count, count);
+            let reward = callback.give.as_ref().ok_or("greater catalyst reward")?;
+            assert_eq!(
+                (reward.item.as_str(), reward.count),
+                ("oteryn:item.tibia.i51589", 1)
+            );
+            assert_eq!(callback.next_topic, topic);
+            assert!(callback.repeatable && callback.clear_topic_on_refusal);
+            assert!(!callback.completes);
+            assert!(callback.storage.is_empty() && callback.state_ops.is_empty());
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn travora_sellers_keep_their_shared_quote_and_cancellation() -> Result<(), String> {
+        let registered = embedded().ok_or("registered quest offers")?;
+        let callbacks = reward_callbacks::load()?;
+        let quotes: Vec<_> = registered
+            .offers
+            .iter()
+            .filter(|offer| offer.shared_travora_ticket_dialogue)
+            .collect();
+        assert_eq!(quotes.len(), 2);
+        let sellers: Vec<_> = callbacks
+            .iter()
+            .filter(|callback| callback.quest == "oteryn:quest.travora_ticket")
+            .map(|callback| callback.npc.as_str())
+            .collect();
+        assert_eq!(sellers.len(), 14);
+        for seller in sellers {
+            let dialogue: Vec<_> = quotes
+                .iter()
+                .filter(|offer| offer.matches_npc(seller))
+                .collect();
+            if seller == "oteryn:npc.captain_tiberius" {
+                // The authored shared quote does not cover Tiberius.
+                assert!(dialogue.is_empty());
+                continue;
+            }
+            assert_eq!(dialogue.len(), 2, "{seller}");
+            assert_eq!((dialogue[0].topic, dialogue[0].next_topic), (0, 3810));
+            assert_eq!((dialogue[1].topic, dialogue[1].next_topic), (3810, 0));
+            assert!(dialogue[0].matches_keyword("ticket"));
+            assert!(dialogue[1].matches_keyword("no"));
+        }
+        assert!(
+            quotes
+                .iter()
+                .all(|offer| !offer.matches_npc("oteryn:npc.gnomally"))
+        );
+        Ok(())
+    }
 
     #[test]
     fn quest_offers_accept_the_train_size_and_both_premium_spellings() -> Result<(), String> {
@@ -151,6 +297,46 @@ fn pirate_and_oriental_offers_accept_the_named_source_materials()
             })
             .ok_or_else(|| format!("source offer for {npc}"))?;
         assert_eq!(offer.keywords, keywords, "{npc}");
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+#[test]
+fn twenty_miles_assist_is_offered_only_at_the_confirmation_stage()
+-> Result<(), Box<dyn std::error::Error>> {
+    let offers = embedded().ok_or("embedded quest reward offers")?;
+    let state = oteryn_gameplay_quests::quest::loader::load_embedded_quest_state("content-1")
+        .map_err(|error| format!("{error:?}"))?;
+    let mut tracks = std::collections::BTreeMap::new();
+    for (stage, brandon, guardian) in [
+        (None, true, false),
+        (Some(1), false, true),
+        (Some(2), false, false),
+    ] {
+        if let Some(stage) = stage {
+            tracks.insert(
+                "oteryn:quest-progress/qc/twenty_miles/stage".to_owned(),
+                stage,
+            );
+        }
+        for (npc, expected) in [
+            ("oteryn:npc.mr_brandon", brandon),
+            ("oteryn:npc.guardian_of_the_deep_seas", guardian),
+        ] {
+            assert_eq!(
+                offers.offers.iter().any(|offer| offer.admits(
+                    npc,
+                    0,
+                    "assist",
+                    state.catalogue(),
+                    &tracks,
+                    None,
+                )),
+                expected,
+                "{npc} at stage {stage:?}"
+            );
+        }
     }
     Ok(())
 }

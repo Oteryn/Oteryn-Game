@@ -160,9 +160,13 @@ pub(super) async fn replay(
         command.game_session_id,
         CommandId::new(command.command_id).ok()?,
     );
-    match admission
-        .root
-        .reconcile_npc_marriage(admission.character, fence.character_id, reference)
+    match super::super::AdmissionRetryBudget::for_command(admission.root)
+        .retry_command_guard(async || {
+            admission
+                .root
+                .reconcile_npc_marriage(admission.character, fence.character_id, reference)
+                .await
+        })
         .await
     {
         Ok(Some(receipt)) => {
@@ -300,8 +304,8 @@ pub(super) async fn apply(
         action,
         definitions: [ring, outfit_box, engraved],
     };
-    let weights = super::super::item_ref_admission::NativeItemWeights(native)
-        .with_wheel(admission.premium_coordinator);
+    let weights =
+        super::super::item_ref_admission::NativeItemWeights(native).for_admission(admission);
     match slot
         .commit_npc_marriage(
             admission.root,

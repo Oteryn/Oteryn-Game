@@ -20,6 +20,7 @@ impl Mailbox {
         self.bar_actions.item_cooldown_rejected.clear();
         self.battle.pending = false;
         self.battle.pending_command = None;
+        self.reset_live_status();
         self.spellbook_details.pending = None;
         self.server_info.pending.clear();
         self.quest_info_revision = None;
@@ -45,11 +46,15 @@ impl Mailbox {
         self.depot.pending = Default::default();
         self.cyclopedia_character.pending = Default::default();
         self.cyclopedia_character.own_vocation_pending = false;
+        self.cyclopedia_character.kill_credits.clear_page();
+        self.cyclopedia_character.movement_speed = None;
         self.cyclopedia_character.own_vocation_id = None;
         self.cyclopedia_character.augments = Default::default();
         let blessing_details = self.cyclopedia_character.blessings.details_selected;
+        let blessing_holdings = self.cyclopedia_character.blessings.holdings_selected;
         self.cyclopedia_character.blessings = Default::default();
         self.cyclopedia_character.blessings.details_selected = blessing_details;
+        self.cyclopedia_character.blessings.holdings_selected = blessing_holdings;
         self.properties.cyclopedia_map.atlas = None;
         self.properties.cyclopedia_map.atlas_query = Default::default();
         self.cyclopedia_tracker.pending = Default::default();
@@ -59,6 +64,7 @@ impl Mailbox {
         self.highscores.pending = Default::default();
         self.depot_search.pending = Default::default();
         self.hotkey_equip.pending = Default::default();
+        self.bar_actions.equip_pending = false;
         self.bar_actions.item_cooldown_read = None;
         self.bar_actions.deferred_item_read = None;
         self.bar_actions.item_cooldowns.clear();
@@ -67,8 +73,10 @@ impl Mailbox {
         self.item_forge.scope_changed();
         self.store.pending = Default::default();
         self.sanctions.pending = false;
-        self.tutorial_vocation.pending = false;
-        self.tutorial_vocation.observation = None;
+        self.tutorial_vocation = oteryn_client_ui::tutorial_vocation::VocationPanel {
+            selected: self.tutorial_vocation.selected,
+            ..Default::default()
+        };
         self.weapon_proficiency.invalidate_observation();
         self.achievements.pending = Default::default();
         self.wheel.pending = Default::default();
@@ -76,6 +84,7 @@ impl Mailbox {
         self.wheel.diagram.invalidate();
         self.exiva.pending = Default::default();
         self.mechanics_status.pending = Default::default();
+        self.mechanics_status.received_at = None;
         self.condition_status.pending = Default::default();
         self.rest_status.pending = Default::default();
         self.battle_instinct_status.pending = Default::default();
@@ -135,6 +144,9 @@ impl Mailbox {
         self.properties.cyclopedia_map.invalidate_atlas();
         self.properties.guild_war.pending = Default::default();
         self.properties.party_skull.pending = Default::default();
+        if let Some(reports) = &mut self.capture_pvp_reports {
+            *reports = Default::default();
+        }
         self.properties.guildhall.pending = Default::default();
         self.properties.house.invalidate();
         self.properties.house_move_out.pending = Default::default();
@@ -178,7 +190,7 @@ impl Mailbox {
         self.combat.clear();
         self.logout_refused = None;
         self.world_context.pending = false;
-        self.world_context.targeting = None;
+        self.world_context.clear_targeting();
         self.world_context.rune_targeting = false;
         self.item_movement = Default::default();
         self.inventory.apply(None);
@@ -228,6 +240,8 @@ mod tests {
         mailbox.battle.pending_command = Some(crate::combat_input::CombatCommand::Stop);
         mailbox.spellbook_details.pending = Some(Default::default());
         mailbox.chat.pending = true;
+        mailbox.tutorial_vocation.selected = true;
+        mailbox.tutorial_vocation.background_poll_refused = true;
         mailbox.market.hand_pending = Some(42);
         mailbox.market.funds_pending = true;
         mailbox.market.funds = Some((10, 20));
@@ -263,6 +277,8 @@ mod tests {
         assert!(mailbox.battle.pending_command.is_none());
         assert!(mailbox.spellbook_details.pending.is_none());
         assert!(!mailbox.chat.pending);
+        assert!(mailbox.tutorial_vocation.selected);
+        assert!(mailbox.tutorial_vocation.needs_background_poll());
         assert!(mailbox.market.hand_pending.is_none());
         assert!(!mailbox.market.funds_pending);
         assert!(mailbox.market.funds.is_none());

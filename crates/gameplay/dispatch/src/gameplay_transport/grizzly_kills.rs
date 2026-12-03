@@ -4,7 +4,7 @@
 
 use std::sync::{Arc, OnceLock};
 mod encounters;
-pub(super) use encounters::PreparedEncounter;
+pub(super) use encounters::{KosheiVisitClaim, PreparedEncounter};
 mod guardians;
 pub(super) mod native_goals;
 
@@ -32,6 +32,7 @@ struct TaskSnapshot {
     lease_generation: u64,
     observed_revision: u64,
     active_tasks: Vec<u8>,
+    organisms: i64,
     native_counters: Vec<NativeCounterCapture>,
     source_objectives: Vec<&'static str>,
     active_goals: Vec<String>,
@@ -45,16 +46,54 @@ struct NativeCounterCapture {
     definition_hash: Option<[u8; 32]>,
     death_area: Option<oteryn_gameplay_quests::quest::authored_bindings::kills::DeathArea>,
     encounter_source: Option<String>,
+    creditable: bool,
 }
 
 fn capture_native(
     catalogue: &oteryn_gameplay_quests::quest::QuestStateCatalogue,
     tracks: &std::collections::BTreeMap<String, i64>,
 ) -> Vec<NativeCounterCapture> {
-    use oteryn_gameplay_quests::quest::native_kills;
-    native_kills::active_for(catalogue, tracks)
+    use oteryn_gameplay_quests::quest::{authored_bindings::Trigger, native_kills};
+    let mut active = native_kills::active_for(catalogue, tracks);
+    // Only the killer is capped. A peer at the cap can still receive the killer's value.
+    if tracks
+        .get(native_kills::ORGANISMS)
+        .is_some_and(|value| *value >= 50)
+    {
+        active.extend(
+            native_kills::COUNTERS
+                .iter()
+                .filter(|counter| {
+                    counter.track == native_kills::ORGANISMS && tracks.get(counter.gate) == Some(&1)
+                })
+                .map(|counter| counter.transition.to_owned()),
+        );
+    }
+    let active = active.into_iter().map(|key| (key, true));
+    // A cleared, repeatable room still needs a fenced roster for its next visit.
+    // The capped counter is admission evidence only.
+    let value = |key: &str| {
+        catalogue
+            .track(key)
+            .map(|track| tracks.get(key).copied().unwrap_or(track.initial))
+    };
+    let cleared = catalogue
+        .authored_bindings()
         .into_iter()
-        .filter_map(|key| {
+        .flat_map(|bindings| &bindings.quests)
+        .flat_map(|quest| &quest.stages)
+        .filter_map(|stage| {
+            let Trigger::Kill { counter } = &stage.trigger else {
+                return None;
+            };
+            (counter.encounter_source.is_some()
+                && value(&counter.gate) == Some(counter.gate_value)
+                && value(&counter.track) == Some(counter.maximum))
+            .then(|| (counter.key.clone(), false))
+        });
+    active
+        .chain(cleared)
+        .filter_map(|(key, creditable)| {
             let counter = native_kills::counter_for(catalogue, &key)?;
             let definition_hash = if native_kills::counter(&key).is_some() {
                 None
@@ -62,11 +101,12 @@ fn capture_native(
                 Some(catalogue.definition_hash(counter.quest)?)
             };
             Some(NativeCounterCapture {
-                transition: key.clone(),
+                transition: key,
                 creature: counter.creature.into(),
                 definition_hash,
                 death_area: counter.death_area,
                 encounter_source: counter.encounter_source.map(str::to_owned),
+                creditable,
             })
         })
         .collect()
@@ -90,12 +130,21 @@ pub(super) struct FrozenGrizzlyDeath {
     recipients: Vec<Recipient>,
     pub(super) native: Vec<super::quest_kills::Recipient>,
     pub(super) source_party_at_death: Option<crate::durability::world_party::SourceDeathParty>,
+    pub(super) spike_feedback: OnceLock<Vec<OnceLock<()>>>,
     pub(super) source_party: OnceLock<Vec<[u8; 16]>>,
     native_goals: Option<native_goals::Recipient>,
 }
 
 impl FrozenGrizzlyDeath {
     /// Only the captured loot principal's eligible objectives may select a corpse drop.
+    fn admits_objective(&self, principal: &[u8; 16], recipient: &[u8; 16]) -> bool {
+        recipient == principal
+            || self
+                .source_party
+                .get()
+                .is_some_and(|roster| roster.contains(recipient))
+    }
+
     pub(super) fn loot_objectives(&self, principal: &[u8; 16]) -> Vec<&str> {
         self.recipients
             .iter()
@@ -156,6 +205,7 @@ fn freeze_at(
     principal_present: bool,
     creature: &str,
     corpse: Option<crate::foundation::MovementLocalPosition>,
+    hunt_at: Option<i64>,
     snapshots: &[TaskSnapshot],
 ) -> FrozenGrizzlyDeath {
     let death_position = corpse.map(|position| [position.x, position.y, i32::from(position.floor)]);
@@ -177,24 +227,76 @@ fn freeze_at(
     let mut recipients = Vec::new();
     let mut native = Vec::new();
     let native_source = Arc::new(source.clone());
-    for character in members {
-        let Some(snapshot) = snapshots
-            .iter()
-            .find(|snapshot| snapshot.character == character)
-        else {
-            continue;
-        };
+    let objectives = death_objectives::load().unwrap_or_default();
+    // Keep invitation order for ordinary party rewards. Hunts also capture live
+    // candidates missed by a stale party view. SQL decides their membership.
+    let cached = members
+        .iter()
+        .filter_map(|id| snapshots.iter().find(|s| s.character == *id));
+    let others = snapshots
+        .iter()
+        .filter(|s| hunt_at.is_some() && !members.contains(&s.character));
+    for (snapshot, cached_member) in cached.map(|s| (s, true)).chain(others.map(|s| (s, false))) {
+        let character = snapshot.character;
         if snapshot.observed_revision == 0 || snapshot.active_tasks.len() > quest::ACTIVE_TASK_LIMIT
         {
             continue;
         }
         for counter in &snapshot.native_counters {
-            if counter.creature == creature
+            let spike =
+                oteryn_gameplay_quests::quest::kill_objectives::party_hunt(&counter.transition);
+            let hunt = oteryn_gameplay_quests::quest::native_kills::credits_party_at_death(
+                &counter.transition,
+            );
+            if (cached_member || (hunt && hunt_at.is_some()))
+                && counter.creature == creature
                 && counter.encounter_source.is_none()
-                && counter.death_area.is_none_or(|area| {
-                    death_position.is_some_and(|position| area.contains(position))
-                })
+                && spike.map_or_else(
+                    || {
+                        oteryn_gameplay_quests::quest::native_kills::death_position_matches(
+                            &counter.transition,
+                            counter.death_area,
+                            death_position,
+                        )
+                    },
+                    |hunt| corpse.is_some_and(|at| hunt.contains(at.x, at.y, at.floor)),
+                )
             {
+                use crate::durability::quest_state::native_kills::NativeDeathSource;
+                let mut death_source = NativeDeathSource::Party(Arc::clone(&native_source));
+                if oteryn_gameplay_quests::quest::native_kills::organisms_task(&counter.transition)
+                {
+                    let Some(killer) = snapshots
+                        .iter()
+                        .find(|snap| snap.character == principal && snap.observed_revision > 0)
+                    else {
+                        continue;
+                    };
+                    if !(0..50).contains(&killer.organisms) {
+                        continue;
+                    }
+                    if character != principal {
+                        let killer_on_task = killer
+                            .native_counters
+                            .iter()
+                            .any(|k| k.transition == counter.transition);
+                        death_source = NativeDeathSource::OrganismsPeer {
+                            party: Arc::clone(&native_source),
+                            uncredited_killer_value: (!killer_on_task)
+                                .then_some(killer.organisms + 1),
+                        };
+                    }
+                }
+                if spike.is_some() {
+                    let Some(at) = corpse.and_then(super::quest_callbacks::native) else {
+                        continue;
+                    };
+                    death_source = NativeDeathSource::PositionedParty {
+                        source: Arc::clone(&native_source),
+                        position: (at.x, at.y, at.floor),
+                        hunt_at,
+                    };
+                }
                 native.push(super::quest_kills::Recipient {
                     actor: snapshot.actor,
                     session: snapshot.session,
@@ -205,10 +307,7 @@ fn freeze_at(
                         definition_hash: counter.definition_hash,
                         creature: creature.into(),
                         observed_revision: snapshot.observed_revision,
-                        source:
-                            crate::durability::quest_state::native_kills::NativeDeathSource::Party(
-                                Arc::clone(&native_source),
-                            ),
+                        source: death_source,
                     },
                 });
             }
@@ -216,6 +315,7 @@ fn freeze_at(
         let mut actions: Vec<_> = snapshot
             .active_tasks
             .iter()
+            .filter(|_| cached_member)
             .filter_map(|id| {
                 let task = quest::task(*id)?;
                 task.creatures
@@ -229,29 +329,24 @@ fn freeze_at(
             })
             .collect();
         // The donor boss event counts even before the player has joined the task.
-        if let Some(boss) = boss {
+        if let Some(boss) = boss.filter(|_| cached_member) {
             actions.push(GrizzlyAction::BossKill {
                 boss_id: boss.id,
                 observed_revision: snapshot.observed_revision,
             });
         }
-        let objective_actions: Vec<_> = if character == principal {
-            oteryn_gameplay_quests::quest::death_objectives::load()
-                .ok()
-                .into_iter()
-                .flatten()
-                .filter(|objective| {
-                    !death_objectives::is_grave_boss(&objective.key)
-                        && snapshot.objective_keys.contains(&objective.key)
-                        && corpse.is_some_and(|position| {
-                            objective.matches(creature, position.x, position.y, position.floor)
-                        })
-                })
-                .map(|objective| objective.key.clone())
-                .collect()
-        } else {
-            Vec::new()
-        };
+        let objective_actions: Vec<_> = objectives
+            .iter()
+            .filter(|objective| {
+                (character == principal || (source.party_id.is_some() && objective.party_credit))
+                    && !death_objectives::is_grave_boss(&objective.key)
+                    && snapshot.objective_keys.contains(&objective.key)
+                    && corpse.is_some_and(|position| {
+                        objective.matches(creature, position.x, position.y, position.floor)
+                    })
+            })
+            .map(|objective| objective.key.clone())
+            .collect();
         if !actions.is_empty() || !objective_actions.is_empty() {
             recipients.push(Recipient {
                 actor: snapshot.actor,
@@ -263,11 +358,18 @@ fn freeze_at(
             });
         }
     }
+    if matches!(
+        creature,
+        "oteryn:creature.deepworm" | "oteryn:creature.diremaw"
+    ) {
+        native.sort_by_key(|recipient| recipient.character != principal);
+    }
     FrozenGrizzlyDeath {
         source: Some(source),
         recipients,
         native,
         source_party_at_death: None,
+        spike_feedback: OnceLock::new(),
         source_party: OnceLock::new(),
         native_goals: None,
     }
@@ -281,7 +383,7 @@ fn freeze(
     creature: &str,
     snapshots: &[TaskSnapshot],
 ) -> FrozenGrizzlyDeath {
-    freeze_at(source, principal, present, creature, None, snapshots)
+    freeze_at(source, principal, present, creature, None, None, snapshots)
 }
 
 /// Membership in the pinned Grizzly catalogue permits capture only, never a reward
@@ -389,6 +491,7 @@ pub(super) fn capture(
                 principal_present,
                 &entry.creature,
                 Some(entry.facts.corpse),
+                lethal_unix_micros,
                 &live,
             );
             frozen.source_party_at_death = frozen.source.as_ref().and_then(|party| {
@@ -421,11 +524,9 @@ pub(super) fn capture(
                     ))
                 });
             frozen.native.retain_mut(|recipient| {
-                if !recipient
-                    .death
-                    .transition
-                    .starts_with("oteryn:quest-transition/native-kills/m31/")
-                {
+                if !oteryn_gameplay_quests::quest::world_change_journals::requires_death_position(
+                    &recipient.death.transition,
+                ) {
                     return true;
                 }
                 if !oteryn_gameplay_quests::quest::world_change_journals::admits_position(
@@ -443,6 +544,7 @@ pub(super) fn capture(
                 recipient.death.source = NativeDeathSource::PositionedParty {
                     source: Arc::clone(source),
                     position,
+                    hunt_at: lethal_unix_micros.filter(|_| oteryn_gameplay_quests::quest::native_kills::credits_party_at_death(&recipient.death.transition)),
                 };
                 true
             });
@@ -477,20 +579,19 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     /// database await holds these guards; a task must be visible before a later death can
     /// capture it. The durable owner also rejects a task run restarted after this revision.
     pub(super) async fn refresh_grizzly_kill_snapshot(&self, session: GameSessionId) {
-        let runtime = self.runtime.lock().await;
-        self.refresh_grizzly_kill_snapshot_in_runtime(&runtime, session)
-            .await;
+        let (runtime, attack) = self.quest_turn_with(&self.states.attack).await;
+        self.refresh_grizzly_kill_snapshot_in_runtime(&runtime, session, attack.kills());
     }
 
     /// Publish capture eligibility while the callback already holds the runtime owner.
-    pub(super) async fn refresh_grizzly_kill_snapshot_in_runtime(
+    pub(super) fn refresh_grizzly_kill_snapshot_in_runtime(
         &self,
         runtime: &ChannelRuntimeV1,
         session: GameSessionId,
+        queue: &KillSettlementQueue,
     ) {
         let (snapshot, hit_snapshot) = self.grizzly_kill_snapshots_in_turn(runtime, session);
-        let attack = self.states.attack.lock().await;
-        let Ok(mut cache) = attack.kills().1.lock() else {
+        let Ok(mut cache) = queue.1.lock() else {
             return;
         };
         if !cache.hits.install(runtime, session, hit_snapshot) {
@@ -553,6 +654,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             character: *lease.character_id().as_bytes(),
                             lease_generation: lease.generation(),
                             observed_revision: revision,
+                            organisms: tracks
+                                .get(oteryn_gameplay_quests::quest::native_kills::ORGANISMS)
+                                .copied()
+                                .unwrap_or(0),
                             active_tasks,
                             native_counters: self
                                 .quest_catalogue
@@ -619,6 +724,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return true;
         };
         let cause = QuestCause::CreatureDeath(occurrence);
+        let principal = entry.facts.principal.character;
+        if frozen
+            .recipients
+            .iter()
+            .any(|r| &r.character != principal.as_bytes() && !r.objective_actions.is_empty())
+            && !super::quest_kills::resolve_source_party(self, entry, frozen).await
+        {
+            return false;
+        }
         for recipient in &frozen.recipients {
             let fence = match self.current_quest_fence(recipient.session).await {
                 Ok(Some(fence)) => fence,
@@ -685,6 +799,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 }
             }
             for transition in &recipient.objective_actions {
+                if !frozen.admits_objective(principal.as_bytes(), &recipient.character) {
+                    continue;
+                }
                 let outcome = slot
                     .commit_quest_transition_with_admission(
                         self.root,
@@ -743,7 +860,7 @@ pub(super) async fn settle(
     ordinary.await
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "grizzly_kills/tests.rs"]
 mod tests;
 
@@ -924,7 +1041,7 @@ pub(super) fn replace_encounter_native_credit(
     Arc::make_mut(frozen).native = recipients;
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod encounter_credit_tests {
     use super::*;
     use crate::foundation::*;

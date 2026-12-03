@@ -4,14 +4,28 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 const SHARD_ENV: &str = "OTERYN_DISPATCH_PG_SHARD";
+const UNITS_ENV: &str = "OTERYN_DISPATCH_PG_UNITS";
 
 pub fn configure(root: &Path, out: &Path) -> Result<(), Box<dyn Error>> {
     emit_cargo_directive("rerun-if-env-changed", SHARD_ENV);
+    emit_cargo_directive("rerun-if-env-changed", UNITS_ENV);
     emit_cargo_directive("rustc-check-cfg", "cfg(oteryn_pg_shard_primary)");
     emit_cargo_directive("rustc-check-cfg", "cfg(oteryn_pg_shard_secondary)");
 
+    let separate_units = match std::env::var(UNITS_ENV) {
+        Err(std::env::VarError::NotPresent) => false,
+        value => match value?.as_str() {
+            "separate" => true,
+            mode => return Err(format!("{UNITS_ENV}={mode:?} must be separate").into()),
+        },
+    };
     let (shard, count) = match std::env::var(SHARD_ENV) {
         Err(std::env::VarError::NotPresent) => {
+            if separate_units {
+                return Err(
+                    format!("{UNITS_ENV}=separate requires {SHARD_ENV}=k/n with n >= 2").into(),
+                );
+            }
             emit_cargo_directive("rustc-cfg", "oteryn_pg_shard_primary");
             return Ok(());
         }
@@ -23,6 +37,9 @@ pub fn configure(root: &Path, out: &Path) -> Result<(), Box<dyn Error>> {
                 .ok_or_else(|| format!("{SHARD_ENV}={spec:?} must be k/n with 1 <= k <= n"))?
         }
     };
+    if separate_units && count < 2 {
+        return Err(format!("{UNITS_ENV}=separate requires {SHARD_ENV}=k/n with n >= 2").into());
+    }
     if shard == 1 {
         emit_cargo_directive("rustc-cfg", "oteryn_pg_shard_primary");
     } else {
@@ -32,6 +49,11 @@ pub fn configure(root: &Path, out: &Path) -> Result<(), Box<dyn Error>> {
     let static_owner = root.join("src/gameplay_transport/monk_save_postgres_tests.rs");
     emit_cargo_directive("rerun-if-changed", static_owner.display());
     let mounts = out.join("postgres_tests_mounts.rs");
+    if separate_units && shard == 1 {
+        fs::write(mounts, "")?;
+        return Ok(());
+    }
+    let first_family_shard = if separate_units { 2 } else { 1 };
     let source = fs::read_to_string(&mounts)?;
     let mut groups = Vec::new();
     let mut reward_claim_group = Vec::new();
@@ -43,10 +65,13 @@ pub fn configure(root: &Path, out: &Path) -> Result<(), Box<dyn Error>> {
         let bytes = source_bytes(Path::new(path))?;
         // The reward USE proof pins qready1_reward_claims.rs. Keep its callers
         // in the same shard so that the proof-bearing source stays intact.
+        // The Skull of Ratha coverage case also calls the shared M35 scenario.
         if matches!(
             module,
-            "mod m35_claim_sets;"
+            "mod bear_room_beggar_battle_axe;"
+                | "mod m35_claim_sets;"
                 | "mod qa_global_reward_corrections;"
+                | "mod qc_chests;"
                 | "mod qready1_reward_claims;"
         ) {
             reward_claim_group.push((path_line, module));
@@ -62,15 +87,17 @@ pub fn configure(root: &Path, out: &Path) -> Result<(), Box<dyn Error>> {
 
     // Reserve room for the explicit test mounts in the primary shard. Common support is
     // the same size in every shard and does not affect assignment.
-    let mut sizes = vec![0; count];
-    sizes[0] = source_bytes(&static_owner)?;
+    let mut sizes = vec![0; count - first_family_shard + 1];
+    if !separate_units {
+        sizes[0] = source_bytes(&static_owner)?;
+    }
     let mut kept = Vec::new();
     for (bytes, group) in groups {
-        let lightest = (0..count)
+        let lightest = (0..sizes.len())
             .min_by_key(|&i| (sizes[i], i))
             .ok_or("expected at least one shard")?;
         sizes[lightest] += bytes;
-        if lightest + 1 == shard {
+        if lightest + first_family_shard == shard {
             kept.extend(group);
         }
     }

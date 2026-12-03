@@ -113,7 +113,7 @@ fn examine_qualified_item(
     .unwrap_or(ItemLookOutcome::Unavailable)
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "item_look_tests.rs"]
 mod tests;
 
@@ -333,7 +333,9 @@ pub(super) async fn observe_item(
         None
     };
     let (definition, count, mut distance) = match key {
-        ItemKey::BrowseField { .. } => return Err(unavailable),
+        ItemKey::Inbox | ItemKey::InboxEntry(_) | ItemKey::BrowseField { .. } => {
+            return Err(unavailable);
+        }
         ItemKey::Entity(_) => {
             let corpse = corpse.as_ref().ok_or(unavailable)?;
             (
@@ -789,7 +791,7 @@ pub(super) fn map_look_target<F: MapFacts>(
         look_distance(at, target),
     ))
 }
-async fn observe_map_look(
+pub(super) async fn observe_map_look(
     admission: &ComposedFreshAdmission<'_, '_, '_>,
     actor: ExactActorRef,
     key: ItemKey,

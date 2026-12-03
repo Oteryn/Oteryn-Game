@@ -1,13 +1,15 @@
 //! Reconcile a disconnected USE through its original ledger entry before opening a stream.
 use super::connection::{AdmittedSession, UseCommand};
 use super::item_ref_admission::NativeItemWeights;
-use super::session_ingress::{TerrainQuestController, UseReceipt};
+use super::session_ingress::{ItemMutationReceipt, TerrainQuestController, UseReceipt};
 use super::{AdmissionRetryBudget, ComposedFreshAdmission};
+use crate::durability::consume_transform::{ConsumeTransformFences, ConsumeTransformRequest};
 use crate::durability::item_craft::{ItemCraftRequest, MapHarvestRequest};
 use crate::foundation::{CommandId, CommandRef};
 use oteryn_protocol_oteryn::world_object::{
     UseDisposition, decode_use_intent_target, encode_item_use_intent,
 };
+use sha2::{Digest, Sha256};
 
 impl ComposedFreshAdmission<'_, '_, '_> {
     pub(super) async fn finish_recovered_terrain_use(&self, admitted: &AdmittedSession) {
@@ -64,6 +66,94 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
     }
 
+    pub(super) fn mark_item_mutation(&self, command: CommandRef, receipt: ItemMutationReceipt) {
+        self.states.command_ingress.set_use_receipt(
+            command,
+            Some(UseReceipt::ItemMutation(std::sync::Arc::new(receipt))),
+        );
+    }
+
+    async fn recover_item_mutation(
+        &self,
+        reference: CommandRef,
+        fence: crate::durability::item_transfer::CurrentCharacterItemFence,
+        receipt: &ItemMutationReceipt,
+    ) -> Option<()> {
+        let ingress = &self.states.command_ingress;
+        let (disposition, reply) = match receipt {
+            ItemMutationReceipt::ChannelRotation { intent, reply, .. } => (
+                self.root
+                    .read_channel_rotation_receipt(self.character, fence, reference, intent.clone())
+                    .await
+                    .ok()?
+                    .unwrap_or(UseDisposition::Rejected),
+                *reply,
+            ),
+            ItemMutationReceipt::HouseItemRotation {
+                house,
+                request,
+                reply,
+            } => (
+                self.root
+                    .replay_house_item_action(self.holder, fence, house, request)
+                    .await
+                    .ok()?
+                    .map_or(UseDisposition::NotPossible, |result| result.disposition),
+                *reply,
+            ),
+            ItemMutationReceipt::HouseBaseDecoration {
+                house,
+                bundle,
+                intent,
+                reply,
+            } => (
+                self.root
+                    .read_house_base_decoration_receipt(
+                        self.holder,
+                        fence,
+                        house,
+                        *bundle,
+                        reference,
+                        intent,
+                    )
+                    .await
+                    .ok()?
+                    .unwrap_or(UseDisposition::NotPossible),
+                *reply,
+            ),
+            ItemMutationReceipt::InboxWithdrawal(item) => {
+                use crate::durability::item_loop_move::DepotSearchRetrieval;
+                use oteryn_protocol_oteryn::item_view::ItemMoveOutcome;
+                let recovered = self
+                    .root
+                    .read_mail_withdrawal_receipt(self.character, fence, reference, *item)
+                    .await
+                    .ok()?;
+                let outcome = match recovered {
+                    Some(DepotSearchRetrieval::Retrieved(0)) => ItemMoveOutcome::NoRoom,
+                    Some(DepotSearchRetrieval::Retrieved(_)) => ItemMoveOutcome::Moved,
+                    Some(DepotSearchRetrieval::NotFound) => ItemMoveOutcome::Stale,
+                    None => ItemMoveOutcome::Rejected,
+                };
+                return ingress.complete_inbox_withdrawal(reference, outcome);
+            }
+        };
+        ingress.complete_rotation(reference, disposition, reply)?;
+        if disposition == UseDisposition::Committed
+            && matches!(
+                receipt,
+                ItemMutationReceipt::ChannelRotation { map: true, .. }
+            )
+        {
+            self.refresh_terrain_tools().await;
+        }
+        Some(())
+    }
+
+    pub(super) fn record_crystal_outcome(&self, command: UseCommand, disposition: UseDisposition) {
+        self.mark_use_receipt(command, Some(UseReceipt::CrystalOutcome(disposition)));
+    }
+
     /// The lost entry carries the original scope. Receipt probes do not need
     /// a live item handle and cannot start a new write or grant control.
     pub(super) async fn recover_pending_use_receipt(&self, lost: &AdmittedSession) -> Option<()> {
@@ -72,24 +162,99 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         else {
             return Some(());
         };
-        let actor = lost.runtime_actor?;
         let fence = lost.item_fence?;
-        let permit = self.spell_lane_permit().await?;
         if !ingress.pending_reconciliation(reference) {
             return Some(());
         }
+        if let UseReceipt::ItemMutation(mutation) = &receipt {
+            return self.recover_item_mutation(reference, fence, mutation).await;
+        }
+        let actor = lost.runtime_actor?;
         let intent =
             decode_use_intent_target(lost.continuity.selected_capabilities.as_slice(), &wire)
                 .ok()?;
         let encoded = encode_item_use_intent(&intent).ok()?;
+        // A terminal result can complete the ledger without lane-owned gameplay cleanup.
+        let probe = async || {
+            Some(match receipt {
+                UseReceipt::MountTaming => self
+                    .root
+                    .read_mount_taming_receipt(
+                        self.character,
+                        fence,
+                        reference,
+                        Sha256::digest(&encoded).into(),
+                    )
+                    .await
+                    .ok()?
+                    .map(|_| UseDisposition::Committed),
+                UseReceipt::Coin => self
+                    .root
+                    .read_coin_use_receipt(self.character, fence, reference)
+                    .await
+                    .ok()?
+                    .map(|committed| {
+                        if committed {
+                            UseDisposition::Committed
+                        } else {
+                            UseDisposition::NotPossible
+                        }
+                    }),
+                UseReceipt::CrystalOutcome(disposition) => Some(disposition),
+                _ => None,
+            })
+        };
+        if let Some(disposition) = probe().await? {
+            return ingress.complete_item_use(reference, disposition);
+        }
+
+        let permit = self.spell_lane_permit().await?;
+        if !ingress.pending_reconciliation(reference) {
+            return Some(());
+        }
         let disposition = match receipt {
+            UseReceipt::ItemMutation(_) => return None,
             UseReceipt::Drome => {
                 self.recover_drome_use(actor, fence, reference, &encoded)
                     .await?
             }
-            UseReceipt::Craft => {
+            UseReceipt::CrystalPackage => {
                 let native = self.active_generation?.native_gameplay()?;
-                let weights = NativeItemWeights(native).with_wheel(self.premium_coordinator);
+                self.root
+                    .unpack_crystal(
+                        ConsumeTransformFences {
+                            permit: &permit,
+                            recovery: self.character,
+                            node: self.holder,
+                            item: fence,
+                        },
+                        ConsumeTransformRequest {
+                            command: reference,
+                            source: [0; 16],
+                            target: None,
+                            intent: encoded,
+                        },
+                        native,
+                        &NativeItemWeights(native),
+                        true,
+                    )
+                    .await
+                    .ok()?
+                    .map_or(UseDisposition::Rejected, |result| result.disposition)
+            }
+            UseReceipt::Craft | UseReceipt::RewardBag(_) => {
+                let (source, intent) = if let UseReceipt::RewardBag(instance) = receipt {
+                    use crate::durability::item_craft::REWARD_BAG_INSTANCE_INTENT_TAG;
+
+                    (
+                        instance,
+                        [REWARD_BAG_INSTANCE_INTENT_TAG, instance.as_slice()].concat(),
+                    )
+                } else {
+                    ([0; 16], encoded)
+                };
+                let native = self.active_generation?.native_gameplay()?;
+                let weights = NativeItemWeights(native).for_admission(self);
                 self.root
                     .craft_item(
                         &permit,
@@ -98,13 +263,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         fence,
                         ItemCraftRequest {
                             command: reference,
-                            source: [0; 16],
+                            source,
                             tool: None,
                             ingredient: None,
                             station: None,
                             gathering: None,
                             enchanting: None,
-                            intent: encoded,
+                            intent,
                         },
                         native,
                         &weights,
@@ -113,6 +278,43 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .await
                     .ok()?
                     .unwrap_or(UseDisposition::Rejected)
+            }
+            UseReceipt::House => {
+                let state = self
+                    .runtime
+                    .lock()
+                    .await
+                    .house_actor_state(actor, reference.game_session_id())
+                    .ok()?;
+                let house = crate::durability::house_scope_handoff::HouseId::new(
+                    fence.runtime_scope.world_id(),
+                    &state.house,
+                )?;
+                let request = crate::durability::consume_transform::ConsumeTransformRequest {
+                    command: reference,
+                    intent: encoded,
+                    source: [0; 16],
+                    target: None,
+                };
+                if let Some(result) = self
+                    .root
+                    .replay_house_item_action(self.holder, fence, &house, &request)
+                    .await
+                    .ok()?
+                {
+                    self.finish_house_clue(actor, &request, &result)
+                        .await
+                        .ok()?;
+                    result.disposition
+                } else {
+                    self.states
+                        .spell_states
+                        .lock()
+                        .await
+                        .pending_house_clues
+                        .retain(|memo| memo.command != reference);
+                    UseDisposition::Rejected
+                }
             }
             UseReceipt::Harvest => {
                 let native = self.active_generation?.native_gameplay()?;
@@ -149,19 +351,40 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .await
                 .ok()?
                 .unwrap_or(UseDisposition::Rejected),
-            UseReceipt::Coin => {
-                match self
-                    .root
-                    .read_coin_use_receipt(self.character, fence, reference)
+            UseReceipt::MountTaming | UseReceipt::Coin | UseReceipt::CrystalOutcome(_) => {
+                // A write can commit after the first probe while we wait for the lane.
+                probe().await?.unwrap_or(UseDisposition::Rejected)
+            }
+            UseReceipt::PromotionScroll(key) => {
+                let committed = AdmissionRetryBudget::for_command(self.root)
+                    .retry_unavailable(async || {
+                        self.root
+                            .read_promotion_scroll_receipt(self.character, fence, reference, key)
+                            .await
+                            .map_err(|_| super::AdmissionRefusal::Unavailable)
+                    })
                     .await
-                    .ok()?
-                {
-                    Some(true) => UseDisposition::Committed,
-                    Some(false) => UseDisposition::NotPossible,
-                    None => UseDisposition::Rejected,
+                    .ok()?;
+                if committed {
+                    UseDisposition::Committed
+                } else {
+                    UseDisposition::Rejected
                 }
             }
         };
+        if matches!(receipt, UseReceipt::PromotionScroll(_)) {
+            let _runtime = self.runtime.lock().await;
+            self.states
+                .spell_states
+                .lock()
+                .await
+                .item_uses
+                .settle_recovered_promotion_scroll(actor, reference, disposition);
+        }
+        if matches!(receipt, UseReceipt::CrystalPackage) && disposition == UseDisposition::Committed
+        {
+            self.states.loop_ground.invalidate();
+        }
         ingress.complete_item_use(reference, disposition)?;
         if disposition == UseDisposition::Committed
             && matches!(

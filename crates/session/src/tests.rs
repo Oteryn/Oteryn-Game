@@ -147,8 +147,12 @@ mod e2e_w24;
 mod item_movement_tests;
 #[path = "features/0004-item-view-move/tests/e2e_i05.rs"]
 mod item_replay_i05_tests;
+#[path = "tests/negotiated_gated_commands.rs"]
+mod negotiated_gated_commands;
 #[path = "tests/npc_conversation_replay.rs"]
 mod npc_conversation_replay;
+#[path = "tests/npc_purchase_attribution.rs"]
+mod npc_purchase_attribution_tests;
 #[path = "tests/property_services.rs"]
 mod property_services_tests;
 #[path = "tests/pvp_expert.rs"]

@@ -1,0 +1,64 @@
+{
+  "abilities": [
+    {
+      "identity": {
+        "key": "oteryn:ability.creature.sloth_wraith.paralyze",
+        "revision": "definition-r1"
+      },
+      "kind": "spell",
+      "range_tiles": 7,
+      "needs_target": true,
+      "needs_direction": false,
+      "effects": [
+        {
+          "family": "Effect",
+          "key": "oteryn:effect.creature.sloth_wraith.paralyze",
+          "revision": "definition-r1"
+        }
+      ]
+    }
+  ],
+  "effects": [
+    {
+      "operation": "condition",
+      "condition": {
+        "type": "paralyze",
+        "lifetime": "fixed_duration",
+        "speed_formula": {
+          "family": "Formula",
+          "key": "oteryn:formula.creature.sloth_wraith.paralyze",
+          "revision": "definition-r1"
+        }
+      },
+      "duration_ms": 3000,
+      "identity": {
+        "key": "oteryn:effect.creature.sloth_wraith.paralyze",
+        "revision": "definition-r1"
+      }
+    }
+  ],
+  "formulas": [
+    {
+      "identity": {
+        "key": "oteryn:formula.creature.sloth_wraith.paralyze",
+        "revision": "definition-r1"
+      },
+      "kind": "speed_modifier",
+      "speed": {
+        "minimum_multiplier": {
+          "numerator": 1,
+          "denominator": 5
+        },
+        "minimum_offset": 40,
+        "maximum_multiplier": {
+          "numerator": 2,
+          "denominator": 5
+        },
+        "maximum_offset": 40
+      }
+    }
+  ],
+  "documents": [],
+  "items": [],
+  "loot_tables": []
+}

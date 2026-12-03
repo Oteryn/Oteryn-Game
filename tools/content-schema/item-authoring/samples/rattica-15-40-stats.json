@@ -1,0 +1,294 @@
+{
+  "batch_id": "winter-2026-rattica-equipment-15-40",
+  "captured_at": "2026-12-01T10:38:12Z",
+  "family": "Item",
+  "records": {
+    "55433": {
+      "item_id": 55433,
+      "observations": [
+        {
+          "content_sha256": "1587e2574dd5918aa76722fea8483f8a3d30183e6334db794ceee572fe6d177c",
+          "fields": {
+            "attack": "40",
+            "defense": "16",
+            "elementalbond": "Energy",
+            "hands": "Two",
+            "imbueslots": "2",
+            "levelrequired": "150",
+            "objectclass": "Weapons",
+            "primarytype": "Fist Fighting Weapons",
+            "slot": "Both Hands",
+            "upgradeclass": "3",
+            "vocrequired": "monks",
+            "weight": "64.00"
+          },
+          "page_id": 111455,
+          "revision_id": 1216624,
+          "revision_sha1": "ebe7fb16c8b82e00f814b1267e190b89745800f8",
+          "revision_timestamp": "2026-11-30T15:32:03Z",
+          "url": "https://tibia.fandom.com/wiki/Rat_Claws",
+          "wiki_title": "Rat Claws"
+        }
+      ]
+    },
+    "55494": {
+      "item_id": 55494,
+      "observations": [
+        {
+          "content_sha256": "03004f6ae6511a265d7fbb85d81c3a6a598d8728b168ac651998390e6f15bc55",
+          "fields": {
+            "levelrequired": "150",
+            "objectclass": "Body Equipment",
+            "primarytype": "Quivers",
+            "slot": "Shield Hand",
+            "vocrequired": "paladins",
+            "volume": "8",
+            "weight": "17.50"
+          },
+          "page_id": 111457,
+          "revision_id": 1216546,
+          "revision_sha1": "d448049e5992b6d2328b557803d5c9e3dde6e43d",
+          "revision_timestamp": "2026-11-30T15:29:57Z",
+          "url": "https://tibia.fandom.com/wiki/Black_Rat_Quiver",
+          "wiki_title": "Black Rat Quiver"
+        }
+      ]
+    },
+    "55495": {
+      "item_id": 55495,
+      "observations": [
+        {
+          "content_sha256": "c26e022074698abf0872f401008088394e27f1f3e6af13686685a354147eb639",
+          "fields": {
+            "levelrequired": "150",
+            "objectclass": "Body Equipment",
+            "primarytype": "Quivers",
+            "resist": "Ethereal Spear - Base Damage +4%",
+            "slot": "Shield Hand",
+            "vocrequired": "paladins",
+            "volume": "8",
+            "weight": "17.50"
+          },
+          "page_id": 111459,
+          "revision_id": 1214715,
+          "revision_sha1": "93424c3922dc68e950abede757d8a96daa730637",
+          "revision_timestamp": "2026-11-20T14:31:45Z",
+          "url": "https://tibia.fandom.com/wiki/Soil_Rat_Quiver",
+          "wiki_title": "Soil Rat Quiver"
+        }
+      ]
+    },
+    "55496": {
+      "item_id": 55496,
+      "observations": [
+        {
+          "content_sha256": "f6d11b056d403450136ea3f9943bfaecb8102ec20adb079442ed7e51da286ae1",
+          "fields": {
+            "levelrequired": "150",
+            "objectclass": "Body Equipment",
+            "primarytype": "Quivers",
+            "resist": "Ethereal Spear - Base Damage +8%",
+            "slot": "Shield Hand",
+            "vocrequired": "paladins",
+            "volume": "8",
+            "weight": "17.50"
+          },
+          "page_id": 111461,
+          "revision_id": 1216644,
+          "revision_sha1": "21e33f2813e76fc39734b4c3af40b76e7f899371",
+          "revision_timestamp": "2026-11-30T15:32:39Z",
+          "url": "https://tibia.fandom.com/wiki/Verdant_Rat_Quiver",
+          "wiki_title": "Verdant Rat Quiver"
+        }
+      ]
+    },
+    "55497": {
+      "item_id": 55497,
+      "observations": [
+        {
+          "content_sha256": "cb024242aa4c929df1016c5a4971e46d474806a9522b9e922b14263d8354e343",
+          "fields": {
+            "levelrequired": "150",
+            "objectclass": "Body Equipment",
+            "primarytype": "Quivers",
+            "resist": "Ethereal Spear - Base Damage +12%",
+            "slot": "Shield Hand",
+            "vocrequired": "paladins",
+            "volume": "8",
+            "weight": "17.50"
+          },
+          "page_id": 111463,
+          "revision_id": 1216568,
+          "revision_sha1": "15187e981ea8357d7b25a4b43d47043305f33a27",
+          "revision_timestamp": "2026-11-30T15:30:31Z",
+          "url": "https://tibia.fandom.com/wiki/Dusk_Rat_Quiver",
+          "wiki_title": "Dusk Rat Quiver"
+        }
+      ]
+    },
+    "55498": {
+      "item_id": 55498,
+      "observations": [
+        {
+          "content_sha256": "f16aa92b4f9c220e577db0dd2f991fe9a3cb21b2b16cca6ea5074a49701781f7",
+          "fields": {
+            "levelrequired": "150",
+            "objectclass": "Body Equipment",
+            "primarytype": "Quivers",
+            "resist": "Ethereal Spear - Base Damage +20%",
+            "slot": "Shield Hand",
+            "vocrequired": "paladins",
+            "volume": "8",
+            "weight": "17.50"
+          },
+          "page_id": 111465,
+          "revision_id": 1216619,
+          "revision_sha1": "b4d89d4d6b3344890fa09f7876edecb96baafce4",
+          "revision_timestamp": "2026-11-30T15:31:55Z",
+          "url": "https://tibia.fandom.com/wiki/Pearl_Rat_Quiver",
+          "wiki_title": "Pearl Rat Quiver"
+        }
+      ]
+    },
+    "55504": {
+      "item_id": 55504,
+      "observations": [
+        {
+          "content_sha256": "55a0b89199cc35cb624f44deb0012cf1ca55d12a11dcf69ce690544f80315409",
+          "fields": {
+            "augments": "Shield Bash -> +10% critical hit chance, Shield Bash -> +20% critical extra damage",
+            "defense": "50",
+            "imbueslots": "1",
+            "levelrequired": "150",
+            "objectclass": "Body Equipment",
+            "primarytype": "Shields",
+            "resist": "physical +3%, death +3%",
+            "slot": "Shield Hand",
+            "vocrequired": "knights",
+            "weight": "62.00"
+          },
+          "page_id": 111467,
+          "revision_id": 1216634,
+          "revision_sha1": "1ae6dd637508e4c31aa6f32cb144f302e99ca623",
+          "revision_timestamp": "2026-11-30T15:32:18Z",
+          "url": "https://tibia.fandom.com/wiki/Ratguard",
+          "wiki_title": "Ratguard"
+        }
+      ]
+    },
+    "55505": {
+      "item_id": 55505,
+      "observations": [
+        {
+          "content_sha256": "a437e2070fc24319663bc22f0e2a72041b04e0e041d8134707af0327e46cc0b9",
+          "fields": {
+            "attrib": "magic level +3, earth magic level +1",
+            "augments": "Forked Thorns -> +5% critical extra damage",
+            "defense": "30",
+            "imbueslots": "1",
+            "levelrequired": "150",
+            "objectclass": "Body Equipment",
+            "primarytype": "Spellbooks",
+            "resist": "physical +2%",
+            "slot": "Shield Hand",
+            "vocrequired": "druids",
+            "weight": "18.00"
+          },
+          "page_id": 111469,
+          "revision_id": 1216645,
+          "revision_sha1": "9fb518b4f61aa37dad82b40f78f2567df2f28600",
+          "revision_timestamp": "2026-11-30T15:32:40Z",
+          "url": "https://tibia.fandom.com/wiki/Verdant_Ratbook",
+          "wiki_title": "Verdant Ratbook"
+        }
+      ]
+    },
+    "55506": {
+      "item_id": 55506,
+      "observations": [
+        {
+          "content_sha256": "bb7d3f6a8df2e6cf186b9ed237f4892d146dc9c6a1df806b4b375de821eb1140",
+          "fields": {
+            "attrib": "magic level +3, death magic level +1",
+            "augments": "Death Echo -> +5% critical extra damage",
+            "defense": "30",
+            "imbueslots": "1",
+            "levelrequired": "150",
+            "objectclass": "Body Equipment",
+            "primarytype": "Spellbooks",
+            "resist": "physical +2%",
+            "slot": "Shield Hand",
+            "vocrequired": "sorcerers",
+            "weight": "18.00"
+          },
+          "page_id": 111471,
+          "revision_id": 1216541,
+          "revision_sha1": "1213016119389630e90047d0a40833add2a26c42",
+          "revision_timestamp": "2026-11-30T15:29:49Z",
+          "url": "https://tibia.fandom.com/wiki/Arcane_Ratbook",
+          "wiki_title": "Arcane Ratbook"
+        }
+      ]
+    }
+  },
+  "schema": "OTERYN_ITEM_WIKI_STATS_SNAPSHOT/v1",
+  "snapshot_sha256": "f8e5e12a87879f2b67a17de666bbfa9563340d4da5741595eb321ba116deff1b",
+  "source": {
+    "api": "https://tibia.fandom.com/api.php",
+    "attribution": {
+      "authors": "TibiaWiki contributors",
+      "license": "CC BY-SA 3.0",
+      "license_url": "https://creativecommons.org/licenses/by-sa/3.0/",
+      "page_history": "https://tibia.fandom.com/index.php?curid=<page_id>&oldid=<revision_id>"
+    },
+    "provider": "tibia_fandom",
+    "source_key": "oteryn:source.tibiawiki",
+    "stat_params": [
+      "armor",
+      "atk_mod",
+      "attack",
+      "attrib",
+      "augments",
+      "charges",
+      "critextra_dmg",
+      "crithit_ch",
+      "damagerange",
+      "damagetype",
+      "death_attack",
+      "defense",
+      "defensemod",
+      "duration",
+      "earth_attack",
+      "elementalbond",
+      "energy_attack",
+      "fire_attack",
+      "hands",
+      "hit_chance",
+      "hit_mod",
+      "holy_attack",
+      "hpleech_am",
+      "hpleech_ch",
+      "ice_attack",
+      "imbueslots",
+      "levelrequired",
+      "manacost",
+      "manaleech_am",
+      "manaleech_ch",
+      "mantra",
+      "mlrequired",
+      "objectclass",
+      "primarytype",
+      "range",
+      "resist",
+      "secondarytype",
+      "slot",
+      "stackable",
+      "upgradeclass",
+      "vocrequired",
+      "volume",
+      "walkingspeed",
+      "weapontype",
+      "weight"
+    ]
+  }
+}

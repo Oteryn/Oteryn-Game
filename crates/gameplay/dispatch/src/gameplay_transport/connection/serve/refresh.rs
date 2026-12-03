@@ -17,7 +17,11 @@ where
         authority.cast_refresh(session.admitted).await;
     }
     let changed = authority
-        .tick_vitals(session.actor, session.admitted.game_session_id)
+        .tick_vitals(
+            session.actor,
+            session.admitted.game_session_id,
+            &session.admitted.continuity,
+        )
         .await;
     if let Some(catalog) = &mut session.spell_catalog {
         catalog
@@ -45,6 +49,14 @@ where
     else {
         return Ok(());
     };
+    // The tick can capture lethal vitals before the activity owner retires the
+    // actor. Recheck after the other awaited work, including for the fallback.
+    if !authority
+        .vitals_publication_current(session.actor, session.admitted)
+        .await
+    {
+        return Ok(());
+    }
     let Some((delta_sequence, delta)) = vitals_delta(
         session.generation,
         session.sequence,
@@ -85,23 +97,33 @@ where
             state.version(),
         )
         .await;
+    let progressed = state.progressed(&observation);
     let Ok(changed) = state.refresh(&mut session.admitted.continuity.quest_log, observation) else {
         return Err(ServeEnd::Disconnected);
     };
-    let Some(domain) = changed else {
-        return Ok(());
-    };
-    let Some((delta_sequence, frame)) =
-        quest_log_delta(session.generation, session.sequence, &domain)
-    else {
-        return Err(ServeEnd::Disconnected);
-    };
-    session.sequence = delta_sequence;
-    session.admitted.continuity.server_sequence = session.sequence;
-    if write_frame(stream, &frame).await.is_err() {
-        return Err(ServeEnd::Disconnected);
+    if let Some(domain) = changed {
+        let (delta_sequence, frame) =
+            quest_log_delta(session.generation, session.sequence, &domain)
+                .ok_or(ServeEnd::Disconnected)?;
+        session.sequence = delta_sequence;
+        session.admitted.continuity.server_sequence = session.sequence;
+        write_frame(stream, &frame)
+            .await
+            .map_err(|_| ServeEnd::Disconnected)?;
     }
-    Ok(())
+    if !progressed {
+        return Ok(());
+    }
+    zones_nologout_transport::emit_message(
+        stream,
+        &mut session.admitted,
+        &mut session.sequence,
+        &oteryn_protocol_oteryn::zones_nologout::ServerMessage::Advance(
+            "Your questlog has been updated.".into(),
+        ),
+    )
+    .await
+    .ok_or(ServeEnd::Disconnected)
 }
 
 pub(super) async fn chat<S, A>(
@@ -447,11 +469,11 @@ where
     A: FreshAdmissionAuthority,
 {
     // ATTACK-1b: due swings run; a changed domain 10 state sends a delta.
-    pvp_expert::refresh(stream, authority, session).await?;
-    let Some(state) = authority
+    let state = authority
         .tick_combat(session.actor, session.admitted.game_session_id)
-        .await
-    else {
+        .await;
+    pvp_expert::refresh(stream, authority, session).await?;
+    let Some(state) = state else {
         return Ok(());
     };
     sounds(stream, authority, session).await?;
@@ -621,10 +643,10 @@ where
 {
     sounds(stream, authority, session).await?;
     *step = "inventory_pending";
-    let inventory_refresh_pending = session
-        .item_view
-        .as_ref()
-        .is_some_and(|view| view.inventory_refresh_pending);
+    let item_deadline_epoch = authority.item_deadline_epoch();
+    let inventory_refresh_pending = session.item_view.as_ref().is_some_and(|view| {
+        view.inventory_refresh_pending || view.item_deadline_epoch != item_deadline_epoch
+    });
     super::native_cues::refresh(stream, authority, session).await?;
     if let Some(view) = session.item_view.as_mut()
         && inventory_refresh_pending
@@ -640,6 +662,8 @@ where
         )
         .await
         .ok_or(ServeEnd::Disconnected)?;
+        // The refresh retains its pending flag if the inventory projection is unavailable.
+        view.item_deadline_epoch = item_deadline_epoch;
     }
     *step = "newhaven_inventory";
     refresh_newhaven_inventory(

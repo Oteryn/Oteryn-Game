@@ -387,6 +387,6 @@ fn say(
     result(ChatDisposition::Ok)
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "private_channel_tests.rs"]
 mod tests;

@@ -296,6 +296,10 @@ impl State {
         if super::inventory_capacity::changes_carried_weight(&dispatch) {
             self.invalidate_capacity();
         }
+        let moved_to = match &dispatch {
+            Dispatch::Step(outcome, _) => outcome.moved_to,
+            _ => None,
+        };
         match dispatch {
             Dispatch::NoLogout | Dispatch::Logout(LogoutResult::InFight { .. }) => {
                 let text = if matches!(dispatch, Dispatch::NoLogout) {
@@ -399,7 +403,8 @@ impl State {
             }
             _ => {}
         }
-        self.spatial(stream, authority, admitted, false).await
+        self.spatial(stream, authority, admitted, false, moved_to)
+            .await
     }
 
     async fn item_delta<S: AsyncWrite + Unpin>(
@@ -483,21 +488,48 @@ impl State {
         Ok(())
     }
 
-    async fn spatial<S: AsyncWrite + Unpin, A: FreshAdmissionAuthority>(
+    pub(super) async fn spatial<S: AsyncWrite + Unpin, A: FreshAdmissionAuthority>(
         &mut self,
         stream: &mut S,
         authority: &A,
         admitted: &mut AdmittedSession,
         periodic: bool,
+        moved_to: Option<WorldSpatialObservation>,
     ) -> Result<(), ServeEnd> {
         if let Some(view) = self.visibility.as_mut() {
-            let entities = crate::gameplay_transport::entity_names::observe(
-                authority,
-                self.actor,
-                admitted.continuity.selected_capabilities,
-            )
-            .await
-            .ok_or(ServeEnd::Disconnected)?;
+            let selected = admitted.continuity.selected_capabilities;
+            let mut entities = if moved_to.is_some() {
+                // Publish the committed position with known names. The next
+                // visibility refresh can enrich any newly visible actors.
+                let names =
+                    oteryn_protocol_oteryn::entity_names::CAPABILITY_WORLD_SPATIAL_ENTITIES_V2;
+                let mut channel = authority
+                    .observe_projected_entities(self.actor, selected.without_projection(names))
+                    .await
+                    .map_err(|_| ServeEnd::Disconnected)?;
+                if selected.contains(names) {
+                    view.defer_unnamed_actors(&mut channel);
+                }
+                channel
+            } else {
+                match crate::gameplay_transport::entity_names::observe_result(
+                    authority, self.actor, selected,
+                )
+                .await
+                {
+                    Ok(entities) => entities,
+                    Err(super::AdmissionRefusal::Unavailable) => return Ok(()),
+                    Err(_) => return Err(ServeEnd::Disconnected),
+                }
+            };
+            if let Some(observation) = moved_to {
+                let own = entities
+                    .entities
+                    .iter_mut()
+                    .find(|entry| entry.identity == entities.observer)
+                    .ok_or(ServeEnd::Disconnected)?;
+                own.position = observation.actor_position;
+            }
             let sequence = admitted.continuity.server_sequence;
             let projection = self
                 .appearances
@@ -510,14 +542,13 @@ impl State {
                     &entities,
                     self.items.as_mut(),
                     (sequence, self.spatial_revision),
-                    false,
+                    moved_to.is_some(),
                 )
                 .await;
             let (_, revision) = match projection {
                 Ok(published) => published,
-                Err(ObservationError::HolderBusy | ObservationError::RespawnPending)
-                    if periodic =>
-                {
+                Err(ObservationError::HolderBusy) => return Ok(()),
+                Err(ObservationError::RespawnPending) if periodic => {
                     return Ok(());
                 }
                 Err(_) => return Err(ServeEnd::Disconnected),
@@ -620,7 +651,15 @@ impl State {
         {
             self.npc(stream, authority, admitted, &update).await?;
         }
-        self.spatial(stream, authority, admitted, true).await?;
+        if self
+            .items
+            .as_ref()
+            .is_some_and(|view| view.inventory_refresh_pending)
+        {
+            self.refresh_inventory(stream, authority, admitted).await?;
+        }
+        self.spatial(stream, authority, admitted, true, None)
+            .await?;
         let Some(view) = self.visibility.as_ref() else {
             return Ok(());
         };

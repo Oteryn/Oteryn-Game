@@ -28,6 +28,7 @@
 mod journal_source;
 pub mod loader;
 mod source_texts;
+mod travelling_trader;
 
 use std::collections::BTreeMap;
 
@@ -73,6 +74,16 @@ pub enum QuestJournal {
     None,
     Fixed(JournalText),
     PerStage(BTreeMap<i64, JournalText>),
+}
+
+impl QuestJournal {
+    fn entry(&self, value: i64) -> Option<&JournalText> {
+        match self {
+            Self::None => None,
+            Self::Fixed(text) => Some(text),
+            Self::PerStage(stages) => stages.get(&value),
+        }
+    }
 }
 
 /// One mission: its track and the range in which it shows.
@@ -247,7 +258,8 @@ impl QuestLogCatalogue {
     /// for a track this revision does not declare: it never reads as an initial value.
     fn value(&self, facts: &(impl QuestLogFacts + ?Sized), track: &str) -> Option<i64> {
         let initial = *self.initial.get(track)?;
-        Some(facts.track_value(track).unwrap_or(initial))
+        let value = facts.track_value(track).unwrap_or(initial);
+        Some(travelling_trader::journal_value(track, value, facts))
     }
 }
 
@@ -315,6 +327,10 @@ pub struct QuestLogState<'a> {
 pub trait QuestLogFacts {
     /// The copy's stored value of `track`; `None` when it has no row.
     fn track_value(&self, track: &str) -> Option<i64>;
+    /// Raymond paid for a hunt after all three hideout visits.
+    fn pirate_repeat_reported(&self) -> bool {
+        false
+    }
     /// The Character's state for `quest`; `None` when it has none.
     fn quest_state(&self, quest: &str) -> Option<QuestLogState<'_>>;
 }
@@ -358,11 +374,73 @@ impl QuestLogContent {
             Some(state) => (self.revision(state.pinned_content_revision)?, false),
         };
         let quest = &catalogue.quests[catalogue.index_of(&active.key)?];
+        let completed = completed
+            || (quest.key == super::arena_completion::JOURNAL_QUEST
+                && super::arena_completion::JOURNAL_TRACKS
+                    .iter()
+                    .all(|track| catalogue.value(facts, track) == Some(2)));
         if !quest.listable() || (completed && quest.hide_when_completed) {
             return None;
         }
         let (track, at_least) = quest.start.as_ref()?;
         (catalogue.value(facts, track)? >= *at_least).then_some((catalogue, quest, completed))
+    }
+
+    /// Detect a committed update to a journal start, completion, mission track or rendered value.
+    pub fn progressed(
+        &self,
+        before: &(impl QuestLogFacts + ?Sized),
+        after: &(impl QuestLogFacts + ?Sized),
+    ) -> bool {
+        self.active.quests.iter().any(|active| {
+            let after_state = after.quest_state(&active.key);
+            let catalogue = match after_state {
+                Some(state) if !state.completed => self.revision(state.pinned_content_revision),
+                _ => Some(&self.active),
+            };
+            let Some(catalogue) = catalogue else {
+                return false;
+            };
+            let Some(index) = catalogue.index_of(&active.key) else {
+                return false;
+            };
+            let quest = &catalogue.quests[index];
+            let Some((track, start)) = quest.start.as_ref().filter(|_| quest.listable()) else {
+                return false;
+            };
+            let old = catalogue.value(before, track);
+            let new = catalogue.value(after, track);
+            let started = new.is_some_and(|value| value >= *start);
+            let completed = after_state.is_some_and(|state| state.completed);
+            let in_progress = started && !completed;
+            (old != new && new == Some(*start))
+                || (before
+                    .quest_state(&active.key)
+                    .is_some_and(|state| state.completed)
+                    != completed
+                    && started)
+                || quest.missions.iter().any(|mission| {
+                    let Some(value) = catalogue.value(after, &mission.track).filter(|&value| {
+                        (mission.start_value..=mission.end_value).contains(&value)
+                    }) else {
+                        return false;
+                    };
+                    catalogue.value(before, &mission.track) != Some(value)
+                        || (in_progress
+                            && match mission.journal.entry(value) {
+                                Some(JournalText::Template(pieces)) => {
+                                    pieces.iter().any(|piece| match piece {
+                                        JournalPiece::Track(track) => {
+                                            catalogue.value(before, track)
+                                                != catalogue.value(after, track)
+                                        }
+                                        JournalPiece::Text(_) => false,
+                                    })
+                                }
+                                _ => false,
+                            })
+                })
+        })
     }
 
     /// The quest list: every listed quest in ascending index.
@@ -395,15 +473,12 @@ impl QuestLogContent {
         let mut missions = Vec::new();
         for (position, mission) in quest.missions.iter().enumerate() {
             let value = catalogue.value(facts, &mission.track)?;
+            let value =
+                super::grizzly_adams::regional_tasks::journal_value(&mission.track, value, facts);
             if !(mission.start_value..=mission.end_value).contains(&value) {
                 continue;
             }
-            let entry = match &mission.journal {
-                QuestJournal::None => None,
-                QuestJournal::Fixed(text) => Some(text),
-                QuestJournal::PerStage(stages) => stages.get(&value),
-            };
-            let text = match entry {
+            let text = match mission.journal.entry(value) {
                 None => String::new(),
                 Some(JournalText::Text(text)) => text.clone(),
                 Some(JournalText::Template(pieces)) => {

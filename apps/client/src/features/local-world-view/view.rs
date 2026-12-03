@@ -72,18 +72,37 @@ impl PlayView {
         &self.scene
     }
 
+    #[cfg(bevy_shell)]
+    pub(crate) fn viewport_tile_position(&self, tile: TileCoord) -> oteryn_session::ActorPosition {
+        self.local.world().visible_tile_position(tile).unwrap_or(
+            oteryn_session::ActorPosition {
+                x: tile.x,
+                y: tile.y,
+                floor: self.floor,
+            },
+        )
+    }
+
     /// The floor the camera shows.
     #[must_use]
     pub const fn floor(&self) -> i16 {
         self.floor
     }
 
-    #[cfg(bevy_shell)]
+    #[cfg(all(test, bevy_shell))]
     pub(crate) fn prepare_item_icons<'a>(
         &mut self,
         items: impl Iterator<Item = &'a oteryn_session::ItemEntry>,
     ) -> Result<(), BatchError> {
-        if self.scene.prepare_item_icons(items)? {
+        self.prepare_item_artwork(items.filter_map(oteryn_client_ui::item_appearance::atlas_key))
+    }
+
+    #[cfg(bevy_shell)]
+    pub(crate) fn prepare_item_artwork(
+        &mut self,
+        items: impl Iterator<Item = (u16, u32, u32)>,
+    ) -> Result<(), BatchError> {
+        if self.scene.prepare_item_artwork(items)? {
             self.weather_scene();
             self.light_scene()?;
             self.project_presentation(std::time::Instant::now())?;

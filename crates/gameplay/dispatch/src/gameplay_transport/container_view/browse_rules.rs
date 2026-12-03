@@ -69,7 +69,7 @@ pub(in crate::gameplay_transport) const fn refresh_index(index: u16, total: u16)
     if current > last { last } else { current }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod tests {
     use super::*;
 

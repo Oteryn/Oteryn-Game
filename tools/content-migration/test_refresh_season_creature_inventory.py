@@ -18,10 +18,11 @@ class SeasonalInventory(unittest.TestCase):
                       if row['profile']['target']['key'].startswith('oteryn:creature.')]
         cls.schedules = sum(len(row['behavior']['data']['profile'].get(key, []))
                             for row in cls.native for key in ('attacks', 'defenses'))
+        cls.ctgap_counts = inventory.ctgap_inventory(cls.root, cls.rows, cls.native)[:2]
 
     def test_exact_merged_cohort_qualifies_thaian_and_crystal_attacks(self):
         self.assertEqual(inventory.validate_inventory(
-            self.root, self.rows, self.native, self.schedules),
+            self.root, self.rows, self.native, self.schedules, *self.ctgap_counts),
             (1, {'Melee': 2, 'Spell': 6}))
 
     def thaian_rows(self):
@@ -41,7 +42,7 @@ class SeasonalInventory(unittest.TestCase):
         self.assertEqual(thaian['authoring']['profile'].pop('immunities', []), [])
         before = copy.deepcopy(thaian)
         self.assertEqual(inventory.validate_inventory(
-            self.root, rows, self.native, self.schedules),
+            self.root, rows, self.native, self.schedules, *self.ctgap_counts),
             (1, {'Melee': 2, 'Spell': 6}))
         self.assertEqual(thaian, before)
 
@@ -49,7 +50,7 @@ class SeasonalInventory(unittest.TestCase):
         rows, thaian = self.thaian_rows()
         thaian['authoring']['profile']['immunities'] = []
         self.assertEqual(inventory.validate_inventory(
-            self.root, rows, self.native, self.schedules),
+            self.root, rows, self.native, self.schedules, *self.ctgap_counts),
             (1, {'Melee': 2, 'Spell': 6}))
 
     def test_canonical_immunities_fact_changes_remain_rejected(self):
@@ -58,7 +59,7 @@ class SeasonalInventory(unittest.TestCase):
                 rows, thaian = self.thaian_rows()
                 thaian['authoring']['profile']['immunities'] = immunities
                 with self.assertRaisesRegex(ValueError, 'Thaian source authoring closure'):
-                    inventory.validate_inventory(self.root, rows, self.native, self.schedules)
+                    inventory.validate_inventory(self.root, rows, self.native, self.schedules, *self.ctgap_counts)
 
     def test_omitted_empty_immunities_keeps_other_source_guards(self):
         for changed in ('health', 'reference_level', 'identity_revision'):
@@ -73,7 +74,7 @@ class SeasonalInventory(unittest.TestCase):
                 else:
                     thaian['definition']['identity']['revision'] += '-changed'
                 with self.assertRaisesRegex(ValueError, 'Thaian source authoring closure'):
-                    inventory.validate_inventory(self.root, rows, self.native, self.schedules)
+                    inventory.validate_inventory(self.root, rows, self.native, self.schedules, *self.ctgap_counts)
 
     def test_native_empty_immunities_omission_remains_rejected(self):
         rows, thaian = self.thaian_rows()
@@ -84,7 +85,7 @@ class SeasonalInventory(unittest.TestCase):
         native[index] = copy.deepcopy(native[index])
         self.assertEqual(native[index]['profile']['data']['profile'].pop('immunities'), [])
         with self.assertRaisesRegex(ValueError, 'Thaian source authoring closure'):
-            inventory.validate_inventory(self.root, rows, native, self.schedules)
+            inventory.validate_inventory(self.root, rows, native, self.schedules, *self.ctgap_counts)
 
     def test_unrelated_creature_and_schedule_additions_remain_rejected(self):
         extra_key = 'oteryn:creature.unqualified_inventory_fixture'
@@ -94,9 +95,9 @@ class SeasonalInventory(unittest.TestCase):
         extra_native['profile']['target']['key'] = extra_key
         with self.assertRaisesRegex(ValueError, 'Non-seasonal canonical inventory'):
             inventory.validate_inventory(self.root, self.rows + [extra_row],
-                                         self.native + [extra_native], self.schedules)
+                                         self.native + [extra_native], self.schedules, *self.ctgap_counts)
         with self.assertRaisesRegex(ValueError, 'Non-seasonal canonical inventory'):
-            inventory.validate_inventory(self.root, self.rows, self.native, self.schedules + 1)
+            inventory.validate_inventory(self.root, self.rows, self.native, self.schedules + 1, *self.ctgap_counts)
 
     def test_same_count_thaian_profile_mutation_remains_rejected(self):
         rows = list(self.rows)
@@ -105,7 +106,7 @@ class SeasonalInventory(unittest.TestCase):
         rows[index] = copy.deepcopy(rows[index])
         rows[index]['authoring']['profile']['health'] += 1
         with self.assertRaisesRegex(ValueError, 'Thaian source authoring closure'):
-            inventory.validate_inventory(self.root, rows, self.native, self.schedules)
+            inventory.validate_inventory(self.root, rows, self.native, self.schedules, *self.ctgap_counts)
 
 
     def _rows_with_source_authoring(self, *, canonical):
@@ -135,7 +136,7 @@ class SeasonalInventory(unittest.TestCase):
                    if row['profile']['target']['key'] == 'oteryn:creature.thaian']
         native_before = copy.deepcopy(native)
         self.assertEqual(inventory.validate_inventory(
-            self.root, rows, self.native, self.schedules),
+            self.root, rows, self.native, self.schedules, *self.ctgap_counts),
             (1, {'Melee': 2, 'Spell': 6}))
         self.assertEqual(rows[index], before)
         self.assertEqual(native, native_before)
@@ -151,7 +152,7 @@ class SeasonalInventory(unittest.TestCase):
                     del (profile if field == 'immunities' else profile['details'])[field]
                 with self.assertRaisesRegex(ValueError, 'Thaian source authoring closure'):
                     inventory.validate_inventory(
-                        self.root, rows, self.native, self.schedules)
+                        self.root, rows, self.native, self.schedules, *self.ctgap_counts)
 
     def test_nondefault_canonical_fields_are_not_normalized_away(self):
         for canonical in (False, True):
@@ -165,7 +166,7 @@ class SeasonalInventory(unittest.TestCase):
                     target[field] = value
                     with self.assertRaisesRegex(ValueError, 'Thaian source authoring closure'):
                         inventory.validate_inventory(
-                            self.root, rows, self.native, self.schedules)
+                            self.root, rows, self.native, self.schedules, *self.ctgap_counts)
 
     def test_native_source_default_bytes_remain_exact(self):
         for fields in (('immunities',), ('reference_level',),
@@ -181,7 +182,7 @@ class SeasonalInventory(unittest.TestCase):
                     del (profile if field == 'immunities' else profile['details'])[field]
                 with self.assertRaisesRegex(ValueError, 'Thaian source authoring closure'):
                     inventory.validate_inventory(
-                        self.root, rows, native, self.schedules)
+                        self.root, rows, native, self.schedules, *self.ctgap_counts)
 
     def test_missing_or_duplicate_thaian_records_remain_rejected(self):
         rows, index = self._rows_with_source_authoring(canonical=True)
@@ -197,7 +198,7 @@ class SeasonalInventory(unittest.TestCase):
             with self.subTest(name=name):
                 with self.assertRaisesRegex(ValueError, 'Thaian source authoring closure'):
                     inventory.validate_inventory(
-                        self.root, candidate_rows, candidate_native, self.schedules)
+                        self.root, candidate_rows, candidate_native, self.schedules, *self.ctgap_counts)
 
     def test_closure_diagnostics_preserve_complete_operands(self):
         from questpc7_thaian_authoring import PACKET
@@ -209,7 +210,7 @@ class SeasonalInventory(unittest.TestCase):
         for _ in range(2):
             with self.assertRaisesRegex(ValueError, '^Thaian source authoring closure: ') as raised:
                 inventory.validate_inventory(
-                    self.root, rows, self.native, self.schedules)
+                    self.root, rows, self.native, self.schedules, *self.ctgap_counts)
             messages.append(str(raised.exception))
         self.assertEqual(messages[0], messages[1])
         payload = json.loads(messages[0].split(': ', 1)[1])
@@ -238,7 +239,7 @@ class SeasonalInventory(unittest.TestCase):
         native[index] = copy.deepcopy(native[index])
         native[index]['behavior']['data']['profile']['attacks'][0]['interval_ms'] += 1
         with self.assertRaisesRegex(ValueError, 'Thaian source authoring closure'):
-            inventory.validate_inventory(self.root, rows, native, self.schedules)
+            inventory.validate_inventory(self.root, rows, native, self.schedules, *self.ctgap_counts)
 
 
 if __name__ == '__main__':

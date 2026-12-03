@@ -11,8 +11,8 @@ import lower_wiki_movable_packet as frame
 
 shared, base, ROOT = prior.shared, prior.base, prior.ROOT
 COMPILER = "tools/content-schema/item-authoring/lower_numeric_modifier17_packet.py"
-RECEIPT = "docs/agents/evidence/OTV2-20261002-item-numeric-modifier17-current-receipt-v11.json"
-RECEIPT_SHA = "343f46372aeb78085c9a35fd2d84ef8595a75ac422ac203d8e2878034e04d966"
+RECEIPT = "docs/agents/evidence/OTV2-20261002-item-numeric-modifier17-current-receipt-v13.json"
+RECEIPT_SHA = "310849ffc8f85e52b3ce0671cebcdcd7db63b320c12bb5009c9291545cc1a21b"
 OUTPUT = (
     ROOT
     / "docs/agents/evidence/OTV2-20261002-item-numeric-modifier17-promotion-v1.json"

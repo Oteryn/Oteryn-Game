@@ -3,7 +3,9 @@
 
 use super::*;
 use crate::gameplay_transport::actor_spell::ChannelSpellStates;
-use oteryn_gameplay_combat_rules::resolution::equipped_offence::{EquippedOffence, leech_amount};
+use oteryn_gameplay_combat_rules::resolution::equipped_offence::{
+    EquippedOffence, FATAL_ROLL_MAX, leech_amount,
+};
 
 /// The attacker's installed offence; zero for an actor without spell state.
 pub(super) fn attacker_offence(
@@ -16,6 +18,30 @@ pub(super) fn attacker_offence(
         .get(runtime, actor, session)
         .map(crate::spell::cast::PlayerSpellState::equipped_offence)
         .unwrap_or_default()
+}
+
+/// Crystal player.cpp:7448-7458 applies Avatar critical skills to weapon swings.
+pub(super) fn apply_avatar_critical(
+    offence: &mut EquippedOffence,
+    state: &crate::spell::cast::PlayerSpellState,
+    now: SemanticTimeMicros,
+) {
+    use oteryn_gameplay_domain::domain::condition::ConditionValues;
+    if let Some(ConditionValues::Attributes {
+        critical_chance_percent,
+        critical_extra_percentage_points,
+        ..
+    }) = state.owned_conditions().attributes_at(now.get())
+    {
+        let permyriad =
+            |percent: u32| u16::try_from(percent.saturating_mul(100)).unwrap_or(u16::MAX);
+        offence.critical_chance = offence
+            .critical_chance
+            .saturating_add(permyriad(critical_chance_percent));
+        offence.critical_damage = offence
+            .critical_damage
+            .saturating_add(permyriad(critical_extra_percentage_points));
+    }
 }
 
 /// `Combat::applyExtensions` (`combat.cpp:2724-2742`): a drawn swing meets the critical roll
@@ -49,7 +75,7 @@ pub(super) fn critical_swing(
             b"fatal-hit",
             "attack.fatal-hit",
             0,
-            10_000,
+            FATAL_ROLL_MAX,
         )?;
         offence.fatal(damage, u64::try_from(roll).ok()?)
     } else {
@@ -155,11 +181,43 @@ pub(super) fn cleave_targets(
     targets
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod global_leech_tests {
     use super::*;
     use crate::gameplay_transport::actor_spell::tests::{FACTS, runtime_with_player};
     use crate::spell::cast::PlayerSpellState;
+
+    #[test]
+    fn equipped_offence_boundary_roll_through_dispatch() -> Result<(), String> {
+        let (_, actor, session) = runtime_with_player(64);
+        let root = GameplayDecisionRoot::from_bytes([7; 32]);
+        let offence = EquippedOffence {
+            weapon_tier: 1,
+            ..EquippedOffence::default()
+        };
+        for (command, roll, damage) in [(7_637, 49, 160), (23_914, 50, 100), (6_868, 10_000, 100)] {
+            let lineage =
+                CommandRef::new(session, CommandId::new(command).map_err(|e| e.to_string())?);
+            assert_eq!(
+                swing_draw(
+                    &root,
+                    actor,
+                    lineage,
+                    0,
+                    b"fatal-hit",
+                    "attack.fatal-hit",
+                    0,
+                    10_000
+                ),
+                Some(roll)
+            );
+            assert_eq!(
+                critical_swing(&offence, &root, actor, lineage, 0, 100, 10_000),
+                Some(damage)
+            );
+        }
+        Ok(())
+    }
 
     #[test]
     fn global_auto_leech_uses_calculated_damage_and_rejects_unapplied_receipt() -> Result<(), String>

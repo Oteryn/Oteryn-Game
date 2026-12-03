@@ -102,11 +102,8 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
         let Some(item_fence) = self.wheel_change_gate(admitted, true).await else {
             return FencedWheelChange::Rejected;
         };
-        if usize::from(request.slot) >= vessels::GEM_VESSEL_SLOTS {
-            return FencedWheelChange::Rejected;
-        }
-        // The Wheel writer binds the slot and gem as sent and places them against the stored
-        // slots after its receipt lookup, keeping the stored allocation.
+        // The wire still decodes retired slots for receipt replay. The Wheel writer binds
+        // the request as sent and checks the current slot range only for a fresh placement.
         let outcome = self
             .wheel_fenced_change(
                 admitted,
@@ -125,7 +122,9 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
             )
             .await;
         drop(permit);
-        if let (FencedWheelChange::Done { .. }, Some(actor)) = (&outcome, admitted.runtime_actor) {
+        if let (FencedWheelChange::Done { refused: false }, Some(actor)) =
+            (&outcome, admitted.runtime_actor)
+        {
             self.refresh_wheel_vitals(actor, admitted.game_session_id)
                 .await;
         }
@@ -242,6 +241,11 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
                     open: slot < open,
                     gem: *gem,
                 })
+                // Capability 483 has a fixed twelve-row envelope. Old clients decode it;
+                // current clients hide these permanently locked, unoccupied reserved rows.
+                .chain((vessels::GEM_VESSEL_SLOTS..wire::GEM_VESSEL_SLOTS).map(|_| wire::VesselSlotView {
+                    quality: 0, open: false, gem: None,
+                }))
                 .collect()
         };
         wire::encode_reply(&wire::AtelierReply {

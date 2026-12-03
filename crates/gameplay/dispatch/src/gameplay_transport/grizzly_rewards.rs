@@ -142,7 +142,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 self.holder,
                 fence.item_fence(),
                 request.clone(),
-                &NativeItemWeights(native),
+                &NativeItemWeights(native).with_suspended_imbuements(self, None),
             )
             .await;
         Some(match outcome {

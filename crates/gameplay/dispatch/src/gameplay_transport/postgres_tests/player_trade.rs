@@ -1,5 +1,9 @@
 //! TRADE-WIRE-1: two independently admitted sessions, real ingress and atomic native writer.
-use super::player_trade_fixtures::{run_scenario, run_scenario_with_offer_contention, run_scenario_with_read_priority};
+use super::antidup;
+use super::player_trade_fixtures::{run_antidup_trade, run_scenario, run_scenario_with_offer_contention, run_scenario_with_read_priority};
+
+#[path = "player_trade/player_trade_78.rs"]
+mod player_trade_78;
 
 use super::TestResult;
 
@@ -23,4 +27,20 @@ fn player_trade_postgres_counter_look_and_accept_retain_foreground_priority() ->
 #[test]
 fn player_trade_postgres_frozen_nested_contents_wire_inspection_and_swap() -> TestResult {
     run_scenario_with_read_priority(false, false, false, true, false)
+}
+
+#[test]
+fn npc_fish_hand_in_refuses_a_live_player_trade_offer() -> TestResult {
+    super::player_trade_fixtures::run_quest_hand_in_trade()
+}
+
+#[test]
+fn suspended_featherweight_refuses_player_trade() -> TestResult {
+    super::player_trade_fixtures::run_suspended_capacity()
+}
+
+
+#[test]
+fn value_command_guard() -> TestResult {
+    antidup::value_command_guard()
 }

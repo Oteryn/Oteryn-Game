@@ -81,14 +81,14 @@ def test_rejections() -> None:
 
 def test_tampered_input_rejected() -> None:
     with tempfile.TemporaryDirectory() as tmp:
-        for role, sha in stage.INPUTS.items():
+        for role, sha in stage.input_pins(stage.CLIENT_VERSION).items():
             (Path(tmp) / f"{role}-{sha}.dat").write_bytes(b"tampered")
         expect_reject(stage.read_input, Path(tmp), "staticdata")
 
 
 def test_committed_bytes_regenerate() -> None:
     inputs = ROOT / stage.DEFAULT_INPUT_DIR
-    expected = stage.build(*(stage.read_input(inputs, role) for role in stage.INPUTS))
+    expected = stage.build_from_inputs(inputs)
     assert stage.compare(ROOT / stage.DEFAULT_OUTPUT, expected) == []
 
 

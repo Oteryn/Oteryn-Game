@@ -102,7 +102,7 @@ def external_dispatch_test_consumer(head, paths):
             continue
         if path == f"{TRANSPORT}/bundle_gates_tests.rs" and command(
             "git", "show", f"{head}:{TRANSPORT}/mod.rs"
-        ).count("#[cfg(test)]\nmod bundle_gates_tests;") == 1:
+        ).count("#[cfg(all(test, not(oteryn_pg_shard_secondary)))]\nmod bundle_gates_tests;") == 1:
             continue
         return f"other Dispatch test consumer: {path}"
     return None

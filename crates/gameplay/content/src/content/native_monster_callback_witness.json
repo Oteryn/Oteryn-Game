@@ -2917,7 +2917,7 @@
                     }
                   },
                   "defense": 60,
-                  "display_name": "Eradicator2",
+                  "display_name": "Eradicator",
                   "flags": {
                     "attackable": true,
                     "health_hidden": false,
@@ -3677,7 +3677,7 @@
                 }
               },
               "defense": 60,
-              "display_name": "Eradicator2",
+              "display_name": "Eradicator",
               "flags": {
                 "attackable": true,
                 "health_hidden": false,
@@ -3768,6 +3768,7 @@
           "revision": "definition-r1"
         }
       },
+      "registration_name": "Eradicator2",
       "source_item_abilities": [
         {
           "data": {
@@ -26682,7 +26683,7 @@
               }
             },
             "defense": 60,
-            "display_name": "Eradicator2",
+            "display_name": "Eradicator",
             "flags": {
               "attackable": true,
               "health_hidden": false,
@@ -29644,6 +29645,11 @@
               "invisible",
               "paralyze"
             ],
+            "corpse_item": {
+              "family": "Item",
+              "key": "oteryn:item.tibia.i48401",
+              "revision": "definition-r1"
+            },
             "critical_chance_ppm": 0,
             "death_residue": {
               "fluid_type": "slime",
@@ -29799,6 +29805,11 @@
               "invisible",
               "paralyze"
             ],
+            "corpse_item": {
+              "family": "Item",
+              "key": "oteryn:item.tibia.i48396",
+              "revision": "definition-r1"
+            },
             "critical_chance_ppm": 0,
             "death_residue": {
               "fluid_type": "slime",
@@ -48382,7 +48393,7 @@
     }
   ],
   "schema": "OTERYN_NATIVE_MONSTER_CALLBACKS/v1",
-  "source_definitions_sha256": "0b2fe785ebcc9d3cc218ba80cee75e598cc35781b4576cd5511dea7e28456b69",
+  "source_definitions_sha256": "eb814b17eec3dbf6755f3ad6fb28a8bcf64d83c1bcbcc11e03f394004b9babe4",
   "source_events": [
     {
       "name": "OutburstCharge",

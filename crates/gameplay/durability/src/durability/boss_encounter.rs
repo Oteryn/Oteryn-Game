@@ -434,11 +434,14 @@ pub(crate) mod cooldown_storage;
 
 #[path = "boss_encounter/court_warlock.rs"]
 mod court_warlock;
-pub use court_warlock::{SourceBossAdmission, SourceBossLever, SourceBossReservation};
+pub use court_warlock::{
+    SourceBossAdmission, SourceBossCommit, SourceBossLever, SourceBossReservation,
+};
 mod elemental_arrival;
 pub(super) use elemental_arrival::{ElementalClockSource, claim_elemental_clock};
 mod world_spawns;
 pub use world_spawns::spawned_bosses_for_epoch;
+pub(super) use world_spawns::world_boss_is_active;
 #[path = "boss_encounter/reward_chest.rs"]
 pub mod reward_chest;
 

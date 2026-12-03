@@ -18,6 +18,7 @@ struct Peer {
     list: ChatChannelList,
     lines: Vec<ChatLine>,
     extras: oteryn_client_ui::chat::ChatExtras,
+    events: Vec<SessionEvent>,
 }
 
 impl Stepper for Peer {
@@ -65,7 +66,7 @@ impl Stepper for Peer {
         Ok(())
     }
     fn drain(&mut self) -> Vec<SessionEvent> {
-        vec![]
+        std::mem::take(&mut self.events)
     }
     async fn step(&mut self, _: StepDirection) -> Result<StepOutcome, SessionError> {
         Err(SessionError::SessionUnusable)
@@ -103,6 +104,7 @@ fn private_channel_commands_and_live_state_reach_the_chat_panel() -> Result<(), 
             runtime.block_on(async {
                 let commands = Arc::new(Mutex::new(Vec::new()));
                 let peer = Peer {
+                    events: Vec::new(),
                     extras: Default::default(),
                     commands: Arc::clone(&commands),
                     list: ChatChannelList {
@@ -193,6 +195,7 @@ fn activity_handoff_restarts_chat_extension_cursors() -> Result<(), Error> {
             speaker_name: "Source".into(),
             text: "hello".into(),
         }],
+        events: Vec::new(),
         extras: ChatExtras {
             recipients: Some(vec![None]),
             sequences: Some(vec![Some(20)]),
@@ -347,7 +350,96 @@ impl crate::play::Outbox {
                 ..Default::default()
             },
             lines: Vec::new(),
+            events: Vec::new(),
             extras: Default::default(),
         });
     }
+}
+
+#[cfg(bevy_shell)]
+impl crate::play::Outbox {
+    pub(crate) fn bevy_publish_conversation(&self, line: ChatLine) {
+        use oteryn_client_ui::chat::ChatExtras;
+
+        let mut peer = Peer {
+            commands: Default::default(),
+            list: Default::default(),
+            lines: Vec::new(),
+            extras: ChatExtras {
+                sequences: Some(Vec::new()),
+                ..Default::default()
+            },
+            events: Vec::new(),
+        };
+        let mut held = Vec::new();
+        crate::play::session_stepper::publish(&mut peer, self, &mut held);
+        peer.lines.push(line.clone());
+        peer.extras.sequences = Some(vec![Some(1)]);
+        peer.events
+            .push(SessionEvent::ChatLine(oteryn_session::AppliedDelta {
+                server_sequence: 1,
+                base_revision: 0,
+                new_revision: 1,
+                value: line,
+            }));
+        crate::play::session_stepper::publish(&mut peer, self, &mut held);
+    }
+}
+
+#[test]
+fn participant_notice_marks_an_unselected_private_channel_unread() {
+    use oteryn_client_ui::chat::{ChannelTab, ChatExtras, ConsoleTab};
+    use oteryn_client_ui::chat_channel_participants::{NoticeKind, NoticeLine};
+
+    let (link, _incoming, outbox) = play_channel();
+    let mut peer = Peer {
+        commands: Default::default(),
+        list: ChatChannelList {
+            own_channel: Some(100),
+            ..Default::default()
+        },
+        lines: Vec::new(),
+        events: Vec::new(),
+        extras: ChatExtras {
+            joined: Some(vec![100]),
+            ..Default::default()
+        },
+    };
+    let tab = ChannelTab::Private(100);
+    let mut held = Vec::new();
+    crate::play::session_stepper::publish(&mut peer, &outbox, &mut held);
+    assert!(link.chat_panel().console.channels.contains(&tab));
+
+    crate::play::mailbox::lock(&link.mailbox)
+        .chat
+        .console
+        .filters
+        .join_leave = false;
+    peer.extras.notices = Some(vec![NoticeLine {
+        serial: 1,
+        channel_id: 100,
+        kind: NoticeKind::Joined,
+        name: "Aurelia".into(),
+    }]);
+    crate::play::session_stepper::publish(&mut peer, &outbox, &mut held);
+    assert!(!link.chat_panel().console.tab_unread(Some(&tab)));
+
+    crate::play::mailbox::lock(&link.mailbox)
+        .chat
+        .console
+        .filters
+        .join_leave = true;
+    peer.extras.notices = Some(vec![NoticeLine {
+        serial: 2,
+        channel_id: 100,
+        kind: NoticeKind::Joined,
+        name: "Cipfried".into(),
+    }]);
+    crate::play::session_stepper::publish(&mut peer, &outbox, &mut held);
+    assert!(link.chat_panel().console.tab_unread(Some(&tab)));
+    link.chat_channel_cycle(true);
+    assert_eq!(link.chat_panel().console.current, Some(tab.clone()));
+    link.chat_console_tab(ConsoleTab::All);
+    crate::play::session_stepper::publish(&mut peer, &outbox, &mut held);
+    assert!(!link.chat_panel().console.tab_unread(Some(&tab)));
 }

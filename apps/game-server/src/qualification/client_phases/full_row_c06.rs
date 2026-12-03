@@ -228,12 +228,12 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     ).await?;
     let peer_position = tile(peer.world_spatial().actor_position)?;
     let peer_identity = *peer.world_entities().ok_or("step=5 missing peer spatial view")?.own_identity();
-    let path = route(world, tile(client.world_spatial().actor_position)?, |at| {
+    let path = rat_followup_route(world, tile(client.world_spatial().actor_position)?, |at| {
         at != peer_position && at.floor == peer_position.floor
             && at.x.abs_diff(peer_position.x).max(at.y.abs_diff(peer_position.y)) <= 1
             && world.base().tile(at.x, at.y, at.floor).is_some_and(|cell| cell.protection_zone())
     }).ok_or("step=5 no protection tile next to passive target")?;
-    super::full_e2ef4::keep_alive(&mut peer, walk(&mut client, world, &path)).await?;
+    super::full_e2ef4::keep_alive(&mut peer, walk_town_actions(&mut client, world, &path)).await?;
     if let Some(remaining) = cooldown_until.checked_duration_since(tokio::time::Instant::now()) {
         if remaining > Duration::from_secs(5) {
             return Err(format!("step=5 unexpected remaining rune cooldown {remaining:?}").into());
@@ -397,10 +397,7 @@ async fn acquire(
 ) -> TestResult<u64> {
     use oteryn_dev_client::client_runtime::npc_shop;
     use oteryn_protocol_oteryn::npc_service as wire;
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let trades: serde_json::Value = serde_json::from_slice(&std::fs::read(
-        root.join("content/services/trade/trade-00000-00323.json"),
-    )?)?;
+    let trades: serde_json::Value = crate::qualification::authored_trade_catalogue()?;
     let key = format!("oteryn:item.tibia.i{item_id}");
     let sellers: BTreeSet<String> = trades["records"]
         .as_array()
@@ -436,7 +433,7 @@ async fn acquire(
                 0
             };
             let approach = wire::TALK_RANGE_TILES - wander;
-            route(world, here, |at| {
+            rat_followup_route(world, here, |at| {
                 n.placements.iter().any(|p| {
                     p.floor == at.floor
                         && u32::from(at.x.abs_diff(p.x).max(at.y.abs_diff(p.y))) <= approach
@@ -446,7 +443,7 @@ async fn acquire(
         })
         .min_by_key(|(_, p)| p.len())
         .ok_or_else(|| seller_gap(item_id, sellers.len(), placed))?;
-    walk(client, world, &path).await?;
+    walk_town_actions(client, world, &path).await?;
     let position = client.world_spatial().actor_position;
     let actor = client
         .world_entities()

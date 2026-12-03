@@ -111,7 +111,7 @@ fn encode_snapshot(
     marks.sort_by(|left, right| left.key.cmp(&right.key));
     PersonalMapMarks(marks).encode()
 }
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod tests {
     use super::*;
     use crate::durability::quest_state::{PersonalQuestMapMark, QuestMapMarksSnapshot};

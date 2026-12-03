@@ -360,7 +360,8 @@ async fn exercise(h: &Harness, rule: &source_deaths::Rule, mode: &str) -> TestRe
     let disabled_after_death = mode == "nomad_shared_xp_disabled_after_death";
     let leader_changed_party = kicked_by_leader || shared_xp_disabled;
     let mut death_peers = Vec::new();
-    let peer_source = if nomad || rule.creature.ends_with("_overlord") {
+    let mut lesser_contributor = None;
+    let peer_source = if nomad || rule.creature.ends_with("_overlord") || rule.top_damage_only {
         Some(super::house_transfer_fixtures::RecoverySource::start(h).await?)
     } else {
         None
@@ -369,7 +370,9 @@ async fn exercise(h: &Harness, rule: &source_deaths::Rule, mode: &str) -> TestRe
         use crate::gameplay_transport::connection::{
             AdmittedSession, FirstEntryOutcome, SessionContinuity,
         };
-        let peer_count = if mode == "overlordcr_seventeen" {
+        let peer_count = if rule.top_damage_only {
+            1
+        } else if mode == "overlordcr_seventeen" {
             17u8
         } else if leader_changed_party {
             3
@@ -463,7 +466,18 @@ async fn exercise(h: &Harness, rule: &source_deaths::Rule, mode: &str) -> TestRe
                 );
                 owner.refresh_quest_session(peer_session, false).await;
             }
-            death_peers.push((peer_actor, peer_session, *fence.character_id.as_bytes()));
+            let peer_character = *fence.character_id.as_bytes();
+            if rule.top_damage_only {
+                // This actor contributes to durable XP settlement but cannot earn Herald credit.
+                lesser_contributor = Some((
+                    peer_actor,
+                    peer_session,
+                    peer_character,
+                    fence.character_lease_generation,
+                ));
+            } else {
+                death_peers.push((peer_actor, peer_session, peer_character));
+            }
         }
     }
     if nomad {
@@ -551,51 +565,25 @@ async fn exercise(h: &Harness, rule: &source_deaths::Rule, mode: &str) -> TestRe
     };
     let actor = deps.actor;
     let queue = owner.states.attack.lock().await.kills().clone();
-    // This second current native actor really deals damage. It remains an invalid
-    // Herald recipient even with the same admitted mission snapshot as the winner.
-    let lesser_contributor = if rule.top_damage_only {
-        let mut runtime = owner.runtime.lock().await;
-        let session = crate::foundation::GameSessionId::decode(&id(77)).map_err(debug)?;
-        let reservation = runtime.reserve_fresh_session(session).map_err(debug)?;
-        let actor = runtime.commit_fresh_session(reservation).map_err(debug)?;
-        runtime
-            .initialize_pinned_test_position(
-                actor,
-                MovementLocalPosition {
-                    x: position[0] - 1,
-                    y: position[1],
-                    floor: i16::try_from(-position[2])?,
-                },
-            )
-            .map_err(debug)?;
-        runtime
-            .bind_attacker_lease(
-                actor,
-                session,
-                crate::foundation::CharacterLease::new(
-                    crate::foundation::CharacterId::decode(&id(78)).map_err(debug)?,
-                    1,
-                )
-                .map_err(debug)?,
-            )
-            .map_err(debug)?;
-        Some((actor, session, id(78), 1))
-    } else {
-        None
-    };
     let kills = if rule.creature == "oteryn:creature.cake_golem" {
         20usize
     } else {
         1
     };
-    let actual_kills = if kills == 20 { 21 } else { 1 };
+    let repeat_jaul = mode == "srvenc_m24_postgres_jaul_repeat_kill_settles";
+    let (actual_kills, batch_size) = if repeat_jaul {
+        // The repeat death must capture the already-updated quest snapshot.
+        (2, 1)
+    } else {
+        (if kills == 20 { 21 } else { 1 }, 2)
+    };
     // Two deaths share each frozen quest snapshot. A preceding counter increment
     // must not invalidate the next queued death from the same admitted mission run.
-    for batch in (0..actual_kills).step_by(2) {
+    for batch in (0..actual_kills).step_by(batch_size) {
         owner.refresh_quest_session(session, false).await;
         assert!(owner.refresh_source_party_presence(actor, session).await);
         let mut crash_replay = None;
-        for ordinal in batch..(batch + 2).min(actual_kills) {
+        for ordinal in batch..(batch + batch_size).min(actual_kills) {
             let observed = owner.owner_now();
             let now = observed.get() / 1000;
             let mut runtime = owner.runtime.lock().await;
@@ -800,6 +788,16 @@ async fn exercise(h: &Harness, rule: &source_deaths::Rule, mode: &str) -> TestRe
                     now,
                     Some(observed),
                 );
+            }
+            if repeat_jaul {
+                use crate::gameplay_transport::kill_reward::TakeOutcome;
+                let TakeOutcome::Taken(taken) = queue.take(session, lease.generation()) else {
+                    return Err("captured Jaul queue entry".into());
+                };
+                let entry = taken.entry().ok_or("captured Jaul death")?;
+                assert!(entry.grizzly.as_ref().is_some_and(|frozen| {
+                    frozen.native.iter().any(|recipient| recipient.death.transition == rule.transition)
+                }), "each Jaul death must reach native quest settlement");
             }
             if matches!(mode, "overlordcr_crash_replay" | "overlordcr_rowless") {
                 crash_replay = Some((target, observed));
@@ -1069,9 +1067,10 @@ async fn exercise(h: &Harness, rule: &source_deaths::Rule, mode: &str) -> TestRe
             .iter()
             .find(|(track, _)| track == &effect.track)
             .map_or(effect.default, |(_, value)| *value);
-        let expected = effect
-            .set
-            .unwrap_or(before + effect.add.unwrap_or(0) * i64::try_from(kills)?);
+        let expected = effect.set.unwrap_or(
+            before.max(effect.raise_to.unwrap_or(before))
+                + effect.add.unwrap_or(0) * i64::try_from(kills)?,
+        );
         assert_eq!(
             value,
             if mode == "overlordcr_fallback" {

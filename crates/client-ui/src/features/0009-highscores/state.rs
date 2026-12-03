@@ -1,6 +1,11 @@
-use oteryn_client_runtime::highscores::wire::{
-    HighscoresQuery, HighscoresResult, MAX_HIGHSCORES_LIST_ROWS, MAX_HIGHSCORES_PAGE_ROWS, WorldId,
+use oteryn_client_runtime::highscores::{
+    catalogue::BattlEyeStatus,
+    wire::{
+        HighscoresQuery, HighscoresResult, MAX_HIGHSCORES_LIST_ROWS, MAX_HIGHSCORES_PAGE_ROWS,
+        WorldId,
+    },
 };
+use std::collections::BTreeMap;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HighscoresPanel {
     pub selected: bool,
@@ -8,6 +13,8 @@ pub struct HighscoresPanel {
     pub loyalty_selected: bool,
     pub loyalty_v2_selected: bool,
     pub catalogue_selected: bool,
+    pub battleye_selected: bool,
+    pub battleye: BTreeMap<WorldId, BattlEyeStatus>,
     pub catalogue_loaded: bool,
     pub catalogue_pending: bool,
     pub catalogue: Vec<oteryn_client_runtime::highscores::catalogue::Entry>,
@@ -30,6 +37,8 @@ impl Default for HighscoresPanel {
             loyalty_selected: false,
             loyalty_v2_selected: false,
             catalogue_selected: false,
+            battleye_selected: false,
+            battleye: BTreeMap::new(),
             catalogue_loaded: false,
             catalogue_pending: false,
             catalogue: Vec::new(),

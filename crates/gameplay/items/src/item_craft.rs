@@ -20,6 +20,18 @@ pub struct CookingConversion {
     pub outputs: Vec<(TypedDefinitionRef, u32)>,
 }
 
+impl CookingConversion {
+    /// The source success text of a conversion admitted from the authored catalogue.
+    pub fn success_message(&self) -> Option<&'static str> {
+        catalogue_rows()?.iter().find_map(|row| match row {
+            ProjectV2Declaration::ItemConversion {
+                identity, recipe, ..
+            } if identity.key == self.recipe => Some(recipe.result_message.success.as_str()),
+            _ => None,
+        })
+    }
+}
+
 /// A conversion resolved against the exact locked carried target stack.
 #[derive(Debug)]
 pub struct CarriedCookingConversion {

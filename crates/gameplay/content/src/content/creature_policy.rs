@@ -4,6 +4,8 @@ use oteryn_gameplay_domain::domain::{carrier_values::CarrierError, condition::Co
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
+mod library;
+
 use super::project::{ProjectV2AuthoringProfileData, ProjectV2SpawnEligibility};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -93,6 +95,7 @@ impl CompiledCreaturePolicy {
 pub struct CompiledCreaturePolicies {
     source_digest: [u8; 32],
     policies: Vec<Arc<CompiledCreaturePolicy>>,
+    registration_names: BTreeMap<String, String>,
     spawn_eligibility: BTreeMap<String, ProjectV2SpawnEligibility>,
     soul_war_health: Vec<Arc<super::native_soul_war_callbacks::QualifiedSoulWarHealthPolicy>>,
     native_death_events: Vec<Arc<super::native_creature_death_events::QualifiedNativeDeathEvents>>,
@@ -104,6 +107,40 @@ impl CompiledCreaturePolicies {
     }
     pub fn policies(&self) -> &[Arc<CompiledCreaturePolicy>] {
         &self.policies
+    }
+
+    pub fn by_registration_name(&self, name: &str) -> Option<&Arc<CompiledCreaturePolicy>> {
+        let mut matches = self.matching_registration_name(name);
+        let first = matches.next()?;
+        matches.next().is_none().then_some(first)
+    }
+
+    pub fn matching_registration_name(
+        &self,
+        name: &str,
+    ) -> impl Iterator<Item = &Arc<CompiledCreaturePolicy>> {
+        self.policies.iter().filter(move |policy| {
+            self.registration_names
+                .get(&policy.definition_key)
+                .unwrap_or(&policy.display_name)
+                .eq_ignore_ascii_case(name)
+        })
+    }
+
+    pub(crate) fn bind_registration_names(
+        &mut self,
+        document: &super::native_gameplay::CreatureProfilesDocument,
+    ) {
+        self.registration_names = document
+            .records
+            .iter()
+            .filter_map(|record| {
+                Some((
+                    record.profile.target.key.clone(),
+                    record.registration_name.as_ref()?.clone(),
+                ))
+            })
+            .collect();
     }
 
     pub fn spawn_eligibility(&self, key: &str) -> Option<ProjectV2SpawnEligibility> {
@@ -253,6 +290,7 @@ impl CompiledCreaturePolicies {
         Ok(Self {
             source_digest,
             policies,
+            registration_names: BTreeMap::new(),
             spawn_eligibility: BTreeMap::new(),
             soul_war_health: Vec::new(),
             native_death_events: Vec::new(),

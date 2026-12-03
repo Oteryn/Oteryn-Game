@@ -4,6 +4,7 @@ use bevy::{
     ui::{Checked, InteractionDisabled},
     ui_widgets::ScrollArea,
 };
+use oteryn_client_ui::cyclopedia_character::Gallery;
 use oteryn_client_ui_bevy as source;
 pub(super) struct Widgets {
     pub overlay: Entity,
@@ -128,7 +129,8 @@ pub(super) fn render(
         .id();
     commands.entity(content).add_child(page);
     let (body, content) = (content, page);
-    for choice in Tab::ALL {
+    let credits = panel.kill_credits.selected.then_some(Tab::KillCredits);
+    for choice in Tab::ALL.into_iter().chain(credits) {
         let button = sized_button(
             commands,
             skin,
@@ -144,6 +146,13 @@ pub(super) fn render(
         if choice == tab {
             commands.entity(button).insert(Checked);
         }
+    }
+    if tab == Tab::Titles {
+        commands
+            .entity(content)
+            .insert(super::super::feature_forms::TitlesHost);
+        button(commands, skin, body, control, tr!("Close"), false);
+        return body;
     }
     text(
         commands,
@@ -313,19 +322,52 @@ pub(super) fn render(
         tab,
         Tab::Familiars | Tab::Character(CharacterTab::Appearances)
     ) {
-        text(
-            commands,
-            skin,
-            rows,
-            "Familiars are content catalogue entries, not account unlocks.",
-        );
+        if !panel.gallery.owned_selected {
+            text(
+                commands,
+                skin,
+                rows,
+                "Familiars are content catalogue entries, not account unlocks.",
+            );
+        } else if tab == Tab::Character(CharacterTab::Appearances) && panel.target.is_none() {
+            let filters = commands
+                .spawn(Node {
+                    flex_wrap: FlexWrap::Wrap,
+                    column_gap: px(4.),
+                    row_gap: px(4.),
+                    ..default()
+                })
+                .id();
+            commands.entity(rows).add_child(filters);
+            for (source, name) in Gallery::source_filters() {
+                let choice = button(
+                    commands,
+                    skin,
+                    filters,
+                    Control {
+                        kind: Kind::GallerySource(source),
+                        ..control
+                    },
+                    &format!("Source: {name}"),
+                    panel.pending || panel.gallery.page.is_none(),
+                );
+                if panel.gallery.outfit_source == source {
+                    commands.entity(choice).insert(Checked);
+                }
+            }
+        }
         if let Some(page) = &panel.gallery.page {
             text(
                 commands,
                 skin,
                 rows,
                 format!(
-                    "Appearance catalogue: {}–{} of {}. Familiar filtering applies to this page.",
+                    "{}: {}–{} of {}.{}",
+                    if panel.gallery.owned_selected {
+                        "Owned appearances"
+                    } else {
+                        "Appearance catalogue"
+                    },
                     if page.total == 0 {
                         0
                     } else {
@@ -333,6 +375,11 @@ pub(super) fn render(
                     },
                     usize::from(page.offset) + page.entries.len(),
                     page.total,
+                    if panel.gallery.owned_selected {
+                        ""
+                    } else {
+                        " Familiar filtering applies to this page."
+                    },
                 ),
             );
         }

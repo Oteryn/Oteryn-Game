@@ -84,11 +84,16 @@ async fn timed_command(
             &payload,
         )
         .await?;
-    if reply.status != CommandStatus::Accepted {
+    let result = timed::decode_timed_item_result(&reply.payload)
+        .map_err(|error| format!("timed-result-decode:{error:?}"))?;
+    let expected_status = match (action, result.disposition) {
+        (_, timed::TimedDisposition::Ok) | (timed::TimedAction::Inspect, timed::TimedDisposition::Stale) => CommandStatus::Accepted,
+        _ => CommandStatus::Rejected,
+    };
+    if reply.status != expected_status {
         return Err(format!("timed-command-status:{:?}", reply.status).into());
     }
-    timed::decode_timed_item_result(&reply.payload)
-        .map_err(|error| format!("timed-result-decode:{error:?}").into())
+    Ok(result)
 }
 
 fn reference(id: u32) -> TestResult<NonZeroU32> {
@@ -172,10 +177,7 @@ async fn buy_energy_ring(
     world: &BundleWorld,
     npcs: &oteryn_world_bundle::npc::Table,
 ) -> TestResult<items::ItemHandle> {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let catalogue: serde_json::Value = serde_json::from_slice(&std::fs::read(
-        root.join("content/services/trade/trade-00000-00323.json"),
-    )?)?;
+    let catalogue: serde_json::Value = crate::qualification::authored_trade_catalogue()?;
     let key = format!("oteryn:item.tibia.i{ENERGY_RING}");
     let sellers: BTreeSet<String> = catalogue["records"].as_array().ok_or("trade-records-missing")?
         .iter().filter_map(|record| {
@@ -188,12 +190,12 @@ async fn buy_energy_ring(
         }).collect();
     let here = tile(client.world_spatial().actor_position)?;
     let (seller, path) = npcs.npcs.iter().filter(|entry| sellers.contains(&entry.key))
-        .filter_map(|entry| route(world, here, |at| entry.placements.iter().any(|place| {
+        .filter_map(|entry| rat_followup_route(world, here, |at| entry.placements.iter().any(|place| {
             place.floor == at.floor && at.x.abs_diff(place.x).max(at.y.abs_diff(place.y)) <= 3
         })).map(|path| (entry, path)))
         .min_by_key(|(_, path)| path.len())
         .ok_or_else(|| format!("energy-ring-seller-unreachable:sellers={sellers:?}"))?;
-    walk(client, world, &path).await?;
+    walk_town_actions(client, world, &path).await?;
     let actor = client.world_entities().and_then(|view| view.iter().find(|entry| {
         entry.kind == oteryn_dev_client::EntityKind::Npc && seller.placements.iter().any(|place| {
             entry.position.x == i32::from(place.x) && entry.position.y == i32::from(place.y)
@@ -259,11 +261,11 @@ async fn journey(row: &mut Journey, clients: &SeamClients<'_>) -> TestResult {
         let before = client.inventory().cloned().ok_or("refusal-inventory-missing")?;
         let unknown = items::ItemHandle::new(u64::MAX).ok_or("invalid-test-handle")?;
         let refused = timed_command(&mut client, timed::TimedAction::Inspect, unknown, 0).await?;
-        if refused != timed::TimedItemResult::refused(timed::TimedDisposition::Rejected)
+        if refused != timed::TimedItemResult::refused(timed::TimedDisposition::Stale)
             || client.inventory() != Some(&before) {
             return Err(format!("unknown-handle-not-rollback-safe:reply={refused:?}").into());
         }
-        row.passed(1, "timed-rejected+inventory-unchanged");
+        row.passed(1, "timed-stale+inventory-unchanged");
 
         earn_gold(&mut client, world, &metadata.spawns).await?;
         let carried = buy_energy_ring(&mut client, world, &metadata.npcs).await?;

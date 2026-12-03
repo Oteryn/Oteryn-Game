@@ -301,7 +301,7 @@ macro_rules! composed_methods {
 }
 pub(super) use composed_methods;
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[allow(clippy::expect_used, reason = "test fixtures")]
 #[path = "npc_shop_tests.rs"]
 mod tests;

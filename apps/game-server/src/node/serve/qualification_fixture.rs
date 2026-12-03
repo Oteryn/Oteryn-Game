@@ -9,13 +9,26 @@ use crate::qualification_spell_character as qualification_build;
 use crate::qualification_wild_spawn as wild_spawn;
 #[cfg(feature = "qualification-spawn")]
 use oteryn_gameplay_domain::domain::forge_creature::ForgeCreature;
+use oteryn_gameplay_quests::quest::{rotten_blood, soul_war};
+
+pub(crate) const W11_BOSS_PROFILE: &str = "w11-boss-chains";
+pub(crate) const W11_BOSS_LEVEL: u32 = if soul_war::MINIMUM_LEVEL > rotten_blood::REQUIRED_LEVEL {
+    soul_war::MINIMUM_LEVEL
+} else {
+    rotten_blood::REQUIRED_LEVEL
+};
 
 fn request(bytes: &[u8]) -> Option<([u8; 16], &str)> {
     let text = std::str::from_utf8(bytes).ok()?.trim_end_matches('\n');
     let (session, profile) = text.strip_prefix("qualify ")?.split_once(' ')?;
     let session = parse_operation_id(session.as_bytes())?;
-    if !matches!(profile, "i12" | "premium") {
-        spell_build(profile)?;
+    match profile {
+        "i12" | "premium" => {}
+        #[cfg(feature = "qualification-spawn")]
+        "w19a-shop" => {}
+        _ => {
+            spell_build(profile)?;
+        }
     }
     Some((session, profile))
 }
@@ -24,6 +37,7 @@ fn spell_build(profile: &str) -> Option<(&str, u32, bool)> {
     match profile {
         "c16c-sorcerer" => Some(("sorcerer", 100, false)),
         "w10-primal" => Some(("knight", 1000, false)),
+        W11_BOSS_PROFILE => Some(("knight", W11_BOSS_LEVEL, false)),
         "explorer" => Some(("knight", 100, false)),
         "knight-underlevel" => Some(("knight", 66, false)),
         "levitate" => Some(("sorcerer", 12, true)),
@@ -457,11 +471,7 @@ async fn place(
         placement,
     )?);
     drop(runtime);
-    let acquire_holder = async || {
-        acquire_spawn_holder(root, budget.work_deadline)
-            .await
-            .map_err(|error| fence(format!("qualification spawn holder: {error:?}")))
-    };
+    let acquire_holder = async || acquire_spawn_holder(root, budget.work_deadline).await;
     let mut holder = acquire_holder().await?;
     let eligible = spawn_transaction(&mut holder, budget, true, async |tx| {
         let plan = plan
@@ -536,19 +546,41 @@ async fn place(
 async fn acquire_spawn_holder(
     root: &DurabilityRoot,
     deadline: tokio::time::Instant,
-) -> Result<sqlx::pool::PoolConnection<sqlx::Postgres>, DurabilityError> {
+) -> Result<sqlx::pool::PoolConnection<sqlx::Postgres>, wild_spawn::SpawnRefusal> {
+    let fence =
+        |error| wild_spawn::SpawnRefusal::Fence(format!("qualification spawn holder: {error:?}"));
     let mut waiting = None;
+    let mut owner = None;
     loop {
         if tokio::time::Instant::now() >= deadline {
-            return Err(DurabilityError::RootUnavailable);
+            return Err(owner.map_or_else(
+                || fence(DurabilityError::RootUnavailable),
+                wild_spawn::SpawnRefusal::HolderBusy,
+            ));
         }
-        match root.try_acquire_ready() {
+        let (acquired, contended) =
+            oteryn_gameplay_durability::durability::with_holder_contention(async {
+                root.try_acquire_ready()
+            })
+            .await;
+        match acquired {
+            Ok(holder) => return Ok(holder),
+            Err(DurabilityError::RootUnavailable) if contended => {
+                owner = Some(
+                    root.holder_owner_description()
+                        .unwrap_or_else(|| "holder returned during checkout retry".into()),
+                );
+            }
             Err(DurabilityError::RootUnavailable) => {}
-            outcome => return outcome,
+
+            Err(error) => return Err(fence(error)),
         }
         // Hold priority and a FIFO turn only while retrying the checkout.
         if waiting.is_none() {
-            waiting = Some((root.foreground_demand()?, root.holder_waiter()));
+            waiting = Some((
+                root.foreground_demand().map_err(fence)?,
+                root.holder_waiter(),
+            ));
         }
         let now = tokio::time::Instant::now();
         let latest = (now + Duration::from_millis(250)).min(deadline);
@@ -793,7 +825,14 @@ async fn prepare_build(
     {
         return Err("qualification scope mismatch".into());
     }
-    if profile == "i12" {
+    let item_fixture: Option<(&[(u32, u32)], u64)> = match profile {
+        "i12" => Some((&[(3456, 1), (10310, 1)], u64::MAX)),
+        #[cfg(feature = "qualification-spawn")]
+        // Keep this range below the existing fixture mint slots.
+        "w19a-shop" => Some((&[(3035, 2)], u64::MAX - 16)),
+        _ => None,
+    };
+    if let Some((items, command_id_base)) = item_fixture {
         return prepare_items(
             root,
             authority,
@@ -801,7 +840,8 @@ async fn prepare_build(
             &current,
             native,
             deadline,
-            &[(3456, 1), (10310, 1)],
+            items,
+            command_id_base,
         )
         .await;
     }
@@ -880,7 +920,17 @@ async fn prepare_build(
     } else {
         &[(3276, 1), (3003, 1), (3457, 1)]
     };
-    prepare_items(root, authority, proof, &current, native, deadline, gear).await
+    prepare_items(
+        root,
+        authority,
+        proof,
+        &current,
+        native,
+        deadline,
+        gear,
+        u64::MAX,
+    )
+    .await
 }
 
 pub(crate) fn fixture_build_spec<'a>(
@@ -932,6 +982,7 @@ async fn prepare_items(
     native: &NativeGameplayState,
     deadline: tokio::time::Instant,
     item_ids: &[(u32, u32)],
+    command_id_base: u64,
 ) -> Result<(), Box<dyn std::error::Error>> {
     use crate::durability::item_mint::TypedDefinitionRef;
     use crate::durability::item_transfer::CurrentCharacterItemFence;
@@ -1030,7 +1081,7 @@ async fn prepare_items(
             // Reserved fixture ids cannot collide with the client's low command ids.
             command: crate::foundation::CommandRef::new(
                 current.current_game_session_id(),
-                crate::foundation::CommandId::new(u64::MAX - ordinal as u64)?,
+                crate::foundation::CommandId::new(command_id_base - ordinal as u64)?,
             ),
             claim: TypedDefinitionRef {
                 family: "RewardClaim".into(),
@@ -1772,6 +1823,7 @@ mod tests {
                                 "monk",
                                 "levitate",
                                 "magic-rope",
+                                "w19a-shop",
                             ] {
                                 let script = Path::new(env!("CARGO_MANIFEST_DIR"))
                                     .join("../../tools/qualification/node_boot/provision.py");
@@ -1794,17 +1846,24 @@ mod tests {
                                     format!("qualify {} {profile}\n", uuid_text(&session))
                                         .as_bytes()
                                 );
-                                let (_, actual_session, actual_profile) =
-                                    prepare_request(true, Some(()), &bytes)
+                                let prepared = prepare_request(true, Some(()), &bytes);
+                                let accepted =
+                                    cfg!(feature = "qualification-spawn") || profile != "w19a-shop";
+                                if accepted {
+                                    let (_, actual_session, actual_profile) = prepared
                                         .map_err(|_| "Python request refused by node parser")?;
-                                assert_eq!(actual_session, session);
-                                assert_eq!(actual_profile, profile);
-                                stream.write_all(b"qualified\n").await?;
+                                    assert_eq!(actual_session, session);
+                                    assert_eq!(actual_profile, profile);
+                                    stream.write_all(b"qualified\n").await?;
+                                } else {
+                                    assert_eq!(prepared, Err(EarlyRefusal::MalformedRequest));
+                                    stream.write_all(b"rejected\n").await?;
+                                }
                                 stream.shutdown().await?;
                                 let output = child.await??;
-                                if !output.status.success() {
+                                if output.status.success() != accepted {
                                     return Err(format!(
-                                        "Python client rejected the parsed exchange: {:?}",
+                                        "Python provisioning exit {:?}, expected accepted={accepted}",
                                         output.status
                                     )
                                     .into());
@@ -1979,6 +2038,31 @@ mod tests {
                 "{text:?}"
             );
         }
+    }
+
+    #[test]
+    fn w11_boss_fixture_profile_meets_both_lever_level_gates() -> Result<(), &'static str> {
+        let id = "01890f4c-3b2a-7c01-8d11-9a321b7c0004";
+        let bytes = format!("qualify {id} w11-boss-chains\n");
+        let (_, profile) = request(bytes.as_bytes()).ok_or("W11 qualification request")?;
+        let (vocation, level, _) = spell_build(profile).ok_or("W11 qualification build")?;
+        assert_eq!(vocation, "knight");
+        assert!(level >= soul_war::MINIMUM_LEVEL);
+        assert!(level >= rotten_blood::REQUIRED_LEVEL);
+        Ok(())
+    }
+
+    #[test]
+    fn w19a_shop_fixture_requires_qualification_spawn() {
+        let request = prepare_request(
+            true,
+            Some(()),
+            b"qualify 01890f4c-3b2a-7c01-8d11-9a321b7c0004 w19a-shop\n",
+        );
+        #[cfg(feature = "qualification-spawn")]
+        assert!(matches!(request, Ok(((), _, "w19a-shop"))));
+        #[cfg(not(feature = "qualification-spawn"))]
+        assert_eq!(request, Err(EarlyRefusal::MalformedRequest));
     }
 
     #[test]

@@ -25,7 +25,7 @@ use oteryn_gameplay_domain::domain::charm::{
 /// The limits the production charm progression uses for the same source.
 fn rows() -> Vec<(BestiaryRace, u32)> {
     canonical_bestiary_rows(ProjectEvidenceLimits {
-        max_documents: 5,
+        max_documents: 6,
         max_document_bytes: 2_500_000,
         max_total_bytes: 8_000_000,
         max_json_depth: 10,
@@ -89,20 +89,20 @@ fn every_canonical_row_follows_the_global_bestiary_table() {
     // Crystal201189f cake_golem.lua:11-19 adds one easy / very rare source row.
     // Regenerate pins: tools/content-migration/refresh_season_creature_inventory.py.
     let expected: BTreeMap<&str, usize> = [
-        ("harmless", 21),
+        ("harmless", 22),
         ("trivial", 46),
-        ("easy", 163),
-        ("medium", 278),
+        ("easy", 165),
+        ("medium", 282),
         ("hard", 215),
         ("challenging", 67),
-        ("trivial very rare", 3),
+        ("trivial very rare", 4),
         ("easy very rare", 8),
-        ("medium very rare", 23),
+        ("medium very rare", 25),
     ]
     .into_iter()
     .collect();
     assert_eq!(counts, expected);
-    assert_eq!(rows.len(), 824);
+    assert_eq!(rows.len(), 834);
 }
 
 /// Creatures whose Crystal monster file disagrees with the Global table. Each Global value was

@@ -123,9 +123,15 @@ pub(crate) async fn answer_loyalty_v2(
         return HighscoresReply::Rejected;
     };
     let target = query.world.unwrap_or(world);
-    let page = root.read_loyalty_v2_page(
-        target, *vocation, query.page, query.snapshot_id, (target == world).then_some(session),
-    ).await;
+    let page = root
+        .read_loyalty_v2_page(
+            target,
+            *vocation,
+            query.page,
+            query.snapshot_id,
+            (target == world).then_some(session),
+        )
+        .await;
     highscores_reply_with_details(page, None, query.details.then_some(target))
 }
 

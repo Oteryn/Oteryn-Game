@@ -17,6 +17,7 @@ from pathlib import Path
 import first_dragon_item_profiles
 import m01c_key_door_equipment_pin
 import qengine_reward_equipment_pin
+from native_profile_composition import compact_item_profile
 import qready1_clock_equipment_pin
 import qready1_cradle_equipment_pin
 import qready1_craft_equipment_pin
@@ -484,14 +485,30 @@ def source_speed_pin(source, qengine):
     marker = '("qengine-reward-item-profiles.json",'
     if marker not in source:
         return source
-    # The Pigeon Trophy and Jade Amulet retain their existing unknown speed.
-    # The Shrunken Head Necklace's pinned XML explicitly supplies speed 10.
-    expected = {f'oteryn:item.tibia.i{item}': speed for item, speed in
-                {3456: None, 31266: None, 31268: None, 19357: 10}.items()}
-    observed = {row['production_definition']['production_key']: row['attributes'].get('speed_bonus')
-                for row in qengine['records'] if row['attributes'].get('speed_bonus') != 0}
-    if observed != expected:
-        raise ValueError('QENGINE exact source speed facts differ')
+    # Preserve the three prior unknowns. The pinned Item XML gives the
+    # Shrunken Head Necklace speed 10 and the Prismatic Armor and Boots 15.
+    expected = {
+        f"oteryn:item.tibia.i{item}": speed
+        for item, speed in {
+            3456: None,
+            16110: 15,
+            16112: 15,
+            19357: 10,
+            31266: None,
+            31268: None,
+        }.items()
+    }
+    speeds = {
+        row["production_definition"]["production_key"]: row["attributes"].get("speed_bonus")
+        for row in qengine["records"]
+    }
+    observed = {key: speed for key, speed in speeds.items() if speed != 0}
+    if observed != expected or any(
+        speed is not None and type(speed) is not int for speed in speeds.values()
+    ):
+        raise ValueError(
+            f"QENGINE exact source speed facts differ: expected {expected}, observed {observed}"
+        )
     source = re.sub(
         r'\("qengine-reward-item-profiles.json", [\d_]+\)',
         f'("qengine-reward-item-profiles.json", {len(keys(qengine))})',
@@ -1008,6 +1025,7 @@ def main():
     from item_detail_source_facts import apply_capture_stats
     from ranged_item_profiles import apply_authoring
     from srx1_profile_updates import exact_source_keys, omit_unknown_attributes
+    from timed_item_profiles import PLASMA, equip_expiry_updates
 
     capture = load_capture(ROOT)
     forge_owners = owners(ROOT)
@@ -1016,6 +1034,15 @@ def main():
         project(document, forge_owners)
         if name == "M25-GALTHEN-YIELDS":
             apply_authoring(ROOT, document)
+        if name == "SRX3-BOSS-YIELDS":
+            projected = equip_expiry_updates(
+                ROOT, document["records"], {item: PLASMA[item] for item in (50150, 50152)}
+            )
+            # The worn forms are owned by the timed overlay, not this source cohort.
+            document["records"] = [
+                projected.get(row["production_definition"]["production_key"], row)
+                for row in document["records"]
+            ]
     coowners = source_coowners(ROOT)
     exact_keys = exact_source_keys(json.loads((ROOT / paths[2]).read_bytes()))
     for _, document, _ in (*srx3, *coowners):

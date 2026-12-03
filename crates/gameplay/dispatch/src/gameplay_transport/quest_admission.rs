@@ -17,7 +17,55 @@ pub struct QuestSession {
     pub retry_at: Option<std::time::Instant>,
 }
 
+impl QuestSession {
+    fn replace_copy(&mut self, mut copy: Option<crate::durability::quest_state::QuestStateCopy>) {
+        if let (Some(next), Some(previous)) = (&mut copy, &self.copy) {
+            next.retain_arena_journal(previous);
+        }
+        // Exhaustion fails this session closed; never reuse an observed version.
+        self.copy = self.version.checked_add(1).and_then(|version| {
+            self.version = version;
+            copy
+        });
+    }
+}
+
 impl ComposedFreshAdmission<'_, '_, '_> {
+    pub(super) async fn reload_quest_copy(&self, session: GameSessionId) {
+        let Some(version) = self
+            .states
+            .quest_sessions
+            .lock()
+            .ok()
+            .and_then(|sessions| sessions.get(&session).map(|entry| entry.version))
+        else {
+            return;
+        };
+        let copy = match self.current_quest_fence(session).await {
+            Ok(Some(fence)) => self
+                .root
+                .read_character_quest_state(self.character, fence.character_id)
+                .await
+                .map(Some)
+                .map_err(|_| ()),
+            Ok(None) => Ok(None),
+            Err(()) => Err(()),
+        };
+        if let Ok(mut sessions) = self.states.quest_sessions.lock()
+            && let Some(entry) = sessions.get_mut(&session)
+            && entry.version == version
+        {
+            match copy {
+                Ok(copy) => entry.replace_copy(copy),
+                Err(()) => {
+                    entry
+                        .retry_at
+                        .get_or_insert_with(|| std::time::Instant::now() + QUEST_OBLIGATION_RETRY);
+                }
+            }
+        }
+    }
+
     /// Reload the quest copy of `session` from the store and request its pending obligations
     /// again. A failed load or an attempt without an outcome is tried again after
     /// [`QUEST_OBLIGATION_RETRY`] on the owner cadence. `insert` is false for a refresh of a
@@ -120,11 +168,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 entry.map_marks_world = map_marks_world;
             }
             if let Some(copy) = copy {
-                // Exhaustion fails this session closed; never reuse an observed version.
-                entry.copy = entry.version.checked_add(1).and_then(|version| {
-                    entry.version = version;
-                    copy
-                });
+                entry.replace_copy(copy);
             }
             entry.retry_at = retry_at;
             if deferred && !entry.experience_deferred {

@@ -1,0 +1,508 @@
+{
+  "monster": {
+    "creature": {
+      "identity": {
+        "key": "canary:creature/tzumrah_the_dazzler",
+        "revision": "wiki-2026-12-02"
+      },
+      "presentation": {
+        "family": "Presentation",
+        "key": "canary:presentation/tzumrah_the_dazzler",
+        "revision": "wiki-2026-12-02"
+      },
+      "behavior": {
+        "family": "Behavior",
+        "key": "canary:behavior/tzumrah_the_dazzler",
+        "revision": "wiki-2026-12-02"
+      },
+      "display_name": "Tzumrah The Dazzler",
+      "name_forms": {
+        "plural": "Tzumrah The Dazzler"
+      },
+      "stats": {
+        "max_health": 1700,
+        "experience": 1700,
+        "initial_health": 1700,
+        "speed": 110,
+        "armor": 0,
+        "defense": 0,
+        "critical_chance_percent": 0
+      },
+      "bosstiary": {
+        "category": "nemesis",
+        "prowess_kills": 1,
+        "prowess_points": 10,
+        "expertise_kills": 3,
+        "expertise_points": 30,
+        "mastery_kills": 5,
+        "mastery_points": 60
+      },
+      "flags": {
+        "illusionable": false,
+        "attackable": true,
+        "health_hidden": false
+      },
+      "summoning": {
+        "summonable": false,
+        "convinceable": false,
+        "is_familiar": false
+      },
+      "resistances": [
+        {
+          "damage_type": "fire",
+          "reduction_percent": {
+            "numerator": 20,
+            "denominator": 1
+          }
+        },
+        {
+          "damage_type": "energy",
+          "reduction_percent": {
+            "numerator": -5,
+            "denominator": 1
+          }
+        }
+      ],
+      "loot": {
+        "family": "Loot",
+        "key": "canary:loot/tzumrah_the_dazzler",
+        "revision": "wiki-2026-12-02"
+      },
+      "inspection": {
+        "description": "Tzumrah The Dazzler"
+      },
+      "damage_reflection": [],
+      "healing_from_damage": [],
+      "immunities": {
+        "damage_types": [],
+        "conditions": []
+      },
+      "system_eligibility": {
+        "prey": true,
+        "exclusive_prey": false,
+        "forge": true,
+        "reward_boss": false
+      },
+      "spawn_eligibility": {
+        "period": "all",
+        "ignore_period_underground": false,
+        "blocked_by_nearby_players": false
+      }
+    },
+    "behavior": {
+      "identity": {
+        "key": "canary:behavior/tzumrah_the_dazzler",
+        "revision": "wiki-2026-12-02"
+      },
+      "targeting": {
+        "sense_invisible": true,
+        "hostile": true,
+        "can_target": true,
+        "target_distance_tiles": 1,
+        "static_attack_chance_percent": 95,
+        "flee_health": 0
+      },
+      "defenses": [
+        {
+          "ability": {
+            "family": "Ability",
+            "key": "canary:ability/tzumrah_the_dazzler/spell-1",
+            "revision": "wiki-2026-12-02"
+          },
+          "interval_ms": 2000,
+          "chance_percent": 20,
+          "magnitude": {
+            "minimum": 200,
+            "maximum": 230
+          }
+        }
+      ],
+      "movement": {
+        "can_walk": true,
+        "pass_through": false,
+        "pushable": true,
+        "push_items": false,
+        "push_creatures": false,
+        "field_permissions": {
+          "energy": true,
+          "fire": true,
+          "poison": true
+        }
+      },
+      "attacks": [],
+      "event_bindings": [],
+      "summons": {
+        "max_summons": 2,
+        "entries": [
+          {
+            "creature": {
+              "family": "Creature",
+              "key": "canary:creature/crypt_shambler",
+              "revision": "wiki-2026-12-02"
+            },
+            "count": 2,
+            "interval_ms": 2000,
+            "chance_percent": 10
+          },
+          {
+            "creature": {
+              "family": "Creature",
+              "key": "canary:creature/fire_elemental",
+              "revision": "wiki-2026-12-02"
+            },
+            "count": 2,
+            "interval_ms": 2000,
+            "chance_percent": 10
+          }
+        ]
+      }
+    },
+    "presentation": {
+      "identity": {
+        "key": "canary:presentation/tzumrah_the_dazzler",
+        "revision": "wiki-2026-12-02"
+      },
+      "appearance": {
+        "asset_binding": "canary.appearance:outfit/193",
+        "palette_bindings": [],
+        "attachment_bindings": [],
+        "visual_effect_bindings": []
+      },
+      "light": {
+        "level": 0
+      },
+      "audio": {
+        "event_bindings": []
+      }
+    },
+    "loot": {
+      "identity": {
+        "key": "canary:loot/tzumrah_the_dazzler",
+        "revision": "wiki-2026-12-02"
+      },
+      "entries": [
+        {
+          "item": {
+            "family": "Item",
+            "key": "canary:item/3031",
+            "revision": "wiki-2026-12-02"
+          },
+          "min_count": 1,
+          "max_count": 1,
+          "probability_percent": 0,
+          "skip_later_same_item_after_success": false
+        },
+        {
+          "item": {
+            "family": "Item",
+            "key": "canary:item/3084",
+            "revision": "wiki-2026-12-02"
+          },
+          "min_count": 1,
+          "max_count": 1,
+          "probability_percent": 0,
+          "skip_later_same_item_after_success": false
+        },
+        {
+          "item": {
+            "family": "Item",
+            "key": "canary:item/11455",
+            "revision": "wiki-2026-12-02"
+          },
+          "min_count": 1,
+          "max_count": 1,
+          "probability_percent": 0,
+          "skip_later_same_item_after_success": false
+        },
+        {
+          "item": {
+            "family": "Item",
+            "key": "canary:item/3051",
+            "revision": "wiki-2026-12-02"
+          },
+          "min_count": 1,
+          "max_count": 1,
+          "probability_percent": 0,
+          "skip_later_same_item_after_success": false
+        }
+      ],
+      "algorithm": "IndependentBernoulli"
+    }
+  },
+  "dependencies": {
+    "abilities": [
+      {
+        "identity": {
+          "key": "canary:ability/tzumrah_the_dazzler/spell-1",
+          "revision": "wiki-2026-12-02"
+        },
+        "kind": "spell",
+        "needs_target": false,
+        "needs_direction": false,
+        "range_tiles": 0,
+        "effects": [
+          {
+            "family": "Effect",
+            "key": "canary:effect/tzumrah_the_dazzler/effect-1",
+            "revision": "wiki-2026-12-02"
+          }
+        ]
+      }
+    ],
+    "effects": [
+      {
+        "identity": {
+          "key": "canary:effect/tzumrah_the_dazzler/effect-1",
+          "revision": "wiki-2026-12-02"
+        },
+        "operation": "heal",
+        "damage_type": "healing",
+        "formula": {
+          "family": "Formula",
+          "key": "canary:formula/tzumrah_the_dazzler/ability-1",
+          "revision": "wiki-2026-12-02"
+        }
+      }
+    ],
+    "formulas": [
+      {
+        "identity": {
+          "key": "canary:formula/tzumrah_the_dazzler/ability-1",
+          "revision": "wiki-2026-12-02"
+        },
+        "kind": "caster_magnitude"
+      }
+    ],
+    "documents": [],
+    "items": [],
+    "loot_tables": []
+  },
+  "catalog": {
+    "definitions": [
+      {
+        "family": "Item",
+        "key": "canary:item/3031",
+        "revision": "wiki-2026-12-02"
+      },
+      {
+        "family": "Item",
+        "key": "canary:item/3084",
+        "revision": "wiki-2026-12-02"
+      },
+      {
+        "family": "Item",
+        "key": "canary:item/11455",
+        "revision": "wiki-2026-12-02"
+      },
+      {
+        "family": "Item",
+        "key": "canary:item/3051",
+        "revision": "wiki-2026-12-02"
+      },
+      {
+        "family": "Creature",
+        "key": "canary:creature/crypt_shambler",
+        "revision": "wiki-2026-12-02"
+      },
+      {
+        "family": "Creature",
+        "key": "canary:creature/fire_elemental",
+        "revision": "wiki-2026-12-02"
+      }
+    ],
+    "assets": [
+      "canary.appearance:outfit/193"
+    ]
+  },
+  "manifest": {
+    "sources": [
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Tzumrah the Dazzler", "page_id": 76225, "revision_id": 1181394, "content_sha256": "9ddaeee97731f984e4b8eb2f2ef4977cccfc372921efee8e18f25b6be527f698"},
+      {"repository": "https://github.com/Oteryn/Oteryn-Game", "revision": "c48d322a189206c18c027335df843a7b16763c5d"},
+      {"repository": "https://github.com/Oteryn/Oteryn-Game", "revision": "2b59f53a31bf25a7de863a20ce16bcc29947fcc9"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Template:Melee", "page_id": 65065, "revision_id": 930251, "content_sha256": "86c8a318c79cb7aa3c0528d05522aeb78c972bc7226898e0e60db6cf2fb6a661"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Template:Summon", "page_id": 94534, "revision_id": 1084270, "content_sha256": "a7b2f0861a5e2cb12162a3732330d1355f2e074bf49dbf9b4d15bc49156425d3"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Loot Statistics:Tzumrah the Dazzler", "page_id": 87397, "revision_id": 1102583, "content_sha256": "c805e43db4779596c68bbb08f0fcc40ef3eef7acca17d70b5cd6fe9657264703"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Gold Coin", "page_id": 2119, "revision_id": 1175624, "content_sha256": "e6991816b95fe9eb461a0ab384e40242eafe0aea3e83dd3659ab06f25325051e"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Protection Amulet", "page_id": 2460, "revision_id": 1194221, "content_sha256": "1824dddf96ec0ae478354ee82c30072f69f8b11a7d3f1ed635956ee17386c0b9"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Cultish Symbol", "page_id": 46209, "revision_id": 1136143, "content_sha256": "5f5cc56e873f801fa378f5b78bdb69387051e69375950fe3c8ad508926f2212d"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Energy Ring", "page_id": 2189, "revision_id": 1194066, "content_sha256": "220700e4970b0c51a9df7cbb392715ebf6d067c5e3a71c3c93e327089f9a95f3"},
+      {"repository": "https://github.com/zimbadev/crystalserver", "revision": "201189f871d23597b82caf88fd611454a2ddefb8"}
+    ],
+    "entries": [
+      {"source_index": 0, "source_file": "Tzumrah the Dazzler", "source_line": 2, "source_field": "name", "kind": "field", "status": "mapped", "destination": "/monster/creature/identity", "resolution": "Oteryn identity allocated from the archived article title."},
+      {"source_index": 0, "source_file": "Tzumrah the Dazzler", "source_line": 2, "source_field": "name", "kind": "field", "status": "mapped", "destination": "/monster/behavior/identity", "resolution": "Oteryn identity allocated from the archived article title."},
+      {"source_index": 0, "source_file": "Tzumrah the Dazzler", "source_line": 2, "source_field": "name", "kind": "field", "status": "mapped", "destination": "/monster/presentation/identity", "resolution": "Oteryn identity allocated from the archived article title."},
+      {"source_index": 0, "source_file": "Tzumrah the Dazzler", "source_line": 2, "source_field": "name", "kind": "field", "status": "mapped", "destination": "/monster/creature/presentation", "resolution": "Exact reference to this candidate’s Oteryn definition."},
+      {"source_index": 0, "source_file": "Tzumrah the Dazzler", "source_line": 2, "source_field": "name", "kind": "field", "status": "mapped", "destination": "/monster/creature/behavior", "resolution": "Exact reference to this candidate’s Oteryn definition."},
+      {"source_index": 1, "source_file": "content/assets/files/staticdata-174bb6cf49114cde17fdc1a2e2a3dbdca5521dea086f670f8cbb04954ba1d3d8.dat", "source_line": 1, "source_field": "bosses[232] (source_id 1154).name", "kind": "field", "status": "mapped", "destination": "/monster/creature/display_name", "resolution": "Direct source assertion."},
+      {"source_index": 0, "source_file": "Tzumrah the Dazzler", "source_line": 4, "source_field": "plural", "kind": "field", "status": "mapped", "destination": "/monster/creature/name_forms/plural", "resolution": "Direct source assertion."},
+      {"source_index": 0, "source_file": "Tzumrah the Dazzler", "source_line": 5, "source_field": "hp", "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/max_health", "resolution": "Direct source assertion."},
+      {"source_index": 0, "source_file": "Tzumrah the Dazzler", "source_line": 6, "source_field": "exp", "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/experience", "resolution": "Direct source assertion."},
+      {"source_index": 0, "source_file": "Tzumrah the Dazzler", "source_line": 56, "source_field": "bosstiaryclass", "kind": "field", "status": "mapped", "destination": "/monster/creature/bosstiary/category", "resolution": "Direct source assertion."},
+      {"source_index": 0, "source_file": "Tzumrah the Dazzler", "source_line": 10, "source_field": "illusionable", "kind": "field", "status": "mapped", "destination": "/monster/creature/flags/illusionable", "resolution": "Direct source assertion."},
+      {"source_index": 0, "source_file": "Tzumrah the Dazzler", "source_line": 31, "source_field": "senseinvis", "kind": "field", "status": "mapped", "destination": "/monster/behavior/targeting/sense_invisible", "resolution": "Direct source assertion."},
+      {"source_index": 0, "source_file": "Tzumrah the Dazzler", "source_line": 8, "source_field": "summon", "kind": "field", "status": "mapped", "destination": "/monster/creature/summoning/summonable", "resolution": "Direct source assertion."},
+      {"source_index": 0, "source_file": "Tzumrah the Dazzler", "source_line": 9, "source_field": "convince", "kind": "field", "status": "mapped", "destination": "/monster/creature/summoning/convinceable", "resolution": "Direct source assertion."},
+      {"source_index": 0, "source_file": "Tzumrah the Dazzler", "source_line": 34, "source_field": "fireDmgMod", "kind": "field", "status": "mapped", "destination": "/monster/creature/resistances/0", "resolution": "Resistance percent is 100 minus damage or healing taken percent."},
+      {"source_index": 0, "source_file": "Tzumrah the Dazzler", "source_line": 36, "source_field": "energyDmgMod", "kind": "field", "status": "mapped", "destination": "/monster/creature/resistances/1", "resolution": "Resistance percent is 100 minus damage or healing taken percent."},
+      {"source_index": 0, "source_file": "Tzumrah the Dazzler", "source_line": 22, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/0", "resolution": "Oteryn ability identity and kind for the stated Self Healing ability."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 2692, "source_field": "default spell range and single creature geometry", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/0/needs_target", "resolution": "Established melee or single-creature spell authoring rule. Unstated Global geometry remains unverified."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 2692, "source_field": "default spell range and single creature geometry", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/0/needs_direction", "resolution": "Established melee or single-creature spell authoring rule. Unstated Global geometry remains unverified."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 2692, "source_field": "default spell range and single creature geometry", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/0/range_tiles", "resolution": "Established melee or single-creature spell authoring rule. Unstated Global geometry remains unverified."},
+      {"source_index": 0, "source_file": "Tzumrah the Dazzler", "source_line": 22, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/dependencies/formulas/0", "resolution": "Formula reads the attack or heal magnitude from the creature schedule."},
+      {"source_index": 0, "source_file": "Tzumrah the Dazzler", "source_line": 22, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/dependencies/effects/0", "resolution": "Archived damage or healing element with the magnitude carried by the schedule."},
+      {"source_index": 0, "source_file": "Tzumrah the Dazzler", "source_line": 22, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/0/effects", "resolution": "Exact reference to the local effect payloads derived from this ability."},
+      {"source_index": 0, "source_file": "Tzumrah the Dazzler", "source_line": 22, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/monster/behavior/defenses/0/magnitude", "resolution": "Exact stated magnitude bounds."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/wiki_authored.py", "source_line": 100, "source_field": "D44 interval_ms", "kind": "field", "status": "mapped", "destination": "/monster/behavior/defenses/0/interval_ms", "resolution": "Oteryn D44 template fallback for unstated schedule parameters (Global unverified)."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/wiki_authored.py", "source_line": 100, "source_field": "D44 chance_percent", "kind": "field", "status": "mapped", "destination": "/monster/behavior/defenses/0/chance_percent", "resolution": "Oteryn D44 template fallback for unstated schedule parameters (Global unverified)."},
+      {"source_index": 0, "source_file": "Tzumrah the Dazzler", "source_line": 22, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/monster/behavior/defenses/0/ability", "resolution": "Exact reference to this documented ability."},
+      {"source_index": 0, "source_file": "Tzumrah the Dazzler", "source_line": 50, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/identity", "resolution": "Oteryn identity allocated for the source loot table."},
+      {"source_index": 0, "source_file": "Tzumrah the Dazzler", "source_line": 50, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/creature/loot", "resolution": "Exact reference to this candidate’s loot definition."},
+      {"source_index": 0, "source_file": "Tzumrah the Dazzler", "source_line": 51, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/0", "resolution": "Archived named drop with exact Item identity and any explicit quantity and guaranteed chance."},
+      {"source_index": 0, "source_file": "Tzumrah the Dazzler", "source_line": 52, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/1", "resolution": "Archived named drop with exact Item identity and any explicit quantity and guaranteed chance."},
+      {"source_index": 0, "source_file": "Tzumrah the Dazzler", "source_line": 53, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/2", "resolution": "Archived named drop with exact Item identity and any explicit quantity and guaranteed chance."},
+      {"source_index": 0, "source_file": "Tzumrah the Dazzler", "source_line": 54, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/3", "resolution": "Archived named drop with exact Item identity and any explicit quantity and guaranteed chance."},
+      {"source_index": 0, "source_file": "Tzumrah the Dazzler", "source_line": 3, "source_field": "actualname", "kind": "field", "status": "mapped", "destination": "/monster/creature/inspection/description", "resolution": "Inspection is derived from the archived article and actualname/name, following D44 wiki_authored.py:135."},
+      {"source_index": 0, "source_file": "Tzumrah the Dazzler", "source_line": 5, "source_field": "hp", "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/initial_health", "resolution": "D44 wiki_authored.py:137–138 initializes health to the archived HP."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 921, "source_field": "speed", "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/speed", "resolution": "Oteryn authoring fallback (Global unverified). Omitted stat uses the established converter default."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 922, "source_field": "armor", "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/armor", "resolution": "Oteryn authoring fallback (Global unverified). Omitted stat uses the established converter default."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 922, "source_field": "defense", "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/defense", "resolution": "Oteryn authoring fallback (Global unverified). Omitted stat uses the established converter default."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 923, "source_field": "critical_chance_percent", "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/critical_chance_percent", "resolution": "Oteryn authoring fallback (Global unverified). Omitted stat uses the established converter default."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 931, "source_field": "damage_reflection", "kind": "field", "status": "mapped", "destination": "/monster/creature/damage_reflection", "resolution": "Oteryn authoring fallback (Global unverified). No damage response entry is emitted for an unstated response."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 931, "source_field": "healing_from_damage", "kind": "field", "status": "mapped", "destination": "/monster/creature/healing_from_damage", "resolution": "Oteryn authoring fallback (Global unverified). No damage response entry is emitted for an unstated response."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 924, "source_field": "damage_types", "kind": "field", "status": "mapped", "destination": "/monster/creature/immunities/damage_types", "resolution": "Oteryn authoring fallback (Global unverified). Only documented immunities are present."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 924, "source_field": "conditions", "kind": "field", "status": "mapped", "destination": "/monster/creature/immunities/conditions", "resolution": "Oteryn authoring fallback (Global unverified). Only documented immunities are present."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 925, "source_field": "attackable", "kind": "field", "status": "mapped", "destination": "/monster/creature/flags/attackable", "resolution": "Oteryn authoring fallback (Global unverified). Registrar default for attackable."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 926, "source_field": "health_hidden", "kind": "field", "status": "mapped", "destination": "/monster/creature/flags/health_hidden", "resolution": "Oteryn authoring fallback (Global unverified). Registrar default for hidden health."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 928, "source_field": "is_familiar", "kind": "field", "status": "mapped", "destination": "/monster/creature/summoning/is_familiar", "resolution": "Oteryn authoring fallback (Global unverified). Registrar default for absent summon, convince or familiar flags."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1048, "source_field": "can_walk", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/can_walk", "resolution": "Oteryn authoring fallback (Global unverified). Established default behavior movement setting."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1048, "source_field": "pass_through", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/pass_through", "resolution": "Oteryn authoring fallback (Global unverified). Established default behavior movement setting."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1048, "source_field": "pushable", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/pushable", "resolution": "Oteryn authoring fallback (Global unverified). Established default behavior movement setting."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1049, "source_field": "push_items", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/push_items", "resolution": "Oteryn authoring fallback (Global unverified). Established default behavior movement setting."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1049, "source_field": "push_creatures", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/push_creatures", "resolution": "Oteryn authoring fallback (Global unverified). Established default behavior movement setting."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1050, "source_field": "energy", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/field_permissions/energy", "resolution": "Oteryn authoring fallback (Global unverified). Registrar permits stepping on the field unless explicitly set."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1050, "source_field": "fire", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/field_permissions/fire", "resolution": "Oteryn authoring fallback (Global unverified). Registrar permits stepping on the field unless explicitly set."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1050, "source_field": "poison", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/field_permissions/poison", "resolution": "Oteryn authoring fallback (Global unverified). Registrar permits stepping on the field unless explicitly set."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1052, "source_field": "hostile", "kind": "field", "status": "mapped", "destination": "/monster/behavior/targeting/hostile", "resolution": "Oteryn authoring fallback (Global unverified). Established targeting default in the absence of source behavior."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1052, "source_field": "can_target", "kind": "field", "status": "mapped", "destination": "/monster/behavior/targeting/can_target", "resolution": "Oteryn authoring fallback (Global unverified). Established targeting default in the absence of source behavior."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1053, "source_field": "target_distance_tiles", "kind": "field", "status": "mapped", "destination": "/monster/behavior/targeting/target_distance_tiles", "resolution": "Oteryn authoring fallback (Global unverified). Established targeting default in the absence of source behavior."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1054, "source_field": "static_attack_chance_percent", "kind": "field", "status": "mapped", "destination": "/monster/behavior/targeting/static_attack_chance_percent", "resolution": "Oteryn authoring fallback (Global unverified). Established targeting default in the absence of source behavior."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1055, "source_field": "flee_health", "kind": "field", "status": "mapped", "destination": "/monster/behavior/targeting/flee_health", "resolution": "Oteryn authoring fallback (Global unverified). Established targeting default in the absence of source behavior."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1056, "source_field": "attacks", "kind": "field", "status": "mapped", "destination": "/monster/behavior/attacks", "resolution": "Oteryn authoring fallback (Global unverified). The corresponding register is empty when there are no source entries with executable semantics."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1056, "source_field": "event_bindings", "kind": "field", "status": "mapped", "destination": "/monster/behavior/event_bindings", "resolution": "Oteryn authoring fallback (Global unverified). The corresponding register is empty when there are no source entries with executable semantics."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 932, "source_field": "prey", "kind": "field", "status": "mapped", "destination": "/monster/creature/system_eligibility/prey", "resolution": "Oteryn authoring fallback (Global unverified). Registrar system flag default. Reward-boss routing is distinct from wiki or client boss classification."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 932, "source_field": "exclusive_prey", "kind": "field", "status": "mapped", "destination": "/monster/creature/system_eligibility/exclusive_prey", "resolution": "Oteryn authoring fallback (Global unverified). Registrar system flag default. Reward-boss routing is distinct from wiki or client boss classification."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 933, "source_field": "forge", "kind": "field", "status": "mapped", "destination": "/monster/creature/system_eligibility/forge", "resolution": "Oteryn authoring fallback (Global unverified). Registrar system flag default. Reward-boss routing is distinct from wiki or client boss classification."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 933, "source_field": "reward_boss", "kind": "field", "status": "mapped", "destination": "/monster/creature/system_eligibility/reward_boss", "resolution": "Oteryn authoring fallback (Global unverified). Registrar system flag default. Reward-boss routing is distinct from wiki or client boss classification."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 934, "source_field": "period", "kind": "field", "status": "mapped", "destination": "/monster/creature/spawn_eligibility/period", "resolution": "Oteryn authoring fallback (Global unverified). Registrar day/night eligibility default. Quest, calendar and placement rules are encounter inputs."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 935, "source_field": "ignore_period_underground", "kind": "field", "status": "mapped", "destination": "/monster/creature/spawn_eligibility/ignore_period_underground", "resolution": "Oteryn authoring fallback (Global unverified). Registrar day/night eligibility default. Quest, calendar and placement rules are encounter inputs."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 936, "source_field": "blocked_by_nearby_players", "kind": "field", "status": "mapped", "destination": "/monster/creature/spawn_eligibility/blocked_by_nearby_players", "resolution": "Oteryn authoring fallback (Global unverified). Registrar day/night eligibility default. Quest, calendar and placement rules are encounter inputs."},
+      {"source_index": 1, "source_file": "content/assets/files/staticdata-174bb6cf49114cde17fdc1a2e2a3dbdca5521dea086f670f8cbb04954ba1d3d8.dat", "source_line": 1, "source_field": "bosses[232] (source_id 1154).look", "kind": "field", "status": "mapped", "destination": "/monster/presentation/appearance/asset_binding", "resolution": "Client look type projected using the existing converter outfit binding address."},
+      {"source_index": 1, "source_file": "content/assets/files/staticdata-174bb6cf49114cde17fdc1a2e2a3dbdca5521dea086f670f8cbb04954ba1d3d8.dat", "source_line": 1, "source_field": "bosses[232] (source_id 1154).look", "kind": "field", "status": "mapped", "destination": "/monster/presentation/appearance/palette_bindings", "resolution": "Nonzero client palette colors projected using the existing converter palette binding address."},
+      {"source_index": 1, "source_file": "content/assets/files/staticdata-174bb6cf49114cde17fdc1a2e2a3dbdca5521dea086f670f8cbb04954ba1d3d8.dat", "source_line": 1, "source_field": "bosses[232] (source_id 1154).look", "kind": "field", "status": "mapped", "destination": "/monster/presentation/appearance/attachment_bindings", "resolution": "Client addon bit mask projected separately for each selected addon, per canary_batch.py:1155–1158."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1145, "source_field": "visual_effect_bindings", "kind": "field", "status": "mapped", "destination": "/monster/presentation/appearance/visual_effect_bindings", "resolution": "Oteryn authoring fallback (Global unverified). Omit unobserved visual effects."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1146, "source_field": "level", "kind": "field", "status": "mapped", "destination": "/monster/presentation/light/level", "resolution": "Oteryn authoring fallback (Global unverified). Unstated light defaults to zero."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1146, "source_field": "event_bindings", "kind": "field", "status": "mapped", "destination": "/monster/presentation/audio/event_bindings", "resolution": "Oteryn authoring fallback (Global unverified). Unstated presentation audio event bindings default to empty."},
+      {"source_index": 0, "source_file": "Tzumrah the Dazzler", "source_line": 23, "source_field": "abilities (Summon)", "kind": "field", "status": "mapped", "destination": "/monster/behavior/summons/max_summons", "resolution": "Archived summon cap. For multiple alternatives, the cap is shared."},
+      {"source_index": 2, "source_file": "content/creatures/definitions/creatures-00000-00499.json", "source_line": 1, "source_field": "display_name=Crypt Shambler", "kind": "field", "status": "mapped", "destination": "/monster/behavior/summons/entries/0/creature", "resolution": "Existing canonical summon reference for the archived creature name."},
+      {"source_index": 0, "source_file": "Tzumrah the Dazzler", "source_line": 23, "source_field": "abilities (Summon)", "kind": "field", "status": "mapped", "destination": "/monster/behavior/summons/entries/0/count", "resolution": "The archived maximum is also used as the per-kind limit within the shared cap."},
+      {"source_index": 10, "source_file": "data-global/monster/humans/enlightened_of_the_cult.lua", "source_line": 76, "source_field": "summons.interval_ms", "kind": "field", "status": "mapped", "destination": "/monster/behavior/summons/entries/0/interval_ms", "resolution": "D44 template fallback from the related Crystal creature (Global unverified)."},
+      {"source_index": 10, "source_file": "data-global/monster/humans/enlightened_of_the_cult.lua", "source_line": 76, "source_field": "summons.chance_percent", "kind": "field", "status": "mapped", "destination": "/monster/behavior/summons/entries/0/chance_percent", "resolution": "D44 template fallback from the related Crystal creature (Global unverified)."},
+      {"source_index": 2, "source_file": "content/creatures/definitions/creatures-00500-00999.json", "source_line": 1, "source_field": "display_name=Fire Elemental", "kind": "field", "status": "mapped", "destination": "/monster/behavior/summons/entries/1/creature", "resolution": "Existing canonical summon reference for the archived creature name."},
+      {"source_index": 0, "source_file": "Tzumrah the Dazzler", "source_line": 23, "source_field": "abilities (Summon)", "kind": "field", "status": "mapped", "destination": "/monster/behavior/summons/entries/1/count", "resolution": "The archived maximum is also used as the per-kind limit within the shared cap."},
+      {"source_index": 10, "source_file": "data-global/monster/humans/enlightened_of_the_cult.lua", "source_line": 76, "source_field": "summons.interval_ms", "kind": "field", "status": "mapped", "destination": "/monster/behavior/summons/entries/1/interval_ms", "resolution": "D44 template fallback from the related Crystal creature (Global unverified)."},
+      {"source_index": 10, "source_file": "data-global/monster/humans/enlightened_of_the_cult.lua", "source_line": 76, "source_field": "summons.chance_percent", "kind": "field", "status": "mapped", "destination": "/monster/behavior/summons/entries/1/chance_percent", "resolution": "D44 template fallback from the related Crystal creature (Global unverified)."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 225, "source_field": "BOSSTIARY.nemesis", "kind": "field", "status": "mapped", "destination": "/monster/creature/bosstiary/prowess_kills", "resolution": "Category derives from the archived bosstiaryclass. Stage threshold and points follow the existing category rule."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 225, "source_field": "BOSSTIARY.nemesis", "kind": "field", "status": "mapped", "destination": "/monster/creature/bosstiary/prowess_points", "resolution": "Category derives from the archived bosstiaryclass. Stage threshold and points follow the existing category rule."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 225, "source_field": "BOSSTIARY.nemesis", "kind": "field", "status": "mapped", "destination": "/monster/creature/bosstiary/expertise_kills", "resolution": "Category derives from the archived bosstiaryclass. Stage threshold and points follow the existing category rule."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 225, "source_field": "BOSSTIARY.nemesis", "kind": "field", "status": "mapped", "destination": "/monster/creature/bosstiary/expertise_points", "resolution": "Category derives from the archived bosstiaryclass. Stage threshold and points follow the existing category rule."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 225, "source_field": "BOSSTIARY.nemesis", "kind": "field", "status": "mapped", "destination": "/monster/creature/bosstiary/mastery_kills", "resolution": "Category derives from the archived bosstiaryclass. Stage threshold and points follow the existing category rule."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 225, "source_field": "BOSSTIARY.nemesis", "kind": "field", "status": "mapped", "destination": "/monster/creature/bosstiary/mastery_points", "resolution": "Category derives from the archived bosstiaryclass. Stage threshold and points follow the existing category rule."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1175, "source_field": "algorithm", "kind": "field", "status": "mapped", "destination": "/monster/loot/algorithm", "resolution": "Oteryn authoring fallback (Global unverified). Registered per-entry loot algorithm."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 891, "source_field": "LootEntry.min_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/0/min_count", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 891, "source_field": "LootEntry.max_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/0/max_count", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 892, "source_field": "LootEntry.probability_percent", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/0/probability_percent", "resolution": "Registered default zero chance disables the drop until its Global chance is sourced."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 892, "source_field": "LootEntry.skip_later_same_item_after_success", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/0/skip_later_same_item_after_success", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 891, "source_field": "LootEntry.min_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/1/min_count", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 891, "source_field": "LootEntry.max_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/1/max_count", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 892, "source_field": "LootEntry.probability_percent", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/1/probability_percent", "resolution": "Registered default zero chance disables the drop until its Global chance is sourced."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 892, "source_field": "LootEntry.skip_later_same_item_after_success", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/1/skip_later_same_item_after_success", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 891, "source_field": "LootEntry.min_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/2/min_count", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 891, "source_field": "LootEntry.max_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/2/max_count", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 892, "source_field": "LootEntry.probability_percent", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/2/probability_percent", "resolution": "Registered default zero chance disables the drop until its Global chance is sourced."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 892, "source_field": "LootEntry.skip_later_same_item_after_success", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/2/skip_later_same_item_after_success", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 891, "source_field": "LootEntry.min_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/3/min_count", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 891, "source_field": "LootEntry.max_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/3/max_count", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 892, "source_field": "LootEntry.probability_percent", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/3/probability_percent", "resolution": "Registered default zero chance disables the drop until its Global chance is sourced."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 892, "source_field": "LootEntry.skip_later_same_item_after_success", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/3/skip_later_same_item_after_success", "resolution": "Registered default for the absent loot parameter (Global unverified)."}
+    ]
+  },
+  "source_binding": {
+    "source_key": "oteryn:source.tibiawiki",
+    "source_revision": "tibiawiki-fandom:890a5121eed999f0818c1797fff8b9c2",
+    "identity_namespace": "mediawiki/page_id",
+    "external_id": "76225"
+  },
+  "source_facts": {
+    "wiki_title": {"state": "KNOWN", "value": "Tzumrah the Dazzler", "source_index": 0, "source_file": "Tzumrah the Dazzler", "source_line": 1, "source_field": "page_title"},
+    "wiki_actualname": {"state": "KNOWN", "value": "Tzumrah The Dazzler", "source_index": 0, "source_file": "Tzumrah the Dazzler", "source_line": 3, "source_field": "actualname"},
+    "wiki_race_id": {"state": "KNOWN", "value": 1154, "source_index": 0, "source_file": "Tzumrah the Dazzler", "source_line": 44, "source_field": "race_id"},
+    "race_id": {"state": "KNOWN", "value": 1154, "source_index": 1, "source_file": "content/assets/files/staticdata-174bb6cf49114cde17fdc1a2e2a3dbdca5521dea086f670f8cbb04954ba1d3d8.dat", "source_line": 1, "source_field": "bosses[232] (source_id 1154).source_id"},
+    "client_table": {"state": "KNOWN", "value": "bosses", "source_index": 1, "source_file": "content/assets/files/staticdata-174bb6cf49114cde17fdc1a2e2a3dbdca5521dea086f670f8cbb04954ba1d3d8.dat", "source_line": 1, "source_field": "bosses[232] (source_id 1154)"},
+    "client_15_30": {"state": "KNOWN", "value": {"source_id": 1154, "source_index": 232, "name": "Tzumrah The Dazzler", "look": {"hex": "08c101120808001000180020001800"}}, "source_index": 2, "source_file": "imports/cipsoft-staticdata/bosses/bosses-00000-00249.json", "source_line": 1, "source_field": "records[232] (source_id 1154)"},
+    "outfit": {"state": "KNOWN", "value": {"look_type": 193, "head": 0, "body": 0, "legs": 0, "feet": 0, "addons": 0, "source_hex": "08c101120808001000180020001800"}, "source_index": 1, "source_file": "content/assets/files/staticdata-174bb6cf49114cde17fdc1a2e2a3dbdca5521dea086f670f8cbb04954ba1d3d8.dat", "source_line": 1, "source_field": "bosses[232] (source_id 1154).look"},
+    "outfit_appearance_membership": {"state": "KNOWN", "value": 193, "source_index": 2, "source_file": "imports/cipsoft-appearances/outfits/outfits-00150-00299.json", "source_line": 1, "source_field": "records[source_id=193]"},
+    "speed": {"state": "UNKNOWN", "reason": "Unstated or uncertain in the available sources.", "source_index": 0, "source_file": "Tzumrah the Dazzler", "source_line": 47, "source_field": "speed", "source_text": "?"},
+    "armor": {"state": "UNKNOWN", "reason": "Unstated or uncertain in the available sources.", "source_index": 0, "source_file": "Tzumrah the Dazzler", "source_line": 7, "source_field": "armor", "source_text": "?"},
+    "mitigation": {"state": "UNKNOWN", "reason": "Unstated or uncertain in the available sources.", "source_index": 0, "source_file": "Tzumrah the Dazzler", "source_line": 1, "source_field": "mitigation"},
+    "max_damage": {"state": "KNOWN", "value": "{{Max Damage|physical=150?|fire=250?|lifedrain=300?|summons=250}}", "source_index": 0, "source_file": "Tzumrah the Dazzler", "source_line": 25, "source_field": "maxdmg"},
+    "implemented": {"state": "KNOWN", "value": "10.80", "source_index": 0, "source_file": "Tzumrah the Dazzler", "source_line": 43, "source_field": "implemented"},
+    "taxonomy_class": {"state": "KNOWN", "value": "Humans", "source_index": 0, "source_file": "Tzumrah the Dazzler", "source_line": 11, "source_field": "creatureclass"},
+    "taxonomy": {"state": "KNOWN", "value": "Voodoo Cultists", "source_index": 0, "source_file": "Tzumrah the Dazzler", "source_line": 12, "source_field": "primarytype"},
+    "behavior_text": {"state": "KNOWN", "value": "Just like an [[Enlightened of the Cult]]. But way stronger. Be careful of its fire beam and fire elementals.", "source_index": 0, "source_file": "Tzumrah the Dazzler", "source_line": 46, "source_field": "behaviour"},
+    "is_boss": {"state": "KNOWN", "value": true, "source_index": 0, "source_file": "Tzumrah the Dazzler", "source_line": 13, "source_field": "isboss"},
+    "pushable": {"state": "UNKNOWN", "reason": "Unstated or uncertain in the available sources.", "source_index": 0, "source_file": "Tzumrah the Dazzler", "source_line": 26, "source_field": "pushable", "source_text": "?"},
+    "push_items": {"state": "UNKNOWN", "reason": "Unstated or uncertain in the available sources.", "source_index": 0, "source_file": "Tzumrah the Dazzler", "source_line": 27, "source_field": "pushobjects", "source_text": "?"},
+    "flee_health": {"state": "UNKNOWN", "reason": "Unstated or uncertain in the available sources.", "source_index": 0, "source_file": "Tzumrah the Dazzler", "source_line": 1, "source_field": "runsat"},
+    "modifier.physical": {"state": "UNKNOWN", "reason": "Unstated or uncertain in the available sources.", "source_index": 0, "source_file": "Tzumrah the Dazzler", "source_line": 32, "source_field": "physicalDmgMod", "source_text": "100%?"},
+    "modifier.earth": {"state": "UNKNOWN", "reason": "Unstated or uncertain in the available sources.", "source_index": 0, "source_file": "Tzumrah the Dazzler", "source_line": 33, "source_field": "earthDmgMod", "source_text": "80%?"},
+    "modifier.fire": {"state": "KNOWN", "value": 80, "source_index": 0, "source_file": "Tzumrah the Dazzler", "source_line": 34, "source_field": "fireDmgMod"},
+    "modifier.death": {"state": "UNKNOWN", "reason": "Unstated or uncertain in the available sources.", "source_index": 0, "source_file": "Tzumrah the Dazzler", "source_line": 35, "source_field": "deathDmgMod", "source_text": "100%?"},
+    "modifier.energy": {"state": "KNOWN", "value": 105, "source_index": 0, "source_file": "Tzumrah the Dazzler", "source_line": 36, "source_field": "energyDmgMod"},
+    "modifier.holy": {"state": "UNKNOWN", "reason": "Unstated or uncertain in the available sources.", "source_index": 0, "source_file": "Tzumrah the Dazzler", "source_line": 37, "source_field": "holyDmgMod", "source_text": "100%?"},
+    "modifier.ice": {"state": "UNKNOWN", "reason": "Unstated or uncertain in the available sources.", "source_index": 0, "source_file": "Tzumrah the Dazzler", "source_line": 38, "source_field": "iceDmgMod", "source_text": "100%?"},
+    "modifier.life_drain": {"state": "UNKNOWN", "reason": "Unstated or uncertain in the available sources.", "source_index": 0, "source_file": "Tzumrah the Dazzler", "source_line": 39, "source_field": "hpDrainDmgMod", "source_text": "100%?"},
+    "modifier.drowning": {"state": "UNKNOWN", "reason": "Unstated or uncertain in the available sources.", "source_index": 0, "source_file": "Tzumrah the Dazzler", "source_line": 40, "source_field": "drownDmgMod", "source_text": "100%?"},
+    "modifier.healing": {"state": "UNKNOWN", "reason": "Unstated or uncertain in the available sources.", "source_index": 0, "source_file": "Tzumrah the Dazzler", "source_line": 41, "source_field": "healMod", "source_text": "100%?"},
+    "paralyze_immune": {"state": "UNKNOWN", "reason": "Unstated or uncertain in the available sources.", "source_index": 0, "source_file": "Tzumrah the Dazzler", "source_line": 30, "source_field": "paraimmune", "source_text": "?"},
+    "ability.1.Melee": {"state": "KNOWN", "value": {"name": "Melee", "wikitext": "{{Melee|0-150?}}"}, "source_index": 0, "source_file": "Tzumrah the Dazzler", "source_line": 16, "source_field": "abilities"},
+    "ability_omission.Melee": {"state": "KNOWN", "value": "Preserved as evidence. Executable effect needs missing damage, duration or condition parameters.", "source_index": 0, "source_file": "Tzumrah the Dazzler", "source_line": 16, "source_field": "abilities"},
+    "ability.2.close range Divine Life Drain": {"state": "KNOWN", "value": {"name": "close range Divine Life Drain", "wikitext": "{{Ability|close range Divine Life Drain|300+|element=life drain}}"}, "source_index": 0, "source_file": "Tzumrah the Dazzler", "source_line": 17, "source_field": "abilities"},
+    "ability_omission.close range Divine Life Drain": {"state": "KNOWN", "value": "Preserved as evidence. Executable effect needs missing damage, duration or condition parameters.", "source_index": 0, "source_file": "Tzumrah the Dazzler", "source_line": 17, "source_field": "abilities"},
+    "ability.3.Fire Beam": {"state": "KNOWN", "value": {"name": "Fire Beam", "wikitext": "{{Ability|Fire Beam|0-250?|element=fire}}"}, "source_index": 0, "source_file": "Tzumrah the Dazzler", "source_line": 18, "source_field": "abilities"},
+    "ability_omission.Fire Beam": {"state": "KNOWN", "value": "Preserved as evidence. Executable effect needs missing damage, duration or condition parameters.", "source_index": 0, "source_file": "Tzumrah the Dazzler", "source_line": 18, "source_field": "abilities"},
+    "ability.4.Paralysis": {"state": "KNOWN", "value": {"name": "Paralysis", "wikitext": "{{Ability|[[Paralysis]]|element=|condition=slowed}}"}, "source_index": 0, "source_file": "Tzumrah the Dazzler", "source_line": 19, "source_field": "abilities"},
+    "ability_omission.Paralysis": {"state": "KNOWN", "value": "Preserved as evidence. Executable effect needs missing damage, duration or condition parameters.", "source_index": 0, "source_file": "Tzumrah the Dazzler", "source_line": 19, "source_field": "abilities"},
+    "ability.5.Drunkenness": {"state": "KNOWN", "value": {"name": "Drunkenness", "wikitext": "{{Ability|[[Drunkenness]]|element=|condition=drunk}}"}, "source_index": 0, "source_file": "Tzumrah the Dazzler", "source_line": 20, "source_field": "abilities"},
+    "ability_omission.Drunkenness": {"state": "KNOWN", "value": "Preserved as evidence. Executable effect needs missing damage, duration or condition parameters.", "source_index": 0, "source_file": "Tzumrah the Dazzler", "source_line": 20, "source_field": "abilities"},
+    "ability.6.Invisibility": {"state": "KNOWN", "value": {"name": "Invisibility", "wikitext": "{{Ability|[[Invisibility]]|element=invisible}}"}, "source_index": 0, "source_file": "Tzumrah the Dazzler", "source_line": 21, "source_field": "abilities"},
+    "ability_omission.Invisibility": {"state": "KNOWN", "value": "Preserved as evidence. Executable effect needs missing damage, duration or condition parameters.", "source_index": 0, "source_file": "Tzumrah the Dazzler", "source_line": 21, "source_field": "abilities"},
+    "ability.7.Self Healing": {"state": "KNOWN", "value": {"name": "Self Healing", "wikitext": "{{Ability|[[Self Healing]]|200-230; about every 4 turns|element=healing}}", "magnitude": {"minimum": 200, "maximum": 230}}, "source_index": 0, "source_file": "Tzumrah the Dazzler", "source_line": 22, "source_field": "abilities"},
+    "summon_choice": {"state": "KNOWN", "value": {"creatures": ["Crypt Shambler", "Fire Elemental"], "shared_maximum": 2, "wikitext": "{{Summon|Crypt Shambler|2|Fire Elemental}}"}, "source_index": 0, "source_file": "Tzumrah the Dazzler", "source_line": 23, "source_field": "abilities"},
+    "summon_choice_semantics": {"state": "KNOWN", "value": "The alternatives share one cap.", "source_index": 4, "source_file": "Template:Summon", "source_line": 12, "source_field": "creature2,3,4"},
+    "excluded_loot_sample": {"state": "KNOWN", "value": "10.8", "source_index": 5, "source_file": "Loot Statistics:Tzumrah the Dazzler", "source_line": 4, "source_field": "version"},
+    "loot.item.Gold Coin.canonical": {"state": "KNOWN", "value": {"family": "Item", "key": "oteryn:item.tibia.i3031", "revision": "definition-r1"}, "source_index": 2, "source_file": "content/items/definitions/items-17500-17999.json", "source_line": 1, "source_field": "oteryn:item.tibia.i3031 (gold coin)"},
+    "loot.item.Gold Coin.itemid": {"state": "KNOWN", "value": 3031, "source_index": 6, "source_file": "Gold Coin", "source_line": 5, "source_field": "itemid"},
+    "loot.entry.Gold Coin": {"state": "KNOWN", "value": {"item_name": "Gold Coin", "quantity_as_stated": "0-120?", "item_id": 3031}, "source_index": 0, "source_file": "Tzumrah the Dazzler", "source_line": 51, "source_field": "loot"},
+    "loot.item.Protection Amulet.canonical": {"state": "KNOWN", "value": {"family": "Item", "key": "oteryn:item.tibia.i3084", "revision": "definition-r1"}, "source_index": 2, "source_file": "content/items/definitions/items-18000-18499.json", "source_line": 1, "source_field": "oteryn:item.tibia.i3084 (protection amulet)"},
+    "loot.item.Protection Amulet.itemid": {"state": "KNOWN", "value": 3084, "source_index": 7, "source_file": "Protection Amulet", "source_line": 5, "source_field": "itemid"},
+    "loot.entry.Protection Amulet": {"state": "KNOWN", "value": {"item_name": "Protection Amulet", "item_id": 3084}, "source_index": 0, "source_file": "Tzumrah the Dazzler", "source_line": 52, "source_field": "loot"},
+    "loot.item.Cultish Symbol.canonical": {"state": "KNOWN", "value": {"family": "Item", "key": "oteryn:item.tibia.i11455", "revision": "definition-r1"}, "source_index": 2, "source_file": "content/items/definitions/items-01000-01499.json", "source_line": 1, "source_field": "oteryn:item.tibia.i11455 (cultish symbol)"},
+    "loot.item.Cultish Symbol.itemid": {"state": "KNOWN", "value": 11455, "source_index": 8, "source_file": "Cultish Symbol", "source_line": 6, "source_field": "itemid"},
+    "loot.entry.Cultish Symbol": {"state": "KNOWN", "value": {"item_name": "Cultish Symbol", "item_id": 11455}, "source_index": 0, "source_file": "Tzumrah the Dazzler", "source_line": 53, "source_field": "loot"},
+    "loot.item.Energy Ring.canonical": {"state": "KNOWN", "value": {"family": "Item", "key": "oteryn:item.tibia.i3051", "revision": "definition-r1"}, "source_index": 2, "source_file": "content/items/definitions/items-17500-17999.json", "source_line": 1, "source_field": "oteryn:item.tibia.i3051 (energy ring)"},
+    "loot.item.Energy Ring.itemid": {"state": "KNOWN", "value": 3051, "source_index": 9, "source_file": "Energy Ring", "source_line": 5, "source_field": "itemid"},
+    "loot.entry.Energy Ring": {"state": "KNOWN", "value": {"item_name": "Energy Ring", "item_id": 3051}, "source_index": 0, "source_file": "Tzumrah the Dazzler", "source_line": 54, "source_field": "loot"},
+    "voice_observations": {"state": "KNOWN", "value": {"entry_count": 4, "notes": "Mode, timing and chance are unstated."}, "source_index": 0, "source_file": "Tzumrah the Dazzler", "source_line": 42, "source_field": "sounds"}
+  }
+}

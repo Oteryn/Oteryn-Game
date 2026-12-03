@@ -218,12 +218,18 @@ impl ScopeRuntimeV1 {
                 member.source_session,
             )?;
             self.carrier.assert_slot_spell_unreserved(index)?;
+            let cell = LocalPosition {
+                x: member.destination_cell.x,
+                y: member.destination_cell.y,
+                floor: member.destination_cell.floor,
+            };
             if self.bound_attacker_lease(member.source_actor, member.source_session)?
                 != member.source_lease
                 || member.source_session == member.destination_session
                 || member.source_lease.character_id() != member.destination_lease.character_id()
                 || member.source_lease.generation().checked_add(1)
                     != Some(member.destination_lease.generation())
+                || destination.carrier.house_exit_reserves(cell, None)
                 || (matches!(
                     self.binding.runtime_scope,
                     RuntimeScopeRefV1::Channel { .. }
@@ -239,15 +245,8 @@ impl ScopeRuntimeV1 {
                 })
                 || (!authored_teleport
                     && destination.carrier.slots.iter().any(|slot| {
-                        slot_position(slot).is_some_and(|p| {
-                            p.context == context
-                                && p.position
-                                    == LocalPosition {
-                                        x: member.destination_cell.x,
-                                        y: member.destination_cell.y,
-                                        floor: member.destination_cell.floor,
-                                    }
-                        })
+                        slot_position(slot)
+                            .is_some_and(|p| p.context == context && p.position == cell)
                     }))
             {
                 return Err(CarrierError::PlayerReservationMismatch);

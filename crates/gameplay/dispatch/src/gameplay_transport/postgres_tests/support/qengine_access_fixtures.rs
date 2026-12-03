@@ -693,6 +693,8 @@ async fn wardrobe(
         .clone()
         .ok_or("wardrobe outfit")?;
     let seed = RewardCallback {
+        msg_contains: false,
+        clear_topic_on_refusal: false,
         account_reservation: None,
         repeatable: false,
         required_claims: Vec::new(),
@@ -703,6 +705,8 @@ async fn wardrobe(
         experience: None,
         per_occurrence_mint: false,
         map_mark: None,
+        npc_area: None,
+        survey: None,
         world_claim: None,
         magic_effects: vec![],
         carried_item: None,
@@ -716,12 +720,14 @@ async fn wardrobe(
         capture_creature: false,
         self_target: None,
         minimum_level: None,
+        maximum_level: None,
         requires_addons: vec![],
         forbids_outfits: vec![],
         key: callback.key.clone(),
         quest: callback.quest.clone(),
         npc: "oteryn:npc.fixture".into(),
         keywords: vec!["fixture".into()],
+        exclude_keywords: vec![],
         topic: 0,
         next_topic: 0,
         storage: callback.storage.clone(),
@@ -741,6 +747,7 @@ async fn wardrobe(
         give: None,
         weighted_rewards: Vec::new(),
         outfit: Some(reward.clone()),
+        mount: None,
         outfits: vec![],
         exact_take: false,
         achievement: None,
@@ -748,6 +755,7 @@ async fn wardrobe(
         achievement_progress: vec![],
         reply: vec![],
         failure_reply: vec![],
+        failure_topic: None,
 
         sources: vec![],
     };

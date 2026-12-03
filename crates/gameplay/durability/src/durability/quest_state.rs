@@ -229,6 +229,8 @@ impl QuestXpObligation {
 /// One committed transition: its receipt.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CommittedQuestTransition {
+    /// Fresh-commit feedback for the primary item selected from a dragon hoard.
+    pub hoard_reward: Option<String>,
     pub character_id: CharacterId,
     pub cause: QuestCause,
     pub transition_key: String,
@@ -310,8 +312,11 @@ pub struct SaveEventQuestProgress {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct QuestStateCopy {
     character_revision: Option<CharacterRevision>,
+    arena_paid_rank: u8,
+    arena_completed_rank: u8,
     tracks: BTreeMap<String, i64>,
     projected_initials: BTreeSet<String>,
+    pirate_repeat_reported: bool,
     states: BTreeMap<String, QuestStateRecord>,
     obligations: Vec<QuestObligationRecord>,
     xp_obligations: Vec<QuestXpObligation>,
@@ -323,7 +328,23 @@ pub struct QuestStateCopy {
     save_event_epoch: Option<u64>,
 }
 
+const PIRATE_REPEAT_REPORT: &str = "oteryn:quest-reward/hunting-tasks/pirates/repeat-report";
+
 impl QuestStateCopy {
+    /// Merge committed arena receipts or a root-locked snapshot. Retries and old
+    /// receipts cannot move a tier's journal backward.
+    pub fn observe_arena_journal(&mut self, paid_rank: u8, completed_rank: u8) -> bool {
+        let current = (self.arena_paid_rank, self.arena_completed_rank);
+        self.arena_paid_rank = self.arena_paid_rank.max(paid_rank);
+        self.arena_completed_rank = self.arena_completed_rank.max(completed_rank);
+        current != (self.arena_paid_rank, self.arena_completed_rank)
+    }
+
+    /// An overlapping copy read may have preceded a now-committed arena receipt.
+    pub fn retain_arena_journal(&mut self, previous: &Self) {
+        self.observe_arena_journal(previous.arena_paid_rank, previous.arena_completed_rank);
+    }
+
     /// Whether this copy contains a save-scoped profile or source-cycle quest.
     #[must_use]
     pub fn has_save_event_scope(&self) -> bool {
@@ -366,20 +387,26 @@ impl QuestStateCopy {
     /// Project non-legacy initial values without manufacturing durable storage.
     /// The copy bound is checked before changing the read view.
     fn project_declared_initials(&mut self, catalogue: &QuestStateCatalogue) -> bool {
-        let missing: Vec<_> = catalogue.declared_tracks()
-            .filter(|track| !self.tracks.contains_key(&track.key))
-            .filter_map(|track| {
-                // Read-compatible source activation keeps the predecessor's
-                // absent-row meaning, just as the locked writer does.
-                let initial = self.states.get(&track.quest)
-                    .and_then(|state| oteryn_gameplay_quests::quest::npc_rules::legacy_defaults(
-                        catalogue, &track.quest, &state.definition_hash))
-                    .and_then(|defaults| defaults.get(&track.key))
-                    .copied().unwrap_or(track.initial);
-                let initial = venore_predecessor::inherited_value(&track.key, &self.tracks)
-                    .unwrap_or(initial);
-                (initial != -1).then_some((track.key.clone(), initial))
-            }).collect();
+        // Most declarations use absent storage (-1). Resolve each stored quest's
+        // predecessor once, then look up durable tracks only for visible defaults.
+        let legacy: BTreeMap<_, _> = self.states.iter().filter_map(|(quest, state)| {
+            oteryn_gameplay_quests::quest::npc_rules::legacy_defaults(
+                catalogue, quest, &state.definition_hash,
+            ).filter(|defaults| !defaults.is_empty()).map(|defaults| (quest, defaults))
+        }).collect();
+        let has_venore_stage = self.tracks.contains_key(venore_predecessor::STAGE);
+        let missing: Vec<_> = catalogue.declared_tracks().filter_map(|track| {
+            let declared = legacy.get(&track.quest)
+                .and_then(|defaults| defaults.get(&track.key))
+                .copied().unwrap_or(track.initial);
+            let initial = if has_venore_stage {
+                venore_predecessor::inherited_value(&track.key, &self.tracks).unwrap_or(declared)
+            } else {
+                declared
+            };
+            (initial != -1 && !self.tracks.contains_key(&track.key))
+                .then(|| (track.key.clone(), initial))
+        }).collect();
         if self.tracks.len().saturating_add(missing.len()) > QUESTSTATE0_RL_08_TRACKS {
             return false;
         }
@@ -394,8 +421,8 @@ impl QuestStateCopy {
         if self.projected_initials.contains(key) { None } else { self.tracks.get(key) }
     }
 
-    /// Global quest-door storage semantics: absent storage reads as `-1`; any
-    /// durable value for the source storage action id grants the door.
+    /// Source quest doors accept any durable value except `-1`. Authored doors
+    /// with a minimum require that much progress on their named track.
     #[must_use]
     pub fn meets_door_storage(&self, action: u16) -> bool {
         // Crystal201189f storages.lua:3069 / torkada.lua:63-85; source door outside the historical generated sample.
@@ -404,12 +431,22 @@ impl QuestStateCopy {
                 .durable_track(oteryn_gameplay_quests::quest::rotten_blood::ACCESS_DOOR_TRACK)
                 == Some(&1);
         }
+        use oteryn_gameplay_quests::quest::top_of_the_city as city;
+        if action == city::JIMMY_DOOR_ACTION {
+            // Characters already sent to the cellar can still return to Jimmy.
+            return match self.durable_track(city::STAGE) {
+                Some(1) => self.durable_track(city::PURSUIT) == Some(&city::PURSUIT_COMPLETE),
+                Some(stage) => *stage >= 2,
+                None => false,
+            };
+        }
         // The donor's numeric action names the same storage that quest authoring
         // normalizes to a named track. Resolve that identity before reading the copy.
         #[derive(serde::Deserialize)]
         struct Binding {
             action: u16,
             track: String,
+            minimum: Option<i64>,
         }
         #[derive(serde::Deserialize)]
         struct Bindings {
@@ -424,9 +461,15 @@ impl QuestStateCopy {
             .map(|document| document.bindings)
             .unwrap_or_default()
         });
-        bindings
-            .iter()
-            .find(|binding| binding.action == action)
+        let binding = bindings.iter().find(|binding| binding.action == action);
+        if let Some(binding) = binding
+            && let Some(minimum) = binding.minimum
+        {
+            return self
+                .durable_track(&binding.track)
+                .is_some_and(|value| *value >= minimum);
+        }
+        binding
             .and_then(|binding| self.durable_track(&binding.track))
             .or_else(|| {
                 self.durable_track(&format!("oteryn:quest-progress/storage/{action}"))
@@ -501,6 +544,7 @@ impl QuestStateCopy {
             return false;
         }
         self.xp_obligations.extend(new_xp);
+        self.pirate_repeat_reported |= committed.transition_key == PIRATE_REPEAT_REPORT;
         self.counter_quests.clear();
         self.save_events.clear();
         self.save_event_snapshot_valid = false;
@@ -738,6 +782,7 @@ pub mod native_doors;
 pub mod kill_objectives;
 pub mod carlos_trade;
 mod persist;
+mod lost_palace_raider;
 mod planegazer_finale;
 pub mod native_kills;
 pub(crate) mod native_observation;
@@ -755,7 +800,7 @@ pub mod source_deaths;
 pub mod soul_war_source;
 mod storage;
 mod task_board_use;
-mod terrain_use;
+pub(super) mod terrain_use;
 pub use terrain_use::TerrainUseObservation;
 mod world_change_journal_rewards;
 #[cfg(test)]
@@ -766,6 +811,7 @@ mod wrath_sleeping_dragon;
 
 mod owned_cosmetics;
 mod owned_items;
+pub(super) mod travora;
 mod world_access;
 mod writer;
 use storage::*;

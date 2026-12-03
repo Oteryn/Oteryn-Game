@@ -1,0 +1,12 @@
+{
+  "schema": "OTERYN_QUEST_DATA_RECONCILE/v1",
+  "quest_key": "oteryn:quest.twenty_miles_beneath_the_sea_quest",
+  "resolutions": [],
+  "unresolved": [
+    {
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
+      "reason": "Seacrest supplies access movement. It does not establish the Mr Brandon and Guardian quest chain or its rewards."
+    }
+  ]
+}

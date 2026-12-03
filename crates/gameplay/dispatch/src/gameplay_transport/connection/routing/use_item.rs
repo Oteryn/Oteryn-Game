@@ -55,6 +55,26 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
     {
         return Some(Dispatch::Use(outcome));
     }
+    // A plain spatial USE opens a corpse through the read-only item view.
+    // The carried-item receipt and rune probes have no source for this handle.
+    if let Ok(UseIntent {
+        target: UseTarget::Item(handle),
+        use_with: None,
+        use_with_map_item: None,
+        use_with_position: None,
+    }) = &decoded
+        && admitted.continuity.selected_capabilities.contains(CAPABILITY_ITEM_USE_V1)
+        && let Some(view) = item_view.as_mut()
+        && let Some(key @ ItemKey::Entity(_)) = view.resolve(*handle)
+    {
+        let Some(observation) = authority.observe_item_target(actor, key).await else {
+            return Some(Dispatch::UseItem(OpenDecision::StaleState, None));
+        };
+        let opened = view.open(key, observation);
+        admitted.continuity.item_view = view.continuity();
+        let (decision, delta) = opened.ok()?;
+        return Some(Dispatch::UseItem(decision, delta));
+    }
     if admitted
         .continuity
         .selected_capabilities
@@ -87,19 +107,24 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
         if let Some((ledger, reference)) = receipt {
             ledger.set_use_receipt(reference, Some(transport::session_ingress::UseReceipt::Drome));
         }
-        match tokio::time::timeout(
+        let timed = tokio::time::timeout(
             std::time::Duration::from_secs(10),
             authority.use_drome_cube(actor, use_command, intent.clone(), source),
         )
-        .await
-        {
-            Ok(Ok(Some(outcome))) => return Some(Dispatch::Use(outcome)),
-            Ok(Ok(None)) => {
+        .await;
+        // Drop the cancelled owner future and its guards before reading its gate.
+        let outcome = match timed {
+            Ok(outcome) => outcome,
+            Err(_) => authority.drome_use_after_timeout(actor, use_command).await,
+        };
+        match outcome {
+            Ok(Some(outcome)) => return Some(Dispatch::Use(outcome)),
+            Ok(None) => {
                 if let Some((ledger, reference)) = receipt {
                     ledger.set_use_receipt(reference, None);
                 }
             }
-            Ok(Err(())) | Err(_) => {
+            Err(()) => {
                 transport::operator_event("drome_cube_use failed: owner_unavailable_or_deadline");
                 // The receipt read may have failed before identifying its owner.
                 return None;
@@ -151,8 +176,8 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
             return Some(Dispatch::Use(outcome));
         }
     }
-    // A map handle reaches only its explicit world owner. It never widens the
-    // carried-item or container admissions below; stale handles keep their refusal.
+    // Direct corpse USE reaches the encounter before any container view opens.
+    // Other map items retain their existing item-use capability gate.
     // A ladder timeout can arrive after a movement-triggered quest write was sent.
     if let Ok(UseIntent {
         target: UseTarget::Item(handle),
@@ -160,12 +185,14 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
         use_with_map_item: None,
         use_with_position: None,
     }) = &decoded
-        && admitted
-            .continuity
-            .selected_capabilities
-            .contains(CAPABILITY_ITEM_USE_V1)
-        && let Some(key @ (ItemKey::MapBase { .. } | ItemKey::MapAdded(_))) =
-            item_view.as_ref().and_then(|view| view.resolve(*handle))
+        && let Some(key) = item_view.as_ref().and_then(|view| {
+            match view.resolve(*handle)? {
+                key @ ItemKey::Entity(_) => Some(key),
+                _ => view.table().resolve_on_map(*handle),
+            }
+        })
+        && (matches!(key, ItemKey::Entity(_) | ItemKey::Instance(_))
+            || admitted.continuity.selected_capabilities.contains(CAPABILITY_ITEM_USE_V1))
         && let Some(outcome) = tokio::time::timeout(
             std::time::Duration::from_secs(10),
             authority.use_map_item(
@@ -204,9 +231,14 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
             .continuity
             .selected_capabilities
             .contains(CAPABILITY_ITEM_USE_V1)
-        && let UseTarget::Item(handle) = intent.target
+        && (matches!(intent.target, UseTarget::Item(_))
+            || (matches!(intent.target, UseTarget::ItemByDefinition(_))
+                && intent.use_with.is_none()))
     {
-        let source = item_view.as_ref().and_then(|view| view.resolve(handle));
+        let source = match intent.target {
+            UseTarget::Item(handle) => item_view.as_ref().and_then(|view| view.resolve(handle)),
+            _ => None,
+        };
         // Event-item commits may have been sent before the owner returns an opaque error.
         if let Some(outcome) = tokio::time::timeout(
             std::time::Duration::from_secs(10),
@@ -222,6 +254,38 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
                 intent.use_with.is_none_or(|target| {
                     visibility.as_ref().is_some_and(|view| view.shows(target))
                 }),
+            ),
+        )
+        .await
+        .ok()?
+        .ok()?
+        {
+            return Some(Dispatch::Use(outcome));
+        }
+    }
+    let mount_machine = decoded
+        .as_ref()
+        .is_ok_and(|intent| authority.is_mount_taming_machine(intent));
+    if mount_machine && let Ok(intent) = &decoded {
+        let source = match intent.target {
+            UseTarget::Item(handle) => item_view.as_ref().and_then(|view| view.resolve(handle)),
+            _ => None,
+        };
+        // A committed machine replay must reach its receipt even while another
+        // owner holds the spell lane. An opaque failure leaves the USE reserved.
+        if let Some(outcome) = tokio::time::timeout(
+            std::time::Duration::from_secs(10),
+            authority.tame_mount(
+                actor,
+                UseCommand {
+                    game_session_id: admitted.game_session_id,
+                    command_id: command.command_id,
+                    item_fence: admitted.item_fence,
+                },
+                intent.clone(),
+                source,
+                None,
+                false,
             ),
         )
         .await
@@ -296,6 +360,7 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
                     intent.clone(),
                     source,
                     item_target,
+                    item_view.as_ref(),
                 ),
             )
             .await
@@ -304,40 +369,44 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
         {
             return Some(Dispatch::Use(outcome));
         }
-        match tokio::time::timeout(
-            std::time::Duration::from_secs(10),
-            authority.tame_mount(
-                actor,
-                UseCommand {
-                    game_session_id: admitted.game_session_id,
-                    command_id: command.command_id,
-                    item_fence: admitted.item_fence,
-                },
-                intent.clone(),
-                source,
-                item_target,
-                intent
-                    .use_with
-                    .is_some_and(|target| visibility.as_ref().is_some_and(|v| v.shows(target))),
-            ),
-        )
-        .await
-        {
-            Ok(Ok(Some(outcome))) => return Some(Dispatch::Use(outcome)),
-            Ok(Ok(None)) => {}
-            Ok(Err(()))
-                if matches!(
-                    intent.use_with_map_item,
-                    Some(oteryn_protocol_oteryn::world_object::MapUseTarget::Object(_))
-                ) =>
+        if !mount_machine {
+            match tokio::time::timeout(
+                std::time::Duration::from_secs(10),
+                authority.tame_mount(
+                    actor,
+                    UseCommand {
+                        game_session_id: admitted.game_session_id,
+                        command_id: command.command_id,
+                        item_fence: admitted.item_fence,
+                    },
+                    intent.clone(),
+                    source,
+                    item_target,
+                    intent
+                        .use_with
+                        .is_some_and(|target| visibility.as_ref().is_some_and(|v| v.shows(target))),
+                ),
+            )
+            .await
             {
-                // Base-object USE cannot reach the taming write or the two-carried-item
-                // quest write. The base-object callback reports its pending write separately.
-                return Some(Dispatch::Use(UseOutcome::rejected()));
+                Ok(Ok(Some(outcome))) => return Some(Dispatch::Use(outcome)),
+                Ok(Ok(None)) => {}
+                Ok(Err(()))
+                    if matches!(
+                        intent.use_with_map_item,
+                        Some(oteryn_protocol_oteryn::world_object::MapUseTarget::Object(
+                            _
+                        ))
+                    ) =>
+                {
+                    // Base-object USE cannot reach the taming write or the two-carried-item
+                    // quest write. The base-object callback reports its pending write separately.
+                    return Some(Dispatch::Use(UseOutcome::rejected()));
+                }
+                // Other target arms can lose a taming or quest commit acknowledgement,
+                // and a timeout can interrupt the base-object callback while it commits.
+                Ok(Err(())) | Err(_) => return None,
             }
-            // Other target arms can lose a taming or quest commit acknowledgement,
-            // and a timeout can interrupt the base-object callback while it commits.
-            Ok(Err(())) | Err(_) => return None,
         }
     }
     Some({
@@ -487,7 +556,13 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
                 intent, item_view.as_ref(), visibility.as_ref(),
                 &admitted.continuity.selected_capabilities,
             ).await {
-                Some(outcome) => Dispatch::Use(outcome),
+                Some(outcome) => {
+                    // Plain carried USE can fall through this bridge to a scroll.
+                    if authority.item_use_pending(actor, admitted.game_session_id).await {
+                        return None;
+                    }
+                    Dispatch::Use(outcome)
+                },
                 // A rune charge or spell commit may still be pending.
                 None => return None,
             },
@@ -636,7 +711,7 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
     })
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod fluid_routing_tests {
     #[test]
     fn donor_generic_fluid_handler_runs_after_specific_map_handlers() {
@@ -653,6 +728,6 @@ mod fluid_routing_tests {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "use_item/tests.rs"]
 mod tests;

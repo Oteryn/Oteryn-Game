@@ -207,7 +207,7 @@ async fn counts(h: &Harness) -> TestResult<Counts> {
     Ok(sqlx::query_as("SELECT (SELECT count(*) FROM game_quest_reward_sources),(SELECT count(*) FROM game_quest_callback_consumptions),(SELECT count(*) FROM game_reward_claim_mint_receipts),(SELECT count(*) FROM game_account_appearance_unlock_receipts)").fetch_one(&h.pool).await?)
 }
 
-async fn quantity(h: &Harness, item: &str) -> TestResult<i64> {
+pub(super) async fn quantity(h: &Harness, item: &str) -> TestResult<i64> {
     Ok(sqlx::query_scalar("SELECT coalesce(sum(quantity),0)::bigint FROM game_item_instances WHERE lifecycle=1 AND definition_production_key=$1").bind(item).fetch_one(&h.pool).await?)
 }
 
@@ -402,6 +402,8 @@ pub(super) async fn earn_level(
         .await
         .map_err(debug)?
         .ok_or("progression state")?;
+    let mut occurrence = super::fixture::id(105);
+    occurrence[12..].copy_from_slice(&carrying_level.to_be_bytes());
     let outcome = owner
         .revision_sequencer
         .acquire(fence.character_id)
@@ -412,8 +414,7 @@ pub(super) async fn earn_level(
             owner.holder,
             fence,
             ExperienceAwardRequest {
-                occurrence: ExperienceRewardOccurrence::from_bytes(super::fixture::id(105))
-                    .map_err(debug)?,
+                occurrence: ExperienceRewardOccurrence::from_bytes(occurrence).map_err(debug)?,
                 amount: oteryn_simulation_determinism::ExactI64::new(
                     target
                         .checked_sub(current.total_experience.get())
@@ -515,6 +516,18 @@ pub(super) async fn seed_quest_revision(
     crate::durability::character_progression::CurrentCharacterGameplayFence,
     u64,
 )> {
+    seed_quest_revision_with_experience(owner, session, occurrence, None).await
+}
+
+async fn seed_quest_revision_with_experience(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    session: crate::foundation::GameSessionId,
+    occurrence: u8,
+    experience: Option<i64>,
+) -> TestResult<(
+    crate::durability::character_progression::CurrentCharacterGameplayFence,
+    u64,
+)> {
     use crate::durability::character_progression::{
         ExperienceAwardRequest, ExperienceCommitOutcome, ExperienceRewardOccurrence,
     };
@@ -536,7 +549,7 @@ pub(super) async fn seed_quest_revision(
             ExperienceAwardRequest {
                 occurrence: ExperienceRewardOccurrence::from_bytes(super::fixture::id(occurrence))
                     .map_err(debug)?,
-                amount: oteryn_simulation_determinism::ExactI64::new(1),
+                amount: oteryn_simulation_determinism::ExactI64::new(experience.unwrap_or(1)),
                 context: binding.context.clone(),
                 policy_revision: binding.policy_revision.clone(),
                 reward_revision: binding.reward_revision.clone(),
@@ -557,7 +570,11 @@ pub(super) async fn seed_quest_revision(
         receipt.committed_character_revision.get(),
         fence.expected_character_revision.get() + 1
     );
-    assert_eq!(receipt.level_after, receipt.level_before);
+    if experience.is_none() {
+        assert_eq!(receipt.level_after, receipt.level_before);
+    } else {
+        owner.states.level_refresh.mark([fence.character_id]);
+    }
     Ok((fence, receipt.committed_character_revision.get()))
 }
 
@@ -579,6 +596,31 @@ pub(super) async fn seed_quest_prerequisites_and_completions(
     completed_quests: &[String],
     occurrence: u8,
 ) -> TestResult {
+    seed_quest_prerequisites_with_completions(h, owner, admitted, values, completed_quests, occurrence, None)
+        .await
+}
+
+pub(super) async fn seed_quest_prerequisites_with_experience(
+    h: &Harness,
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &AdmittedSession,
+    values: &[(String, i64)],
+    occurrence: u8,
+    experience: i64,
+) -> TestResult {
+    seed_quest_prerequisites_with_completions(h, owner, admitted, values, &[], occurrence, Some(experience))
+        .await
+}
+
+async fn seed_quest_prerequisites_with_completions(
+    h: &Harness,
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &AdmittedSession,
+    values: &[(String, i64)],
+    completed_quests: &[String],
+    occurrence: u8,
+    experience: Option<i64>,
+) -> TestResult {
     let catalogue = owner
         .quest_catalogue
         .as_ref()
@@ -595,7 +637,7 @@ pub(super) async fn seed_quest_prerequisites_and_completions(
     }
     assert!(!tracks.is_empty());
     let (fence, revision) =
-        seed_quest_revision(owner, admitted.game_session_id, occurrence).await?;
+        seed_quest_revision_with_experience(owner, admitted.game_session_id, occurrence, experience).await?;
     let mut tx = h.pool.begin().await?;
     sqlx::query("SET LOCAL session_replication_role=replica")
         .execute(&mut *tx)
@@ -1165,6 +1207,12 @@ pub(super) async fn exercise(
         "qengine-rewards-l2-battle-mage-story" => (
             "battle-mage",
             &[
+                ("report-isle", None, None, None),
+                ("report-fishmen", None, None, None),
+                ("report-asuri", None, None, None),
+                ("report-order", None, None, None),
+                ("report-desert", None, None, None),
+                ("report-museum", None, None, None),
                 ("base", None, None, Some(0)),
                 ("book", Some((28792, 5)), None, Some(1)),
                 ("epaulettes-complete", Some((28793, 20)), None, Some(2)),
@@ -1723,7 +1771,7 @@ pub(super) async fn exercise(
                 Some("oteryn:achievement/battle_mage")
             );
         }
-        let mut expected = if family == "battle-mage" && *suffix != "base" {
+        let mut expected = if family == "battle-mage" && matches!(*suffix, "book" | "epaulettes-complete") {
             let completes = *suffix == "epaulettes-complete";
             vec![
                 Requirement {
@@ -1959,13 +2007,12 @@ pub(super) async fn exercise(
     }
     let initial: Vec<(String, i64)> = if family == "battle-mage" {
         [
-            ("small_islands/questline", 4),
-            ("liquid_death/questline", 8),
-            ("asuras/questline", 7),
-            ("falcon_bastion/questline", 3),
-            ("darashia/questline", 9),
-            ("mo_ta/questline", 8),
-            ("library_permission", 6),
+            ("small_islands/questline", 3),
+            ("liquid_death/questline", 7),
+            ("asuras/questline", 6),
+            ("falcon_bastion/questline", 2),
+            ("darashia/questline", 8),
+            ("mo_ta/questline", 7),
         ]
         .into_iter()
         .map(|(key, value)| (format!("{LIBRARY}{key}"), value))
@@ -2155,6 +2202,7 @@ pub(super) async fn exercise(
                 },
                 owner.quest_catalogue.clone().ok_or("catalogue")?,
                 crate::durability::reward_claim_mint::QuestRewardAdmission {
+                    selected_fish: None,
                     native,
                     weights: &weights,
                     fee_payment: None,
@@ -2466,7 +2514,14 @@ pub(super) async fn exercise(
                     assert_eq!(quantity(h, &key).await?, count, "all nine types retained");
                 }
             }
-            if quantity(h, &item.item).await? < i64::from(item.count) {
+            let current = quantity(h, &item.item).await?;
+            if family == "battle-mage" {
+                let mut single = (*item).clone();
+                single.count = 1;
+                for _ in current..i64::from(item.count) - 1 {
+                    supply(owner, admitted, h, &single, &mut bags, &mut occurrence).await?;
+                }
+            } else if current < i64::from(item.count) {
                 if let Some(creature) = outfit_loot_creature(family, &item.item) {
                     super::l6_tomb_native_fixtures::hunt_loot(
                         owner,
@@ -2574,6 +2629,17 @@ pub(super) async fn exercise(
                     content_revision:revision,placement_context:frame.to_vec()})}).await.map_err(debug)?;
             assert!(result.is_ok(), "native drop extra source hat: {result:?}");
         }
+        if family == "battle-mage" && let [item] = callback.take.as_slice() {
+            let before = counts(h).await?;
+            assert_eq!(quantity(h, &item.item).await?, i64::from(item.count) - 1);
+            let (result, _, _) =
+                super::qengine_rewards_fixtures::wire_reward(owner, admitted, npc, callback, false).await?;
+            assert_eq!(result, NpcIntentDisposition::Rejected, "missing one material must reject the trade");
+            assert_eq!(counts(h).await?, before);
+            let mut last_material = item.clone();
+            last_material.count = 1;
+            supply(owner, admitted, h, &last_material, &mut bags, &mut occurrence).await?;
+        }
         let required = requirements(callback)?;
         let other_addon = outfit_requirements.get(&callback.key);
         if !checked_stale && required.iter().any(|state| Some(state) != other_addon) {
@@ -2627,6 +2693,7 @@ pub(super) async fn exercise(
                     },
                     owner.quest_catalogue.clone().ok_or("catalogue")?,
                     crate::durability::reward_claim_mint::QuestRewardAdmission {
+                        selected_fish: None,
                         native,
                         weights: &weights,
                         fee_payment: None,
@@ -2907,7 +2974,10 @@ pub(super) async fn exercise(
             )
             .fetch_one(&h.pool)
             .await?;
-            assert_eq!(exalted, i64::from(step_index == 2), "award requires both addons");
+            let earned = callbacks[..=step_index]
+                .iter()
+                .any(|row| row.key == "oteryn:quest-reward/l2-battle-mage-epaulettes-complete");
+            assert_eq!(exalted, i64::from(earned), "award requires both addons");
         }
         if let Some(key) = &callback.achievement {
             let earned: i64 = sqlx::query_scalar(
@@ -2965,6 +3035,12 @@ pub(super) async fn exercise(
         for state in &callback.storage {
             let row: (String,i64) = sqlx::query_as("SELECT quest_key,value FROM game_character_quest_tracks WHERE character_id=encode($1,'hex')::uuid AND track_key=$2").bind(fence.character_id.as_bytes().as_slice()).bind(&state.track).fetch_one(&h.pool).await?;
             assert_eq!(row, (tracks[&state.track].quest.clone(), state.set));
+        }
+        if family == "battle-mage" && callback.key.contains("-report-") {
+            let permission: i64 = sqlx::query_scalar(
+                "SELECT value FROM game_character_quest_tracks WHERE track_key=$1",
+            ).bind(format!("{LIBRARY}library_permission")).fetch_one(&h.pool).await?;
+            assert_eq!(permission, i64::try_from(step_index)? + 1);
         }
         for state in &required {
             if (family == "battle-mage" || Some(state) == other_addon) && state.minimum == -1 {

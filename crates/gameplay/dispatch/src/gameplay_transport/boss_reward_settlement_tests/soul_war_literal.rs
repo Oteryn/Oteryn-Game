@@ -148,8 +148,48 @@ fn pinned_private_reward_rows_have_active_item_policies() -> Result<(), Box<dyn 
                 world, &manifest,
             );
             let rewards = native.reward_table();
+            let bakragore = "oteryn:creature.bakragore";
+            let figurine = "oteryn:item.tibia.i43963";
+            let reward = rewards
+                .row(bakragore)
+                .map_err(|error| format!("{error:?}"))?;
+            let entry = reward
+                .loot_table
+                .entries
+                .iter()
+                .find(|entry| entry.item.production_key == figurine)
+                .ok_or("Bakragore figurine loot entry")?;
+            assert_eq!(entry.probability_ppm, Some(79_700));
+            let frozen = FrozenBossDeath {
+                participants: vec![participant(10, 100, 0, 0)],
+                reward,
+                died_at_unix_ms: 1_000_000,
+            };
+            let mut awarded = false;
+            for seed in 32..=159 {
+                let plan = plan_personal_death(id(seed), bakragore, &frozen, |definition| {
+                    generation_item_facts(&native, definition).ok()
+                })
+                .map_err(|error| format!("{error:?}"))?;
+                if plan.chests.iter().any(|chest| {
+                    chest
+                        .items
+                        .iter()
+                        .any(|item| item.definition.production_key == figurine)
+                }) {
+                    awarded = true;
+                    break;
+                }
+            }
+            assert!(
+                awarded,
+                "Bakragore never awarded the figurine in the pinned draws"
+            );
             for (creature, item) in [
+                ("oteryn:creature.faceless_bane", "oteryn:item.tibia.i28571"),
+                ("oteryn:creature.ghazbaran", "oteryn:item.tibia.i2850"),
                 ("oteryn:creature.king_zelos", "oteryn:item.tibia.i2852"),
+                ("oteryn:creature.lloyd", "oteryn:item.tibia.i24393"),
                 (
                     "oteryn:creature.the_enraged_thorn_knight",
                     "oteryn:item.tibia.i3295",

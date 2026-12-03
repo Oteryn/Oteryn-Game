@@ -31,6 +31,7 @@ fn snapshot(seed: u8, active: &[u8], revision: u64) -> TaskSnapshot {
         observed_revision: revision,
         objective_keys: Vec::new(),
         active_tasks: active.to_vec(),
+        organisms: 0,
         native_counters: vec![],
         active_goals: Vec::new(),
         source_objectives: vec![],
@@ -67,6 +68,105 @@ fn credited(death: &FrozenGrizzlyDeath) -> Vec<[u8; 16]> {
         .iter()
         .map(|recipient| recipient.character)
         .collect()
+}
+
+#[test]
+fn wrath_hunts_credit_each_active_shared_party_member_at_published_spawns() {
+    for (hunt, species, x, y, floor) in [
+        ("noble", "lizard_noble", 33065, 31245, 2),
+        ("magistratus", "lizard_magistratus", 33080, 31177, 4),
+    ] {
+        let objective = format!("oteryn:quest-death/wrath-{hunt}");
+        let mut hunters = [
+            snapshot(1, &[], 1),
+            snapshot(2, &[], 2),
+            snapshot(3, &[], 3),
+        ];
+        for hunter in &mut hunters[..2] {
+            hunter.objective_keys.push(objective.clone());
+        }
+        for shared in [true, false] {
+            let death = freeze_at(
+                Some(party(1, &[1, 2, 3], !shared)),
+                id(1),
+                true,
+                &format!("oteryn:creature.{species}"),
+                Some(crate::foundation::MovementLocalPosition { x, y, floor }),
+                // A Wrath hunt credits live hunters at the lethal instant.
+                Some(1_700_000_000_000_000),
+                &hunters,
+            );
+            let expected = if shared {
+                vec![id(1), id(2)]
+            } else {
+                vec![id(1)]
+            };
+            assert_eq!(credited(&death), [id(1), id(2)]);
+            death
+                .source_party
+                .set(if shared {
+                    vec![id(1), id(2), id(3)]
+                } else {
+                    vec![]
+                })
+                .expect("first party observation");
+            let admitted: Vec<_> = credited(&death)
+                .into_iter()
+                .filter(|who| death.admits_objective(&id(1), who))
+                .collect();
+            assert_eq!(admitted, expected);
+            for recipient in &death.recipients {
+                assert_eq!(recipient.objective_actions, [objective.as_str()]);
+            }
+        }
+    }
+}
+
+#[test]
+fn spike_native_deaths_credit_each_eligible_shared_party_member() -> Result<(), String> {
+    use oteryn_gameplay_quests::quest::{kill_objectives, loader};
+    let loaded = loader::load_embedded_quest_state("content-1").map_err(|e| format!("{e:?}"))?;
+    for rule in &kill_objectives::SPIKE_HUNTS {
+        let tracks =
+            std::collections::BTreeMap::from([(rule.phase_track.to_owned(), rule.phase_before)]);
+        let mut party_members = [
+            snapshot(1, &[], 10),
+            snapshot(2, &[], 11),
+            snapshot(3, &[], 12),
+        ];
+        for member in &mut party_members[..2] {
+            member.native_counters = capture_native(loaded.catalogue(), &tracks);
+        }
+        let (x, y, floor) = rule.minimum;
+        let corpse = crate::foundation::MovementLocalPosition { x, y, floor };
+        for (shared, at, expected) in [
+            (true, corpse, vec![id(1), id(2)]),
+            (false, corpse, vec![id(1)]),
+            (
+                true,
+                crate::foundation::MovementLocalPosition { x: x - 1, ..corpse },
+                vec![],
+            ),
+        ] {
+            let frozen = freeze_at(
+                Some(party(1, &[1, 2, 3], shared)),
+                id(1),
+                true,
+                rule.creature,
+                Some(at),
+                None,
+                &party_members,
+            );
+            let recipients: Vec<_> = frozen
+                .native
+                .iter()
+                .filter(|recipient| recipient.death.transition == rule.transition)
+                .map(|recipient| recipient.character)
+                .collect();
+            assert_eq!(recipients, expected, "{}", rule.transition);
+        }
+    }
+    Ok(())
 }
 
 #[test]
@@ -317,11 +417,13 @@ fn qn5_grimvale_area_uses_frozen_victim_position_and_retains_first_capture() -> 
         .map(|counter| counter.transition.as_str())
         .collect();
     active.sort_unstable();
-    // QUESTPC3's two source death routes begin at zero. Neither species may
-    // receive the werewolf credit tested below; keep the complete exact census.
+    // The source death routes start at zero. Keep the exact census and verify
+    // that only the werewolf counter receives the credit tested below.
     assert_eq!(
         active,
         [
+            "oteryn:quest-transition/native-kills/great-dragon-hunt/dragon",
+            "oteryn:quest-transition/native-kills/great-dragon-hunt/dragon_lord",
             "oteryn:quest-transition/native-kills/m01c-ancient-aucar-ahau",
             "oteryn:quest-transition/native-kills/m01c-decaying-defender-bakragore",
             "oteryn:quest-transition/native-kills/qn5-grimvale-werewolves",
@@ -339,6 +441,7 @@ fn qn5_grimvale_area_uses_frozen_victim_position_and_retains_first_capture() -> 
                 y,
                 floor: i16::try_from(floor).expect("fixture floor"),
             }),
+            None,
             &snapshots,
         )
     };
@@ -367,5 +470,239 @@ fn qn5_grimvale_area_uses_frozen_victim_position_and_retains_first_capture() -> 
         "later movement cannot rewrite eligibility of a queued death"
     );
     assert_eq!(replay.native.len(), 1);
+    Ok(())
+}
+
+#[test]
+fn organisms_credit_depends_on_the_most_damage_players_count() -> Result<(), String> {
+    use oteryn_gameplay_quests::quest::native_kills;
+    let loaded = oteryn_gameplay_quests::quest::loader::load_embedded_quest_state("organisms")
+        .map_err(|error| format!("{error:?}"))?;
+    for counter in native_kills::COUNTERS
+        .iter()
+        .filter(|counter| counter.track == native_kills::ORGANISMS)
+    {
+        let observe = |id, count| {
+            let mut observed = snapshot(id, &[], 10);
+            observed.organisms = count;
+            observed.native_counters = capture_native(
+                loaded.catalogue(),
+                &std::collections::BTreeMap::from([
+                    (counter.gate.into(), 1),
+                    (counter.track.into(), count),
+                ]),
+            );
+            observed
+        };
+        for member in [20, 50] {
+            let frozen = freeze(
+                Some(party(1, &[2, 1], true)),
+                id(1),
+                true,
+                counter.creature,
+                &[observe(1, 4), observe(2, member)],
+            );
+            assert_eq!(
+                frozen
+                    .native
+                    .iter()
+                    .map(|recipient| recipient.character)
+                    .collect::<Vec<_>>(),
+                vec![id(1), id(2)]
+            );
+            assert!(matches!(
+                frozen.native[1].death.source,
+                crate::durability::quest_state::native_kills::NativeDeathSource::OrganismsPeer {
+                    uncredited_killer_value: None,
+                    ..
+                }
+            ));
+        }
+        let capped = freeze(
+            Some(party(1, &[2, 1], true)),
+            id(1),
+            true,
+            counter.creature,
+            &[observe(1, 50), observe(2, 20)],
+        );
+        assert!(capped.native.is_empty());
+    }
+    Ok(())
+}
+
+#[test]
+fn jaul_credits_seventeenth_damager_beyond_reward_cap() -> Result<(), &'static str> {
+    use super::super::kill_reward::{KillSink, TakeOutcome, record_creature_kill};
+    use crate::combat::CapturedRewardPrincipal;
+    use crate::content::{
+        channel_content_pin::ChannelContentPin, creature_reward::CreatureRewardTable,
+    };
+    use crate::foundation::{
+        CharacterId, CharacterLease, CommandId, CommandRef, MovementLocalPosition, NodeId,
+        OwnerDamageCommand,
+    };
+    use oteryn_gameplay_content::content::creature_policy::{
+        CompiledCreaturePolicies, CompiledCreaturePolicy, CreatureFlags,
+    };
+    use oteryn_gameplay_entities::carrier::{ActorState, LocalPosition};
+
+    const CREATURE: &str = "oteryn:creature.jaul";
+    const HEALTH: i64 = 18;
+    const TRANSITION: &str = "oteryn:quest-transition/liquid-black/jaul-death";
+    let world = WorldId::decode(&id(90)).expect("world");
+    let mut runtime = ChannelRuntimeV1::from_committed_assignment(
+        world,
+        ChannelId::decode(&id(91)).expect("channel"),
+        NodeId::decode(&id(92)).expect("node"),
+        1,
+        1,
+        1,
+        "runtime-scope-assignment:1",
+        32,
+        ChannelContentPin::test(world),
+    )
+    .expect("runtime");
+    runtime
+        .use_classic_creature_deaths()
+        .expect("classic deaths");
+    let policies = CompiledCreaturePolicies::from_active_artifact(
+        runtime.content_pin().server_artifact_digest(),
+        vec![CompiledCreaturePolicy {
+            definition_key: CREATURE.into(),
+            definition_revision: "fixture:1".into(),
+            display_name: "Jaul".into(),
+            maximum_health: HEALTH,
+            forge_difficulty: None,
+            base_speed: 100,
+            outfit_look_type: 1,
+            object_look_type: None,
+            summonable: false,
+            convinceable: false,
+            mana_cost: None,
+            is_familiar: false,
+            condition_immunities: vec![],
+            defense: Some(0),
+            armor: Some(0),
+            mitigation: None,
+            resistances: vec![],
+            damage_immunities: vec![],
+            healing_from_damage: vec![],
+            preferred_distance: Some(1),
+            reward_boss: Some(false),
+            blocked_by_nearby_players: false,
+            flags: CreatureFlags {
+                attackable: true,
+                illusionable: false,
+                health_hidden: false,
+            },
+        }],
+    )
+    .expect("fixture policy");
+    runtime
+        .install_companion_policies(policies)
+        .expect("pinned policies");
+    let target = ExactActorRef(
+        runtime
+            .admit_encounter_fixture_actor(
+                ActorState(0),
+                CREATURE,
+                HEALTH,
+                Some(LocalPosition {
+                    x: 100,
+                    y: 100,
+                    floor: 7,
+                }),
+            )
+            .expect("Jaul"),
+    );
+    runtime
+        .install_creature_policy(target, CREATURE)
+        .expect("Jaul policy");
+    let queue = KillSettlementQueue::default();
+    let mut attackers = Vec::new();
+    for seed in 1..=17 {
+        let mut observed = snapshot(seed, &[], 1);
+        let character = CharacterId::decode(&observed.character).expect("character");
+        let lease = CharacterLease::new(character, observed.lease_generation).expect("lease");
+        let (carrier, continuity) = runtime.encounter_parts_mut();
+        observed.actor = carrier
+            .admit_bound_test_attacker(continuity, observed.session, lease)
+            .expect("bound attacker");
+        runtime
+            .initialize_pinned_test_position(
+                observed.actor,
+                MovementLocalPosition {
+                    x: 100 + i32::from(seed),
+                    y: 100,
+                    floor: 7,
+                },
+            )
+            .expect("attacker position");
+        let hit = runtime
+            .borrow_exact_actor_commit_at(1_000)
+            .commit_damage_for_bound_attacker(
+                target,
+                observed.actor,
+                CommandRef::new(observed.session, CommandId::new(1).expect("command")),
+                0,
+                OwnerDamageCommand {
+                    target: CREATURE.as_bytes(),
+                    occurrence: observed.session.as_bytes(),
+                    binding: b"jaul-credited-damage",
+                    damage: if seed == 1 { 2 } else { 1 },
+                },
+            )
+            .expect("damage");
+        assert!(hit.applied);
+        observed.source_objectives.push(TRANSITION);
+        attackers.push(CapturedRewardPrincipal {
+            character,
+            lease_generation: observed.lease_generation,
+            session: observed.session,
+            actor: observed.actor,
+        });
+        queue
+            .1
+            .lock()
+            .expect("capture cache")
+            .sessions
+            .push(observed);
+    }
+    let rewards = CreatureRewardTable::default();
+    let principal = attackers[0];
+    let last = attackers[16];
+    record_creature_kill(
+        &mut runtime,
+        KillSink {
+            prey: None,
+            activity: &[],
+            queue: &queue,
+            rewards: &rewards,
+            charms: None,
+        },
+        target,
+        last,
+        1_000,
+        None,
+    );
+    let TakeOutcome::Taken(taken) = queue.take(principal.session, principal.lease_generation)
+    else {
+        return Err("queued Jaul death");
+    };
+    let entry = taken.entry().expect("captured death");
+    assert_eq!(entry.damage_shares.len(), 16);
+    assert!(
+        !entry
+            .damage_shares
+            .iter()
+            .any(|share| share.character == last.character)
+    );
+    let recipients = &entry.grizzly.as_ref().expect("quest capture").native;
+    assert_eq!(recipients.len(), 17);
+    for attacker in attackers {
+        assert!(recipients.iter().any(|recipient| {
+            recipient.death.transition == TRANSITION && recipient.actor == attacker.actor
+        }));
+    }
     Ok(())
 }

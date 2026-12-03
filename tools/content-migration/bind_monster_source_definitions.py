@@ -1,7 +1,8 @@
 """Bind the canonical monster definition closure into the existing pinned native input.
 
-The adopted overlay stays immutable. This derived successor carries official
-balance overrides from the canonical definitions; its SHA is independently retained in the loader-decoded artifact.
+The adopted overlay stays immutable. This derived successor carries display
+names and official balance overrides from the canonical definitions; its SHA
+is independently retained in the loader-decoded artifact.
 World/channel authority is still checked separately at runtime.
 """
 from __future__ import annotations
@@ -79,6 +80,12 @@ def bind_attack_definitions(root: Path, creatures):
             continue
         if key not in records or key not in profiles:
             raise ValueError("incomplete canonical monster Creature root")
+        canonical_name = profiles[key]["data"]["profile"]["details"].get("display_name")
+        details = profile["data"]["profile"]["details"]
+        if canonical_name is not None and details["display_name"] != canonical_name:
+            # Crystal's registered name is a spell parameter. Wiki corrections are display labels.
+            creature.setdefault("registration_name", details["display_name"])
+            details["display_name"] = canonical_name
         if not behavior:
             continue
         behavior_key = identity(behavior["target"])
@@ -118,6 +125,35 @@ def bind_attack_definitions(root: Path, creatures):
         }
 
 
+def bind_nibblemaw_wave(root: Path, creatures):
+    records = []
+    for row in creatures["records"]:
+        match row:
+            case {"profile": {"target": {"key": "oteryn:creature.nibblemaw"}}}:
+                records.append(row)
+    if not records:
+        return
+    creature, = records
+    packet = json.loads((root / "content/abilities/source-imports/nibblemaw-wave.json").read_bytes())
+    case, = packet["cases"]
+    if creature["profile"]["target"]["key"] != case["creature"]:
+        raise ValueError("Nibblemaw Wave creature binding changed")
+    behavior = creature["behavior"]
+    entry = behavior["data"]["profile"]["attacks"][case["entry"]]
+    if entry["ability"]["key"] != case["ability"]:
+        raise ValueError("Nibblemaw Wave predecessor slot changed")
+    behavior["data"]["profile"]["attacks"][case["entry"]] = case["schedule"]
+    closure = creature["attack_definitions"]
+    wave = packet["abilities"][case["ability"]]
+    for section, identity, rows in (
+        ("profiles", "target", [behavior, *wave["profiles"]]),
+        ("records", "identity", wave["records"]),
+    ):
+        for authored in rows:
+            index, = (i for i, row in enumerate(closure[section]) if row[identity] == authored[identity])
+            closure[section][index] = authored
+
+
 def bind_definitions(root: Path, generated: dict[str, bytes]):
     result = dict(generated)
     creatures = json.loads(result[CREATURES])
@@ -144,6 +180,7 @@ def bind_definitions(root: Path, generated: dict[str, bytes]):
             native_profiles[key][override["field"]] = canonical_profiles[key][override["field"]]
     explicit_reference_levels(creatures)
     bind_attack_definitions(root, creatures)
+    bind_nibblemaw_wave(root, creatures)
     creatures["source_definitions_sha256"] = definition_digest(root)
     result[CREATURES] = canonical(creatures) + b"\n"
     manifest = json.loads(result[MANIFEST])

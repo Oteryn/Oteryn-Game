@@ -1,0 +1,17 @@
+{
+  "schema": "OTERYN_QUEST_DATA_RECONCILE/v1",
+  "quest_key": "oteryn:quest.grave_danger_quest",
+  "resolutions": [],
+  "unresolved": [
+    {
+      "hold": "reported_source_gap",
+      "target": "interactions_with_gaps",
+      "reason": "The pinned Crystal release has no creaturescripts_zelosDeath.lua or equivalent InquisitionOutfitReceived grant in its Grave Danger scripts. Canary main has King Zelos phase callbacks, but these do not supply the removed callback’s recipient and outfit-grant operands. The wiki does not identify an equivalent donor event binding."
+    },
+    {
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
+      "reason": "The pinned Crystal release has no creaturescripts_zelosDeath.lua or equivalent InquisitionOutfitReceived grant in its Grave Danger scripts. Canary main has King Zelos phase callbacks, but these do not supply the removed callback’s recipient and outfit-grant operands. The wiki does not identify an equivalent donor event binding."
+    }
+  ]
+}

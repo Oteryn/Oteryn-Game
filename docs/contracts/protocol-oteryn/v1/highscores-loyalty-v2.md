@@ -1,6 +1,6 @@
 # Highscores Loyalty V2
 
-Implemented by the server for bundle Worlds under sw2-077. Native client selection is pending in S6.
+Implemented for bundle Worlds under sw2-077. The native client advertises capability 667 and uses Loyalty V2 when the server selects it.
 
 Capability 667 requires highscores capability 9 and is offered only in
 `BUNDLE_WORLD_OFFERED_CAPABILITIES`. It adds no command or wire fields.
@@ -55,4 +55,6 @@ uses V1 snapshots.
 
 The native client consumer is the Highscores panel
 (`crates/client-ui/src/features/0009-highscores`) and its Loyalty category
-selector (`crates/client-ui/src/features/0498-highscores-loyalty`), owned by S6.
+selector (`crates/client-ui/src/features/0498-highscores-loyalty`). The V2 projection
+(`crates/client-ui/src/features/0667-highscores-loyalty`) shows the account
+representative and limits navigation to six pages.

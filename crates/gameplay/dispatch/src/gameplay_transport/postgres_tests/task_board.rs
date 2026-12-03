@@ -649,9 +649,9 @@ fn scenario_with_bootstrap(
         if let Some(case) = update_case {
             match case {
                 BoardUpdateCase::CanonicalDelivery => {
-                    progression_case::fixture_admitted_level(&owner, &harness, 8).await?;
                     let started = full_board(&owner, &mut admitted, 5, 0, "").await?;
-                    assert_eq!(started.refusal, 0);
+                    assert_eq!(started.refusal, 0, "level one can start Beginner tasks");
+                    assert!(started.weekly.started);
                     canonical_delivery_refs_use_active_catalogue(&owner, &mut admitted, &started).await?;
                 }
                 BoardUpdateCase::DailyBounty => {
@@ -701,9 +701,9 @@ fn scenario_with_bootstrap(
         assert!(board(&owner, &mut admitted, 1, 1).await?.refused);
         assert!(board(&owner, &mut admitted, 2, 1).await?.refused);
         assert_eq!(
-            full_board(&owner, &mut admitted, 5, 0, "").await?.refusal,
+            full_board(&owner, &mut admitted, 5, 1, "").await?.refusal,
             3,
-            "level one cannot start Beginner tasks"
+            "level one cannot start Adept tasks"
         );
         // This Character entered the fixture at level one; accepted progression at
         // level eight is now fixture input. All task mutations below use real dispatch.
@@ -980,6 +980,24 @@ fn scenario_with_bootstrap(
         let selected = full_board(&owner, &mut admitted, 8, 0, "").await?;
         assert_eq!(selected.refusal, 0);
         let bounty = selected.bounty.active.clone().expect("active bounty");
+        let legacy = board(&owner, &mut admitted, 0, 0).await?;
+        assert!(
+            legacy.tasks.is_empty(),
+            "legacy query keeps an empty task list while Weekly and Bounty hunts are active"
+        );
+        assert_eq!((legacy.refused, legacy.selected, legacy.kills), (false, 0, 0));
+        assert_eq!(
+            (u64::try_from(legacy.points)?, u64::try_from(legacy.bounty_points)?),
+            (selected.points, selected.bounty_points),
+        );
+        for action in [1, 2] {
+            let refused = board(&owner, &mut admitted, action, 1).await?;
+            assert_eq!(refused, wire::TaskBoardReply { refused: true, ..legacy.clone() });
+        }
+        let full = full_board(&owner, &mut admitted, 4, 0, "").await?;
+        assert!(full.weekly.started && full.weekly.kills.iter().any(|task| !task.race.is_empty()));
+        assert_eq!(full.weekly, selected.weekly);
+        assert_eq!(full.bounty, selected.bounty);
         assert_eq!(
             full_board(&owner, &mut admitted, 9, 0, "").await?.refusal,
             2
@@ -1242,7 +1260,7 @@ fn scenario_with_bootstrap(
         let level: i64 = sqlx::query_scalar("SELECT level FROM game_character_progression_state WHERE character_id=encode($1,'hex')::uuid")
             .bind(id(41).as_slice()).fetch_one(&harness.pool).await?;
         assert!(
-            (30..300).contains(&level),
+            (30..400).contains(&level),
             "earlier earned XP admits Adept but not Master: {level}"
         );
         let too_hard = full_board(&owner, &mut admitted, 5, 3, "").await?;

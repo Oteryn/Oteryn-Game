@@ -50,6 +50,26 @@ async fn seasonal_for_epoch(
     )
 }
 
+/// Winterlight is active from the December 22 reset up to the January 10 reset.
+pub(super) async fn winterlight_active(
+    tx: &mut Transaction<'_, Postgres>,
+    world: WorldId,
+) -> Result<bool, DurabilityError> {
+    Ok(sqlx::query_scalar::<_, bool>(
+        "SELECT COALESCE(day >= '12-22' OR day < '01-10', FALSE)
+         FROM game_world_reset_active a
+         CROSS JOIN LATERAL (
+             SELECT to_char(game_task_board_reset_day(a.world_id), 'MM-DD') AS day
+         ) reset
+         WHERE a.world_id=encode($1,'hex')::uuid
+         FOR SHARE OF a",
+    )
+    .bind(world.as_bytes().as_slice())
+    .fetch_optional(&mut **tx)
+    .await?
+    .unwrap_or(false))
+}
+
 fn announcement(base: String, seasonal: &[String]) -> String {
     let mut parts = Vec::new();
     if !base.is_empty() {
@@ -190,6 +210,7 @@ impl DurabilityRoot {
             // Same key order as definition and kill writers.
             changes.fury_gates = change_active(&mut tx, world, "fury_gates").await?.then_some(changes.fury_exit);
             changes.grimvale_full_moon = change_active(&mut tx, world, "grimvale").await?;
+            changes.lumberjack = change_active(&mut tx, world, "lumberjack").await?;
             changes.their_masters_voice = change_active(&mut tx, world, "their_masters_voice").await?;
             commit_semantic_transaction(tx, deadline).await?;
             Ok(changes)

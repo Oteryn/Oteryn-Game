@@ -103,6 +103,10 @@ class CakeNativeSuccessorTests(unittest.TestCase):
     def test_immutable1870_profiles_are_exact_and_forged_cake_alias_refuses(self):
         baseline = importer.baseline_outputs(importer.ROOT)
         adopted = compose.apply_overlay(importer.ROOT, baseline)
+        # Cake receives the composed predecessor after the shared-boss rebind.
+        creatures = json.loads(adopted[compose.CREATURES])
+        compose.bind_koshei(creatures)
+        adopted[compose.CREATURES] = importer.canonical_bytes(creatures)
         before = copy.deepcopy(adopted)
         result = successor.admit(importer.ROOT, adopted)
         original = json.loads(adopted[compose.CREATURES])['records']

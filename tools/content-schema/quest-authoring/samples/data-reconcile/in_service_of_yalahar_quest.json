@@ -1,0 +1,17 @@
+{
+  "schema": "OTERYN_QUEST_DATA_RECONCILE/v1",
+  "quest_key": "oteryn:quest.in_service_of_yalahar_quest",
+  "resolutions": [],
+  "unresolved": [
+    {
+      "hold": "reported_source_gap",
+      "target": "interactions_with_gaps",
+      "reason": "The group combines arena spectator selection, UID-based mechanism destinations and action-target pushes. The source does not supply a fixed map anchor for the Mr. West door pushes to toPosition. The wiki does not identify the held action destinations at that granularity."
+    },
+    {
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
+      "reason": "The group combines arena spectator selection, UID-based mechanism destinations and action-target pushes. The source does not supply a fixed map anchor for the Mr. West door pushes to toPosition. The wiki does not identify the held action destinations at that granularity. The aggregate also includes the Yalahar Matrix donor conflict and the mission-scoped level requirement."
+    }
+  ]
+}

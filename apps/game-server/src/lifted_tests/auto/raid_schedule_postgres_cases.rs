@@ -691,3 +691,116 @@ async fn exercise_source_schedule(h: &Harness, case: SourceScheduleCase) -> Test
     assert_eq!(targets, if matches!(case, SourceScheduleCase::Lua) { 2 } else { 1 });
     Ok(())
 }
+
+#[test]
+fn old_widow_raid_admission_waits_for_the_world_spawn_to_die() -> TestResult {
+    let Some(admin) = crate::bestiary_postgres_harness::configured_admin() else {
+        return Ok(());
+    };
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(move || {
+            let run = || -> TestResult {
+                runtime()?.block_on(async {
+                    let h = Harness::create(admin, "old_widow_raid", false).await?;
+                    let result = exercise_old_widow(&h).await;
+                    let cleanup = h.cleanup().await;
+                    result?;
+                    cleanup
+                })
+            };
+            run().map_err(|error| error.to_string())
+        })?
+        .join()
+        .map_err(|_| "Old Widow PostgreSQL case thread failed")?
+        .map_err(Into::into)
+}
+
+async fn exercise_old_widow(h: &Harness) -> TestResult {
+    use crate::bestiary_postgres_harness::CHANNEL;
+    use crate::content::{BossChance, BossPolicy};
+    use crate::durability::boss_encounter::{BossClockClaim, BossClockKey};
+    use crate::durability::raid_schedule::{
+        LuaRaidScheduleCandidate, RaidScheduleCandidate, RaidSchedulerCheck,
+    };
+    use crate::foundation::{ChannelId, ScopeOwnershipGeneration};
+    use oteryn_gameplay_encounter_rules::raid::{LuaRaidPolicy, RaidCatalogue};
+
+    let seal = h.recovery.seal_current().map_err(debug)?;
+    let authority = h.root.open_character_authority(&seal).await.map_err(debug)?;
+    let world = WorldId::decode(&id(WORLD)).map_err(debug)?;
+    let channel = ChannelId::decode(&id(CHANNEL)).map_err(debug)?;
+    let spawn_channel = assign_activity_channel(h, world).await?;
+    let generation = ScopeOwnershipGeneration::new(1).map_err(debug)?;
+    let digest = [7_u8; 32];
+    sqlx::query("INSERT INTO game_world_reset_epochs(world_id,reset_epoch,target_digest,map_revision,server_digest,client_digest,frame_digest,calendar,calendar_revision,activated_at,reset_month) VALUES(encode($1,'hex')::uuid,1,$2,'map-1',$2,$2,$2,'TIBIA_SERVER_SAVE_BERLIN_06',1,to_timestamp(0),'1970-01')")
+        .bind(world.as_bytes().as_slice()).bind(digest.as_slice()).execute(&h.pool).await?;
+    sqlx::query("INSERT INTO game_world_reset_active VALUES(encode($1,'hex')::uuid,1)")
+        .bind(world.as_bytes().as_slice()).execute(&h.pool).await?;
+
+    let raid = ProductionKey::new("raid:venore.the_old_widow")?;
+    let firing_id = id(81);
+    let definition = RaidCatalogue::embedded()?
+        .get(&raid)
+        .ok_or("Old Widow raid")?
+        .select(digest, firing_id)?
+        .definition;
+    let mut request = RaidSchedulerCheck {
+        world,
+        channel,
+        generation,
+        reset_epoch: 1,
+        now_ms: 0,
+        bundle_digest: digest,
+        candidates: vec![RaidScheduleCandidate {
+            key: raid,
+            definition,
+            eligible: true,
+            calendar: None,
+            firing_id,
+            global_margin_ms: 0,
+            lua: Some(LuaRaidScheduleCandidate {
+                policy: LuaRaidPolicy {
+                    initial_chance: Some(100.0),
+                    target_chance_per_day: 100.0,
+                    max_chance_per_check: 100.0,
+                    min_gap_ms: 0,
+                    allowed_weekdays: Vec::new(),
+                    min_active_players: 3,
+                    max_checks_per_day: None,
+                },
+            }),
+            calendar_window: None,
+        }],
+    };
+    assert!(h.root.check_raid_schedules(&authority, &h.node, request.clone()).await?.firings.is_empty());
+    let boss = "oteryn:creature.the_old_widow";
+    let claimed = h.root.activate_boss_clock(
+        &authority,
+        &h.node,
+        BossClockKey {
+            world,
+            channel: spawn_channel,
+            spawn: "oteryn:spawn.boss_spawn1.the_old_widow".into(),
+        },
+        boss.into(),
+        generation,
+        BossPolicy::AtReset { chance: BossChance { numerator: 1, denominator: 1 } },
+    ).await.map_err(debug)?;
+    assert!(matches!(claimed, BossClockClaim::Claimed(_)));
+    request.now_ms = 60_000;
+    publish_activity(h, world, channel, request.now_ms, vec![(91, 360_000), (92, 360_000), (93, 360_000)]).await?;
+    publish_activity(h, world, spawn_channel, request.now_ms, Vec::new()).await?;
+    let blocked = h.root.check_raid_schedules(&authority, &h.node, request.clone()).await?;
+    assert!(blocked.firings.is_empty());
+    assert!(h.root.due_raid_firings(channel).await?.is_empty());
+    assert!(h.root.due_raid_firings(spawn_channel).await?.is_empty());
+
+    // Model the committed death that releases the existing World spawn row.
+    sqlx::query("UPDATE game_boss_world_spawns SET active=FALSE WHERE world_id=encode($1,'hex')::uuid AND boss_key=$2")
+        .bind(world.as_bytes().as_slice()).bind(boss).execute(&h.pool).await?;
+    let admitted = h.root.check_raid_schedules(&authority, &h.node, request).await?;
+    assert_eq!(admitted.firings.len(), 1);
+    assert_eq!(admitted.firings[0].0, firing_id);
+    Ok(())
+}

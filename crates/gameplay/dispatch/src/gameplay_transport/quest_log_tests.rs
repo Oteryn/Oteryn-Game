@@ -148,6 +148,114 @@ fn shown(domain: &QuestLogDomain) -> QuestLog {
 }
 
 #[test]
+fn arena_receipts_update_the_source_journal_through_dispatch() {
+    use crate::gameplay_transport::quest_admission::QuestSession;
+    use oteryn_gameplay_quests::quest::{loader, log};
+    use oteryn_protocol_oteryn::arena::{ArenaAction, ArenaDisposition, ArenaResult, ArenaState};
+
+    let lowered = loader::load_embedded_quest_state("content-1").expect("state");
+    let log = log::loader::load_embedded_quest_log(&lowered).expect("source journal");
+    let content = QuestLogLines::new(log.content).expect("journal fits the wire");
+    let mut session = QuestSession {
+        map_marks_world: None,
+        map_marks: Vec::new(),
+        copy: Some(QuestStateCopy::default()),
+        experience_deferred: false,
+        version: 0,
+        retry_at: None,
+    };
+    let observation = |session: &QuestSession| {
+        QuestLogObservation::Changed(QuestLogSource {
+            content: content.clone(),
+            copy: Arc::new(session.copy.clone().expect("quest copy")),
+            version: session.version,
+            map_marks: Vec::new(),
+        })
+    };
+    let mut continuity = QuestLogContinuity::FRESH;
+    let (mut log, _) =
+        QuestLogState::snapshot(&mut continuity, observation(&session), false, false)
+            .expect("snapshot");
+
+    let entry = |disposition, rank| ArenaResult {
+        disposition,
+        state: ArenaState {
+            active_rank: rank,
+            pit: 1,
+            phase: 1,
+            completed_rank: rank - 1,
+            ..ArenaState::default()
+        },
+    };
+    session.publish_arena_journal(
+        ArenaAction::Enter,
+        &entry(ArenaDisposition::InsufficientGold, 1),
+    );
+    assert_eq!(session.version, 0);
+    let paid = entry(ArenaDisposition::Applied, 1);
+    session.publish_arena_journal(ArenaAction::Enter, &paid);
+
+    let QuestLogObservation::Changed(source) = observation(&session) else {
+        unreachable!("loaded quest copy");
+    };
+    let index = source
+        .titles()
+        .into_iter()
+        .find(|(_, title)| title == "The Ultimate Challenges")
+        .expect("paid Greenhorn must list the source quest")
+        .0;
+    let line = log
+        .query(
+            &mut continuity,
+            &QuestLogQuery::Quest { quest_index: index },
+            observation(&session),
+        )
+        .expect("listed quest accepts query")
+        .expect("wire delta");
+    let Some(QuestLogView::Line(line)) = shown(&line).view else {
+        unreachable!("quest line");
+    };
+    assert_eq!(line.missions.len(), 1);
+    assert_eq!(line.missions[0].name, "Barbarian Arena - Greenhorn Mode");
+    assert!(!line.missions[0].done);
+
+    for rank in 1..=3 {
+        if rank > 1 {
+            session
+                .publish_arena_journal(ArenaAction::Enter, &entry(ArenaDisposition::Applied, rank));
+        }
+        session.publish_arena_journal(
+            ArenaAction::Advance,
+            &ArenaResult {
+                disposition: ArenaDisposition::Applied,
+                state: ArenaState {
+                    active_rank: rank,
+                    completed_rank: rank,
+                    phase: 3,
+                    ..ArenaState::default()
+                },
+            },
+        );
+        let result = log
+            .refresh(&mut continuity, observation(&session))
+            .expect("wire refresh")
+            .expect("completed tier changes the line");
+        let Some(QuestLogView::Line(line)) = shown(&result).view else {
+            unreachable!("quest line");
+        };
+        assert_eq!(line.missions.len(), usize::from(rank));
+        assert!(line.missions.iter().all(|mission| mission.done));
+        assert_eq!(line.completed, rank == 3);
+    }
+    let version = session.version;
+    session.publish_arena_journal(ArenaAction::Enter, &paid);
+    assert_eq!(
+        session.version, version,
+        "old entry replay cannot reopen a tier"
+    );
+}
+
+#[test]
 fn queries_are_limited_to_2_per_second_per_game_session() {
     let mut window = QueryWindow::EMPTY;
     let start = Instant::now();
@@ -226,6 +334,7 @@ fn the_session_copy_is_read_as_the_projection_facts() {
     id[6] = 0x72;
     id[8] = 0x82;
     let receipt = |completes: bool, after: i64| CommittedQuestTransition {
+        hoard_reward: None,
         character_id: CharacterId::from_bytes(id).expect("character"),
         cause: QuestCause::Command(CommandRef::new(
             GameSessionId::decode(&id).expect("session"),
@@ -505,6 +614,10 @@ mod connection {
             requires: &[],
         },
         OfferedCapability {
+            id: oteryn_protocol_oteryn::zones_nologout::CAPABILITY_ZONES_NOLOGOUT_V1,
+            requires: &[],
+        },
+        OfferedCapability {
             id: 451,
             requires: &[],
         },
@@ -520,6 +633,7 @@ mod connection {
         facts: RefCell<Option<Facts>>,
         version: RefCell<u64>,
         receipt: RefCell<Option<Facts>>,
+        settled: RefCell<Option<tokio::sync::oneshot::Sender<()>>>,
         reads: RefCell<Vec<Option<u64>>>,
         map_marks: Vec<oteryn_protocol_oteryn::quest_log::QuestMapMark>,
         content: QuestLogLines,
@@ -532,6 +646,7 @@ mod connection {
                 facts: RefCell::new(facts),
                 version: RefCell::new(1),
                 receipt: RefCell::new(None),
+                settled: RefCell::new(None),
                 reads: RefCell::new(Vec::new()),
                 map_marks: Vec::new(),
                 content: content(),
@@ -581,7 +696,12 @@ mod connection {
             let version = *self.version.borrow();
             let observation = match self.facts.borrow().clone() {
                 None => QuestLogObservation::Unavailable,
-                Some(_) if since == Some(version) => QuestLogObservation::Unchanged,
+                Some(_) if since == Some(version) => {
+                    if let Some(settled) = self.settled.borrow_mut().take() {
+                        let _ = settled.send(());
+                    }
+                    QuestLogObservation::Unchanged
+                }
                 Some(facts) => {
                     let mut source = source(facts, version);
                     source.map_marks.clone_from(&self.map_marks);
@@ -693,6 +813,10 @@ mod connection {
         client.shutdown().await?;
         let end = serve_admitted(&mut server, admitted, authority, IDLE_LIVENESS).await;
         drop(server);
+        Ok((end, read_frames(&mut client).await?))
+    }
+
+    async fn read_frames(client: &mut DuplexStream) -> Result<Vec<Vec<u8>>, Box<dyn Error>> {
         let mut output = Vec::new();
         client.read_to_end(&mut output).await?;
         let mut frames = Vec::new();
@@ -702,7 +826,7 @@ mod connection {
             frames.push(output[cursor + 4..cursor + 4 + length].to_vec());
             cursor += 4 + length;
         }
-        Ok((end, frames))
+        Ok(frames)
     }
 
     fn run(test: impl std::future::Future<Output = TestResult>) -> TestResult {
@@ -1072,6 +1196,108 @@ mod connection {
     }
 
     #[test]
+    fn quest_log_update_notice_once_per_frame() -> TestResult {
+        std::thread::Builder::new()
+            .stack_size(64 << 20)
+            .spawn(|| {
+                run(async {
+                    use oteryn_protocol_oteryn::zones_nologout::{
+                        CAPABILITY_ZONES_NOLOGOUT_V1, STATE_DOMAIN_SERVER_MESSAGES, ServerMessage,
+                        decode_server_message,
+                    };
+                    use oteryn_protocol_oteryn::{
+                        MessageType, decode_state_delta, decode_wire_envelope,
+                    };
+
+                    for (tomb, completed, notices, tracked) in [
+                        (1, 1, 1, &[RATS_INDEX, TOMB_INDEX][..]),
+                        (3, 2, 1, &[RATS_INDEX, TOMB_INDEX][..]),
+                        (1, 0, 0, &[RATS_INDEX, TOMB_INDEX][..]),
+                        (1, 0, 1, &[][..]),
+                    ] {
+                        let before =
+                            Facts::with(&[(RATS_START, 1), (RATS_STAGE, 1), (TOMB_START, 1)]);
+                        let mut committed = before.clone();
+                        committed.tracks.insert(TOMB_START.into(), tomb);
+                        if completed != 0 || tracked.is_empty() {
+                            committed.tracks.insert(RATS_STAGE.into(), 2);
+                        } else {
+                            committed.tracks.insert(RATS_START.into(), 2);
+                        }
+                        let authority = QuestAuthority::new(Some(before));
+                        *authority.receipt.borrow_mut() = Some(committed);
+                        let (settled, observed) = tokio::sync::oneshot::channel();
+                        *authority.settled.borrow_mut() = Some(settled);
+                        let continuity = SessionContinuity {
+                            quest_log: QuestLogContinuity {
+                                tracked: TrackedQuests::new(tracked).ok_or("tracked")?,
+                                ..QuestLogContinuity::FRESH
+                            },
+                            ..selected(&[CAPABILITY_QUEST_LOG_V1, CAPABILITY_ZONES_NOLOGOUT_V1])
+                        };
+                        let (mut server, mut client) = tokio::io::duplex(1 << 16);
+                        let admitted = session(continuity)?;
+                        let exchange = async {
+                            let end =
+                                serve_admitted(&mut server, admitted, &authority, IDLE_LIVENESS)
+                                    .await;
+                            drop(server);
+                            end
+                        };
+                        let capture = async {
+                            observed.await?;
+                            client.shutdown().await?;
+                            read_frames(&mut client).await
+                        };
+                        let (end, frames) = tokio::time::timeout(IDLE_LIVENESS.interval, async {
+                            tokio::join!(exchange, capture)
+                        })
+                        .await?;
+                        let mut observed_notices = Vec::new();
+                        let mut done = 0;
+                        for frame in frames? {
+                            let envelope = decode_wire_envelope(&frame)?;
+                            if envelope.message_type() != MessageType::StateDelta {
+                                continue;
+                            }
+                            let delta = decode_state_delta(envelope.payload())?;
+                            match delta.domain_id {
+                                STATE_DOMAIN_SERVER_MESSAGES => observed_notices.push(
+                                    decode_server_message(delta.payload)
+                                        .map_err(|error| format!("{error:?}"))?,
+                                ),
+                                STATE_DOMAIN_QUEST_LOG => {
+                                    done += decode_quest_log(delta.payload)
+                                        .map_err(|error| format!("{error:?}"))?
+                                        .tracked
+                                        .iter()
+                                        .flat_map(|line| &line.missions)
+                                        .filter(|mission| mission.done)
+                                        .count();
+                                }
+                                _ => continue,
+                            }
+                        }
+                        assert_eq!(done, completed);
+                        assert_eq!(
+                            observed_notices,
+                            vec![
+                                ServerMessage::Advance("Your questlog has been updated.".into());
+                                notices
+                            ]
+                        );
+                        assert_eq!(ended(end)?.server_message_revision, u64::try_from(notices)?);
+                    }
+                    Ok(())
+                })
+                .map_err(|error| error.to_string())
+            })?
+            .join()
+            .map_err(|_| "quest log notice test panicked")??;
+        Ok(())
+    }
+
+    #[test]
     fn a_committed_receipt_that_changes_the_tracker_sends_a_delta() -> TestResult {
         run(async {
             let authority = QuestAuthority::new(Some(listed()));
@@ -1144,7 +1370,7 @@ fn tracker_list_only_does_not_change_the_visible_line_or_continuity() {
     let before = continuity;
     let sent = state.sent.clone();
     let view = state.view;
-    let version = state.version;
+    let version = state.version();
     let bytes = QuestLogState::list_only(changed(facts.clone(), 2), false).expect("list");
     let log = decode_quest_log(&bytes).expect("valid");
     assert!(
@@ -1154,7 +1380,7 @@ fn tracker_list_only_does_not_change_the_visible_line_or_continuity() {
     assert_eq!(continuity, before);
     assert_eq!(state.sent, sent);
     assert_eq!(state.view, view);
-    assert_eq!(state.version, version);
+    assert_eq!(state.version(), version);
     assert!(
         state
             .refresh(&mut continuity, changed(facts, 2))
@@ -1269,5 +1495,79 @@ fn server_info_quest_handler_wire_client_state_and_journal_titles()
     );
     assert_eq!(line.missions[0].name, "Rats");
     assert_eq!(line.missions[0].text, "Hunt the rats.");
+    Ok(())
+}
+
+#[test]
+fn q7_rashid_journal_dispatches_earned_missions() -> Result<(), Box<dyn std::error::Error>> {
+    use oteryn_gameplay_quests::quest::{
+        loader::load_embedded_quest_state, log::loader::load_embedded_quest_log,
+    };
+
+    const QUEST: &str = "oteryn:quest.the_travelling_trader_quest";
+    const STAGE: &str = "oteryn:quest-progress/chosen/travelling-trader/stage";
+    const TROPHY: &str = "oteryn:quest-progress/quest/u8_1/the_travelling_trader/mission01";
+    let revision = "q7-journal";
+    let lowered =
+        load_embedded_quest_state(revision).map_err(|error| format!("quest state: {error:?}"))?;
+    let log = load_embedded_quest_log(&lowered)?.content;
+    let index = u32::try_from(
+        log.active()
+            .quests()
+            .iter()
+            .position(|quest| quest.key == QUEST)
+            .ok_or("Rashid quest in admitted catalogue")?,
+    )?;
+    let content = QuestLogLines::new(log).ok_or("production journals fit the wire bound")?;
+    let query =
+        |tracks: &[(&str, i64)], completed| -> Result<QuestLine, Box<dyn std::error::Error>> {
+            let mut facts = Facts::with(tracks);
+            facts
+                .states
+                .insert(QUEST.into(), (revision.into(), completed));
+            let source = QuestLogObservation::Changed(QuestLogSource {
+                map_marks: vec![],
+                content: content.clone(),
+                copy: Arc::new(facts),
+                version: 1,
+            });
+            let mut state = QuestLogState::default();
+            let mut continuity = QuestLogContinuity::FRESH;
+            let domain = state
+                .query(
+                    &mut continuity,
+                    &QuestLogQuery::Quest { quest_index: index },
+                    source,
+                )
+                .ok_or("Rashid's earned journal must be visible")?
+                .map_err(|_| "quest journal should encode")?;
+            match decode_quest_log(&domain.payload)
+                .map_err(|error| format!("quest log wire: {error:?}"))?
+                .view
+            {
+                Some(QuestLogView::Line(line)) => Ok(line),
+                _ => Err("quest line expected".into()),
+            }
+        };
+
+    let delivery = query(&[(STAGE, 2)], false)?;
+    assert_eq!(delivery.missions.len(), 2);
+    assert!(delivery.missions[0].done);
+    assert!(!delivery.missions[1].done);
+    assert!(delivery.missions[1].text.contains("Snake Eye"));
+    let cheese = query(&[(STAGE, 6)], false)?;
+    assert_eq!(cheese.missions.len(), 3);
+    assert!(
+        cheese.missions[2].text.contains("Scarab Cheese")
+            || cheese.missions[2].text.contains("Scarab cheese")
+    );
+    let prior = query(&[(TROPHY, 1)], false)?;
+    assert_eq!(prior.missions.len(), 1);
+    assert!(!prior.missions[0].done);
+    assert!(prior.missions[0].text.contains("Deer Trophy"));
+    let completed = query(&[(STAGE, 13)], true)?;
+    assert!(completed.completed);
+    assert_eq!(completed.missions.len(), 7);
+    assert!(completed.missions.iter().all(|mission| mission.done));
     Ok(())
 }

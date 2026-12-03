@@ -1,7 +1,7 @@
 //! Crystal ff7ede59 data-global/lib/quests/svargrond_arena.lua and
 //! data-global/startup/tables/chest.lua:2307-2419; Canary 99902524 agrees.
 pub const FEES: [u64; 3] = [1_000, 5_000, 10_000];
-pub const PIT_SECONDS: u32 = 600;
+pub const PIT_SECONDS: u32 = oteryn_protocol_oteryn::arena::SVARGROND_PIT_SECONDS as u32;
 pub const CENTERS: [(i32, i32); 10] = [
     (32210, 31098),
     (32196, 31098),
@@ -16,6 +16,9 @@ pub const CENTERS: [(i32, i32); 10] = [
 ];
 pub const KICK: (i32, i32, i16) = (32251, 31098, 6);
 pub const REWARD_ROOM: (i32, i32, i16) = (32222, 31080, 6);
+/// The fixed Svargrond quest roster for Greenhorn, Scrapper and Warlord.
+/// TibiaWiki BR revision 445729 confirms tier membership. The pinned Canary
+/// and Crystal arena tables agree on pit order.
 pub const OPPONENTS: [[&str; 10]; 3] = [
     [
         "frostfur",

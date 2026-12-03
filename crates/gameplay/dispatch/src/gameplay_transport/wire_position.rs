@@ -204,7 +204,7 @@ pub(in crate::gameplay_transport) mod test_scene {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod tests {
     use super::*;
     use crate::content::bosses::activity_template::PinnedActivitySourceRoom;

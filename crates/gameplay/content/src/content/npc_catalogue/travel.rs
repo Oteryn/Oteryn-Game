@@ -45,6 +45,7 @@ pub struct TravelRoute {
     pub crystal_callback: bool,
     pub postman: bool,
     pub carpet: bool,
+    pub boat: bool,
     pub held: bool,
     pub yalahar_gate: bool,
     pub yalahar_town_gate: Option<String>,
@@ -55,6 +56,26 @@ pub struct TravelRoute {
     pub return_origin: Option<TravelReturnRequirement>,
     pub world_changes: Vec<String>,
     pub partial_quest_callback: Option<PartialTravelQuestCallback>,
+}
+
+impl TravelRoute {
+    /// Format the authored destination keyword for dialogue, including multiword place names.
+    pub fn display_name(&self) -> String {
+        self.keyword
+            .split([' ', '_'])
+            .filter(|word| !word.is_empty())
+            .map(|word| {
+                let mut letters = word.chars();
+                let mut name = String::new();
+                if let Some(first) = letters.next() {
+                    name.extend(first.to_uppercase());
+                }
+                name.push_str(letters.as_str());
+                name
+            })
+            .collect::<Vec<_>>()
+            .join(" ")
+    }
 }
 
 #[derive(Deserialize)]
@@ -75,6 +96,8 @@ struct Correction {
     crystal_callback: bool,
     postman: bool,
     carpet: bool,
+    #[serde(default)]
+    teleport: bool,
     held: bool,
     #[serde(default)]
     yalahar_gate: bool,
@@ -126,6 +149,10 @@ fn corrections() -> &'static [Correction] {
 }
 
 impl TravelRoute {
+    pub fn is_transfer_platform(&self) -> bool {
+        self.service == "oteryn:service.travel.sharon" && self.route.key == "departure_platform"
+    }
+
     /// The before and after Postman stages for the exact route settled by paid travel.
     pub fn postman_tour_passage(&self) -> Option<(i64, i64)> {
         match (self.service.as_str(), self.route.key.as_str()) {
@@ -139,13 +166,20 @@ impl TravelRoute {
 
     /// Existing routes retain both their spoken destination and their route key.
     pub fn matches_keyword(&self, text: &str) -> bool {
-        text == self.keyword
-            || text == self.route.key.replace('_', " ")
+        let matches = |word: &str| {
+            if self.service == "oteryn:service.travel.harlow" {
+                text.contains(word)
+            } else {
+                text == word
+            }
+        };
+        matches(&self.keyword)
+            || matches(&self.route.key.replace('_', " "))
             || corrections().iter().any(|row| {
                 !row.aliases.is_empty()
                     && row.key.split_once('/')
                         == Some((self.service.as_str(), self.route.key.as_str()))
-                    && row.aliases.iter().any(|alias| alias == text)
+                    && row.aliases.iter().any(|alias| matches(alias))
             })
     }
 }
@@ -229,6 +263,7 @@ pub fn resolve(
                 crystal_callback: correction.crystal_callback,
                 postman: correction.postman,
                 carpet: correction.carpet,
+                boat: !correction.carpet && !correction.teleport,
                 held: correction.held,
                 yalahar_gate: correction.yalahar_gate,
                 yalahar_town_gate: correction.yalahar_town_gate.clone(),
@@ -269,6 +304,7 @@ pub fn resolve(
                     crystal_callback: false,
                     postman: false,
                     carpet: false,
+                    boat: true,
                     held: false,
                     yalahar_gate: false,
                     yalahar_town_gate: None,
@@ -287,6 +323,33 @@ pub fn resolve(
 #[cfg(test)]
 mod tests {
     use super::revision_material;
+
+    #[test]
+    fn lorek_ranger_ferries_resolve_with_the_grizzly_points_gate()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let model = production_travel_model()?;
+        for (key, keyword) in [
+            ("banuta", "banuta"),
+            ("chor", "chor"),
+            ("darama", "mountain pass"),
+        ] {
+            let route = production_route(&model, "lorek", key)?
+                .ok_or_else(|| format!("missing Lorek route {key}"))?;
+            assert!(route.matches_keyword(keyword), "{key}");
+            assert!(!route.held && !route.route.premium, "{key}");
+            assert_eq!(route.route.price, 30, "{key}");
+            let [gate] = route.route.required_quest_tracks.as_slice() else {
+                return Err(format!("expected one Grizzly points gate on {key}").into());
+            };
+            assert_eq!(gate.track, "oteryn:quest-progress/storage/2500", "{key}");
+            assert_eq!((gate.minimum, gate.maximum), (20, None), "{key}");
+        }
+        for key in ["center", "centre", "west"] {
+            let route = production_route(&model, "lorek", key)?.ok_or("local Lorek route")?;
+            assert!(!route.held && route.route.required_quest_tracks.is_empty());
+        }
+        Ok(())
+    }
 
     #[test]
     fn partial_postman_travel_callbacks_preserve_exact_donor_transitions()
@@ -444,6 +507,33 @@ mod tests {
     }
 
     #[test]
+    fn harlow_outbound_ferry_requires_vengoth_access() -> Result<(), Box<dyn std::error::Error>> {
+        let model = production_travel_model()?;
+        let route = production_route(&model, "harlow", "vengoth")?.ok_or("outbound ferry")?;
+        assert!(route.matches_keyword("vengoth") && route.matches_keyword("transportation"));
+        let destination = &route.route.destination;
+        assert_eq!(
+            (
+                route.route.price,
+                destination.x,
+                destination.y,
+                destination.floor
+            ),
+            (100, 32858, 31549, 7)
+        );
+        assert!(!route.held && !route.route.premium);
+        let [gate] = route.route.required_quest_tracks.as_slice() else {
+            return Err("one access gate".into());
+        };
+        assert_eq!(
+            gate.track,
+            "oteryn:quest-progress/quest/u8_4/blood_brothers/vengoth_access"
+        );
+        assert_eq!((gate.minimum, gate.maximum), (1, Some(1)));
+        Ok(())
+    }
+
+    #[test]
     fn m38_return_origin_correction_is_optional_and_preserves_exact_policy()
     -> Result<(), Box<dyn std::error::Error>> {
         let rows: Vec<serde_json::Value> = serde_json::from_str(revision_material())?;
@@ -559,10 +649,15 @@ mod tests {
         assert!(dalbrect.native_addition && !dalbrect.held && !dalbrect.premium);
         assert_eq!((&*dalbrect.keyword, dalbrect.price), ("passage", 10));
         assert_eq!((dalbrect.x, dalbrect.y, dalbrect.floor), (32190, 31957, 6));
+        assert!(dalbrect.quest_gate.is_none());
+        let [passage] = dalbrect.quest_tracks.as_slice() else {
+            return Err("Dalbrect must require the passage track".into());
+        };
         assert_eq!(
-            dalbrect.quest_gate.as_deref(),
-            Some("oteryn:quest-progress/quest/u7_24/the_white_raven_monastery/quest_log")
+            passage.track,
+            "oteryn:quest-progress/quest/u7_24/the_white_raven_monastery/passage"
         );
+        assert_eq!((passage.minimum, passage.maximum), (2, None));
         let eclipse = corrections
             .iter()
             .find(|row| row.key == "oteryn:service.travel.uzon/eclipse")
@@ -608,7 +703,101 @@ mod tests {
             .filter(|row| !row.native_addition || row.key == nargor)
             .collect::<Vec<_>>();
         assert_eq!(corrected.len(), 195);
-        assert_eq!(corrections.len() - corrected.len(), 60);
+        let travora_ports = [
+            ("captain_bluebear", "thais", 32_310, 32_210, 6),
+            ("captain_breezelda", "svargrond", 32_341, 31_108, 6),
+            ("captain_fearless", "venore", 32_954, 32_022, 6),
+            ("captain_greyhound", "carlin", 32_387, 31_820, 6),
+            ("captain_pelagia", "krailos", 33_493, 31_712, 6),
+            ("captain_seagull", "ab_dendriel", 32_734, 31_668, 6),
+            ("captain_seahorse", "edron", 33_175, 31_764, 6),
+            ("captain_sinbeard", "ankrahmun", 33_092, 32_883, 6),
+            (
+                "captain_waverider",
+                "liberty_bay_waverider",
+                32_349,
+                32_856,
+                7,
+            ),
+            (
+                "captain_waverider",
+                "treasure_hunt_island",
+                32_045,
+                32_931,
+                7,
+            ),
+            ("charles", "port_hope", 32_527, 32_784, 6),
+            ("jack_fate", "liberty_bay", 32_285, 32_892, 6),
+            ("karith", "yalahar", 32_816, 31_272, 6),
+            ("petros", "darashia", 33_289, 32_480, 6),
+        ];
+        let inbound_routes = travora_ports
+            .iter()
+            .map(|(captain, port, ..)| {
+                let destination = if *port == "treasure_hunt_island" {
+                    "travora_treasure_hunt_island"
+                } else {
+                    "travora"
+                };
+                format!("oteryn:service.travel.{captain}/{destination}")
+            })
+            .collect::<Vec<_>>();
+        let ticket = super::TravelTicketRequirement {
+            track: "oteryn:quest-progress/travora/ticket_purchased".into(),
+            valid_for_seconds: 86400,
+        };
+        for ((_, port, x, y, floor), inbound_key) in travora_ports.iter().zip(&inbound_routes) {
+            let inbound = corrections
+                .iter()
+                .find(|row| row.key == *inbound_key)
+                .ok_or("Travora inbound")?;
+            assert!(inbound.native_addition && !inbound.held && !inbound.premium);
+            assert_eq!(
+                (inbound.price, inbound.x, inbound.y, inbound.floor),
+                (0, 32_055, 32_368, 6)
+            );
+            assert_eq!(inbound.ticket.as_ref(), Some(&ticket));
+            assert!(inbound.return_origin.is_none());
+
+            let return_key = format!("oteryn:service.travel.captain_tiberius/{port}");
+            let outbound = corrections
+                .iter()
+                .find(|row| row.key == return_key)
+                .ok_or("Travora return")?;
+            assert!(outbound.native_addition && !outbound.held && !outbound.premium);
+            assert_eq!(
+                (outbound.price, outbound.x, outbound.y, outbound.floor),
+                (0, *x, *y, *floor)
+            );
+            assert!(outbound.ticket.is_none(), "{return_key}");
+            assert_eq!(
+                outbound.return_origin.as_ref(),
+                Some(&super::TravelReturnRequirement {
+                    inbound_routes: inbound_routes.clone(),
+                    return_from: inbound_key.clone(),
+                }),
+            );
+        }
+        let platform = corrections
+            .iter()
+            .find(|row| row.key == "oteryn:service.travel.sharon/departure_platform")
+            .ok_or("Sharon platform")?;
+        assert_eq!(
+            (
+                platform.keyword.as_str(),
+                platform.price,
+                platform.x,
+                platform.y,
+                platform.floor
+            ),
+            ("check", 0, 32062, 32367, 5)
+        );
+        // Global Magic Carpet and Petros add the Chemar/Farmine and Petros/Yalahar routes.
+        // Lorek also adds the Banuta and Chor routes.
+        assert_eq!(
+            corrections.len() - corrected.len(),
+            63 + 2 * travora_ports.len() + 2
+        );
         assert_eq!(sources.len(), 195);
         assert_eq!(evidence.len(), 195);
         for ((row, source), evidence) in corrected.into_iter().zip(sources).zip(evidence) {
@@ -657,6 +846,19 @@ mod tests {
                     row.quest_gate.as_deref(),
                     Some("oteryn:quest-progress/quest/u7_8/the_shattered_isles/access_to_nargor"),
                 );
+            } else if row.key == "oteryn:service.travel.petros/issavi" {
+                // The paid NPC travel transaction now enforces the Scarab Cheese guard.
+                assert!(!row.held);
+                let guard = &facts["travel_guard_conditions"]["value"];
+                assert_eq!(guard["kind"], "INVENTORY_GATE");
+                assert_eq!(guard["donor_item_id"], 169);
+            } else if row.key == "oteryn:service.travel.lorek/darama" {
+                assert!(!row.held);
+                let [gate] = row.quest_tracks.as_slice() else {
+                    return Err("expected one Darama gate".into());
+                };
+                assert_eq!(gate.track, "oteryn:quest-progress/storage/2500");
+                assert_eq!((gate.minimum, gate.maximum), (20, None));
             } else if facts["quest_requirements"]["value"] != serde_json::json!([])
                 || !facts["travel_guard_conditions"]["value"].is_null()
                 || row.key == "oteryn:service.travel.kendra_thais/nostalgia"
@@ -820,10 +1022,11 @@ mod tests {
             assert_eq!(found.route.price, price);
             assert_eq!(
                 found.route.premium,
-                !matches!(
-                    npc,
-                    "captain_jack_rat" | "captain_max" | "captain_waverider"
-                )
+                route != "yalahar"
+                    && !matches!(
+                        npc,
+                        "captain_jack_rat" | "captain_max" | "captain_waverider"
+                    )
             );
             assert_eq!(
                 (
@@ -832,6 +1035,42 @@ mod tests {
                     found.route.destination.floor
                 ),
                 destination
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn yalahar_free_city_passages_keep_their_sea_route_requirements()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let catalogue = crate::content::NpcDataCatalogue::load(
+            &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../content"),
+            std::ffi::OsStr::new("world"),
+            crate::content::npc_catalogue_preproduction_limits(),
+        )?;
+        let model = catalogue.service_model_for_project()?;
+        for (npc, route, town) in [
+            ("karith", "ab_dendriel", "ab_dendriel"),
+            ("karith", "carlin", "carlin"),
+            ("karith", "thais", "thais"),
+            ("karith", "venore", "venore"),
+        ] {
+            let key = format!("oteryn:npc.{npc}");
+            let (_, entry) = model
+                .npcs()
+                .iter()
+                .find(|(reference, _)| reference.key == key)
+                .ok_or("NPC in production model")?;
+            let passage = super::resolve(&model, &key, &entry.services)
+                .into_iter()
+                .find(|passage| passage.route.key == route)
+                .ok_or("route in production model")?;
+            assert!(!passage.route.premium, "{npc}/{route}");
+            assert!(!passage.held, "{npc}/{route}");
+            assert_eq!(
+                passage.yalahar_town_gate.as_deref(),
+                Some(town),
+                "{npc}/{route}"
             );
         }
         Ok(())
@@ -855,7 +1094,7 @@ mod tests {
             ("captain_gulliver", "issavi", false),
             ("captain_gulliver", "krailos", true),
             ("captain_gulliver", "thais", false),
-            ("petros", "issavi", true),
+            ("petros", "issavi", false),
         ] {
             let key = format!("oteryn:npc.{npc}");
             let entry = model
@@ -882,7 +1121,7 @@ mod tests {
                 ),
                 (
                     donor["donor_cost"].as_u64().ok_or("donor fare")?,
-                    donor["donor_premium"].as_bool().ok_or("donor premium")?,
+                    npc == "petros" || donor["donor_premium"].as_bool().ok_or("donor premium")?,
                     held,
                     true
                 ),
@@ -960,7 +1199,15 @@ mod tests {
             .filter(|row| row.key.starts_with("oteryn:service.travel.karith/"))
         {
             assert!(!row.postman);
-            assert!(row.yalahar_town_gate.is_some());
+            if row.key == "oteryn:service.travel.karith/travora" {
+                assert!(row.yalahar_town_gate.is_none());
+                assert_eq!(
+                    row.ticket.as_ref().map(|ticket| ticket.valid_for_seconds),
+                    Some(86400)
+                );
+            } else {
+                assert!(row.yalahar_town_gate.is_some());
+            }
         }
         // These donor routes cannot be safely offered with the currently admitted owners.
         for key in ["captain_max/yalahar", "captain_bluebear/targuna"] {

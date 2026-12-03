@@ -59,6 +59,44 @@ impl ImportedWeaponProficiencyData {
     pub fn bindings(&self) -> &BTreeMap<String, ImportedWeaponProficiencyBinding> {
         &self.bindings
     }
+    /// Published per-weapon tables take precedence over the staged client bindings.
+    pub fn effective_bindings(
+        &self,
+    ) -> Result<BTreeMap<String, ImportedWeaponProficiencyBinding>, ProjectError> {
+        let published: Vec<ImportedWeaponProficiencyBinding> =
+            serde_json::from_value(self.progression_ruleset["weapon_bindings"].clone())
+                .map_err(|error| ProjectError::InvalidJson(error.to_string()))?;
+        let mut overrides = BTreeMap::new();
+        for binding in published {
+            let item = &binding.item;
+            let profile = &binding.profile_binding;
+            let definition = self
+                .definitions
+                .get(&profile.key)
+                .ok_or_else(|| invalid("unresolved published proficiency binding"))?;
+            let item_id = item
+                .key
+                .strip_prefix("oteryn:item.tibia.i")
+                .and_then(|id| id.parse::<u32>().ok())
+                .ok_or_else(|| invalid("invalid published proficiency item ID"))?;
+            if item.family != ProjectV2Family::Item
+                || item_id == 0
+                || item.key != format!("oteryn:item.tibia.i{item_id}")
+                || item.revision.is_empty()
+                || profile.family != ProjectV2Family::Proficiency
+                || profile.revision != definition.identity.revision
+                || overrides.insert(item.key.clone(), binding).is_some()
+            {
+                return Err(invalid(
+                    "invalid or duplicate published proficiency binding",
+                ));
+            }
+        }
+        let mut bindings = self.bindings.clone();
+        bindings.extend(overrides);
+        Ok(bindings)
+    }
+
     pub fn progress_thresholds(&self) -> &BTreeMap<String, [u32; 9]> {
         &self.progress_thresholds
     }
@@ -393,7 +431,7 @@ mod tests {
     fn actual_full_catalogue_imports_and_resolves_every_weapon() {
         let data = import_committed_weapon_proficiency_data().expect("actual import");
         assert_eq!(data.definitions.len(), 443);
-        assert_eq!(data.bindings.len(), 665);
+        assert_eq!(data.bindings.len(), 666);
         assert_eq!(
             data.definitions
                 .values()
@@ -451,7 +489,12 @@ mod tests {
                 binding.item.key
             );
         }
-        assert!(!data.bindings.contains_key("oteryn:item.tibia.i51666"));
+        let ink = &data.bindings["oteryn:item.tibia.i51666"];
+        assert_eq!(ink.profile_binding.key, "oteryn:proficiency.tibia.p371");
+        assert_eq!(
+            ink.threshold_class,
+            ProjectV2ProficiencyThresholdClass::Standard
+        );
         // Snowball 53855 is admitted appearance-only (PROF-SNOWBALL-REKEY-1).
         assert!(data.bindings.contains_key("oteryn:item.tibia.i53855"));
         assert_eq!(

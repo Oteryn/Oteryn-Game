@@ -48,6 +48,7 @@ import global_corrections
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
+WORLD_BINDER_REL = "crates/gameplay/content/src/content/world_reward_claims.rs"
 PILOT_DIR = "tools/content-schema/quest-authoring/samples/chests/"
 CLAIMS_REL = PILOT_DIR + "claims.json"
 MANIFEST_REL = PILOT_DIR + "manifest.json"
@@ -364,6 +365,12 @@ def build_records(claims: list, manifest: dict, items: dict,
         }
         if claim.get("quest"):
             record["quest"] = claim["quest"]
+        if marker == "kv.legiondawnport":
+            # Crystal 201189f8 chest.lua:623 and storages.lua:2225 place UID 6006 in Dawnport.
+            record["quest"] = {
+                **record["quest"],
+                "key": "canary:quest/sanctuary_of_the_lizard_god",
+            }
         native = charge_native.derive(record, items, stack_problem)
         if native is not None:
             record["native_contents"] = native
@@ -622,9 +629,26 @@ def generate() -> dict[str, str]:
     return outputs
 
 
+def written_text_binder() -> str:
+    """Repin the corrected UIDs while preserving the binder's carrier checks."""
+    binder = (ROOT / WORLD_BINDER_REL).read_text(encoding="utf-8")
+    for uid, (_, donor_digest, body) in global_corrections.TEXTS.items():
+        digest = global_corrections.text_ref(body)["sha256"]
+        arm = (
+            rf'(        Some\({uid}\) => \(\n'
+            r'            "oteryn:item\.tibia\.i[0-9]+",\n'
+            rf'            ")(?:{donor_digest}|{digest})(",\n        \),)'
+        )
+        binder, matches = re.subn(arm, rf"\g<1>{digest}\g<2>", binder)
+        if matches != 1:
+            raise ValueError(f"GLOBAL_TEXT_BINDER_PIN_DRIFT {uid}")
+    return binder
+
+
 def content_command(check: bool) -> int:
     try:
         outputs = generate()
+        outputs[WORLD_BINDER_REL] = written_text_binder()
     except ValueError as error:
         print(error, file=sys.stderr)
         return 1

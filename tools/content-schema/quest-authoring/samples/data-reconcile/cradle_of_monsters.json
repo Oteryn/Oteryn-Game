@@ -1,0 +1,481 @@
+{
+  "schema": "OTERYN_QUEST_DATA_RECONCILE/v1",
+  "quest_key": "oteryn:quest.cradle_of_monsters",
+  "resolutions": [
+    {
+      "hold": "reported_source_gap",
+      "target": "interactions_with_gaps",
+      "value": {
+        "entries": [
+          {
+            "interaction_id": "canary:interaction/cradle_of_monsters/the_monster_fight_alchemist_container_death",
+            "operands": [
+              "/rules/0",
+              "/rules/1",
+              "/unresolved/0",
+              "/unresolved/1"
+            ],
+            "semantics": {
+              "directions": [
+                "north",
+                "east",
+                "south",
+                "west"
+              ],
+              "puddle_item_id": 42075,
+              "walkability_arguments": [
+                false,
+                false,
+                false,
+                true,
+                true
+              ],
+              "operation": "Starting from the death position each time, test one adjacent tile per direction in the listed order. At the first walkable tile create a puddle, start decay and stop the loop."
+            },
+            "additional_sources": [
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/cradle_of_monsters/the_monster_fight.lua",
+                "line": 3
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/cradle_of_monsters/the_monster_fight.lua",
+                "line": 129
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/cradle_of_monsters/the_monster_fight.lua",
+                "line": 132
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/cradle_of_monsters/the_monster_fight.lua",
+                "line": 134
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/cradle_of_monsters/the_monster_fight.lua",
+                "line": 135
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/cradle_of_monsters/the_monster_fight.lua",
+                "line": 136
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/cradle_of_monsters/the_monster_fight.lua",
+                "line": 137
+              }
+            ]
+          },
+          {
+            "interaction_id": "canary:interaction/cradle_of_monsters/the_monster_fight_antenna_death",
+            "operands": [
+              "/rules/0/branch/0/when/unresolved",
+              "/unresolved/0",
+              "/unresolved/1"
+            ],
+            "semantics": {
+              "operation": "Subtract one from the current encounter antenna count because the dying monster is still counted. If the result is zero, advance The Monster encounter. The next declared stage removes Doctor Marrow invulnerability."
+            },
+            "additional_sources": [
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/cradle_of_monsters/the_monster_fight.lua",
+                "line": 72
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/cradle_of_monsters/the_monster_fight.lua",
+                "line": 79
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/cradle_of_monsters/the_monster_fight.lua",
+                "line": 118
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/cradle_of_monsters/the_monster_fight.lua",
+                "line": 120
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/cradle_of_monsters/the_monster_fight.lua",
+                "line": 121
+              }
+            ],
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/cradle_of_monsters/the_monster_fight.lua",
+              "line": 119
+            }
+          },
+          {
+            "interaction_id": "canary:interaction/cradle_of_monsters/the_monster_fight_monster_death",
+            "operands": [
+              "/unresolved/0"
+            ],
+            "semantics": {
+              "operation": "Advance The Monster encounter on this death callback."
+            },
+            "additional_sources": [
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/cradle_of_monsters/the_monster_fight.lua",
+                "line": 211
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/cradle_of_monsters/the_monster_fight.lua",
+                "line": 212
+              }
+            ],
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/cradle_of_monsters/the_monster_fight.lua",
+              "line": 213
+            }
+          },
+          {
+            "interaction_id": "canary:interaction/cradle_of_monsters/the_monster_fight_puddle_step_in",
+            "operands": [
+              "/rules/0/branch/0/when/unresolved",
+              "/rules/0/otherwise/1/branch/0/when/unresolved",
+              "/unresolved/0"
+            ],
+            "semantics": {
+              "puddle_item_id": 42075,
+              "target_name": "The Monster",
+              "operation": "Ignore other creatures. Remove the puddle for The Monster, then read the shield icon count. Stop if zero or absent. Otherwise decrement the count and remove the shield icon when the resulting count is zero."
+            },
+            "additional_sources": [
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/cradle_of_monsters/the_monster_fight.lua",
+                "line": 3
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/cradle_of_monsters/the_monster_fight.lua",
+                "line": 178
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/cradle_of_monsters/the_monster_fight.lua",
+                "line": 190
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/cradle_of_monsters/the_monster_fight.lua",
+                "line": 220
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/cradle_of_monsters/the_monster_fight.lua",
+                "line": 223
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/cradle_of_monsters/the_monster_fight.lua",
+                "line": 224
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/cradle_of_monsters/the_monster_fight.lua",
+                "line": 225
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/cradle_of_monsters/the_monster_fight.lua",
+                "line": 228
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/cradle_of_monsters/the_monster_fight.lua",
+                "line": 234
+              }
+            ],
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/cradle_of_monsters/the_monster_fight.lua",
+              "line": 220
+            }
+          }
+        ]
+      },
+      "source": {
+        "repository": "zimbadev/crystalserver",
+        "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+        "path": "data-global/scripts/quests/cradle_of_monsters/the_monster_fight.lua",
+        "line": 130
+      }
+    },
+    {
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
+      "value": {
+        "entries": [
+          {
+            "interaction_id": "canary:interaction/cradle_of_monsters/the_monster_fight_alchemist_container_death",
+            "operands": [
+              "/rules/0",
+              "/rules/1",
+              "/unresolved/0",
+              "/unresolved/1"
+            ],
+            "semantics": {
+              "directions": [
+                "north",
+                "east",
+                "south",
+                "west"
+              ],
+              "puddle_item_id": 42075,
+              "walkability_arguments": [
+                false,
+                false,
+                false,
+                true,
+                true
+              ],
+              "operation": "Starting from the death position each time, test one adjacent tile per direction in the listed order. At the first walkable tile create a puddle, start decay and stop the loop."
+            },
+            "additional_sources": [
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/cradle_of_monsters/the_monster_fight.lua",
+                "line": 3
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/cradle_of_monsters/the_monster_fight.lua",
+                "line": 129
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/cradle_of_monsters/the_monster_fight.lua",
+                "line": 132
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/cradle_of_monsters/the_monster_fight.lua",
+                "line": 134
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/cradle_of_monsters/the_monster_fight.lua",
+                "line": 135
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/cradle_of_monsters/the_monster_fight.lua",
+                "line": 136
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/cradle_of_monsters/the_monster_fight.lua",
+                "line": 137
+              }
+            ]
+          },
+          {
+            "interaction_id": "canary:interaction/cradle_of_monsters/the_monster_fight_antenna_death",
+            "operands": [
+              "/rules/0/branch/0/when/unresolved",
+              "/unresolved/0",
+              "/unresolved/1"
+            ],
+            "semantics": {
+              "operation": "Subtract one from the current encounter antenna count because the dying monster is still counted. If the result is zero, advance The Monster encounter. The next declared stage removes Doctor Marrow invulnerability."
+            },
+            "additional_sources": [
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/cradle_of_monsters/the_monster_fight.lua",
+                "line": 72
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/cradle_of_monsters/the_monster_fight.lua",
+                "line": 79
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/cradle_of_monsters/the_monster_fight.lua",
+                "line": 118
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/cradle_of_monsters/the_monster_fight.lua",
+                "line": 120
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/cradle_of_monsters/the_monster_fight.lua",
+                "line": 121
+              }
+            ],
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/cradle_of_monsters/the_monster_fight.lua",
+              "line": 119
+            }
+          },
+          {
+            "interaction_id": "canary:interaction/cradle_of_monsters/the_monster_fight_monster_death",
+            "operands": [
+              "/unresolved/0"
+            ],
+            "semantics": {
+              "operation": "Advance The Monster encounter on this death callback."
+            },
+            "additional_sources": [
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/cradle_of_monsters/the_monster_fight.lua",
+                "line": 211
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/cradle_of_monsters/the_monster_fight.lua",
+                "line": 212
+              }
+            ],
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/cradle_of_monsters/the_monster_fight.lua",
+              "line": 213
+            }
+          },
+          {
+            "interaction_id": "canary:interaction/cradle_of_monsters/the_monster_fight_puddle_step_in",
+            "operands": [
+              "/rules/0/branch/0/when/unresolved",
+              "/rules/0/otherwise/1/branch/0/when/unresolved",
+              "/unresolved/0"
+            ],
+            "semantics": {
+              "puddle_item_id": 42075,
+              "target_name": "The Monster",
+              "operation": "Ignore other creatures. Remove the puddle for The Monster, then read the shield icon count. Stop if zero or absent. Otherwise decrement the count and remove the shield icon when the resulting count is zero."
+            },
+            "additional_sources": [
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/cradle_of_monsters/the_monster_fight.lua",
+                "line": 3
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/cradle_of_monsters/the_monster_fight.lua",
+                "line": 178
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/cradle_of_monsters/the_monster_fight.lua",
+                "line": 190
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/cradle_of_monsters/the_monster_fight.lua",
+                "line": 220
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/cradle_of_monsters/the_monster_fight.lua",
+                "line": 223
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/cradle_of_monsters/the_monster_fight.lua",
+                "line": 224
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/cradle_of_monsters/the_monster_fight.lua",
+                "line": 225
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/cradle_of_monsters/the_monster_fight.lua",
+                "line": 228
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/cradle_of_monsters/the_monster_fight.lua",
+                "line": 234
+              }
+            ],
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/cradle_of_monsters/the_monster_fight.lua",
+              "line": 220
+            }
+          }
+        ]
+      },
+      "source": {
+        "repository": "zimbadev/crystalserver",
+        "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+        "path": "data-global/scripts/quests/cradle_of_monsters/the_monster_fight.lua",
+        "line": 130
+      }
+    }
+  ],
+  "unresolved": []
+}

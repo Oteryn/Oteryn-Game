@@ -46,6 +46,7 @@ fn synced(in_temple: bool, premium: bool) -> Result<WheelPanel, Error> {
         payload: wire(wheel::encode_wheel_reply(&wheel))?,
         wheel: Some(wire(wheel::encode_wheel_reply(&wheel))?),
         atelier: Some(wire(v2::encode_reply(&v2_reply(4, in_temple, premium)))?),
+        gift_activation: None,
         resources: None,
     };
     assert!(apply_result(&mut panel, &response));
@@ -161,6 +162,7 @@ fn reshape_intent_encodes_6214_and_applies_the_live_result() -> Result<(), Error
             payload: wire(v2::encode_reply(&live))?,
             wheel: Some(wire(wheel::encode_wheel_reply(&wheel))?),
             atelier: Some(wire(v2::encode_reply(&live))?),
+            gift_activation: None,
             resources: None,
         }
     ));
@@ -193,6 +195,29 @@ fn locked_revealed_gem_cannot_stage_or_confirm_reshape() -> Result<(), Error> {
     assert!(gems::confirm(&mut panel).is_none());
     assert!(request(&mut panel, Intent::Reshape, occurrence(12)).is_none());
     assert_eq!(panel.feedback, Some("The gem must be unlocked first"));
+    Ok(())
+}
+
+#[test]
+fn old_twelve_slot_preset_moves_a_greater_gem_to_the_current_board() -> Result<(), Error> {
+    let mut panel = synced(true, true)?;
+    let board = panel.vessel_board.as_mut().ok_or("board")?;
+    for row in &mut board.slots {
+        row.gem = None;
+    }
+    board.slots[8].gem = Some([17; 16]);
+    let old = panel.named_build_code();
+    let board = panel.vessel_board.as_mut().ok_or("board")?;
+    board.slots.truncate(8);
+    for (row, quality) in board.slots.iter_mut().zip([0, 1, 2, 0, 2, 1, 2, 2]) {
+        row.quality = quality;
+        row.gem = None;
+    }
+    panel.load_named_build(&old)?;
+    let target = panel.preset_vessels.as_ref().ok_or("targets")?;
+    assert_eq!(target.len(), 8);
+    assert_eq!(target[2], Some([17; 16]));
+    assert!(panel.named_build_code().contains("#v3:"));
     Ok(())
 }
 

@@ -51,6 +51,38 @@ where
         _ => None,
     };
     if let Some(frame) = incoming {
+        if let Some(replay) =
+            super::super::fast_reconnect_exchange::replay_for(frame, session.admitted)
+        {
+            if let Some((acceptance, deadline)) = replay {
+                match tokio::time::timeout_at(
+                    deadline,
+                    authority.reconnect_controller_current(session.admitted),
+                )
+                .await
+                {
+                    Ok(true) => {}
+                    Ok(false) => return Err(ServeEnd::Disconnected),
+                    Err(_) => return Ok(None),
+                }
+                let mut started = false;
+                match tokio::time::timeout_at(
+                    deadline,
+                    crate::gameplay_transport::tcp_tls::write_frame_with_progress(
+                        stream,
+                        &acceptance,
+                        &mut started,
+                    ),
+                )
+                .await
+                {
+                    Ok(Ok(())) => {}
+                    Err(_) if !started => {}
+                    _ => return Err(ServeEnd::Disconnected),
+                }
+            }
+            return Ok(None);
+        }
         match command_session_matches(frame, session.admitted, session.require_session_binding) {
             Ok(false) => return Ok(None),
             Ok(true) => {}
@@ -141,8 +173,11 @@ where
             }
             match decode_wire_envelope(&frame)
                 .and_then(|envelope| envelope.liveness_ack(session.generation))
-                .and_then(|ack| session.liveness.ack(ack.probe_id))
-            {
+                .and_then(|ack| {
+                    session
+                        .liveness
+                        .ack_applied(authority, &session.admitted, ack)
+                }) {
                 Ok(()) => return Ok(None),
                 Err(error) => return Err(close(stream, session.admitted, error).await),
             }
@@ -219,6 +254,6 @@ where
     }))
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "inbound_tests.rs"]
 mod tests;

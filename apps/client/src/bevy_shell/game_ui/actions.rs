@@ -40,6 +40,8 @@ mod cooldown_tests;
 mod dragdrop;
 mod editor;
 #[cfg(test)]
+mod icon_tests;
+#[cfg(test)]
 mod item_drag_tests;
 mod menu;
 #[cfg(test)]
@@ -99,6 +101,8 @@ struct DockAnchor(crate::play::BarDock);
 #[derive(Component)]
 struct SlotCaption(usize);
 #[derive(Component)]
+struct SlotIcon(usize, Option<projection::SlotArtwork>);
+#[derive(Component)]
 struct SlotCooldown(usize);
 #[derive(Component)]
 struct ActionHint;
@@ -115,9 +119,10 @@ pub(super) fn install(app: &mut App) {
             Update,
             (
                 close_menu,
-                projection::project,
+                projection::project.before(super::projection::prepare_item_appearances),
                 editor::project,
                 cooldown::project,
+                projection::parameter_feedback,
                 projection::slot_timers,
             )
                 .chain(),
@@ -208,6 +213,23 @@ fn setup(mut commands: Commands, skins: Res<Skins>, regions: Res<super::GameRegi
                 })
                 .observe(edit_click)
                 .observe(dragdrop::drop_slot);
+            let icon = commands
+                .spawn((
+                    SlotIcon(slot, None),
+                    ImageNode {
+                        color: Color::NONE,
+                        ..default()
+                    },
+                    Node {
+                        position_type: PositionType::Absolute,
+                        width: px(32.),
+                        height: px(32.),
+                        ..default()
+                    },
+                    bar_size(Vec2::splat(32.)),
+                    Pickable::IGNORE,
+                ))
+                .id();
             let caption = commands
                 .spawn((
                     SlotCaption(slot),
@@ -253,7 +275,7 @@ fn setup(mut commands: Commands, skins: Res<Skins>, regions: Res<super::GameRegi
                 .id();
             commands
                 .entity(entity)
-                .add_children(&[overlay, caption, hotkey]);
+                .add_children(&[icon, overlay, caption, hotkey]);
             commands.entity(row).add_child(entity);
         }
         let next = arrows(&mut commands, &skins, bar, 1);
@@ -426,7 +448,7 @@ fn cancel_press(mut event: On<PointerCancel>, mut commands: Commands) {
     commands.entity(event.entity).remove::<Pressed>();
 }
 
-fn key_activate(
+pub(super) fn key_activate(
     mut event: On<FocusedInput<KeyboardInput>>,
     disabled: Query<(), With<InteractionDisabled>>,
     mut commands: Commands,
@@ -516,7 +538,7 @@ fn configure(link: &crate::play::PlayLink, bar: usize, hide: bool, lock: bool) {
             link.bar_gesture(BarGesture::Configure {
                 bar: index,
                 dock: other.dock,
-                enabled: other.enabled != (index == bar && hide),
+                enabled: other.enabled && !(index == bar && hide),
                 locked: row.locked != lock,
             });
         }

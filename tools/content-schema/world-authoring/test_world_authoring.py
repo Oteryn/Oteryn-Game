@@ -300,6 +300,97 @@ class ConvertAndValidateTest(unittest.TestCase):
             },
         )
 
+    def test_overlaid_teleport_shards_match_index(self):
+        capture = self.root / convert.CLASSIC_QUEST_CAPTURE
+        capture.parent.mkdir(parents=True, exist_ok=True)
+        capture.write_bytes((convert.ROOT / convert.CLASSIC_QUEST_CAPTURE).read_bytes())
+        with self.assertRaisesRegex(convert.ConvertError, "outside the map"):
+            convert.build({convert.OTBM: fixture_map()}, self.root, scripts=())
+        portal = {
+            "position": [1001, 1001, 7],
+            "appearance": TELEPORT_ITEM,
+            "attributes": {"teleport": [1002, 1002, 7]},
+        }
+        document = {"placements": [portal], "revision": "fixture-revision"}
+        capture.write_bytes(convert.canonical(document))
+        out = convert.build({convert.OTBM: fixture_map()}, self.root, scripts=())
+        directory = "content/world/transitions/"
+        index = directory + "index.json"
+        self.assertEqual(
+            {path for path in out if path.startswith(directory) and path != index},
+            set(json.loads(out[index])["shards"]),
+        )
+
+        convert.apply(out, False, self.root)
+        self.assertEqual(json.loads(out[index])["record_count"], 2)
+        import world_region_codec as codec
+
+        sx, sy = codec.sector_key(1001, 1001)
+        sector = codec.encode_sector_tiles(
+            sx,
+            sy,
+            [
+                (1001, 1001, 0, 0, [], []),
+                (1002, 1002, 0, 0, [], []),
+            ],
+        )
+        region = self.root / "content/world/placements" / codec.region_name(7, 3, 3)
+        region.parent.mkdir(parents=True, exist_ok=True)
+        (region.parent / "index.json").write_bytes(
+            convert.canonical(
+                {
+                    "regions": [{"path": region.relative_to(self.root).as_posix()}],
+                }
+            )
+        )
+        region.write_bytes(
+            codec.encode_region(7, 3, 3, {(sy % 8) * 8 + sx % 8: sector})
+        )
+        self.assertEqual(convert.retained_classic_quest_teleports(self.root), out)
+        portal["attributes"]["teleport"] = [1000, 1000, 7]
+        capture.write_bytes(convert.canonical(document))
+        with self.assertRaisesRegex(convert.ConvertError, "no tile"):
+            convert.retained_classic_quest_teleports(self.root)
+        capture.write_bytes(convert.canonical({**document, "placements": []}))
+        fresh = convert.build({convert.OTBM: fixture_map()}, self.root, scripts=())
+        self.assertEqual(json.loads(fresh[index])["record_count"], 1)
+        self.assertEqual(convert.retained_classic_quest_teleports(self.root), fresh)
+
+    def test_classic_portal_requires_present_tiles_and_resolved_object(self):
+        capture = self.root / convert.CLASSIC_QUEST_CAPTURE
+        capture.parent.mkdir(parents=True, exist_ok=True)
+        for start, end, appearance, error in (
+            ([1000, 1000, 7], [1002, 1002, 7], TELEPORT_ITEM, "no tile"),
+            ([1001, 1001, 7], [1000, 1000, 7], TELEPORT_ITEM, "no tile"),
+            ([1001, 1001, 7], [1002, 1002, 7], 999, "no Item record"),
+        ):
+            portal = {
+                "position": start,
+                "appearance": appearance,
+                "attributes": {"teleport": end},
+            }
+            capture.write_bytes(
+                convert.canonical({"placements": [portal], "revision": "fixture"})
+            )
+            with (
+                self.subTest(portal=portal),
+                self.assertRaisesRegex(convert.ConvertError, error),
+            ):
+                convert.build({convert.OTBM: fixture_map()}, self.root, scripts=())
+
+    def test_fibula_return_requires_a_destination_tile_and_canonical_object(self):
+        import quest_chest_bindings as chests
+
+        (self.root / chests.CAPTURES).mkdir(parents=True, exist_ok=True)
+        row = {"appearance": TELEPORT_ITEM, "teleport": (1000, 1000, 7)}
+        selected = {"teleport": {(1001, 1001, 7): row}}
+        with mock.patch.object(chests, "selections", return_value=(selected, [], [])):
+            with self.assertRaisesRegex(convert.ConvertError, "no tile"):
+                convert.build({convert.OTBM: fixture_map()}, self.root, scripts=())
+            row.update(appearance=999, teleport=(1002, 1002, 7))
+            with self.assertRaisesRegex(convert.ConvertError, "no Item record"):
+                convert.build({convert.OTBM: fixture_map()}, self.root, scripts=())
+
     def teleport_object(self, catalogue, items=()):
         with tempfile.TemporaryDirectory() as empty:
             add_areas(Path(empty), catalogue, items)

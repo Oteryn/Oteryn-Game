@@ -86,10 +86,11 @@ pub(super) fn click(
         select_slot(*slot, &owner, &mut ui);
         let mut position = event.pointer.position;
         // The same capability flags decide which rows the menu shows (view::project).
-        let extra = owner.play.as_ref().map_or((false, false), |play| {
+        let extra = owner.play.as_ref().map_or((false, false, false), |play| {
             (
                 play.link.mail_panel().selected,
                 play.link.timed_item_panel().selected,
+                slot.offers_quick_loot(play),
             )
         });
         if let Ok(window) = windows.single() {
@@ -241,6 +242,16 @@ pub(super) fn choose(control: Control, owner: &HostOwner, ui: &mut InventoryUi) 
             }
             ui.menu = None;
         }
+        Control::QuickLoot(slot) => {
+            if let Some(item) = slot.current_item(owner)
+                && let Some(play) = &owner.play
+                && slot.offers_quick_loot(play)
+            {
+                play.link
+                    .quick_loot_action(oteryn_client_ui::quick_loot::Action::Item(item.handle));
+            }
+            ui.menu = None;
+        }
         Control::Context(slot, action) => {
             if let Some(item) = slot.current_item(owner)
                 && let Some(play) = &owner.play
@@ -280,6 +291,13 @@ pub(super) fn choose(control: Control, owner: &HostOwner, ui: &mut InventoryUi) 
                 } else {
                     play.link.container_close_bound(view, handle);
                 }
+            }
+        }
+        Control::CloseCorpse { generation, handle }
+            if generation == owner.generation() && !owner.modal_active() =>
+        {
+            if let Some(play) = &owner.play {
+                play.link.corpse_dismiss(handle);
             }
         }
         Control::GroundUp {
@@ -327,14 +345,10 @@ fn select_slot(slot: Slot, owner: &HostOwner, ui: &mut InventoryUi) {
     let Some(play) = &owner.play else {
         return;
     };
-    match slot.location {
-        Location::Inventory => {
-            play.link.inventory_select(item.handle);
-        }
-        Location::Container { view, .. } => {
-            play.link.container_select(view, item.handle);
-        }
-        Location::Equipment(_) => {}
+    if slot.location == Location::Inventory {
+        play.link.inventory_select(item.handle);
+    } else if let Location::Container { view, .. } = slot.location {
+        play.link.container_select(view, item.handle);
     }
     ui.selection = Some(slot);
 }

@@ -3,7 +3,7 @@
 mod container;
 use super::owner::HostOwner;
 use crate::{input::MouseActions, spell::SpellHotkeys};
-use oteryn_input_actions::{InputError, NormalizedInputEvent, RepeatPolicy};
+use oteryn_input_actions::{InputError, Modifier, NormalizedInputEvent, RepeatPolicy};
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum ContainerTool {
     BrowseField,
@@ -196,6 +196,15 @@ impl HostOwner {
             play.link.bug_report_open();
             return;
         }
+        // The exact Battle Instinct chord also matches Browse Field's broader modifier check.
+        if play.link.condition_status_input(&routed)
+            || play.link.rest_status_input(&routed)
+            || play.link.battle_instinct_status_input(&routed)
+            || play.link.skill_progress_input(&routed)
+            || play.link.mechanics_status_input(&routed)
+        {
+            return;
+        }
         if play.link.analyser_input(&routed)
             || play.link.mount_input(&routed)
             || play.link.appearance_input(&routed)
@@ -334,12 +343,27 @@ impl HostOwner {
             .unwrap_or(true);
         play.view.observe_bar_pointer(&play.link);
         let mut context = None;
+        let scheme = self.settings.preferences.controls.scheme;
         for click in clicks {
             if click.secondary && play.view.secondary_click_cancels_targeting(&play.link) {
                 continue;
             }
+            let Some(tile) = play.view.click_tile(click.x, click.y) else {
+                continue;
+            };
+            // Classic uses Ctrl with either button for the menu. Keep Ctrl+secondary
+            // available when a loot preference takes over the unmodified secondary click.
+            if click.shortcut == Some(Modifier::Control)
+                && (scheme == crate::play::MouseScheme::Classic
+                    || (click.secondary && play.view.secondary_click_reserved_for_loot()))
+            {
+                if !play.view.gameplay_input_blocked(&play.link) {
+                    context = Some(tile);
+                    break;
+                }
+                continue;
+            }
             if (click.secondary || !suppress_primary)
-                && let Some(tile) = play.view.click_tile(click.x, click.y)
                 && play
                     .view
                     .loot_click(&play.link, tile, click.secondary, click.shortcut)
@@ -347,37 +371,33 @@ impl HostOwner {
                 continue;
             }
             if let Some(modifier) = click.shortcut {
-                if let Some(tile) = play.view.click_tile(click.x, click.y) {
-                    play.view.modifier_click(tile, &play.link, modifier);
-                }
+                play.view.modifier_click(tile, &play.link, modifier);
                 continue;
             }
             if suppress_primary && !click.secondary {
                 continue;
             }
-            if let Some(tile) = play.view.click_tile(click.x, click.y) {
-                let scheme = self.settings.preferences.controls.scheme;
-                let direct = matches!(
-                    (scheme, click.secondary),
-                    (crate::play::MouseScheme::Classic, true)
-                        | (crate::play::MouseScheme::LeftSmart, false)
-                );
-                if click.secondary && play.view.gameplay_secondary_click(&play.link) {
-                    continue;
-                }
-                if direct && play.view.direct_click(tile, &play.link, scheme) {
-                    continue;
-                }
-                if click.secondary {
-                    context = Some(tile);
-                    self.controls.mouse.context_closed();
-                    break;
-                } else if let Err(error) = play.view.primary_click(tile, &play.link) {
-                    self.status = format!("Scene input failed: {error}");
-                }
+            let direct = matches!(
+                (scheme, click.secondary),
+                (crate::play::MouseScheme::Classic, true)
+                    | (crate::play::MouseScheme::LeftSmart, false)
+            );
+            if click.secondary && play.view.gameplay_secondary_click(&play.link) {
+                continue;
+            }
+            if direct && play.view.direct_click(tile, &play.link, scheme) {
+                continue;
+            }
+            if click.secondary {
+                context = Some(tile);
+                break;
+            }
+            if let Err(error) = play.view.primary_click(tile, &play.link) {
+                self.status = format!("Scene input failed: {error}");
             }
         }
         if let Some(tile) = context {
+            self.pointer_context_closed();
             self.request_world_context(tile);
         }
     }

@@ -1,5 +1,7 @@
+#!/usr/bin/env python3
 """Exercise the shared Item writer without native, Prey, or World generation."""
 
+import hashlib
 import importlib.util
 import json
 import shutil
@@ -14,9 +16,26 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 import boss_conditional_item_reference as conditional
+import fourth_quarter_corpses as fourth_quarter
+import galthen_door_reference as galthen
 import item_tree_index
+import ordinary_corpse_cohort as third_quarter
+import ordinary_corpse_profiles as first_quarter
+import ordinary_corpse_slice2 as second_quarter
 import ranged_item_profiles as ranged
 from dispenser_item_profiles import APPEARANCES
+from lower_global_item_admissions import (
+    COOKBOOK,
+    FORGE_PROOF,
+    MAIL_FACTS,
+    MODIFIER_RECEIPT,
+    NATIVE_PROVIDERS,
+    NAVIGATION_PROOFS,
+    QUEST_REWARDS,
+    WRITABLE_PROFILES,
+    WRITING_ADMISSION,
+)
+from qengine_reward_item_profiles import CLIENT
 
 TOOL = Path(__file__).with_name("world_project_v2_to_tree.py")
 spec = importlib.util.spec_from_file_location("item_bootstrap_converter", TOOL)
@@ -28,6 +47,30 @@ def write(root, relative, value):
     target = root / relative
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_bytes(converter.canonical_bytes(value))
+
+
+def native_admission_inputs(root, records=()):
+    manifest = {}
+    for provider in NATIVE_PROVIDERS:
+        relative = f"items/definitions/{provider}.json"
+        path = f"content/{relative}"
+        write(
+            root, path, {"records": list(records) if provider == "item_profiles" else []}
+        )
+        manifest[provider] = {
+            "path": relative,
+            "sha256": hashlib.sha256((root / path).read_bytes()).hexdigest(),
+        }
+    write(root, "content/spells.manifest.json", manifest)
+    for relative in NAVIGATION_PROOFS:
+        write(root, relative, {"records": []})
+    write(root, COOKBOOK, {"recipes": []})
+    write(root, FORGE_PROOF, {"target": identity(3332)})
+    write(root, MODIFIER_RECEIPT, {"closed_ids": []})
+    write(root, MAIL_FACTS, {"rows": []})
+    write(root, QUEST_REWARDS, {"records": [], "custody_promotions": []})
+    write(root, WRITABLE_PROFILES, {"records": []})
+    write(root, WRITING_ADMISSION, {"records": []})
 
 
 def files(root):
@@ -75,6 +118,26 @@ def fixture(root):
     for relative in (APPEARANCES, "imports/tibiawiki/facts/items-stats.json"):
         (root / relative).parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(TOOL.parents[2] / relative, root / relative)
+    # Exercise the real corpse providers with the same sealed inputs as the
+    # production writer.
+    repo = TOOL.parents[2]
+    membership = Path("imports/official/appearance-membership")
+    admitted = membership / "admitted.json"
+    selections = json.loads((repo / admitted).read_bytes())["files"]
+    client = next(
+        row["manifest"] for row in selections if row["label"] == "client-15.30"
+    )
+    for relative in (
+        fourth_quarter.SOURCE,
+        f"{first_quarter.CAPTURE}/creature-bindings.json",
+        second_quarter.CAPTURE,
+        third_quarter.PACKET,
+        CLIENT,
+        admitted,
+        membership / client,
+    ):
+        (root / relative).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(repo / relative, root / relative)
     records = [
         {"kind": "Item", "identity": target, "materializable": False}
         for target in identities
@@ -146,6 +209,7 @@ def fixture(root):
     write(root, "imports/crystalserver/bindings/ordinary-doors.json", {"bindings": []})
     write(root, "fixture/census.json", {"family_assignments": {}})
     write(root, "fixture/wave.json", {})
+    native_admission_inputs(root)
     return reference, declarations, editor, sources
 
 
@@ -178,10 +242,14 @@ def input_helpers(root, *, real_conditional=False):
         ("engclaim_item_profiles", "apply_admissions"),
     ):
         modules[name] = SimpleNamespace(**{function: admission(name)})
+    modules["boss_conditional_item_reference"].definition = conditional.definition
     if real_conditional:
         modules["boss_conditional_item_reference"] = conditional
     modules["primal_reference_overlay"] = SimpleNamespace(
         apply_reference=lambda *_: None
+    )
+    modules["quest_callback_profiles"] = SimpleNamespace(
+        _requested_inputs=lambda _: (set(), set(), [])
     )
     with ExitStack() as stack:
         native_tools = TOOL.parents[2] / "tools/content-schema/native-gameplay"
@@ -243,6 +311,45 @@ def input_helpers(root, *, real_conditional=False):
 
 
 class ItemBootstrapTests(unittest.TestCase):
+    def test_exact_native_inventory_policy_materializes_through_item_writer(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            reference, _, _, _ = fixture(root)
+            target = identity(282)
+            reference["records"].append(
+                {
+                    "kind": "Item",
+                    "identity": target,
+                    "materializable": False,
+                    "stack_class": "Unknown",
+                }
+            )
+            write(root, "content/world/definitions/reference.json", reference)
+            profiles = converter.load(
+                TOOL.parents[2] / "content/items/definitions/spell-native-profiles.json"
+            )
+            profile = next(
+                row
+                for row in profiles["records"]
+                if row["production_binding"]["target"] == target
+            )
+            native_admission_inputs(root, (profile,))
+            with input_helpers(root):
+                self.assertEqual(converter.cli(["--items-only"]), 0)
+            index = converter.load(root / "content/items/index.json")
+            item = next(
+                row["definition"]
+                for path in index["shards"]
+                for row in converter.load(root / path)["records"]
+                if row["definition"]["identity"] == target
+            )
+            self.assertTrue(item["materializable"])
+            self.assertEqual(item["stack_class"], "StackCapable")
+            self.assertEqual(
+                item["semantics"]["stack"]["value"]["stack_max"],
+                {"state": "KNOWN", "value": 100},
+            )
+
     def test_dangling_index_repaired_with_exact_attachments_and_no_foreign_writes(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -252,7 +359,11 @@ class ItemBootstrapTests(unittest.TestCase):
                 self.assertEqual(converter.cli(["--items-only"]), 0)
                 ranged_call.assert_called_once_with(root)
             index = json.loads((root / "content/items/index.json").read_bytes())
-            expected_identities = [row["identity"] for row in reference["records"]] + [identity(8748)]
+            expected_identities = [row["identity"] for row in reference["records"]] + [
+                *(identity(number) for number in (35136, 35686, 48109, 49120)),
+                *(identity(appearance) for appearance in galthen.APPEARANCES),
+                *(identity(number) for number in (8748, 48340, 48401, 48396)),
+            ]
             count = len(expected_identities)
             expected_shards = [
                 f"content/items/definitions/items-{start:05d}-{min(start + 1, count - 1):05d}.json"
@@ -283,9 +394,17 @@ class ItemBootstrapTests(unittest.TestCase):
                 [row["definition"]["identity"] for row in rows], expected_identities
             )
             self.assertTrue(rows[0]["definition"]["materializable"])
-            self.assertTrue(
-                all(row["definition"]["materializable"] for row in rows[3:])
-            )
+            materializable = [
+                row["definition"]["identity"]
+                for row in rows[3:]
+                if row["definition"]["materializable"]
+            ]
+            self.assertEqual(materializable, expected_identities[3:-10] + [identity(8748)])
+            for row, appearance in zip(rows[-6:-4], galthen.APPEARANCES, strict=True):
+                self.assertEqual(
+                    row,
+                    {"definition": conditional.definition(identity(appearance)["key"])},
+                )
             self.assertEqual(rows[0]["editor"], editor["entries"][0])
             self.assertEqual(
                 rows[0]["source_bindings"],
@@ -348,7 +467,7 @@ class ItemBootstrapTests(unittest.TestCase):
                 self.assertEqual(converter.cli(["--items-only"]), 0)
             self.assertEqual(files(root), after)
 
-    def test_normal_main_and_item_only_use_the_same_writer_and_emit_identical_bytes(
+    def test_normal_main_drafts_the_item_only_bytes_without_publishing(
         self,
     ):
         class ItemPhaseComplete(Exception):
@@ -362,11 +481,16 @@ class ItemBootstrapTests(unittest.TestCase):
             fixture(normal)
             fixture(bootstrap)
             shared = converter.materialize_item_tree
+            original = files(normal)
+            drafted = {}
 
             def stop_after_item_phase(*args, **kwargs):
                 result = shared(*args, **kwargs)
                 self.assertIs(result[0][0], args[0]["records"][0])
                 self.assertTrue(args[0]["records"][0]["materializable"])
+                stage = kwargs["output_root"]
+                drafted.update(files(stage / "content/items"))
+                drafted["../content.lock.json"] = (stage / "content/content.lock.json").read_bytes()
                 raise ItemPhaseComplete
 
             with (
@@ -386,7 +510,10 @@ class ItemBootstrapTests(unittest.TestCase):
             ):
                 self.assertEqual(converter.cli(["--items-only"]), 0)
                 owner.assert_called_once()
-            self.assertEqual(files(normal), files(bootstrap))
+            expected = files(bootstrap / "content/items")
+            expected["../content.lock.json"] = (bootstrap / "content/content.lock.json").read_bytes()
+            self.assertEqual(drafted, expected)
+            self.assertEqual(files(normal), original)
 
     def test_real_capture_pin_refusal_precedes_any_output_or_later_producer(self):
         with tempfile.TemporaryDirectory() as directory:

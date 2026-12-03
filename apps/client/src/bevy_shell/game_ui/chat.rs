@@ -38,6 +38,7 @@ struct ChatState {
     row_entities: Vec<Entity>,
     selection: Option<Entity>,
     source: Option<(u64, ConsoleTab, Option<oteryn_client_ui::chat::ChannelTab>)>,
+    npc_target: Option<oteryn_session::EntityRef>,
     menu: Option<Entity>,
 }
 impl Default for ChatState {
@@ -56,6 +57,7 @@ impl Default for ChatState {
             row_entities: Vec::new(),
             selection: None,
             source: None,
+            npc_target: None,
             menu: None,
         }
     }
@@ -128,6 +130,8 @@ use submission::install_history;
 struct ChatRoot;
 #[derive(Component)]
 struct Tabs;
+#[derive(Component)]
+struct UnreadTab;
 /// The tab bar: scroll buttons, the tabs, and the channel list and close buttons.
 #[derive(Component)]
 struct TabRow;
@@ -193,7 +197,9 @@ pub(super) fn install(app: &mut App) {
         .add_systems(
             PostUpdate,
             submission::finish.after(bevy::text::EditableTextSystems),
-        );
+        )
+        // Update arrow captions after UI layout and the shared button caption styling.
+        .add_systems(Last, widgets::overflow_colors);
     widgets::copy_link::install(app);
     install_history(app);
     channels::install(app);
@@ -358,7 +364,7 @@ fn project(
     chat_mode_buttons: Query<&Children, With<ChatModeButton>>,
     guard: ModalGuard,
     tabs: Query<Entity, With<Tabs>>,
-    controls: Query<(Entity, &Control)>,
+    controls: Query<(Entity, &Control, Has<UnreadTab>)>,
     mut scroll: Query<(&ComputedNode, &mut ScrollPosition), With<HistoryScroll>>,
 ) {
     let Some(play) = &owner.play else {
@@ -405,7 +411,8 @@ fn project(
             owner.settings.preferences.console.local_channels,
         );
     }
-    let panel = play.link.chat_panel();
+    let (panel, npc_target) = play.link.chat_transcript();
+    state.npc_target = npc_target;
     let mut changed = false;
     // Cache only the last projection; all edits and commands still belong to PlayLink.
     let selection_ended = state.selection.is_some()
@@ -494,6 +501,10 @@ fn project(
         commands::Tab::Fixed(tab) => panel.console.current.is_none() && panel.console.tab == *tab,
         commands::Tab::Channel(tab) => panel.console.current.as_ref() == Some(tab),
     };
+    let unread = |tab: &commands::Tab| match tab {
+        commands::Tab::Fixed(_) => panel.console.tab_unread(None),
+        commands::Tab::Channel(tab) => panel.console.tab_unread(Some(tab)),
+    };
     let rebuilding = state.tabs != current_tabs || state.labels != labels;
     if rebuilding {
         for parent in &tabs {
@@ -514,6 +525,9 @@ fn project(
                 if selected(tab) {
                     commands.entity(button).insert(bevy::ui::Checked);
                 }
+                if unread(tab) {
+                    commands.entity(button).insert(UnreadTab);
+                }
                 commands.entity(parent).add_child(button);
             }
         }
@@ -522,12 +536,21 @@ fn project(
     }
     if !rebuilding {
         // Old tab entities are already queued for deletion when the channel list changes.
-        for (entity, control) in &controls {
+        for (entity, control, was_unread) in &controls {
             if let Action::Tab(tab) = &control.action {
                 if selected(tab) {
                     commands.entity(entity).insert(bevy::ui::Checked);
                 } else {
                     commands.entity(entity).remove::<bevy::ui::Checked>();
+                }
+                match (unread(tab), was_unread) {
+                    (true, false) => {
+                        commands.entity(entity).insert(UnreadTab);
+                    }
+                    (false, true) => {
+                        commands.entity(entity).remove::<UnreadTab>();
+                    }
+                    _ => continue,
                 }
             }
         }

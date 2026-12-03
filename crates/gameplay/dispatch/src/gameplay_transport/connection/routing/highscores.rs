@@ -47,11 +47,21 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
     match query {
         Ok((query, kind))
             if query.category == LOYALTY_CATEGORY
-                && admitted.continuity.selected_capabilities.contains(CAPABILITY_HIGHSCORES_LOYALTY_V2) =>
+                && admitted
+                    .continuity
+                    .selected_capabilities
+                    .contains(CAPABILITY_HIGHSCORES_LOYALTY_V2) =>
         {
-            Dispatch::Highscores(authority.loyalty_highscores_v2(
-                admitted.world_id, admitted.game_session_id, query, kind.flatten(),
-            ).await)
+            Dispatch::Highscores(
+                authority
+                    .loyalty_highscores_v2(
+                        admitted.world_id,
+                        admitted.game_session_id,
+                        query,
+                        kind.flatten(),
+                    )
+                    .await,
+            )
         }
         Ok((query, _))
             if query.category == LOYALTY_CATEGORY
@@ -82,7 +92,7 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod tests {
     use super::*;
     use crate::foundation::{ChannelId, FoundationProtocolError, GameSessionId, WorldId};

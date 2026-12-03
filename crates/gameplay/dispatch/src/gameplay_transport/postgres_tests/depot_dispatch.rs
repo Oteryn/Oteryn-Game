@@ -1,6 +1,8 @@
 //! Real admitted connection -> depot/stash dispatch -> fenced item owner -> PostgreSQL.
 #[path = "depot_dispatch/container_batch_cases.rs"]
 mod container_batch_cases;
+#[path = "depot_dispatch/cross_town_cases.rs"]
+mod cross_town_cases;
 #[path = "depot_dispatch/depot_list.rs"]
 mod depot_list;
 #[path = "depot_dispatch/mail_capacity.rs"]
@@ -11,6 +13,8 @@ mod mail_cases;
 mod manual_sort_cases;
 #[path = "depot_dispatch/retrieve_cases.rs"]
 mod retrieve_cases;
+#[path = "depot_dispatch/rotation_receipts.rs"]
+mod rotation_receipts;
 #[path = "depot_dispatch/stash_cases.rs"]
 mod stash_cases;
 #[path = "depot_dispatch/write_text_depot_session.rs"]
@@ -117,6 +121,64 @@ fn mail_dispatch_posts_a_carried_letter_into_a_mailbox_once() -> TestResult {
         })?
         .join()
         .map_err(|_| "mail e2e panicked")?
+        .map_err(Into::into)
+}
+
+#[test]
+fn inbox_container_dispatch_opens_delivered_mail_and_withdraws_exact_root() -> TestResult {
+    run_inbox_case(Mode::Inbox)
+}
+
+#[test]
+fn inbox_parcel_observer_projects_nested_contents_without_withdrawal() -> TestResult {
+    run_inbox_case(Mode::InboxParcel)
+}
+
+#[test]
+fn inbox_letter_inscription_reads_stored_text_without_withdrawal() -> TestResult {
+    run_inbox_case(Mode::InboxLetter)
+}
+
+#[test]
+fn inbox_item_move_withdraws_delivered_letter_with_current_fence() -> TestResult {
+    run_inbox_case(Mode::InboxWithdraw)
+}
+
+#[test]
+fn inbox_withdrawal_recovers_committed_result_after_lost_acknowledgement() -> TestResult {
+    if crate::bestiary_postgres_harness::configured_admin().is_none() {
+        return Ok(());
+    }
+    run_inbox_case(Mode::InboxReceipt)
+}
+
+#[test]
+fn channel_rotation_recovers_instance_map_and_legacy_use_without_live_targets() -> TestResult {
+    if crate::bestiary_postgres_harness::configured_admin().is_none() {
+        return Ok(());
+    }
+    super::kill_reward_e2e_fixtures::scenario_thread::run("channel-rotation-receipts", || {
+        scenario_with_premium(
+            false,
+            false,
+            false,
+            false,
+            false,
+            None,
+            Mode::RotationReceipts,
+        )
+    })
+}
+
+fn run_inbox_case(mode: Mode) -> TestResult {
+    std::thread::Builder::new()
+        .stack_size(256 << 20)
+        .spawn(move || {
+            scenario_with_premium(false, false, false, false, false, None, mode)
+                .map_err(|e| e.to_string())
+        })?
+        .join()
+        .map_err(|_| "inbox container e2e panicked")?
         .map_err(Into::into)
 }
 
@@ -246,14 +308,31 @@ fn write_text_ground_real_dispatch_movement_closes_external_views() -> TestResul
         .map_err(Into::into)
 }
 
+#[test]
+fn suspended_featherweight_refuses_stash_withdrawal() -> TestResult {
+    super::kill_reward_e2e_fixtures::scenario_thread::run("stash-suspended", || {
+        scenario_with_premium(true, false, false, false, false, None, Mode::StashSuspendedCapacity)
+    })
+}
+
 /// The extra flow a scenario runs after seeding.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Mode {
     Plain,
+    CrossTown,
+    CrossTownFull,
+    StashEligibility,
+    StashSuspendedCapacity,
     ManagedContainerMove,
     ManagedArmor,
     StashContainer,
     List,
+    Inbox,
+    InboxParcel,
+    InboxLetter,
+    InboxWithdraw,
+    InboxReceipt,
+    RotationReceipts,
     Mail,
     MailCapacity,
     MailPostCapacity,
@@ -317,9 +396,18 @@ fn scenario_with_premium(
 ) -> TestResult {
     let mail = matches!(
         mode,
-        Mode::Mail | Mode::MailCapacity | Mode::MailPostCapacity | Mode::List
+        Mode::Inbox
+            | Mode::InboxParcel
+            | Mode::InboxLetter
+            | Mode::InboxWithdraw
+            | Mode::InboxReceipt
+            | Mode::Mail
+            | Mode::MailCapacity
+            | Mode::MailPostCapacity
+            | Mode::List
     );
     let retrieve = mode == Mode::Retrieve;
+    let two_towns = matches!(mode, Mode::CrossTown | Mode::CrossTownFull | Mode::StashEligibility);
     let managed = matches!(mode, Mode::ManagedContainerMove | Mode::ManagedArmor);
     let batch = mode == Mode::StashContainer || managed;
     run(async |admin| {
@@ -400,6 +488,7 @@ fn scenario_with_premium(
             .find(|t| t.x == 6)
             .ok_or("locker tile")?;
         locker.items.get_mut(1).ok_or("locker item")?.attrs.depot = Some(0);
+        let remote_locker = two_towns.then(|| locker.clone());
         if mail {
             // An authored mailbox (Canary items.xml 3501) beside the start and one out of reach.
             let mut entry = bundle.manifest.palette.get(3).ok_or("item palette")?.clone();
@@ -424,7 +513,7 @@ fn scenario_with_premium(
                 sector.tiles.push(tile.clone());
             }
         }
-        if ground_movement {
+        if ground_movement || two_towns {
             let sector = bundle.sectors.first_mut().ok_or("sector")?;
             let mut tile = sector
                 .tiles
@@ -437,6 +526,35 @@ fn scenario_with_premium(
                 tile.x = x;
                 sector.tiles.push(tile.clone());
             }
+            if let Some(mut locker) = remote_locker {
+                locker.x = 10;
+                locker.items.get_mut(1).ok_or("locker item")?.attrs.depot =
+                    Some(cross_town_cases::OTHER_TOWN);
+                sector.tiles.push(locker);
+            }
+        }
+        if mode == Mode::RotationReceipts {
+            let mut chair = bundle
+                .manifest
+                .palette
+                .get(4)
+                .ok_or("item palette")?
+                .clone();
+            chair.key = "oteryn:item.tibia.i2358".into();
+            chair.id = index
+                .definition_ref("Item", &chair.key, "definition-r1")
+                .ok_or("chair definition ref")?
+                .get()
+                - 1;
+            let palette = u32::try_from(bundle.manifest.palette.len())?;
+            bundle.manifest.palette.push(chair);
+            let tile = bundle
+                .sectors
+                .iter_mut()
+                .flat_map(|s| &mut s.tiles)
+                .find(|tile| tile.x == 7)
+                .ok_or("rotation tile")?;
+            tile.items.get_mut(1).ok_or("rotation placement")?.palette = palette;
         }
         let bytes =
             oteryn_world_bundle::writer::write(&bundle.manifest, &bundle.sectors, &bundle.spawns)
@@ -569,6 +687,9 @@ fn scenario_with_premium(
         .current_session_at(session)
         .await?
         .0;
+        deps.runtime.lock().await.bind_attacker_lease(
+            deps.actor, deps.admitted.game_session_id, current.current_character_lease(),
+        ).map_err(debug)?;
         let fence = crate::gameplay_transport::item_fence_of(current).ok_or("item fence")?;
         let command_ref = |n| -> TestResult<CommandRef> {
             Ok(CommandRef::new(session, CommandId::new(n).map_err(debug)?))
@@ -624,7 +745,7 @@ fn scenario_with_premium(
         } else {
             None
         };
-        let armor = if mode == Mode::ManagedArmor {
+        let armor = if matches!(mode, Mode::ManagedArmor | Mode::StashEligibility) {
             let reference = index.definition_ref("Item", "oteryn:item.tibia.i811", "definition-r1")
                 .ok_or("armor reference")?;
             let definition = crate::gameplay_transport::item_look::typed_definition(index, reference)
@@ -685,7 +806,11 @@ fn scenario_with_premium(
                         } else {
                             coin_definition.clone()
                         },
-                        quantity: if bag || (mail && special_item.is_some()) || mode == Mode::ManagedArmor {
+                        quantity: if bag
+                            || (mail && special_item.is_some())
+                            || mode == Mode::ManagedArmor
+                            || (mode == Mode::StashEligibility && ordinal == 3)
+                        {
                             1
                         } else if managed {
                             40
@@ -829,6 +954,13 @@ fn scenario_with_premium(
         let mut admitted = deps.admitted;
         admitted.first_entry = FirstEntryOutcome::Positioned;
         admitted.item_fence = Some(fence);
+        if mode == Mode::RotationReceipts {
+            rotation_receipts::channel(&owner, admitted, &harness.pool).await?;
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            return harness.cleanup().await;
+        }
         admitted.continuity.selected_capabilities =
             SelectedCapabilities::select(owner.offered_capabilities(), &[4, 6, 18, 37, 62, 153])
                 .ok_or("selected")?;
@@ -861,6 +993,44 @@ fn scenario_with_premium(
             .table()
             .handle(&ItemKey::Instance(carried.ok_or("carried")?))
             .ok_or("source handle")?;
+        if two_towns {
+            if mode == Mode::CrossTown {
+                let carried = carried.ok_or("source")?;
+                tokio::time::timeout(
+                    std::time::Duration::from_secs(60),
+                    cross_town_cases::depot(&owner, admitted, &harness.pool, handle, carried),
+                )
+                .await
+                .map_err(|_| "cross-town depot exchange timed out")??;
+            } else if mode == Mode::CrossTownFull {
+                cross_town_cases::full(
+                    &owner,
+                    admitted,
+                    &harness.pool,
+                    handle,
+                    carried.ok_or("source")?,
+                ).await?;
+            } else {
+                let nonstackable = view
+                    .table()
+                    .handle(&ItemKey::Instance(stacks[2]))
+                    .ok_or("single item")?;
+                let bag = view
+                    .table()
+                    .handle(&ItemKey::Instance(main_bag.ok_or("main bag")?))
+                    .ok_or("main bag handle")?;
+                tokio::time::timeout(
+                    std::time::Duration::from_secs(60),
+                    stash_cases::stackable_only(&owner, admitted, &harness.pool, nonstackable, bag),
+                )
+                .await
+                .map_err(|_| "cross-town stash eligibility exchange timed out")??;
+            }
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            return harness.cleanup().await;
+        }
         if mode == Mode::ManualSort {
             let handles = stacks
                 .iter()
@@ -1041,6 +1211,7 @@ fn scenario_with_premium(
                 carried.ok_or("source")?,
                 deps.actor,
                 fence,
+                mode == Mode::StashSuspendedCapacity,
             )
             .await;
         }

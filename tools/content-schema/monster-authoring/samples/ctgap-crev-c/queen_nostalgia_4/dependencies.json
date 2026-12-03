@@ -1,0 +1,56 @@
+{
+  "abilities": [
+    {
+      "identity": {
+        "key": "oteryn:ability.creature.queen_nostalgia_4.attack-1-melee",
+        "revision": "definition-r1"
+      },
+      "kind": "melee",
+      "range_tiles": 1,
+      "needs_target": true,
+      "needs_direction": false,
+      "effects": [
+        {
+          "family": "Effect",
+          "key": "oteryn:effect.creature.queen_nostalgia_4.attack-1-melee",
+          "revision": "definition-r1"
+        }
+      ]
+    }
+  ],
+  "effects": [
+    {
+      "identity": {
+        "key": "oteryn:effect.creature.queen_nostalgia_4.attack-1-melee",
+        "revision": "definition-r1"
+      },
+      "operation": "damage",
+      "damage_type": "physical",
+      "formula": {
+        "family": "Formula",
+        "key": "oteryn:formula.creature.queen_nostalgia_4.attack-1-melee",
+        "revision": "definition-r1"
+      },
+      "mitigated_by": [
+        "armor",
+        "shield"
+      ]
+    }
+  ],
+  "formulas": [
+    {
+      "identity": {
+        "key": "oteryn:formula.creature.queen_nostalgia_4.attack-1-melee",
+        "revision": "definition-r1"
+      },
+      "kind": "range",
+      "magnitude": {
+        "minimum": 0,
+        "maximum": 0
+      }
+    }
+  ],
+  "documents": [],
+  "items": [],
+  "loot_tables": []
+}

@@ -263,6 +263,7 @@ pub(super) fn plan_changes(
     for key in [
         task_board::POINTS,
         task_board::BOUNTY_POINTS,
+        task_board::ELITE_BOUNTY_POINTS,
         SOULSEALS,
         task_board::TALISMAN_DAMAGE,
         task_board::TALISMAN_LIFE_LEECH,
@@ -422,6 +423,7 @@ pub(super) async fn advance(
         .bind(character).bind(fence.runtime_scope.world_id().as_bytes().as_slice()).bind(body)
         .bind(committed.to_string()).bind(cause.as_slice()).bind(ordinal.to_string()).execute(&mut **tx).await?;
     Ok(CommittedQuestTransition {
+        hoard_reward: None,
         character_id: fence.character_id,
         cause: quest_cause,
         transition_key: transition_key.to_owned(),

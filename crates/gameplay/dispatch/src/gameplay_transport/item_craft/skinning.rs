@@ -68,8 +68,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             },
             corpse: [0; 16],
             actor_position: [0; 3],
+            actor_map_revision_digest: [0; 32],
         };
-        let weights = NativeItemWeights(native).with_wheel(self.premium_coordinator);
+        let weights = NativeItemWeights(native).for_admission(self);
         if let Some(result) = self
             .root
             .skin_corpse(
@@ -91,11 +92,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if hotkey.is_none() && !matches!(source, Some(ItemKey::Instance(_))) {
             return Ok(None);
         }
-        let inventory = self
+        let inventory = match self
             .root
             .read_item_use_inventory(self.character, self.holder, fence)
             .await
-            .map_err(|_| ())?;
+        {
+            Ok(inventory) => inventory,
+            // The skinning receipt is absent. Let the remaining owners check their receipts.
+            Err(ItemUseError::AuthorityRejected) => return Ok(None),
+            Err(_) => return Err(()),
+        };
         let entry = inventory
             .backpack
             .iter()
@@ -140,7 +146,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         // This identifies the rule shape only; the durable provenance supplies the race.
         let Some(ground) = self
             .root
-            .read_ground_action_source(self.character, fence, corpse)
+            .read_skinning_ground_source(self.character, fence, corpse)
             .await
             .map_err(|_| ())?
         else {
@@ -193,11 +199,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .map_err(|_| ())?
                 .position();
             request.actor_position = [position.x, position.y, i32::from(position.floor)];
+            request.actor_map_revision_digest = runtime.content_pin().map_revision_digest();
         }
-        let cell = ground.position();
+        let Ok(cell) = ground.corpse_action_cell(&request.actor_map_revision_digest) else {
+            return Ok(outcome(UseDisposition::StaleState));
+        };
         let reached = request.actor_position[0].abs_diff(cell.x) <= 1
             && request.actor_position[1].abs_diff(cell.y) <= 1
-            && request.actor_position[2] == i32::from(cell.floor);
+            && request.actor_position[2] == cell.z;
         if fresh_rabbit {
             if reached {
                 self.states.chat.push_quest_feedback(
@@ -243,7 +252,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         result: SkinningOutcome,
     ) -> UseOutcome {
         if result.disposition == UseDisposition::Committed {
-            self.refresh_skinning_projection(fence).await;
+            self.states.loop_ground.invalidate();
+            self.refresh_skinning_projection(fence, result.corpse).await;
         }
         drop(permit);
         if let Some(feet) = result.rabbit_feet {
@@ -264,12 +274,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
     }
 
-    /// Refresh only existing corpse bindings from the complete durable owner snapshot.
+    /// Read the exact committed corpse even when older Ground exceeds the admission cap.
     /// The caller retains its item lane across this read and runtime update, including replay.
-    async fn refresh_skinning_projection(&self, fence: CurrentCharacterItemFence) {
+    async fn refresh_skinning_projection(
+        &self,
+        fence: CurrentCharacterItemFence,
+        item: Option<[u8; 16]>,
+    ) {
         let Ok(schedule) = self
             .root
-            .read_scoped_corpse_decay_schedule(self.character, fence.runtime_scope)
+            .read_corpse_schedule_page(self.character, fence.runtime_scope, item)
             .await
         else {
             return;
@@ -290,6 +304,5 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 &corpse.definition.revision_ref,
             );
         }
-        self.states.loop_ground.invalidate();
     }
 }

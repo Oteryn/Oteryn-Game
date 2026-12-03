@@ -22,7 +22,23 @@ const SMALL_SAPPHIRE_CHEST: TilePos = TilePos {
     floor: -7,
 };
 pub(super) const TOP_OF_THE_CITY: &str = "authored-qh-top-of-the-city";
-const TOP_OF_THE_CITY_CRATE: TilePos = TilePos {
+pub(super) const AMBUSH: &str = "authored-qh-jimmy-ambush";
+const IRIANA: Position = Position {
+    x: 32849,
+    y: 31300,
+    floor: -7,
+};
+const JIMMY: Position = Position {
+    x: 32857,
+    y: 31383,
+    floor: -6,
+};
+const CELLAR: Position = Position {
+    x: 32808,
+    y: 31252,
+    floor: -8,
+};
+pub(super) const TOP_OF_THE_CITY_CRATE: Position = Position {
     x: 32807,
     y: 31252,
     floor: -8,
@@ -44,12 +60,23 @@ const BEFORE_DIG: Position = Position {
 };
 const TUNNEL: Position = Position { floor: -9, ..DIRT };
 const DIG_CALLBACK: &str = "oteryn:quest-callback/authored-top-of-the-city-dig";
-const CITY_STAGE: &str = "oteryn:quest-progress/authored/top-of-the-city/stage";
+use oteryn_gameplay_quests::quest::top_of_the_city::{
+    ASSASSINS, PURSUIT, PURSUIT_COMPLETE, STAGE as CITY_STAGE,
+};
 const PICK: &str = "oteryn:item.tibia.i3456";
 const OBSIDIAN_KNIFE: &str = "oteryn:item.tibia.i5908";
 
+/// The walkable tile north of Iriana; the pinned map blocks the diagonal tile north-west of her.
+pub(super) const fn city_start() -> Position {
+    Position {
+        x: 32849,
+        y: 31299,
+        floor: -7,
+    }
+}
+
 pub(super) fn is_city(name: &str) -> bool {
-    name == TOP_OF_THE_CITY || is_dig(name)
+    matches!(name, TOP_OF_THE_CITY | AMBUSH) || is_dig(name)
 }
 
 pub(super) fn is_dig(name: &str) -> bool {
@@ -74,7 +101,7 @@ pub(super) fn callback(name: &str) -> TestResult<Callback> {
             )),
             "oteryn:quest-callback/authored-small-sapphire-chest",
         ),
-        TOP_OF_THE_CITY | DIG | BARE | WRONG_TOOL | NO_PICK => (
+        TOP_OF_THE_CITY | AMBUSH | DIG | BARE | WRONG_TOOL | NO_PICK => (
             include_str!(concat!(
                 env!("CARGO_MANIFEST_DIR"),
                 "/../../../content/quests/authored-bindings/top_of_the_city_quest.json"
@@ -114,6 +141,12 @@ pub(super) fn world(
             native,
         );
     }
+    if matches!(name, AMBUSH | TOP_OF_THE_CITY) {
+        // The pinned sectors around these three sites cover the roof route, door and cellar.
+        return super::qc_pinned_world::world_near(
+            native, &[(IRIANA.x, IRIANA.y), (JIMMY.x, JIMMY.y), (CELLAR.x, CELLAR.y)],
+        );
+    }
     let (minimum, maximum, start) = match name {
         SMALL_SAPPHIRE => (
             TilePos {
@@ -132,23 +165,6 @@ pub(super) fn world(
                 floor: -7,
             },
         ),
-        TOP_OF_THE_CITY => (
-            TilePos {
-                x: 32806,
-                y: 31249,
-                floor: -8,
-            },
-            TilePos {
-                x: 32813,
-                y: 31256,
-                floor: -8,
-            },
-            TilePos {
-                x: 32808,
-                y: 31252,
-                floor: -8,
-            },
-        ),
         _ => return Err(format!("unknown qh case {name}").into()),
     };
     super::source_world_crop::world(minimum, maximum, start, native)
@@ -156,13 +172,30 @@ pub(super) fn world(
 
 pub(super) async fn exercise(
     name: &str,
+    variant: &str,
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
     admitted: &mut AdmittedSession,
     h: &Harness,
 ) -> TestResult {
     match name {
         SMALL_SAPPHIRE => small_sapphire(owner, admitted, h).await,
-        TOP_OF_THE_CITY => top_of_the_city(owner, admitted, h).await,
+        AMBUSH => {
+            let greeting = match variant {
+                "" => None,
+                "plain" => Some("hi"),
+                "punctuated" => Some("Hi, Jimmy!"),
+                _ => return Err(format!("unknown Jimmy greeting variant {variant}").into()),
+            };
+            ambush_from_completed_pursuit(owner, admitted, h, greeting).await
+        }
+        // The common scenario uses the base name for native map and callback selection.
+        TOP_OF_THE_CITY => match variant {
+            "cellar-and-rewards" => city_cellar_and_rewards(owner, admitted, h).await,
+            "iriana-start-and-restart" => city_iriana_start_and_restart(owner, admitted, h).await,
+            "jimmy-pursuit" => city_jimmy_pursuit(owner, admitted, h).await,
+            "journey" => city_journey(owner, admitted, h).await,
+            _ => Err(format!("unknown Top of the City variant {variant}").into()),
+        },
         DIG | BARE | WRONG_TOOL | NO_PICK => dig(name, owner, admitted, h).await,
         _ => Err(format!("unknown qh case {name}").into()),
     }
@@ -182,9 +215,24 @@ async fn dig(
     admitted: &mut AdmittedSession,
     h: &Harness,
 ) -> TestResult {
-    let npcs = prepare_city(owner, admitted).await?;
+    prepare_city(owner, admitted).await?;
+    let npcs = super::classic_quests_fixtures::install(
+        owner,
+        admitted,
+        ["oteryn:npc.iriana", "oteryn:npc.jimmy"],
+    )
+    .await?;
     let mut sequence = 2000_u64;
     start_city(owner, admitted, h, npcs, &mut sequence).await?;
+    dig_cellar(name, owner, admitted, h).await
+}
+
+async fn dig_cellar(
+    name: &str,
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    h: &Harness,
+) -> TestResult {
     let fence = owner
         .current_quest_fence(admitted.game_session_id)
         .await
@@ -237,7 +285,19 @@ async fn dig(
             use_with_position: None,
         })
         .map_err(debug)?;
-        let response = quest_world_callbacks_fixtures::wire(owner, admitted, command, 2, payload).await?;
+        let states = owner.states.clone();
+        let runtime = owner.runtime.clone();
+        let use_tool = quest_world_callbacks_fixtures::wire(owner, admitted, command, 2, payload);
+        let response = if name == DIG {
+            let pause = std::sync::Arc::new((tokio::sync::Notify::new(), tokio::sync::Notify::new()));
+            *states.quest_callbacks.before_commit.lock().map_err(|_| "commit pause")? = Some(pause.clone());
+            quest_world_callbacks_fixtures::use_with_commit_probe(use_tool, &pause, || {
+                assert!(runtime.try_lock().is_ok(), "dig commit holds the channel");
+                assert!(states.spell_states.try_lock().is_ok(), "dig commit holds spell state");
+            }).await?
+        } else {
+            use_tool.await?
+        };
         decode_use_result(&response).map_err(debug)?
     };
     let expected = match name {
@@ -369,14 +429,14 @@ async fn small_sapphire(
 async fn prepare_city(
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
     admitted: &mut AdmittedSession,
-) -> TestResult<[EntityRef; 2]> {
+) -> TestResult {
     owner.admit_premium(id(40), admitted.game_session_id);
     let mut selected = admitted
         .continuity
         .selected_capabilities
         .as_slice()
         .to_vec();
-    selected.extend([3, 4, 6, 11, 15, 18]);
+    selected.extend([3, 4, 6, 7, 11, 15, 18]);
     selected.sort_unstable();
     selected.dedup();
     let offered = crate::gameplay_transport::appearance_change::offer::offered(
@@ -386,13 +446,10 @@ async fn prepare_city(
     admitted.continuity.selected_capabilities =
         crate::gameplay_transport::capabilities::SelectedCapabilities::select(&offered, &selected)
             .ok_or("capabilities")?;
-    let npcs =
-        super::classic_quests_fixtures::install(owner, admitted, ["oteryn:npc.iriana", "oteryn:npc.jimmy"])
-            .await?;
     owner
         .refresh_quest_session(admitted.game_session_id, false)
         .await;
-    Ok(npcs)
+    Ok(())
 }
 
 async fn start_city(
@@ -404,65 +461,690 @@ async fn start_city(
 ) -> TestResult {
     for (npc, word, stage) in [(iriana, "quest", 1), (jimmy, "iriana", 2)] {
         assert_eq!(
-            super::questpc7_outfit_items_fixtures::talk(owner, admitted, npc, sequence, word).await?,
+            super::questpc7_outfit_items_fixtures::talk(owner, admitted, npc, sequence, word)
+                .await?,
             NpcIntentDisposition::Ok,
             "{word}"
         );
         assert_eq!(track(h, CITY_STAGE).await?, stage, "{word}");
+        if stage == 1 {
+            // These cases qualify the cellar's tool rule. The roof route has its own framed case.
+            super::qengine_outfit_stories_fixtures::seed_quest_prerequisites(
+                h,
+                owner,
+                admitted,
+                &[(PURSUIT.into(), PURSUIT_COMPLETE), (ASSASSINS.into(), 3)],
+                120,
+            )
+            .await?;
+            owner
+                .refresh_quest_session(admitted.game_session_id, false)
+                .await;
+        }
     }
     Ok(())
 }
 
+// A local Say selects its NPC by proximity.
+async fn framed_talk(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    npc_actor: impl Into<Option<EntityRef>>,
+    text: &str,
+    expected_disposition: NpcIntentDisposition,
+    expected_line: Option<&str>,
+) -> TestResult {
+    use crate::foundation::{MessageType, decode_wire_envelope};
+    use crate::gameplay_transport::connection::{ConnectionEnd, IDLE_LIVENESS, serve_admitted};
+    use crate::gameplay_transport::tcp_tls::{read_frame, write_frame};
+    use oteryn_protocol_oteryn::chat;
+    use oteryn_protocol_oteryn::npc_service::{
+        COMMAND_TYPE_NPC_TALK_INTENT, NpcTalkIntent, STATE_DOMAIN_NPC_CONVERSATION,
+        decode_npc_conversation, decode_npc_intent_result, encode_npc_talk_intent,
+    };
+    use oteryn_protocol_oteryn::{
+        ClientCommandValue, CommandStatus, decode_command_result, decode_state_delta,
+        encode_client_command,
+    };
+    use tokio::io::AsyncWriteExt;
+
+    let npc_actor = npc_actor.into();
+    owner.clock_origin = owner
+        .clock_origin
+        .checked_sub(std::time::Duration::from_secs(2))
+        .ok_or("NPC command window")?;
+    let before = *admitted;
+    // A fresh join snapshot ends the conversation, so the greeting and the words share one connection.
+    let (mut server, mut client) = tokio::io::duplex(1 << 20);
+    let serving = async {
+        let ended = serve_admitted(&mut server, before, owner, IDLE_LIVENESS).await;
+        drop(server);
+        ended
+    };
+    let driving = async {
+        while decode_wire_envelope(&read_frame(&mut client).await?)
+            .map_err(debug)?
+            .message_type()
+            != MessageType::SnapshotCommit
+        {}
+        let first = before.continuity.next_command_id;
+        let greeting = (npc_actor.is_some() && matches!(text, "quest" | "iriana")).then_some("hi");
+        for (offset, words) in greeting.into_iter().chain([text]).enumerate() {
+            let command_id = first + u64::try_from(offset)?;
+            let (command_type, payload) = if let Some(npc_actor) = npc_actor {
+                let payload = encode_npc_talk_intent(&NpcTalkIntent {
+                    npc_actor,
+                    text: words.into(),
+                })
+                .map_err(debug)?;
+                (COMMAND_TYPE_NPC_TALK_INTENT, payload)
+            } else {
+                let payload = chat::encode_chat_intent(&chat::ChatIntent::Say {
+                    mode: chat::ChatSpeechMode::Say,
+                    text: words.into(),
+                })
+                .map_err(debug)?;
+                (chat::COMMAND_TYPE_CHAT_INTENT, payload)
+            };
+            let frame = encode_client_command(
+                before.continuity.connection_generation,
+                &ClientCommandValue {
+                    command_id,
+                    command_type,
+                    payload: &payload,
+                },
+            )
+            .map_err(debug)?;
+            write_frame(&mut client, &frame).await?;
+            let mut acknowledged = false;
+            let mut found_line = false;
+            let is_subject = words == text;
+            let expected = expected_line.filter(|_| is_subject);
+            let disposition = if is_subject {
+                expected_disposition
+            } else {
+                NpcIntentDisposition::Ok
+            };
+            let status = if disposition == NpcIntentDisposition::Rejected {
+                CommandStatus::Rejected
+            } else {
+                CommandStatus::Accepted
+            };
+            while !acknowledged || (!is_subject || expected.is_some()) && !found_line {
+                let frame = read_frame(&mut client).await?;
+                let envelope = decode_wire_envelope(&frame).map_err(debug)?;
+                if envelope.message_type() == MessageType::CommandResult {
+                    let result = decode_command_result(envelope.payload()).map_err(debug)?;
+                    assert_eq!(result.command_id, command_id);
+                    assert_eq!(result.status, status, "{words}");
+                    if npc_actor.is_some() {
+                        assert_eq!(
+                            decode_npc_intent_result(result.payload).map_err(debug)?,
+                            disposition,
+                            "{words}"
+                        );
+                    } else {
+                        let reply = chat::decode_chat_intent_result(result.payload).map_err(debug)?;
+                        assert_eq!(reply.disposition, chat::ChatDisposition::Ok);
+                    }
+                    acknowledged = true;
+                } else if envelope.message_type() == MessageType::StateDelta {
+                    let delta = decode_state_delta(envelope.payload()).map_err(debug)?;
+                    if npc_actor.is_none()
+                        && delta.domain_id == chat::STATE_DOMAIN_CHAT
+                        && delta.delta_type == chat::DELTA_TYPE_CHAT_LINE_V1
+                        && let chat::ChatLine::Local { text, speaker_name, .. } =
+                            chat::decode_chat_line(delta.payload).map_err(debug)?
+                    {
+                        found_line |= speaker_name == "Iriana" && Some(text.as_str()) == expected;
+                    }
+                    if let Some(npc_actor) = npc_actor
+                        && delta.domain_id == STATE_DOMAIN_NPC_CONVERSATION
+                        && acknowledged
+                    {
+                        let dialogue = decode_npc_conversation(delta.payload).map_err(debug)?;
+                        found_line |= match expected {
+                            Some(line) => dialogue.lines.iter().any(|actual| actual == line),
+                            None => dialogue.open.is_some_and(|(actor, _)| actor == npc_actor),
+                        };
+                    }
+                }
+            }
+            if npc_actor.is_none() && found_line {
+                assert!(owner.states.npc_conversations.recovered_quest_lines(before.game_session_id)
+                    .is_none_or(|(original, _)| original != command_id),
+                    "local greeting must not replay as NPC dialogue");
+            }
+        }
+        client.shutdown().await?;
+        Ok(())
+    };
+    let (ended, result): (_, TestResult) = tokio::time::timeout(
+        std::time::Duration::from_secs(30),
+        super::fixture::join_two(serving, driving),
+    )
+    .await
+    .map_err(|_| {
+        format!("NPC_TALK {text:?} timed out waiting for acknowledgement or {expected_line:?}")
+    })?;
+    result?;
+    let ConnectionEnd::AdmittedThenDisconnected(current) = ended else {
+        return Err(format!("NPC_TALK {text:?} did not disconnect normally: {ended:?}").into());
+    };
+    *admitted = current;
+    Ok(())
+}
+
+async fn while_spell_state_is_busy<T>(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    work: impl std::future::Future<Output = T>,
+) -> TestResult<T> {
+    use std::future::poll_fn;
+    use std::task::Poll;
+    let held = owner.states.spell_states.lock().await;
+    let mut work = std::pin::pin!(work);
+    poll_fn(|cx| {
+        assert!(
+            work.as_mut().poll(cx).is_pending(),
+            "command waits for spell state"
+        );
+        assert!(
+            owner.runtime.try_lock().is_ok(),
+            "unrelated Channel work can still lock Runtime"
+        );
+        Poll::Ready(())
+    })
+    .await;
+    drop(held);
+    Ok(tokio::time::timeout(std::time::Duration::from_secs(5), work).await?)
+}
+
+async fn assert_completion_reply_does_not_hold_runtime(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &AdmittedSession,
+    iriana: EntityRef,
+) -> TestResult {
+    use crate::gameplay_transport::connection::UseCommand;
+    use oteryn_protocol_oteryn::npc_service::NpcTalkIntent;
+
+    owner.clock_origin = owner
+        .clock_origin
+        .checked_sub(std::time::Duration::from_secs(2))
+        .ok_or("NPC command window")?;
+    let actor = admitted.runtime_actor.ok_or("city actor")?;
+    let command = UseCommand {
+        game_session_id: admitted.game_session_id,
+        command_id: admitted.continuity.next_command_id,
+        item_fence: None, // The stage-five reply needs no durable mutation.
+    };
+    let intent = |text: &str| NpcTalkIntent {
+        npc_actor: iriana,
+        text: text.into(),
+    };
+    assert_eq!(
+        owner
+            .npc_talk(actor, command, intent("hi"))
+            .await
+            .disposition,
+        NpcIntentDisposition::Ok
+    );
+    let reply =
+        while_spell_state_is_busy(owner, owner.npc_talk(actor, command, intent("quest"))).await?;
+    assert_eq!(reply.disposition, NpcIntentDisposition::Ok);
+    assert_eq!(
+        reply.conversation.ok_or("Iriana's completion reply")?.lines,
+        ["Thank you for getting my chest back."]
+    );
+    Ok(())
+}
+
+async fn relocate_city(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &AdmittedSession,
+    at: Position,
+) -> TestResult {
+    super::m01b_explore_fixtures::koshei::relocate(
+        owner,
+        admitted.runtime_actor.ok_or("city actor")?,
+        admitted.game_session_id,
+        at,
+    )
+    .await
+}
+
+#[path = "qh_authored_cases_fixtures/city_route.rs"]
+mod city_route;
+
+fn city_npc_table() -> TestResult<oteryn_world_bundle::npc::Table> {
+    let (bytes, _) = super::qc_pinned_world::artifact()?;
+    Ok(oteryn_world_bundle::bundle::visit(&bytes, |_, _| Ok(()))?.npcs)
+}
+
+async fn install_city_npcs(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &AdmittedSession,
+    table: &oteryn_world_bundle::npc::Table,
+) -> TestResult<[EntityRef; 2]> {
+    super::classic_quests_fixtures::install_published(
+        owner,
+        admitted,
+        ["oteryn:npc.iriana", "oteryn:npc.jimmy"],
+        table,
+    )
+    .await
+}
+
 /// TibiaWiki curid 31073 oldid 1050120 (Top of the City Quest/Spoiler): Iriana sends the player
 /// to Jimmy, who wants a food crate from the tavern cellar in exchange for Iriana's Chest.
-/// The roof route, the sewer dig and the cross-floor rope are walked outside this one-floor crop.
-async fn top_of_the_city(
+/// The cellar is tested at its source endpoint. The roof approach is walked between both published NPCs.
+async fn city_iriana_start_and_restart(
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
     admitted: &mut AdmittedSession,
     h: &Harness,
 ) -> TestResult {
-    let [iriana, jimmy] = prepare_city(owner, admitted).await?;
-    let mut sequence = 2000_u64;
-    let crate_target = target(owner, TOP_OF_THE_CITY_CRATE)?;
+    prepare_city(owner, admitted).await?;
+    let table = city_npc_table()?;
+    for (key, expected) in [("oteryn:npc.iriana", IRIANA), ("oteryn:npc.jimmy", JIMMY)] {
+        let row = table
+            .npcs
+            .iter()
+            .find(|row| row.key == key)
+            .ok_or_else(|| format!("missing published placement for {key}"))?;
+        let [placement] = row.placements.as_slice() else {
+            return Err(format!("expected one placement for {key}").into());
+        };
+        assert_eq!(
+            (placement.x, placement.y, placement.floor),
+            (expected.x, expected.y, expected.floor),
+            "{key}"
+        );
+    }
+    let [iriana, jimmy] = install_city_npcs(owner, admitted, &table).await?;
+
+    // Qualify the crate gate before the character starts the quest.
+    relocate_city(owner, admitted, CELLAR).await?;
+    let crate_target = target(owner, tile(TOP_OF_THE_CITY_CRATE))?;
+    let command = admitted.continuity.next_command_id;
     assert_eq!(
-        use_target(owner, admitted, 1, &crate_target).await?,
+        use_target(owner, admitted, command, &crate_target).await?,
         UseDisposition::Rejected,
         "the cellar crate waits for Jimmy's mission"
     );
     assert_eq!(live(h, 8772).await?, 0);
-    start_city(owner, admitted, h, [iriana, jimmy], &mut sequence).await?;
+    relocate_city(owner, admitted, city_start()).await?;
+    framed_talk(
+        owner,
+        admitted,
+        iriana,
+        "quest",
+        NpcIntentDisposition::Ok,
+        None,
+    )
+    .await?;
+    assert_eq!(track(h, CITY_STAGE).await?, 1);
+    city_route::assert_door_watchdog(owner, admitted).await?;
+    // Bound the complete pursuit, including paced movement and dialogue.
+    let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(300);
+    city_route::lose_trail(owner, admitted, deadline).await?;
     assert_eq!(
-        use_target(owner, admitted, 2, &target(owner, TOP_OF_THE_CITY_CRATE)?).await?,
+        track(h, PURSUIT).await?,
+        PURSUIT_COMPLETE + 1,
+        "wrong lane persisted as lost"
+    );
+    assert_eq!(
+        city_route::use_jimmy_door(owner, admitted, deadline).await?,
+        UseDisposition::Locked,
+        "the wrong bridge lane loses the trail",
+    );
+    relocate_city(owner, admitted, city_route::JIMMY_STOP).await?;
+    framed_talk(
+        owner,
+        admitted,
+        jimmy,
+        "iriana",
+        NpcIntentDisposition::Rejected,
+        None,
+    )
+    .await?;
+    assert_eq!(
+        track(h, CITY_STAGE).await?,
+        1,
+        "Jimmy's dialogue also requires the pursuit"
+    );
+
+    relocate_city(owner, admitted, city_start()).await?;
+    assert_iriana_restart(owner, admitted, h, iriana, "Hi, Iriana!").await?;
+    for greeting in ["hi", "Hi, Iriana!"] {
+        city_route::lose_trail(owner, admitted, deadline).await?;
+        relocate_city(owner, admitted, city_start()).await?;
+        assert_iriana_restart(owner, admitted, h, None, greeting).await?;
+    }
+    Ok(())
+}
+
+async fn city_jimmy_pursuit(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    h: &Harness,
+) -> TestResult {
+    prepare_city(owner, admitted).await?;
+    super::questpc7_native_deaths_fixtures::prepare_native_hunter(owner, admitted).await?;
+    let [_, jimmy] = install_city_npcs(owner, admitted, &city_npc_table()?).await?;
+    // Iriana has started the quest (stage 1) and reset the pursuit to 0.
+    seed_city_progress(owner, admitted, h, &[(CITY_STAGE, 1), (PURSUIT, 0)]).await?;
+    let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(300);
+    city_route::roof_to_door(owner, admitted, deadline).await?;
+    assert_eq!(
+        track(h, PURSUIT).await?,
+        PURSUIT_COMPLETE,
+        "correct lanes completed the pursuit"
+    );
+    assert_eq!(
+        city_route::use_jimmy_door(owner, admitted, deadline).await?,
+        UseDisposition::Committed,
+        "Iriana restarts the pursuit after a wrong lane",
+    );
+    city_route::assert_door_does_not_hold_runtime(owner, admitted).await?;
+    city_route::enter_jimmy(owner, admitted, deadline).await?;
+    city_route::assert_guest_blocked(owner, admitted, h, deadline).await?;
+    jimmy_ambush(owner, admitted, h, jimmy, Some("hello Jimmy")).await
+}
+
+async fn seed_city_progress(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &AdmittedSession,
+    h: &Harness,
+    tracks: &[(&str, i64)],
+) -> TestResult {
+    let values: Vec<_> = tracks.iter().map(|&(key, value)| (key.into(), value)).collect();
+    super::qengine_outfit_stories_fixtures::seed_quest_prerequisites(
+        h, owner, admitted, &values, 120,
+    )
+    .await?;
+    owner
+        .refresh_quest_session(admitted.game_session_id, false)
+        .await;
+    Ok(())
+}
+
+async fn city_cellar_and_rewards(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    h: &Harness,
+) -> TestResult {
+    prepare_city(owner, admitted).await?;
+    let [iriana, jimmy] = install_city_npcs(owner, admitted, &city_npc_table()?).await?;
+    // Jimmy has assigned the crate (stage 2) after the completed pursuit and three deaths.
+    seed_city_progress(
+        owner, admitted, h, &[(CITY_STAGE, 2), (PURSUIT, PURSUIT_COMPLETE), (ASSASSINS, 3)],
+    ).await?;
+    relocate_city(owner, admitted, CELLAR).await?;
+    finish_city(owner, admitted, h, [iriana, jimmy]).await
+}
+
+async fn city_journey(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    h: &Harness,
+) -> TestResult {
+    prepare_city(owner, admitted).await?;
+    super::questpc7_native_deaths_fixtures::prepare_native_hunter(owner, admitted).await?;
+    let [iriana, jimmy] = install_city_npcs(owner, admitted, &city_npc_table()?).await?;
+    assert_eq!(completion_receipts(h).await?, 0);
+    assert_eq!(track(h, CITY_STAGE).await?, -1);
+    framed_talk(
+        owner,
+        admitted,
+        iriana,
+        "quest",
+        NpcIntentDisposition::Ok,
+        None,
+    )
+    .await?;
+    assert_eq!(track(h, CITY_STAGE).await?, 1);
+
+    let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(300);
+    city_route::roof_to_door(owner, admitted, deadline).await?;
+    assert_eq!(track(h, PURSUIT).await?, PURSUIT_COMPLETE);
+    assert_eq!(
+        city_route::use_jimmy_door(owner, admitted, deadline).await?,
+        UseDisposition::Committed
+    );
+    city_route::enter_jimmy(owner, admitted, deadline).await?;
+    jimmy_ambush(owner, admitted, h, jimmy, Some("hello Jimmy")).await?;
+
+    relocate_city(owner, admitted, BEFORE_DIG).await?;
+    dig_cellar(DIG, owner, admitted, h).await?;
+    city_route::rope_out_of_tunnel(owner, admitted, deadline).await?;
+    finish_city(owner, admitted, h, [iriana, jimmy]).await
+}
+
+async fn finish_city(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    h: &Harness,
+    [iriana, jimmy]: [EntityRef; 2],
+) -> TestResult {
+    let command = admitted.continuity.next_command_id;
+    assert_eq!(
+        use_target(
+            owner,
+            admitted,
+            command,
+            &target(owner, tile(TOP_OF_THE_CITY_CRATE))?
+        )
+        .await?,
         UseDisposition::Committed
     );
     assert_eq!(track(h, CITY_STAGE).await?, 3);
     assert_eq!(live(h, 8772).await?, 1, "one food crate");
+    let command = admitted.continuity.next_command_id;
     assert_eq!(
-        use_target(owner, admitted, 3, &target(owner, TOP_OF_THE_CITY_CRATE)?).await?,
+        use_target(
+            owner,
+            admitted,
+            command,
+            &target(owner, tile(TOP_OF_THE_CITY_CRATE))?
+        )
+        .await?,
         UseDisposition::Rejected,
         "the crate is taken once"
     );
     assert_eq!(live(h, 8772).await?, 1);
-    assert_eq!(
-        super::questpc7_outfit_items_fixtures::talk(owner, admitted, jimmy, &mut sequence, "quest").await?,
-        NpcIntentDisposition::Ok
-    );
+    relocate_city(owner, admitted, city_route::JIMMY_STOP).await?;
+    framed_talk(
+        owner,
+        admitted,
+        jimmy,
+        "quest",
+        NpcIntentDisposition::Ok,
+        None,
+    )
+    .await?;
     assert_eq!(track(h, CITY_STAGE).await?, 4);
     assert_eq!((live(h, 8772).await?, live(h, 8773).await?), (0, 1));
-    assert_eq!(
-        super::questpc7_outfit_items_fixtures::talk(owner, admitted, iriana, &mut sequence, "quest").await?,
-        NpcIntentDisposition::Ok
-    );
+    relocate_city(owner, admitted, city_start()).await?;
+    framed_talk(
+        owner,
+        admitted,
+        iriana,
+        "quest",
+        NpcIntentDisposition::Ok,
+        None,
+    )
+    .await?;
     assert_eq!(track(h, CITY_STAGE).await?, 5);
     assert_eq!((live(h, 8773).await?, live(h, 5921).await?), (0, 10));
-    let completed: i64 = sqlx::query_scalar(
+    let completed = completion_receipts(h).await?;
+    assert_eq!(completed, 1, "the quest completes once");
+    assert_completion_reply_does_not_hold_runtime(owner, admitted, iriana).await?;
+    framed_talk(
+        owner,
+        admitted,
+        iriana,
+        "quest",
+        NpcIntentDisposition::Ok,
+        Some("Thank you for getting my chest back."),
+    )
+    .await?;
+    assert_eq!(
+        completion_receipts(h).await?,
+        completed,
+        "no second completion receipt"
+    );
+    assert_eq!(live(h, 5921).await?, 10, "no second reward");
+    Ok(())
+}
+
+async fn completion_receipts(h: &Harness) -> TestResult<i64> {
+    Ok(sqlx::query_scalar(
         "SELECT count(*) FROM game_character_quest_receipts WHERE quest_key=$1 AND completes",
     )
     .bind("oteryn:quest.authored.top_of_the_city_quest")
     .fetch_one(&h.pool)
+    .await?)
+}
+
+
+async fn assert_iriana_restart(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    h: &Harness,
+    iriana: impl Into<Option<EntityRef>>,
+    greeting: &str,
+) -> TestResult {
+    assert_eq!(track(h, PURSUIT).await?, PURSUIT_COMPLETE + 1);
+    framed_talk(
+        owner,
+        admitted,
+        iriana,
+        greeting,
+        NpcIntentDisposition::Ok,
+        Some("What happened?! Did you lose track of him? I'm sure he'll come back, he always does. Try to track him down from here once more."),
+    )
     .await?;
-    assert_eq!(completed, 1, "the quest completes once");
-    super::questpc7_outfit_items_fixtures::talk(owner, admitted, iriana, &mut sequence, "quest").await?;
-    assert_eq!(live(h, 5921).await?, 10, "no second reward");
+    assert_eq!(track(h, PURSUIT).await?, 0);
+    Ok(())
+}
+
+async fn ambush_from_completed_pursuit(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    h: &Harness,
+    greeting: Option<&str>,
+) -> TestResult {
+    prepare_city(owner, admitted).await?;
+    super::questpc7_native_deaths_fixtures::prepare_native_hunter(owner, admitted).await?;
+    let [iriana, jimmy] = super::classic_quests_fixtures::install_positions(
+        owner, admitted, ["oteryn:npc.iriana", "oteryn:npc.jimmy"], [IRIANA, JIMMY],
+    ).await?;
+    framed_talk(owner, admitted, iriana, "quest", NpcIntentDisposition::Ok, None).await?;
+    assert_eq!(track(h, CITY_STAGE).await?, 1);
+    if greeting.is_none() {
+        super::qengine_outfit_stories_fixtures::seed_quest_prerequisites(
+            h, owner, admitted, &[(PURSUIT.into(), PURSUIT_COMPLETE + 1)], 119,
+        ).await?;
+        owner.refresh_quest_session(admitted.game_session_id, false).await;
+        assert_iriana_restart(owner, admitted, h, iriana, "hi").await?;
+    }
+    super::qengine_outfit_stories_fixtures::seed_quest_prerequisites(
+        h, owner, admitted, &[(PURSUIT.into(), PURSUIT_COMPLETE)], 120,
+    ).await?;
+    owner.refresh_quest_session(admitted.game_session_id, false).await;
+    relocate_city(owner, admitted, city_route::JIMMY_STOP).await?;
+    jimmy_ambush(owner, admitted, h, jimmy, greeting).await
+}
+
+async fn jimmy_ambush(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    h: &Harness,
+    jimmy: EntityRef,
+    first_addressed: Option<&str>,
+) -> TestResult {
+    use oteryn_protocol_oteryn::chat::{ChatDisposition, ChatIntent, ChatLine, ChatSpeechMode};
+    assert!(owner.states.npc_conversations.jimmy_roster_for_fixture()?.is_empty());
+    if let Some(greeting) = first_addressed {
+        framed_talk(
+            owner,
+            admitted,
+            jimmy,
+            greeting,
+            NpcIntentDisposition::Ok,
+            Some("Get him!!"),
+        )
+        .await?;
+    } else {
+        let session = admitted.game_session_id;
+        owner.open_npc_session(session).await;
+        let say = ChatIntent::Say { mode: ChatSpeechMode::Say, text: "hi".into() };
+        let result = owner.chat_speak(admitted.runtime_actor.ok_or("player")?, session,
+            admitted.continuity.next_command_id, &say).await;
+        assert_eq!(result.disposition, ChatDisposition::Ok);
+        assert!(owner.states.chat.drain(session).iter().any(|line|
+            matches!(line, ChatLine::Local { text, .. } if text == "Get him!!")));
+    }
+    let wave = owner.states.npc_conversations.jimmy_roster_for_fixture()?;
+    assert_eq!(wave.len(), 3);
+    framed_talk(
+        owner,
+        admitted,
+        jimmy,
+        "hello Jimmy",
+        NpcIntentDisposition::Ok,
+        Some("Get him!!"),
+    )
+    .await?;
+    let assassins = owner.states.npc_conversations.jimmy_roster_for_fixture()?;
+    assert_eq!(assassins.len(), 3);
+    assert_eq!(assassins, wave);
+    framed_talk(
+        owner,
+        admitted,
+        jimmy,
+        "hi",
+        NpcIntentDisposition::Ok,
+        Some("Get him!!"),
+    )
+    .await?;
+    assert_eq!(
+        owner.states.npc_conversations.jimmy_roster_for_fixture()?,
+        assassins
+    );
+    framed_talk(
+        owner,
+        admitted,
+        jimmy,
+        "iriana",
+        NpcIntentDisposition::Rejected,
+        None,
+    )
+    .await?;
+    for (i, assassin) in assassins.into_iter().enumerate() {
+        super::engworldchg_journals_fixtures::kill_actor(
+            owner,
+            admitted,
+            assassin,
+            8000 + u64::try_from(i)?,
+        )
+        .await?;
+        assert_eq!(
+            track(h, ASSASSINS).await?,
+            i64::try_from(i + 1)?
+        );
+    }
+    owner
+        .refresh_quest_session(admitted.game_session_id, false)
+        .await;
+    framed_talk(
+        owner,
+        admitted,
+        jimmy,
+        "iriana",
+        NpcIntentDisposition::Ok,
+        None,
+    )
+    .await?;
+    assert_eq!(track(h, CITY_STAGE).await?, 2);
     Ok(())
 }

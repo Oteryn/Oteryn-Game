@@ -41,11 +41,11 @@
     }
   ],
   "definition_sha256": {
-    "oteryn:item.tibia.i9204": "ab22db681ea0f1f1113fae66f10cb73ffe9a16c166d159177ccd081a3a9ec7ab",
-    "oteryn:item.tibia.i9616": "a8cc1126230f72c20260f60ae4eec1715a5cc45f12b0b22246fe13eacd4b3969",
-    "oteryn:item.tibia.i9617": "b025401de3e600f5cb6e26e7d54272ab9bd0bb6b4d8babfb2b216deadc185ae9",
-    "oteryn:item.tibia.i9618": "db0708bc8cff85baa79b9a68da799b96ed5f1813519de4083db7934f39e1637c",
-    "oteryn:item.tibia.i9619": "e9b7226830f50b95e4b5dd8364a48401647d9cb02bed62b550ab955b5dca05f0"
+    "oteryn:item.tibia.i9204": "ac9a8e1a8f7caae5f5782839c1049c59ea65dd45348208ef2b637683cb3bb1c7",
+    "oteryn:item.tibia.i9616": "042df445aaf1d271ff60e6e97d1d17412fcf4effb349919d8d77bc46a2f032ef",
+    "oteryn:item.tibia.i9617": "f6d7f659c31cea4e36e831f61c53f55b18762b23727108fec28db7fc8c8909e4",
+    "oteryn:item.tibia.i9618": "5e52e342f6f536df3d1df158996146948ed3570f943aacf4c822220953c456ee",
+    "oteryn:item.tibia.i9619": "22c8d30f3da30131b264228e5be1a2cb840bbff80d8b800c93eff5eeb4862f49"
   },
   "binding_sha256": {
     "9204": "0d66940cf50d0b4a87c06ad48507c5a691ad42e9140ca59dc3303703a46631cc",

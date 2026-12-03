@@ -26,6 +26,31 @@ class SelectedChestProfiles(unittest.TestCase):
         )}, keys)
 
 
+class UnnaturalSelectionProfiles(unittest.TestCase):
+    def test_both_skull_grants_have_an_exact_portable_native_item(self):
+        quest_root = ROOT / 'content/quests'
+        world = json.loads((quest_root / 'world-callbacks/unnatural-selection-journey.json').read_bytes())
+        npc = json.loads((quest_root / 'npc-callbacks/unnatural-selection-journey.json').read_bytes())
+        pickup = next(row for row in world['callbacks']
+                      if row['key'] == 'oteryn:quest-callback/unnatural-selection-skull')
+        sightseeing = next(row for row in npc['callbacks']
+                           if row['key'] == 'oteryn:quest-reward/unnatural-selection/sightseeing-start')
+        records = json.loads((ROOT / PROFILE).read_bytes())['records']
+        for reward in (pickup['effects']['item_reward'], sightseeing['give']):
+            with self.subTest(callback_reward=reward):
+                rows = [row for row in records
+                        if row['production_definition']['production_key'] == reward['item']]
+                self.assertEqual(len(rows), 1)
+                row = rows[0]
+                self.assertEqual(row['production_binding']['external_id'], '10159')
+                self.assertEqual(row['production_binding']['disposition'], 'EXACT')
+                self.assertEqual(row['admission'], {'materializable': True,
+                                 'stack_class': 'NonStackable',
+                                 'legal_destinations': ['CharacterInventory', 'Ground']})
+                self.assertEqual(row['semantics']['physical']['value']['weight'],
+                                 {'state': 'KNOWN', 'value': 2180})
+
+
 class QuestCallbackProfiles(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -198,7 +223,8 @@ class QuestCallbackProfiles(unittest.TestCase):
                     'oteryn:item.tibia.i3341', 'oteryn:item.tibia.i5803',
                     'oteryn:item.tibia.i6527', 'oteryn:item.tibia.i235',
                     'oteryn:item.tibia.i7870', 'oteryn:item.tibia.i7935',
-                    'oteryn:item.tibia.i8021', 'oteryn:item.tibia.i12510'):
+                    'oteryn:item.tibia.i8021', 'oteryn:item.tibia.i12510',
+                    'oteryn:item.tibia.i23733', 'oteryn:item.tibia.i23734', 'oteryn:item.tibia.i23738'):
             row = rows[key]
             self.assertEqual(row['admission'], {'materializable': True,
                              'stack_class': 'NonStackable',
@@ -270,6 +296,26 @@ class QuestCallbackProfiles(unittest.TestCase):
         document['records'][0]['attributes']['blocks_movement'] = not document['records'][0]['attributes']['blocks_movement']
         with self.assertRaisesRegex(ValueError, 'QUEST_CHEST_ITEM_PROFILE_CONFLICT'):
             profiles.admit_map_carriers(ROOT, document)
+
+    def test_barbarian_horn_and_numbered_bear_key_use_the_native_item_owner(self):
+        wanted = {f"oteryn:item.tibia.i{item}" for item in (2970, 7140, 7141)}
+        self.assertTrue(wanted <= profiles.requested_keys(ROOT))
+        callbacks = self.root / "content/quests/world-callbacks"
+        callbacks.mkdir()
+        (callbacks / "qm48-mammoth.json").symlink_to(
+            ROOT / "content/quests/world-callbacks/qm48-mammoth.json"
+        )
+        self.admit()
+        rows = {
+            row["production_definition"]["production_key"]: row
+            for row in json.loads(self.generated[PROFILE])["records"]
+        }
+        for key in sorted(wanted):
+            self.assertEqual(rows[key]["production_binding"]["target"]["key"], key)
+            self.assertEqual(rows[key]["production_binding"]["disposition"], "EXACT")
+            self.assertIn(
+                "CharacterInventory", rows[key]["admission"]["legal_destinations"]
+            )
 
     def test_selected_nightmare_teddy_chest_admits_its_exact_canonical_reward(self):
         key = 'oteryn:item.tibia.i21982'
@@ -375,23 +421,44 @@ class QuestCallbackProfiles(unittest.TestCase):
             self.assertEqual(self.generated, before, 'refused charge proof must not partially update generated outputs')
 
     def test_grizzly_icon_and_every_complete_chest_child_have_native_profiles(self):
+        fire_axe = 'oteryn:item.tibia.i3320'
+        self.document['records'] = [row for row in self.document['records']
+                                    if row['production_definition']['production_key'] != fire_axe]
+        self.generated[PROFILE] = json.dumps(self.document).encode()
         self.admit()
         rows = {row['production_definition']['production_key']: row
                 for row in json.loads(self.generated[PROFILE])['records']}
         expected = {'oteryn:item.tibia.i9388'}
         fire_axe_placements = []
-        for path in sorted((ROOT / 'content/interactions/reward_claims').glob('reward-claim*.json')):
-            for record in json.loads(path.read_bytes())['records']:
-                definition = record['definition']
-                placements = definition.get('native_contents', {}).get('placements', [])
-                if definition['identity']['key'] == 'oteryn:reward-claim.kv.fireaxe1':
+        fire_axe_claims = []
+        fire_axe_rewards = []
+        for path in sorted(
+            (ROOT / "content/interactions/reward_claims").glob("reward-claim*.json")
+        ):
+            for record in json.loads(path.read_bytes())["records"]:
+                definition = record["definition"]
+                placements = definition.get("native_contents", {}).get("placements", [])
+                if definition["identity"]["key"] == "oteryn:reward-claim.kv.fireaxe1":
                     fire_axe_placements = placements
+                if definition["identity"]["key"] == "oteryn:reward-claim.kv.fireaxe2":
+                    fire_axe_claims.extend(definition["placements"])
                 for placement in placements:
                     expected.add(placement['root']['key'])
                     expected.update(child['item']['key'] for child in placement['contents'])
+                if definition['identity']['key'] == 'oteryn:reward-claim.kv.fireaxe2':
+                    self.assertEqual(definition['readiness'], 'ready')
+                    fire_axe_rewards.extend(item['item']['key'] for placement in definition['placements']
+                                            for item in placement['reward']['items'])
+        # The Tibia Global correction leaves the axe in the direct reward from
+        # the Pile of Bones (fireaxe2). The fireaxe1 bag still has the necklace.
+        self.assertIn('oteryn:item.tibia.i3085', expected)
+        self.assertNotIn(fire_axe, expected)
+        self.assertEqual(len(expected), 159)
+        self.assertEqual(fire_axe_rewards, [fire_axe])
+        expected.update(fire_axe_rewards)
         # ITEMHOLD-Q admits the Ornamented Shield bag (2859, 2949, 3053,
         # 3083), with 3083 also used by Triangle Tower; retain the complete closure.
-        self.assertEqual(len(expected), 159)
+        self.assertEqual(len(expected), 160)
         # Goblin Temple adds pan3466 and snowball2992; vial2874 was already present.
         self.assertTrue({'oteryn:item.tibia.i3466','oteryn:item.tibia.i2992'} <= expected)
         # Draconia adds the one-charge ice rapier and serpent sword to full bags.
@@ -400,10 +467,30 @@ class QuestCallbackProfiles(unittest.TestCase):
         # bones grants the axe through the direct reward path.
         self.assertIn('oteryn:item.tibia.i3085', expected)
         axe = 'oteryn:item.tibia.i3320'
-        self.assertNotIn(axe, expected)
-        self.assertTrue(rows[axe]['admission']['materializable'])
-        self.assertIn('CharacterInventory', rows[axe]['admission']['legal_destinations'])
-        self.assertEqual(rows[axe]['production_binding']['target']['key'], axe)
+        self.assertIn(axe, expected)
+        self.assertTrue(rows[axe]["admission"]["materializable"])
+        self.assertIn(
+            "CharacterInventory", rows[axe]["admission"]["legal_destinations"]
+        )
+        self.assertEqual(rows[axe]["production_binding"]["target"]["key"], axe)
+        fire_axe = axe
+        self.assertEqual(
+            [placement["reward"] for placement in fire_axe_claims],
+            [
+                {
+                    "items": [
+                        {
+                            "count": 1,
+                            "item": {
+                                "family": "Item",
+                                "key": fire_axe,
+                                "revision": "definition-r1",
+                            },
+                        }
+                    ],
+                }
+            ],
+        )
         # QA-REWARD-CHESTS-1 qualifies the Fire Axe quest's exact three bag children.
         fire_axe_chest, = fire_axe_placements
         self.assertEqual(fire_axe_chest['root']['key'], 'oteryn:item.tibia.i2853')

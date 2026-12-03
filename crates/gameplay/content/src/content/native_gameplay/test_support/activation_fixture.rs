@@ -327,6 +327,7 @@ fn reward_boss_test_fixture_preserves_source_loot_and_production_unavailability(
     // a missing corpse is different from an authored but inadmissible corpse.
     // Change these source-qualification expectations only with admitted content.
     let newly_admitted = [
+        "oteryn:creature.amenef_the_burning",
         "oteryn:creature.an_observer_eye",
         "oteryn:creature.arachir_the_ancient_one",
         "oteryn:creature.arbaziloth",
@@ -398,6 +399,20 @@ fn reward_boss_test_fixture_preserves_source_loot_and_production_unavailability(
     let mut shared_body = Vec::new();
     let mut refreshed_body_loot_admissions = Vec::new();
     let mut newly_materializable_body_loot_refusals = Vec::new();
+    let shared_ordinary_bodies = std::collections::BTreeMap::from([
+        (
+            "oteryn:creature.ancient_spawn_of_morgathla",
+            "oteryn:item.tibia.i21004",
+        ),
+        ("oteryn:creature.bullwark", "oteryn:item.tibia.i20996"),
+        (
+            "oteryn:creature.grandfather_tridian",
+            "oteryn:item.tibia.i18110",
+        ),
+        ("oteryn:creature.lokathmor", "oteryn:item.tibia.i7893"),
+        ("oteryn:creature.the_bloodweb", "oteryn:item.tibia.i7344"),
+    ]);
+    let mut verified_shared_ordinary_bodies = 0;
     for policy in &bosses {
         let record = source
             .creature_profiles()
@@ -412,13 +427,29 @@ fn reward_boss_test_fixture_preserves_source_loot_and_production_unavailability(
             .details
             .as_ref()
             .and_then(|details| details.corpse_item.as_ref());
+        let shared_ordinary_body = shared_ordinary_bodies.get(policy.definition_key.as_str());
+        if let Some(&item) = shared_ordinary_body {
+            let corpse = corpse.ok_or("shared ordinary boss corpse")?;
+            assert_eq!(
+                (corpse.key.as_str(), corpse.revision.as_str()),
+                (item, "definition-r1")
+            );
+            let facts = loot
+                .items
+                .iter()
+                .find(|facts| facts.item.key == item)
+                .ok_or("shared ordinary boss corpse facts")?;
+            assert!(facts.materializable && facts.ordinary_corpse_only, "{item}");
+            assert_eq!(facts.container_capacity, Some(48), "{item}");
+            verified_shared_ordinary_bodies += 1;
+        }
         let materializable_corpse = corpse.filter(|corpse| {
             loot.items.iter().any(|facts| {
                 facts.item.family == "Item"
                     && facts.item.key == corpse.key
                     && facts.item.revision == corpse.revision
                     && facts.materializable
-                    && !facts.ordinary_corpse_only
+                    && (!facts.ordinary_corpse_only || shared_ordinary_body.is_some())
                     // Reward-boss Ground bodies use their exact positive source capacity,
                     // independently of the portable container-entry admission limit.
                     && facts.container_capacity.is_some_and(|capacity| capacity > 0)
@@ -441,6 +472,7 @@ fn reward_boss_test_fixture_preserves_source_loot_and_production_unavailability(
                 "oteryn:item.tibia.i3002",
                 "oteryn:item.tibia.i3069",
                 "oteryn:item.tibia.i3070",
+                "oteryn:item.tibia.i3116",
                 "oteryn:item.tibia.i7416",
             ] {
                 let facts = loot
@@ -548,6 +580,8 @@ fn reward_boss_test_fixture_preserves_source_loot_and_production_unavailability(
                 assert_eq!(tooth.item.revision, "definition-r1");
                 assert!(tooth.materializable);
                 assert!(tooth.stackable);
+            } else if policy.definition_key == "oteryn:creature.koshei_the_deathless" {
+                assert_eq!(corpse.key, "oteryn:item.tibia.i7535");
             }
             if matches!(
                 policy.definition_key.as_str(),
@@ -599,6 +633,9 @@ fn reward_boss_test_fixture_preserves_source_loot_and_production_unavailability(
                 if policy.definition_key == "oteryn:creature.sugar_daddy" {
                     // W02 admits the unchanged source table and all its 22 Items.
                     assert_eq!(table.entries.len(), 22);
+                } else if policy.definition_key == "oteryn:creature.amenef_the_burning" {
+                    assert_eq!(corpse.key, "oteryn:item.tibia.i31646");
+                    assert_eq!(table.entries.len(), 37);
                 } else if policy.definition_key == "oteryn:creature.demodras" {
                     assert_eq!(table.entries.len(), 17);
                 } else if policy.definition_key == "oteryn:creature.the_primal_menace" {
@@ -663,7 +700,23 @@ fn reward_boss_test_fixture_preserves_source_loot_and_production_unavailability(
             policy.definition_key
         );
     }
+    for creature in ["oteryn:creature.crocodile", "oteryn:creature.the_snapper"] {
+        let row = source.reward_table().row(creature).unwrap();
+        assert_eq!(
+            row.corpse_item,
+            Some(LootDefinitionRef::new(
+                "Item",
+                "oteryn:item.tibia.i6046",
+                "definition-r1"
+            ))
+        );
+        assert!(!row.loot_table.entries.is_empty());
+    }
     admitted.sort_unstable();
+    assert_eq!(
+        verified_shared_ordinary_bodies,
+        shared_ordinary_bodies.len()
+    );
     assert_eq!(
         missing + inadmissible + inadmissible_loot + admitted.len(),
         bosses.len()
@@ -716,7 +769,7 @@ fn reward_boss_test_fixture_preserves_source_loot_and_production_unavailability(
             "oteryn:creature.the_weakened_count",
         ]
     );
-    assert_eq!(bosses.len(), 396);
+    assert_eq!(bosses.len(), 395);
     let before = source.reward_table().row("oteryn:creature.rat").unwrap();
     let before_policy = source
         .policies()
@@ -1147,6 +1200,29 @@ fn market_crown_polisher_resolves_to_active_inventory_profile() -> Result<(), St
     assert!(
         matches!(&record.semantics.stack, F::Known(stack) if stack.stackable == F::Known(false))
     );
+    Ok(())
+}
+
+#[cfg(test)]
+#[test]
+fn golden_box_native_profile_activates_with_its_exact_source_binding() -> Result<(), String> {
+    let world = test_source(1)
+        .map_err(|error| format!("source world: {error:?}"))?
+        .world_id;
+    let (controller, _) =
+        try_activate_input(world, &manifest_input()).map_err(|error| format!("{error:?}"))?;
+    let record = controller
+        .active()
+        .and_then(|generation| generation.native_gameplay())
+        .and_then(|gameplay| gameplay.item_policy("oteryn:item.tibia.i50063", "definition-r1"))
+        .ok_or("missing qualified Golden Box")?
+        .record();
+    assert_eq!(record.production_binding.external_id, "50063");
+    assert_eq!(
+        record.production_binding.identity_namespace,
+        "tibiawiki/item_id"
+    );
+    assert!(record.admission.materializable);
     Ok(())
 }
 

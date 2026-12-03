@@ -76,6 +76,10 @@ pub enum ItemKey {
     },
     /// An overlay-added volatile item of the map view, by its overlay entry id.
     MapAdded(u64),
+    /// The current Character's read-only depot locker Inbox view.
+    Inbox,
+    /// A handle disclosed by an Inbox container view.
+    InboxEntry([u8; 16]),
     /// An ephemeral tile browse view. It never names a durable item instance.
     BrowseField { x: i32, y: i32, floor: i16 },
 }
@@ -357,6 +361,19 @@ impl ItemHandleTable {
         Some(self.slots[slot as usize].handle)
     }
 
+    /// A carried instance cannot enter the map-item owner through a handle
+    /// issued by its inventory or an open container.
+    pub(super) fn resolve_on_map(&self, handle: ItemHandle) -> Option<ItemKey> {
+        let slot = &self.slots[*self.by_handle.get(&handle)? as usize];
+        (slot.views & (1 << View::Map as usize) != 0).then_some(slot.key)
+    }
+
+    pub(super) fn resolve_for_rotate(&self, handle: ItemHandle) -> Option<ItemKey> {
+        let slot = &self.slots[*self.by_handle.get(&handle)? as usize];
+        let views = (1 << View::Map as usize) | (1 << View::Tree as usize);
+        (slot.views & views != 0).then_some(slot.key)
+    }
+
     /// The keys of `view` in key order.
     fn keys_of(&self, view: View) -> Vec<ItemKey> {
         let mut keys: Vec<ItemKey> = self.views[view as usize]
@@ -534,6 +551,7 @@ pub struct ItemViewSnapshotDomain {
 /// One whole-view delta, emitted after the change it shows.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ItemViewDelta {
+    pub(super) npc_purchase_command_ids: Vec<u64>,
     pub domain_id: u32,
     pub from: u64,
     pub to: u64,
@@ -558,6 +576,8 @@ pub struct SessionItemView {
     inventory: InventoryItems,
     /// A post-commit display read is retried on the existing visibility cadence.
     pub(super) inventory_refresh_pending: bool,
+    pending_npc_purchase_command_ids: Vec<u64>,
+    pub(super) item_deadline_epoch: u64,
     open: Option<OpenCorpse>,
     open_entries: Vec<ViewItem>,
     /// The open corpse carried from the previous connection until the snapshot decides it.
@@ -591,6 +611,8 @@ impl SessionItemView {
             view_commands: continuity.view_commands,
             inventory: InventoryItems::default(),
             inventory_refresh_pending: false,
+            pending_npc_purchase_command_ids: Vec::new(),
+            item_deadline_epoch: 0,
             open: None,
             open_entries: Vec::new(),
             carried_open: continuity.open_corpse,
@@ -762,6 +784,7 @@ impl SessionItemView {
             }
         };
         Ok(ItemViewDelta {
+            npc_purchase_command_ids: Vec::new(),
             domain_id: STATE_DOMAIN_CONTAINER_VIEWS,
             from,
             to,
@@ -853,19 +876,29 @@ impl SessionItemView {
         ])
     }
 
+    pub(super) fn npc_purchase_attribution_full(&self) -> bool {
+        self.pending_npc_purchase_command_ids.len()
+            >= oteryn_protocol_oteryn::MAX_NPC_PURCHASE_COMMAND_IDS
+    }
+
+    pub(super) fn record_npc_purchase(&mut self, command_id: u64) {
+        self.pending_npc_purchase_command_ids.push(command_id);
+    }
+
     /// The domain 9 delta after a durable commit that may have changed the backpack; `None` when
-    /// the view is unchanged.
+    /// the view is unchanged and no committed NPC purchase needs attribution.
     pub fn inventory_committed(
         &mut self,
         inventory: InventoryItems,
     ) -> Result<Option<ItemViewDelta>, ItemViewError> {
-        if inventory == self.inventory {
+        if inventory == self.inventory && self.pending_npc_purchase_command_ids.is_empty() {
             return Ok(None);
         }
         let payload = self.set_inventory(inventory)?;
         let from = self.inventory_revision;
         let to = advance(&mut self.inventory_revision)?;
         Ok(Some(ItemViewDelta {
+            npc_purchase_command_ids: std::mem::take(&mut self.pending_npc_purchase_command_ids),
             domain_id: STATE_DOMAIN_CHARACTER_INVENTORY,
             from,
             to,
@@ -957,6 +990,7 @@ impl SessionItemView {
         let from = self.container_revision;
         let to = advance(&mut self.container_revision)?;
         Ok(ItemViewDelta {
+            npc_purchase_command_ids: Vec::new(),
             domain_id: STATE_DOMAIN_OPEN_CONTAINER,
             from,
             to,
@@ -1059,6 +1093,6 @@ fn advance(revision: &mut u64) -> Result<u64, ItemViewError> {
     Ok(*revision)
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "item_view_tests.rs"]
 mod tests;

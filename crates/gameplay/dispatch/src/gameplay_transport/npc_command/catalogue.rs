@@ -59,6 +59,28 @@ pub(super) struct CommitStep {
     supersedes_topic: bool,
 }
 
+pub(super) fn awaiting_renown_amount(
+    conversations: &NpcConversations,
+    session: GameSessionId,
+    context: &Context,
+) -> bool {
+    context.2 == "oteryn:npc.gnomally"
+        && conversations.sessions.lock().is_ok_and(|sessions| {
+            matches!(sessions.get(&session).and_then(|state| state.catalogue.as_ref()),
+                Some(Pending::Topic(topic)) if topic.context == *context && topic.topic == 122)
+        })
+}
+
+pub(super) fn awaiting_gnomally_amount(
+    state: &SessionNpc,
+    context: &Context,
+    actor: ExactActorRef,
+    npc: EntityRef,
+) -> bool {
+    matches!(&state.catalogue, Some(Pending::Topic(p))
+        if p.context == *context && p.actor == actor && p.npc == npc && p.topic == 122)
+}
+
 /// The paid decline consumes the same source topic as the original dialogue.
 pub(in crate::gameplay_transport) fn reset_travel_topic(
     conversations: &NpcConversations,
@@ -114,8 +136,7 @@ pub(super) async fn inventory(
             ),
             &npc,
             catalogue,
-            &super::super::item_ref_admission::NativeItemWeights(native)
-                .with_wheel(admission.premium_coordinator),
+            &super::super::item_ref_admission::NativeItemWeights(native).for_admission(admission),
         )
         .await
         .ok()
@@ -289,6 +310,9 @@ pub(super) fn prepare(
         message: intent.text.clone(),
         topic: if greeting {
             0
+        } else if context.2 == super::isle_of_evil::BOAT {
+            // The authored Isle dialogue owns the seven preceding confirmations.
+            i32::from(state.quest_dialogue.topic(&context).number)
         } else if context.2 == crate::durability::quest_state::carlos_trade::NPC
             && tracks.get(crate::durability::quest_state::carlos_trade::GREETING) == Some(&7)
         {
@@ -370,7 +394,9 @@ pub(super) fn prepare(
             p.source.quest.as_str(),
             "oteryn:quest.in_service_of_yalahar_quest"
                 | "oteryn:quest.the_ape_city_quest"
+                | oteryn_gameplay_quests::quest::isle_of_evil::QUEST
                 | "oteryn:quest.the_paradox_tower_quest"
+                | "oteryn:quest.wrath_of_the_emperor_quest"
         )
     }) {
         return Some(Step::Refused);
@@ -563,6 +589,12 @@ fn install(
     }
 }
 
+pub(super) fn retire_for_quest_dialogue(state: &mut SessionNpc, context: &Context) {
+    if matches!(&state.catalogue, Some(Pending::Topic(topic)) if &topic.context == context) {
+        state.catalogue = None;
+    }
+}
+
 fn install_success(
     admission: &ComposedFreshAdmission<'_, '_, '_>,
     command: UseCommand,
@@ -734,7 +766,10 @@ pub(super) async fn apply(
             Some(Pending::Topic(p)) => Some(p),
             _ => None,
         };
-        if current != previous.as_ref() {
+        if current != previous.as_ref()
+            || (request.npc == super::isle_of_evil::BOAT
+                && i32::from(state.quest_dialogue.topic(&next.context).number) != request.topic)
+        {
             return rejected();
         }
         state.catalogue = Some(Pending::Commit {
@@ -799,7 +834,7 @@ pub(super) async fn apply(
                     }
                 },
             )
-            .with_wheel(admission.premium_coordinator),
+            .for_admission(admission),
             &admission.premium_coordinator,
         )
         .await;

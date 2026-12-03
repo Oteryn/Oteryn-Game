@@ -13,10 +13,13 @@ use crate::foundation::{
     ChannelRuntimeV1, CharacterId, CompanionSnapshot, ExactActorRef, GameSessionId,
     NativeHealthChangeObservation,
 };
+use oteryn_gameplay_combat_rules::elite_bounty;
 use oteryn_gameplay_domain::domain::condition::ConditionValues;
 use oteryn_gameplay_foundation::foundation::condition::ConditionBuffDelta;
 
 pub use oteryn_gameplay_domain::domain::magnitude_policy::MagnitudePolicy;
+
+type EquipmentBlock<'a> = dyn FnMut(u32, crate::player_lethal::PlayerHitKind) -> Option<u32> + 'a;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ExactRatio {
@@ -378,9 +381,9 @@ fn cruelty_health_component(value: i64, drain: Option<u64>) -> Result<i64, Error
 fn percent(value: i64, multiplier: u32) -> Result<i64, Error> {
     signed_truncate(value as f64 * f64::from(multiplier) / 100.0)
 }
-fn compound(value: i64, bonus: u32) -> Result<i64, Error> {
+fn compound(value: i64, bonus: impl Into<f64>) -> Result<i64, Error> {
     // C++ compound += converts the complete expression, not the isolated bonus.
-    signed_truncate(value as f64 + value as f64 * f64::from(bonus) / 100.0)
+    signed_truncate(value as f64 + value as f64 * bonus.into() / 100.0)
 }
 fn analyser_damage_element(
     element: Element,
@@ -619,7 +622,7 @@ impl PreparedMagnitudeOwner {
                 self.finish_damage_components(boosted, record.finish, record.hit_bonus, target)?
             };
             Ok::<_, Error>(if elite {
-                parts.map(|part| part / 2)
+                parts.map(elite_bounty::outgoing_component)
             } else {
                 parts
             })
@@ -666,18 +669,12 @@ impl PreparedMagnitudeOwner {
     /// Retain the damage buffs sampled when the strike was planted.
     /// `attributes` and `caster` remain intact for commit-time owner validation.
     pub fn select_planted_strike(&mut self, snapshot: &StrikeCastModifiers) -> Result<(), Error> {
-        let wheel_bonus = self.selected_wheel_damage_bonus()?;
         self.selected_item_augments.retain(|augment| augment.kind != oteryn_gameplay_content::content::item_spell_augments::ItemSpellAugmentKind::BaseDamage);
         self.selected_item_augments
             .extend(snapshot.base_damage_augments.iter().cloned());
         // Wheel flat belongs to the current Combat after target block,
         // alongside its current gem/Focus modifiers.
-        self.resolved_attributes.source_damage_multiplier_percent = Some(
-            snapshot
-                .source_bonus
-                .checked_add(wheel_bonus)
-                .ok_or(Error::InvalidMagnitude)?,
-        );
+        self.resolved_attributes.source_damage_multiplier_percent = Some(snapshot.source_bonus);
         self.delayed_damage_percent = Some(snapshot.damage_percent);
         Ok(())
     }
@@ -697,9 +694,7 @@ impl PreparedMagnitudeOwner {
         self.resolved_attributes.equipment_critical_extra_permyriad = Some(0);
         self.resolved_attributes.source_damage_multiplier_percent = Some(
             u32::try_from(snapshot.damage_multiplier_permyriad / 100 - 100)
-                .map_err(|_| Error::InvalidMagnitude)?
-                .checked_add(self.selected_wheel_damage_bonus()?)
-                .ok_or(Error::InvalidMagnitude)?,
+                .map_err(|_| Error::InvalidMagnitude)?,
         );
         Ok(())
     }
@@ -728,11 +723,6 @@ impl PreparedMagnitudeOwner {
                     .ok_or(Error::InvalidMagnitude)?,
             );
         }
-        self.resolved_attributes.source_damage_multiplier_percent = Some(
-            needed(self.resolved_attributes.source_damage_multiplier_percent)?
-                .checked_add(self.selected_wheel_damage_bonus()?)
-                .ok_or(Error::InvalidMagnitude)?,
-        );
         if !matches!(spell.carrier, super::Carrier::Instant { .. }) {
             return Ok(());
         }
@@ -1397,10 +1387,29 @@ impl PreparedMagnitudeOwner {
         binding: &LiveActorBinding,
         draw: &mut dyn FnMut(i64, i64) -> i64,
     ) -> Result<(i64, i64), Error> {
+        self.finish_with_player_equipment(plan, hit, binding, draw, &mut |damage, _| Some(damage))
+    }
+
+    /// The transport's charged equipment owner resolves protection between the
+    /// player's baseline block and Wheel, just as it does for a direct swing.
+    pub fn finish_with_player_equipment(
+        &mut self,
+        plan: &NativeCombatPlan,
+        hit: &MagnitudePlan,
+        binding: &LiveActorBinding,
+        draw: &mut dyn FnMut(i64, i64) -> i64,
+        equipment_block: &mut EquipmentBlock<'_>,
+    ) -> Result<(i64, i64), Error> {
         let mut healing = 0;
         let mut finish = DamageFinish::default();
-        let (primary, secondary, secondary_element) =
-            self.finish_inner(plan, hit, binding, draw, &mut healing, &mut finish)?;
+        let (primary, secondary, secondary_element) = self.finish_inner(
+            plan,
+            hit,
+            binding,
+            (draw, equipment_block),
+            &mut healing,
+            &mut finish,
+        )?;
         let magnitude = primary
             .checked_add(secondary)
             .ok_or(Error::InvalidMagnitude)?;
@@ -1422,8 +1431,7 @@ impl PreparedMagnitudeOwner {
                 effect_ordinal: None,
             });
         }
-        if magnitude > 0
-            && matches!(plan, NativeCombatPlan::Combat(combat) if combat.element != Element::Healing)
+        if matches!(plan, NativeCombatPlan::Combat(combat) if combat.element != Element::Healing)
             && self.targets.iter().any(|target| {
                 target.actor == binding.actor && matches!(target.owner, TargetOwner::Player(_))
             })
@@ -1453,7 +1461,7 @@ impl PreparedMagnitudeOwner {
         plan: &NativeCombatPlan,
         hit: &MagnitudePlan,
         binding: &LiveActorBinding,
-        draw: &mut dyn FnMut(i64, i64) -> i64,
+        (draw, equipment_block): (&mut dyn FnMut(i64, i64) -> i64, &mut EquipmentBlock<'_>),
         damage_healing: &mut i64,
         finish: &mut DamageFinish,
     ) -> Result<(i64, i64, Option<Element>), Error> {
@@ -1642,12 +1650,19 @@ impl PreparedMagnitudeOwner {
         let (health, maximum) = Self::target_health(&target)?;
         let (primary, secondary, health, side_percent) = match &target.owner {
             TargetOwner::Player(target_state) => {
-                let block = |element, raw| {
-                    self.player_component(&target, target_state, element, raw, damage_dealt)
+                let mut block = |element, raw, check_armor| {
+                    self.player_component(
+                        &target,
+                        target_state,
+                        element,
+                        raw,
+                        (damage_dealt, check_armor),
+                        (&mut *draw, &mut *equipment_block),
+                    )
                 };
-                let primary = block(element, value)?;
+                let primary = block(element, value, armor)?;
                 let secondary = secondary
-                    .map(|(element, raw)| block(element, raw))
+                    .map(|(element, raw)| block(element, raw, false))
                     .transpose()?
                     .unwrap_or(0);
                 (primary, secondary, health, None)
@@ -1720,13 +1735,14 @@ impl PreparedMagnitudeOwner {
         if primary == 0 && secondary == 0 {
             return Ok([0, 0]);
         }
+        let base_bonus = needed(a.source_damage_multiplier_percent)?
+            .checked_add(hit_bonus)
+            .ok_or(Error::InvalidMagnitude)?;
+        let bonus = f64::from(base_bonus) + self.selected_wheel_damage_bonus()?;
         let finish_component = |value: i64, primary: bool| -> Result<i64, Error> {
             if value == 0 && !primary {
                 return Ok(0);
             }
-            let bonus = needed(a.source_damage_multiplier_percent)?
-                .checked_add(hit_bonus)
-                .ok_or(Error::InvalidMagnitude)?;
             let mut flat = i64::from(needed(a.wheel_flat_damage)?);
             if let Some(side) = finish.side_percent {
                 flat = signed_round(flat as f64 * f64::from(side) / 100.0)?;
@@ -1750,8 +1766,9 @@ impl PreparedMagnitudeOwner {
         target: &Target,
         target_state: &PlayerSpellState,
         element: Element,
-        mut value: i64,
-        damage_dealt: u32,
+        value: i64,
+        (damage_dealt, check_armor): (u32, bool),
+        (draw, equipment_block): (&mut dyn FnMut(i64, i64) -> i64, &mut EquipmentBlock<'_>),
     ) -> Result<i64, Error> {
         let black = self
             .pvp_targets
@@ -1767,6 +1784,20 @@ impl PreparedMagnitudeOwner {
         );
         let pvp = u32::try_from(percent(i64::from(pvp), damage_dealt)?)
             .map_err(|_| Error::InvalidMagnitude)?;
+        let armor_reduction = if check_armor && pvp > 0 {
+            use oteryn_gameplay_combat_rules::attack::{AttackConstants, armor_reduction_bounds};
+            let constants = AttackConstants::checked_in().ok_or(Error::InvalidBatch)?;
+            let (minimum, maximum) =
+                armor_reduction_bounds(constants, target_state.equipped_armor());
+            if minimum == maximum {
+                minimum
+            } else {
+                u32::try_from(checked_draw(draw, i64::from(minimum), i64::from(maximum))?)
+                    .map_err(|_| Error::InvalidMagnitude)?
+            }
+        } else {
+            0
+        };
         let shielding = self
             .player_block_shielding
             .iter()
@@ -1778,11 +1809,10 @@ impl PreparedMagnitudeOwner {
             .now_ms
             .checked_mul(1_000)
             .ok_or(Error::InvalidMagnitude)?;
-        value = i64::from(
-            target_state
-                .after_player_baseline(pvp, kind, shielding, now_us)
-                .ok_or(Error::InvalidMagnitude)?,
-        );
+        let blocked = target_state
+            .after_player_baseline(pvp.saturating_sub(armor_reduction), kind, shielding, now_us)
+            .ok_or(Error::InvalidMagnitude)?;
+        let mut value = i64::from(equipment_block(blocked, kind).ok_or(Error::InvalidMagnitude)?);
         use oteryn_gameplay_content::content::ReferenceResistanceKind as Resistance;
         let resistance = match element {
             Element::Physical => Resistance::Physical,
@@ -1848,10 +1878,13 @@ impl PreparedMagnitudeOwner {
             };
             let armor_value =
                 signed_round(f64::from(base) * (1.0 - f64::from(penetration) / 10000.0))?;
-            let blocked = if armor_value > 3 {
-                checked_draw(draw, armor_value / 2, armor_value - (armor_value % 2 + 1))?
+            // TibiaWiki's Armor Reduction bounds, as in ordinary weapon combat.
+            let minimum = armor_value / 2;
+            let maximum = (2 * minimum - 1).max(0);
+            let blocked = if minimum == maximum {
+                minimum
             } else {
-                i64::from(armor_value > 0)
+                checked_draw(draw, minimum, maximum)?
             };
             value = value.saturating_sub(blocked).max(0);
         }
@@ -2111,23 +2144,20 @@ impl PreparedMagnitudeOwner {
 
     /// Crystal combat.cpp:197-208 and wheel:3510 read these for each real Combat.
     /// Retaining the source's raw/stance snapshot must not erase fresh Wheel bonuses.
-    fn selected_wheel_damage_bonus(&self) -> Result<u32, Error> {
+    fn selected_wheel_damage_bonus(&self) -> Result<f64, Error> {
         let Some(spell) = self.selected_spell.as_deref() else {
-            return Ok(0);
+            return Ok(0.0);
         };
-        let gem = self.attributes.wheel_effects.as_ref().map_or(0, |effects| {
-            effects.gem_value_milli("base_damage_bonus", spell) / 1_000
+        let gem_milli = self.attributes.wheel_effects.as_ref().map_or(0, |effects| {
+            effects.gem_value_milli("base_damage_bonus", spell)
         });
-        u32::try_from(gem)
-            .map_err(|_| Error::InvalidMagnitude)?
-            .checked_add(
-                self.caster.wheel_focus_damage_percent(
-                    self.now_ms
-                        .checked_mul(1_000)
-                        .ok_or(Error::InvalidMagnitude)?,
-                ),
-            )
-            .ok_or(Error::InvalidMagnitude)
+        let focus = self.caster.wheel_focus_damage_percent(
+            self.now_ms
+                .checked_mul(1_000)
+                .ok_or(Error::InvalidMagnitude)?,
+        );
+        Ok(f64::from(focus)
+            + f64::from(u32::try_from(gem_milli).map_err(|_| Error::InvalidMagnitude)?) / 1_000.0)
     }
 
     /// Commit-time caster successor for an actual Combat, including a delayed strike.
@@ -2196,6 +2226,8 @@ mod tests {
     use crate::spell::Vocation;
     use crate::spell::cast::CharacterCastFacts;
     use crate::spell::native_combat::CombatPlan;
+
+    mod armor_reduction;
 
     fn id(n: u8) -> [u8; 16] {
         let mut id = [n; 16];

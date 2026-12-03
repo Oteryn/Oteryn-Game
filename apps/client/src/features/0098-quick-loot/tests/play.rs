@@ -309,3 +309,57 @@ impl crate::play::Outbox {
         crate::play::mailbox::lock(&self.0).discovery.teams.selected = true;
     }
 }
+
+#[test]
+fn quick_loot_result_marks_only_the_unselected_loot_tab_unread()
+-> Result<(), Box<dyn std::error::Error>> {
+    use oteryn_client_ui::chat::{ChannelEntry, ChannelTab, ConsoleTab};
+    use oteryn_client_ui::quick_loot::{
+        Action, QuickLootItemResult, QuickLootResult, encode_quick_loot_result,
+    };
+
+    let (link, _commands, outbox) = crate::play::play_channel();
+    outbox.discovery_initialize(&Selected);
+    for tab in [ChannelTab::ServerLog, ChannelTab::Loot] {
+        link.chat_open_entry(&ChannelEntry::Local(tab));
+    }
+    assert_eq!(link.chat_panel().console.current, Some(ChannelTab::Loot));
+    link.chat_console_tab(ConsoleTab::All);
+    let response = oteryn_session::GatedCommandResult {
+        command_id: 1,
+        server_sequence: 1,
+        status: oteryn_session::CommandStatus::Accepted,
+        payload: encode_quick_loot_result(&QuickLootResult {
+            items: vec![QuickLootItemResult {
+                item: [1; 16],
+                accepted: true,
+            }],
+        })
+        .map_err(|error| format!("{error:?}"))?,
+    };
+    crate::play::mailbox::lock(&link.mailbox)
+        .chat
+        .console
+        .filters
+        .information = false;
+    assert!(link.quick_loot_action(Action::LootAll));
+    outbox.discovery_result(98, &response);
+    assert!(
+        !link
+            .chat_panel()
+            .console
+            .tab_unread(Some(&ChannelTab::Loot))
+    );
+    crate::play::mailbox::lock(&link.mailbox)
+        .chat
+        .console
+        .filters
+        .information = true;
+    assert!(link.quick_loot_action(Action::LootAll));
+    outbox.discovery_result(98, &response);
+    let console = link.chat_panel().console;
+    assert!(console.tab_unread(Some(&ChannelTab::Loot)));
+    assert!(!console.tab_unread(Some(&ChannelTab::ServerLog)));
+    assert!(!console.tab_unread(None));
+    Ok(())
+}

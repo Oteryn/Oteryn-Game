@@ -1,0 +1,12 @@
+{
+  "schema": "OTERYN_QUEST_DATA_RECONCILE/v1",
+  "quest_key": "oteryn:quest.medusa_shield_quest",
+  "resolutions": [],
+  "unresolved": [
+    {
+      "hold": "claim_source_data_missing",
+      "target": "canary:reward-claim/quest/u7_3/the_medusa_quest",
+      "reason": "Crystal UID 6183 has no text attachment. Canary’s quest_reward_common.lua:40 provides text without an item selector and its container loop applies it to successful non-key child grants. The wiki lists the three rewards without a unique written-text carrier."
+    }
+  ]
+}

@@ -218,12 +218,22 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         result
     }
 
-    /// Store supplies an already authenticated immutable Platform delivery intent.
-    /// No Prey command can enter this grant boundary.
+    #[cfg(test)]
     pub(super) async fn deliver_prey_expansion(
         &self,
         admitted: AdmittedSession,
         delivery: crate::durability::prey::PreyStoreDelivery,
+    ) -> Option<crate::durability::store::DeliveryReceipt> {
+        self.deliver_prey_store(admitted, delivery, None).await
+    }
+
+    /// Store supplies an already authenticated immutable Platform delivery intent.
+    /// No Prey command can enter this grant boundary.
+    pub(super) async fn deliver_prey_store(
+        &self,
+        admitted: AdmittedSession,
+        delivery: crate::durability::prey::PreyStoreDelivery,
+        slot_purchase: Option<[u8; 16]>,
     ) -> Option<crate::durability::store::DeliveryReceipt> {
         let catalogue = self.prey_catalogue()?;
         let expected = admitted.item_fence?;
@@ -236,8 +246,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             || fence.character_id != expected.character_id
         { return None; }
         fence.expected_character_revision = slot.cursor(self.root, self.character).await.ok()?;
-        let result = self.root.grant_prey_list_expansion(
-            self.character, self.holder, fence, delivery, &catalogue, &Premium(self.premium_coordinator)
+        let result = self.root.grant_prey_store_entitlement(
+            self.character, self.holder, fence, delivery, &catalogue, &Premium(self.premium_coordinator), slot_purchase,
         ).await;
         slot.observe_loop_training();
         result.ok()
@@ -345,7 +355,7 @@ pub(super) use composed_methods;
 pub(super) fn damage(amount: i64, percent: u8) -> i64 {
     amount.saturating_add(amount.saturating_mul(i64::from(percent)).saturating_add(99) / 100)
 }
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod tests {
     #[test]
     fn prey_damage_boost_preserves_integer_rounding() {

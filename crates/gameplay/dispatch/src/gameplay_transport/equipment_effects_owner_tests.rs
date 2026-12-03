@@ -92,6 +92,23 @@ fn snapshot(content: &NativeGameplayState, key: &str, slot: u8) -> EquipmentSnap
     }
 }
 
+pub(in crate::gameplay_transport) fn tier_proc_content() -> TestResult<NativeGameplayState> {
+    native(&input()?)
+}
+
+pub(in crate::gameplay_transport) fn momentum_equipment(
+    tiered_helmet: bool,
+) -> TestResult<EquippedOffence> {
+    let content = native(&input()?)?;
+    let mut gear = snapshot(&content, "oteryn:item.tibia.i3351", 1);
+    gear.items[0].tier = u8::from(tiered_helmet);
+    let mut boots = snapshot(&content, "oteryn:item.tibia.i3551", 4);
+    boots.items[0].tier = 1;
+    boots.items[0].item_instance_id = [3; 16];
+    gear.items.extend(boots.items);
+    equipped_offence(&gear, &content).ok_or_else(|| "Momentum equipment".into())
+}
+
 fn fixture_input(
     modifiers: serde_json::Value,
     speed: Option<i32>,
@@ -142,6 +159,249 @@ mod offence_tests;
 mod postgres_scenario;
 #[path = "equipment_effects_owner_tests/source_parity_tests.rs"]
 mod source_parity_tests;
+
+fn reference_tiers(name: &str, field: &str) -> TestResult<[u32; 3]> {
+    let catalogue: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../../rulesets/items/imbuements/catalogue.json"
+    ))?;
+    let definition = catalogue["definitions"]
+        .as_array()
+        .and_then(|definitions| {
+            definitions
+                .iter()
+                .find(|definition| definition["name"] == name)
+        })
+        .ok_or("reference imbuement")?;
+    let amount = |tier: usize| -> TestResult<u32> {
+        Ok(u32::try_from(
+            definition["tiers"][tier]["effect"][field]
+                .as_u64()
+                .ok_or("reference tier amount")?,
+        )?)
+    };
+    Ok([amount(0)?, amount(1)?, amount(2)?])
+}
+
+fn check_worn_imbuement(
+    name: &str,
+    category: u8,
+    key: &str,
+    slot: u8,
+    effective: impl Fn(&crate::spell::cast::PlayerSpellState) -> Option<u32>,
+) -> TestResult {
+    use crate::durability::character_build::DurableBuildState;
+    use crate::durability::imbuement::EquippedImbuement;
+    use crate::spell::cast::{CharacterCastFacts, PlayerSpellState};
+    static CONTENT: std::sync::LazyLock<Result<NativeGameplayState, String>> =
+        std::sync::LazyLock::new(|| {
+            input()
+                .and_then(|input| native(&input))
+                .map_err(|error| error.to_string())
+        });
+    let content = CONTENT.as_ref().map_err(String::as_str)?;
+    let equipment = snapshot(content, key, slot);
+    let mut state = PlayerSpellState::new(
+        CharacterCastFacts {
+            vocation: crate::spell::Vocation::Knight,
+            level: 8,
+            magic_level: 3,
+            max_health: 185,
+            max_mana: 90,
+            max_soul: 100,
+        },
+        0,
+        0,
+    )
+    .ok_or("player state")?;
+    state
+        .load_owned_build(&DurableBuildState::new(
+            "knight".to_owned(),
+            (3, 0),
+            [
+                (11, 0),
+                (12, 0),
+                (13, 0),
+                (14, 0),
+                (15, 0),
+                (16, 0),
+                (17, 0),
+            ],
+        )?)
+        .map_err(debug)?;
+    let mut install =
+        |equipment: &EquipmentSnapshot, rows: &[EquippedImbuement]| -> TestResult<u32> {
+            let effects =
+                equipment_effects_inner(equipment, content, false, rows).ok_or("worn effects")?;
+            let offence = equipped_offence_inner(equipment, content, rows).ok_or("worn offence")?;
+            install_prepared_effects(&mut state, effects, 0, None, false, offence, 0);
+            effective(&state).ok_or_else(|| "live stat".into())
+        };
+    let base = install(&equipment, &[])?;
+    for (index, expected) in reference_tiers(name, "amount")?.into_iter().enumerate() {
+        let mut row = EquippedImbuement {
+            item: equipment.items[0].item_instance_id,
+            slot: 0,
+            category,
+            tier: u8::try_from(index + 1)?,
+            remaining_ms: 1,
+            occurrence: id(3),
+        };
+        assert_eq!(
+            install(&equipment, std::slice::from_ref(&row))?,
+            base + expected
+        );
+        let mut removed = equipment.clone();
+        removed.items.clear();
+        assert_eq!(install(&removed, std::slice::from_ref(&row))?, base);
+        row.remaining_ms = 0;
+        assert_eq!(install(&equipment, std::slice::from_ref(&row))?, base);
+    }
+    Ok(())
+}
+
+macro_rules! weapon_imbuement_test {
+    ($test:ident, $name:literal, $category:literal, $key:literal, $index:literal) => {
+        #[test]
+        fn $test() -> TestResult {
+            check_worn_imbuement($name, $category, $key, 6, |state| {
+                Some(state.swing_skills($index, 0)??.attack)
+            })
+        }
+    };
+}
+
+weapon_imbuement_test!(
+    chop_matches_reference,
+    "Chop",
+    13,
+    "oteryn:item.tibia.i3302",
+    3
+);
+weapon_imbuement_test!(
+    slash_matches_reference,
+    "Slash",
+    19,
+    "oteryn:item.tibia.i3264",
+    2
+);
+weapon_imbuement_test!(
+    bash_matches_reference,
+    "Bash",
+    14,
+    "oteryn:item.tibia.i3279",
+    1
+);
+weapon_imbuement_test!(
+    precision_matches_reference,
+    "Precision",
+    15,
+    "oteryn:item.tibia.i3349",
+    4
+);
+weapon_imbuement_test!(
+    punch_matches_reference,
+    "Punch",
+    16,
+    "oteryn:item.tibia.i50157",
+    0
+);
+
+#[test]
+fn blockade_matches_reference() -> TestResult {
+    check_worn_imbuement("Blockade", 18, "oteryn:item.tibia.i3409", 6, |state| {
+        Some(state.swing_skills(2, 0)??.shielding)
+    })
+}
+
+#[test]
+fn epiphany_matches_reference() -> TestResult {
+    check_worn_imbuement("Epiphany", 17, "oteryn:item.tibia.i3075", 6, |state| {
+        state.owned_effective_magic_level(0).ok()
+    })
+}
+
+#[test]
+fn swiftness_matches_reference() -> TestResult {
+    check_worn_imbuement("Swiftness", 9, "oteryn:item.tibia.i3079", 4, |state| {
+        use crate::spell::actor_conditions::{movement_speed, movement_speed_with_worn_equipment};
+        let installed = movement_speed(state, 0, 0);
+        let qualified_delta = i64::from(installed) - i64::from(state.owned_base_speed());
+        assert_eq!(
+            movement_speed_with_worn_equipment(state, 0, 0, qualified_delta),
+            installed
+        );
+        Some(u32::from(installed))
+    })
+}
+
+#[test]
+fn featherweight_matches_reference() -> TestResult {
+    use oteryn_gameplay_items::item_capacity::{
+        CapacityMove, CapacityPlan, CapacityRefusal, IncomingWeight, capacity_with_featherweight,
+        plan_capacity, project_global_capacity_centi_oz,
+    };
+    use oteryn_gameplay_items::item_transfer::InventoryItem;
+
+    let base = project_global_capacity_centi_oz(8, "knight").map_err(debug)?;
+    let wheel = 1_000;
+    let unimbued = base + wheel;
+    let item = InventoryItem {
+        item_instance_id: id(3),
+        definition: TypedDefinitionRef {
+            family: "Item".into(),
+            production_key: "oteryn:item.tibia.i3031".into(),
+            revision_ref: "definition-r1".into(),
+        },
+        quantity: 1,
+    };
+    let admission = |capacity, carried_weight, unit_weight| {
+        plan_capacity(CapacityMove::IntoCharacter {
+            capacity: Some(capacity),
+            carried_weight: Some(carried_weight),
+            incoming: &[IncomingWeight {
+                item: &item,
+                weight_definition: &item.definition,
+                unit_weight: Some(unit_weight),
+            }],
+        })
+    };
+    for (index, increase_bps) in reference_tiers("Featherweight", "increase_bps")?
+        .into_iter()
+        .enumerate()
+    {
+        let bonus = base * u64::from(increase_bps) / 10_000;
+        let limit = unimbued + bonus;
+        let tier = u8::try_from(index + 1)?;
+        let capacity = capacity_with_featherweight(base, wheel, Some((tier, 1))).map_err(debug)?;
+        assert_eq!(
+            admission(capacity, limit - 1, 1),
+            Ok(CapacityPlan::Incoming {
+                weight_before: limit - 1,
+                added_weight: 1,
+                weight_after: limit,
+                remaining_capacity: 0,
+            })
+        );
+        assert_eq!(
+            admission(capacity, limit, 1),
+            Err(CapacityRefusal::Overweight {
+                required: limit + 1,
+                capacity: limit,
+            })
+        );
+        for worn in [None, Some((tier, 0))] {
+            let capacity = capacity_with_featherweight(base, wheel, worn).map_err(debug)?;
+            assert_eq!(
+                admission(capacity, limit - 1, 1),
+                Err(CapacityRefusal::Overweight {
+                    required: limit,
+                    capacity: unimbued,
+                })
+            );
+        }
+    }
+    Ok(())
+}
 
 #[test]
 fn dmg3_installed_protection_tiers_expiry_custody_and_catalogue() -> TestResult {
@@ -324,6 +584,31 @@ fn wheel_ascetic_mantra_uses_positive_items_in_the_six_source_slots() -> TestRes
         Some(0),
         "only a positive item's Mantra contributes"
     );
+    Ok(())
+}
+
+#[test]
+fn elemental_melee_conversion_requires_the_items_own_allowance() -> TestResult {
+    use crate::content::ProjectV2RangedElement as E;
+    use crate::durability::imbuement::EquippedImbuement;
+
+    let content = native(&input()?)?;
+    let scorch = EquippedImbuement {
+        item: [2; 16],
+        slot: 0,
+        category: 20,
+        tier: 3,
+        remaining_ms: 1,
+        occurrence: [3; 16],
+    };
+    // Crystal items.xml:8263 and :82792. Sword allows conversion and Inferniarch Battleaxe
+    // has intrinsic fire with slots for other imbuements.
+    for (item, expected) in [("i3264", Some((E::Fire, 50))), ("i49523", None)] {
+        let equipment = snapshot(&content, &format!("oteryn:item.tibia.{item}"), 5);
+        let offence = equipped_offence_inner(&equipment, &content, std::slice::from_ref(&scorch))
+            .ok_or("worn offence")?;
+        assert_eq!(offence.elemental_conversion, expected, "{item}");
+    }
     Ok(())
 }
 

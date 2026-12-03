@@ -122,6 +122,7 @@ impl Scene {
         if !same_world {
             next.cache.reset_atlas();
         }
+        next.stack_depth = self.stack_depth;
         next.own_identity = self.own_identity;
         next.drome_hazards = std::mem::take(&mut self.drome_hazards);
         next.actor_clocks = self.actor_clocks.clone();
@@ -349,15 +350,28 @@ mod tests;
 
 #[cfg(bevy_shell)]
 impl Scene {
-    pub(crate) fn item_icon(&self, item: &oteryn_session::ItemEntry) -> Option<&[Draw]> {
-        self.cache.item(item)
+    pub(crate) fn item_artwork(&self, key: (u16, u32, u32)) -> Option<&[Draw]> {
+        self.cache.item(key)
     }
 
+    #[cfg(test)]
+    pub(crate) fn item_icon(&self, item: &oteryn_session::ItemEntry) -> Option<&[Draw]> {
+        self.item_artwork(oteryn_client_ui::item_appearance::atlas_key(item)?)
+    }
+
+    #[cfg(test)]
     pub(crate) fn prepare_item_icons<'a>(
         &mut self,
         items: impl Iterator<Item = &'a oteryn_session::ItemEntry>,
     ) -> Result<bool, BatchError> {
-        let mut items = items.filter(|item| item.appearance_id != 0).peekable();
+        self.prepare_item_artwork(items.filter_map(oteryn_client_ui::item_appearance::atlas_key))
+    }
+
+    pub(crate) fn prepare_item_artwork(
+        &mut self,
+        items: impl Iterator<Item = (u16, u32, u32)>,
+    ) -> Result<bool, BatchError> {
+        let mut items = items.peekable();
         if items.peek().is_none() {
             return Ok(false);
         }

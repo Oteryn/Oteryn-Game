@@ -107,13 +107,6 @@ pub trait AchievementPoints: Send + Sync {
     fn total_points(&self, earned: &[EarnedAchievement]) -> Option<u32>;
 }
 
-/// HIGHSCORES0 §3 category 11 source: the activated per-race Charm point catalogue. CHARM-6 has
-/// activated none yet, so this server withholds category 11: the job publishes no category 11
-/// snapshot and a query for it is `NOT_SUPPORTED`, never a ranking of fabricated zero points.
-pub fn activated_charm_points() -> Option<Vec<BestiaryCharmEntry>> {
-    None
-}
-
 /// HIGHSCORES0 §3 row 12 and Crystal `game.cpp:434`: Boss Points.
 pub const BOSS_POINTS_CATEGORY: u8 = 12;
 /// N014 (`highscores-loyalty-v1.md`): Loyalty points from Platform's account projection (0406).
@@ -138,10 +131,10 @@ pub fn served_category(category: u8) -> bool {
                 | PHOSPHORUS_RECORD_CATEGORY
                 | TIBIADROME_ROTATION_CATEGORY
         )
-        || (category == 11 && activated_charm_points().is_some())
+        || (category == 11 && BestiaryCharmFacts::canonical().is_some())
 }
 
-/// Actual owning catalogues from the activated content generation, never caller-provided scores.
+/// The owning achievement and Bestiary catalogues used for a snapshot cut.
 #[derive(Clone)]
 pub struct SnapshotCatalogues {
     achievements: Arc<dyn AchievementPoints>,
@@ -150,16 +143,16 @@ pub struct SnapshotCatalogues {
     charm_points: bool,
 }
 impl SnapshotCatalogues {
-    /// The serve job's catalogues: `achievements` and the activated Charm point source, if any.
+    /// The serve job uses the active achievement catalogue and the canonical Bestiary source.
     pub fn activated(achievements: Arc<dyn AchievementPoints>) -> Result<Self> {
-        match activated_charm_points() {
-            Some(entries) => Self::new(achievements, entries),
-            None => Ok(Self {
-                achievements,
-                bestiary: BTreeMap::new(),
-                charm_points: false,
-            }),
-        }
+        let bestiary = BestiaryCharmFacts::canonical();
+        Ok(Self {
+            achievements,
+            bestiary: bestiary
+                .map(|facts| facts.entries().clone())
+                .unwrap_or_default(),
+            charm_points: bestiary.is_some(),
+        })
     }
 
     /// Catalogues with the Charm point source `entries`, so category 11 is published.
@@ -463,7 +456,8 @@ impl DurabilityRoot {
         if token != 0 && (token & LOYALTY_V2_TOKEN_BIT == 0 || token == LOYALTY_V2_TOKEN_BIT) {
             return Err(SnapshotError::SnapshotExpired);
         }
-        if page == 0 || page > LOYALTY_WORLD_ROWS_MAX as u32 / PAGE_ROWS as u32
+        if page == 0
+            || page > LOYALTY_WORLD_ROWS_MAX as u32 / PAGE_ROWS as u32
             || (page > 1 && token == 0)
         {
             return Err(SnapshotError::InvalidQuery);
@@ -472,21 +466,26 @@ impl DurabilityRoot {
             .iter()
             .position(|candidate| *candidate == vocation)
             .ok_or(SnapshotError::InvalidQuery)? as i32;
-        self.try_issue_semantic_pass()?.run(move |holder, deadline| {
-            Box::pin(async move {
-                let mut tx = begin_projection(holder, deadline).await?;
-                match read_loyalty_v2_in_transaction(&mut tx, world, filter, page, token, asking).await {
-                    Ok(value) => {
-                        commit_semantic_read(tx, deadline).await?;
-                        Ok(Ok(value))
+        self.try_issue_semantic_pass()?
+            .run(move |holder, deadline| {
+                Box::pin(async move {
+                    let mut tx = begin_projection(holder, deadline).await?;
+                    match read_loyalty_v2_in_transaction(
+                        &mut tx, world, filter, page, token, asking,
+                    )
+                    .await
+                    {
+                        Ok(value) => {
+                            commit_semantic_read(tx, deadline).await?;
+                            Ok(Ok(value))
+                        }
+                        Err(SnapshotError::Unavailable(error)) => Err(error),
+                        Err(error) => Ok(Err(error)),
                     }
-                    Err(SnapshotError::Unavailable(error)) => Err(error),
-                    Err(error) => Ok(Err(error)),
-                }
+                })
             })
-        }).await?
+            .await?
     }
-
 }
 
 pub struct Source {
@@ -665,18 +664,18 @@ async fn read_extra_sources(
     if !catalogues.charm_points {
         return Ok([achievements, Vec::new()]);
     }
-    // One set-based read of the native kill counters per page of the already bounded Characters,
-    // avoiding a network call per Character. Both consumers use the owning
-    // BestiaryRace::is_complete predicate and content points; spent unlock currency is
-    // deliberately irrelevant to the earned-points category.
+    // Read completed Bestiary earnings and the Echo Warden ledger in batches within this cut.
+    // The Bestiary keys, completion thresholds and rewards match the Charm owner. Category 11
+    // ranks lifetime earnings, including points already spent on unlocks.
     let mut charms = Vec::with_capacity(characters.len());
+    let race_keys: Vec<&str> = catalogues.bestiary.keys().map(String::as_str).collect();
     for page in characters.chunks(limits.page_rows) {
         let ids: Vec<String> = page
             .iter()
             .map(|source| uuid_hex(source.character_id.as_bytes()))
             .collect();
-        let rows = sqlx::query("SELECT uuid_send(character_id) AS character_id,race_key,kill_count FROM game_character_bestiary_progress WHERE character_id=ANY($1::text[]::uuid[]) ORDER BY character_id,race_key")
-            .bind(&ids).fetch_all(&mut **tx).await?;
+        let rows = sqlx::query("SELECT uuid_send(character_id) AS character_id,race_key,kill_count FROM game_character_bestiary_progress WHERE character_id=ANY($1::text[]::uuid[]) AND race_key=ANY($2::text[]) ORDER BY character_id,race_key")
+            .bind(&ids).bind(&race_keys).fetch_all(&mut **tx).await?;
         let mut earned: BTreeMap<CharacterId, u64> = BTreeMap::new();
         for row in rows {
             let key: String = row.try_get("race_key")?;
@@ -689,6 +688,12 @@ async fn read_extra_sources(
                     .checked_add(u64::from(entry.charm_points))
                     .ok_or_else(corrupt)?;
             }
+        }
+        for (character_id, points) in
+            super::charm_state::echo_warden::earned_points_page(tx, &ids).await?
+        {
+            let sum = earned.entry(character_id).or_default();
+            *sum = sum.checked_add(points).ok_or_else(corrupt)?;
         }
         for source in page {
             let mut values = [(0, 0); 9];
@@ -1264,8 +1269,13 @@ async fn read_loyalty_v2_in_transaction(
     asking: Option<GameSessionId>,
 ) -> Result<SnapshotPage> {
     let (mut snapshot, rows) = retained_snapshot(
-        tx, world, LOYALTY_CATEGORY, token & !LOYALTY_V2_TOKEN_BIT, Some(filter),
-    ).await?;
+        tx,
+        world,
+        LOYALTY_CATEGORY,
+        token & !LOYALTY_V2_TOKEN_BIT,
+        Some(filter),
+    )
+    .await?;
     if rows.is_empty() {
         return Err(if token == 0 {
             DurabilityError::Unavailable.into()
@@ -1280,8 +1290,14 @@ async fn read_loyalty_v2_in_transaction(
     }
     // Recheck visibility and custody without replacing representatives or recomputing rank.
     // Foreign World views carry no asking session, even for a multi-World account.
-    let ids = rows.iter().map(|row| uuid_hex(&row.character_id)).collect::<Vec<_>>();
-    let accounts = rows.iter().map(|row| row.account_id.as_str()).collect::<Vec<_>>();
+    let ids = rows
+        .iter()
+        .map(|row| uuid_hex(&row.character_id))
+        .collect::<Vec<_>>();
+    let accounts = rows
+        .iter()
+        .map(|row| row.account_id.as_str())
+        .collect::<Vec<_>>();
     let visible: BTreeMap<Vec<u8>, bool> = sqlx::query_as(
         "SELECT uuid_send(r.character_id), EXISTS(
              SELECT 1 FROM game_durability_reconnect_sessions s
@@ -1323,7 +1339,12 @@ async fn read_loyalty_v2_in_transaction(
     }
     let (own_page, own_row) = own.unzip();
     Ok(SnapshotPage {
-        snapshot, page, rows: page_rows, has_more: len > start + width, own_page, own_row,
+        snapshot,
+        page,
+        rows: page_rows,
+        has_more: len > start + width,
+        own_page,
+        own_row,
     })
 }
 
@@ -1402,11 +1423,11 @@ mod category_set_tests {
     }
 
     #[test]
-    fn served_category_admits_boss_points_and_withholds_unsourced_charm_points() {
+    fn served_category_admits_boss_points_and_activated_charm_points() {
         assert!(served_category(12));
         assert!(served_category(1));
         assert!(served_category(10));
-        assert!(!served_category(11));
+        assert!(served_category(11));
         assert!(!served_category(0));
         assert!(served_category(13));
         assert!(served_category(14));

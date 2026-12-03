@@ -35,10 +35,11 @@ fn scenario() -> TestResult {
         ))
         .execute(&h.pool)
         .await?;
-        // Reapplication must preserve the current Task Board and capped-credit
-        // branches that later migrations added to v2's token guard.
-        let token_guard: String = sqlx::query_scalar(
-            "SELECT pg_get_functiondef('game_bounty_reroll_token_guard()'::regprocedure)",
+        // Preserve the current Task Board and capped-credit token guard, and
+        // the line guard that 3443 would otherwise patch a second time.
+        let (token_guard, line_guard): (String, String) = sqlx::query_as(
+            "SELECT pg_get_functiondef('game_bounty_reroll_token_guard()'::regprocedure), \
+             pg_get_functiondef('game_daily_reward_line_guard()'::regprocedure)",
         )
         .fetch_one(&h.pool)
         .await?;
@@ -66,6 +67,15 @@ fn scenario() -> TestResult {
         ))
         .execute(&h.pool)
         .await?;
+        // Restore the wall's zero-token claim spec and its delivery proof.
+        sqlx::raw_sql(include_str!(
+            "../../../../../../apps/game-server/migrations/3443_board_only_daily_reroll.sql"
+        ))
+        .execute(&h.pool)
+        .await?;
+        sqlx::raw_sql(sqlx::AssertSqlSafe(line_guard))
+            .execute(&h.pool)
+            .await?;
         prepare_current_session(&h).await?;
         super::daily_reward_fixtures::epoch(&h, 1).await?;
         let seal = h.recovery.seal_current().map_err(debug)?;

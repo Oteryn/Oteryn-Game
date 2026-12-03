@@ -242,6 +242,51 @@ pub(super) async fn relogin_into(
     GameSessionId,
     crate::foundation::fresh_admission_durability::FreshAdmissionCommitRequestV1,
 )> {
+    relogin_from(&h.pool, &h.root, character, account, successor, channel).await
+}
+
+pub(super) async fn relogin_from(
+    pool: &sqlx::PgPool,
+    root: &crate::durability::DurabilityRoot,
+    character: [u8; 16],
+    account: [u8; 16],
+    successor: [u8; 16],
+    channel: Option<crate::foundation::ChannelId>,
+) -> TestResult<(
+    GameSessionId,
+    crate::foundation::fresh_admission_durability::FreshAdmissionCommitRequestV1,
+)> {
+    let next = successor_request(pool, root, character, account, successor, channel).await?;
+    let store = FreshAdmissionStore::from_root(root.clone());
+    assert!(matches!(
+        store.commit(&next).await?,
+        crate::foundation::fresh_admission_durability::FreshAdmissionDurableOutcomeV1::Committed(_)
+    ));
+    // A replayed commit of the same request admits no third lease.
+    assert!(matches!(
+        store.commit(&next).await?,
+        crate::foundation::fresh_admission_durability::FreshAdmissionDurableOutcomeV1::ExistingCommitted(_)
+    ));
+    let next_session = GameSessionId::decode(&successor).map_err(debug)?;
+    assert_eq!(
+        store
+            .current_session(next_session)
+            .await?
+            .current_character_lease()
+            .generation(),
+        3
+    );
+    Ok((next_session, next))
+}
+
+pub(super) async fn successor_request(
+    pool: &sqlx::PgPool,
+    root: &crate::durability::DurabilityRoot,
+    character: [u8; 16],
+    account: [u8; 16],
+    successor: [u8; 16],
+    channel: Option<crate::foundation::ChannelId>,
+) -> TestResult<crate::foundation::fresh_admission_durability::FreshAdmissionCommitRequestV1> {
     use crate::durability::admission_authority_guards::AdmissionGuardStore;
     use crate::foundation::admission_authority_publication::{
         AdmissionAuthorityGuardKeyV1 as Key, AdmissionAuthorityGuardStateV1 as State,
@@ -249,9 +294,9 @@ pub(super) async fn relogin_into(
     };
     let now: i64 =
         sqlx::query_scalar("SELECT floor(extract(epoch FROM clock_timestamp()))::bigint")
-            .fetch_one(&h.pool)
+            .fetch_one(pool)
             .await?;
-    let guards = AdmissionGuardStore::from_root(h.root.clone());
+    let guards = AdmissionGuardStore::from_root(root.clone());
     let template = super::fresh_fixture::fresh::Source::new(now)?;
     let mut current = crate::foundation::fnd04_verifier::FreshCurrentEvidence {
         account_id: crate::gameplay_transport::canonical_uuid(&account),
@@ -306,52 +351,41 @@ pub(super) async fn relogin_into(
         .collect::<Option<Vec<_>>>()
         .ok_or("refreshed current publications")?;
     source.current.character_lease_generation = 2;
-    // Another Channel's admission is bound to that Channel's current ownership generation.
-    if channel.is_some() {
-        for row in &source.rows {
-            if let State::Runtime {
-                ownership_generation,
-                ..
-            } = &row.state
-            {
-                source.current.scope_ownership_generation = *ownership_generation;
-            }
+    // Bind the successor to the exact current runtime publication, including
+    // the policy used by native Trade and the generation used by other Channels.
+    for row in &source.rows {
+        if let State::Runtime {
+            ownership_generation,
+            route_revision,
+            runtime_observation_revision,
+            ruleset_revision,
+            content_revision,
+            map_revision,
+            world_policy_revision,
+            offer_revision,
+            ..
+        } = &row.state
+        {
+            source.current.scope_ownership_generation = *ownership_generation;
+            source.current.route_revision = route_revision.clone();
+            source.current.runtime_observation_revision = runtime_observation_revision.clone();
+            source.current.ruleset_revision = ruleset_revision.clone();
+            source.current.content_revision = content_revision.clone();
+            source.current.map_revision = map_revision.clone();
+            source.current.world_policy_revision = world_policy_revision.clone();
+            source.current.offer_revision = offer_revision.clone();
         }
     }
-    let next = if character == id(41) && successor == id(110) && channel.is_none() {
-        source.appearance_observer_request(
-            &crate::gameplay_transport::canonical_uuid(&character),
-            now,
-        )?
+    let (transport, nonce) = if character == id(41) && successor == id(110) && channel.is_none() {
+        ([8; 16], [8; 32])
     } else {
-        source.request_with_nonce(
-            GameSessionId::decode(&successor).map_err(debug)?,
-            crate::foundation::AuthenticatedTransportRefV1::decode(&id(112)).map_err(debug)?,
-            Some((
-                &source.current.account_id,
-                &crate::gameplay_transport::canonical_uuid(&character),
-            )),
-            now,
-            Some([91; 32]),
-        )?
+        (id(112), [91; 32])
     };
-    let store = FreshAdmissionStore::from_root(h.root.clone());
-    assert!(matches!(
-        store.commit(&next).await?,
-        crate::foundation::fresh_admission_durability::FreshAdmissionDurableOutcomeV1::Committed(_)
-    ));
-    // A replayed commit of the same request admits no third lease.
-    let _ = store.commit(&next).await;
-    let next_session = GameSessionId::decode(&successor).map_err(debug)?;
-    assert_eq!(
-        store
-            .current_session(next_session)
-            .await?
-            .current_character_lease()
-            .generation(),
-        3
-    );
-    Ok((next_session, next))
+    source.published_runtime_request(
+        GameSessionId::decode(&successor).map_err(debug)?,
+        crate::foundation::AuthenticatedTransportRefV1::decode(&transport).map_err(debug)?,
+        nonce,
+    )
 }
 
 // Shared lexical fixture: the controller, authority and owner borrow each other. Keeping
@@ -360,6 +394,9 @@ macro_rules! world_scenario {
     ($tag:literal, |$h:ident, $request:ident, $seal:ident, $authority:ident, $world_id:ident, $native:ident, $world:ident, $cells:ident, $room:ident, $pin:ident, $deps:ident, $actor:ident, $session:ident, $owner:ident, $fence:ident, $admitted:ident| $body:block) => {{
         use $crate::gameplay_transport::monk_save::postgres_tests::full_world_support::*;
         run(async |admin| {
+        use oteryn_gameplay_foundation::scheduled_events::{Schedule, test_clock};
+        // These scenarios assert ordinary combat awards independently of the live calendar.
+        let _event_clock = test_clock::set(Schedule::default(), 0);
         reset();
         let $h = Harness::create_with_admission_seed(admin, $tag, false, false).await?;
         let version: String = sqlx::query_scalar("SHOW server_version").fetch_one(&$h.pool).await?;

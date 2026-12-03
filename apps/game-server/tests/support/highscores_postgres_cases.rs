@@ -21,8 +21,8 @@ use crate::durability::highscore_snapshot::reply::{
 use crate::durability::highscore_snapshot::{
     ACCOUNT_REPRESENTATIVE_PAGE_SQL, AchievementPoints, CHARACTER_SOURCE_PAGE_SQL,
     CUT_CHARACTERS_MAX, CUT_SOURCE_PAGE_ROWS, CutLimits, FILTERS, SnapshotCatalogues,
-    SnapshotError, SnapshotPage, SnapshotRow, activated_charm_points, begin_projection, job,
-    publish_in_transaction, read_source_within, served_category,
+    SnapshotError, SnapshotPage, SnapshotRow, begin_projection, job, publish_in_transaction,
+    read_source_within, served_category,
 };
 use crate::durability::{DurabilityError, DurabilityRoot};
 use crate::foundation::{CharacterId, FoundationProtocolError, GameSessionId, WorldId};
@@ -1442,14 +1442,10 @@ fn experience_gain_reaches_the_client_through_the_snapshot_job() -> TestResult {
     })
 }
 
-/// HIGHSCORES0 §3: with no activated per-race Charm point source (CHARM-6) the serve job's
-/// catalogues publish categories 1 to 10, 12, 13, 14, 16 and 17, and the client's category 11 query through the
-/// dispatched handler is `NOT_SUPPORTED` rather than a ranking of zero points.
 #[test]
-fn category_eleven_is_withheld_without_an_activated_charm_point_source() -> TestResult {
+fn category_eleven_publishes_with_the_activated_charm_point_source() -> TestResult {
     run("hscharmsource", async |h| {
-        assert!(activated_charm_points().is_none());
-        assert!(!served_category(11) && served_category(12));
+        assert!(served_category(11) && served_category(12));
         let root = DurabilityRoot::connect_test_runtime(&h.database.url)?;
         assert!(root.maintain_ready_once().await?);
         let catalogues =
@@ -1461,18 +1457,21 @@ fn category_eleven_is_withheld_without_an_activated_charm_point_source() -> Test
             wait_for_passes(&job, 1).await;
             assert_eq!(
                 h.count("game_world_highscore_snapshots").await?,
-                SNAPSHOTS_PER_CUT - 1
+                SNAPSHOTS_PER_CUT
             );
             let charm_heads: i64 = sqlx::query_scalar(
                 "SELECT count(*) FROM game_world_highscore_heads WHERE category=11",
             )
             .fetch_one(&h.pool)
             .await?;
-            assert_eq!(charm_heads, 0);
-            assert_eq!(
-                client_reply(h, 11, 0, 1, 0).await?,
-                HighscoresReply::Terminal(FoundationProtocolError::NotSupported)
-            );
+            assert_eq!(charm_heads, 1);
+            let HighscoresReply::Result(charms) = client_reply(h, 11, 0, 1, 0).await? else {
+                return Err("category 11 query was not accepted".into());
+            };
+            let charms = decode_highscores_result(&charms).map_err(debug)?;
+            assert_eq!(charms.category, 11);
+            assert_eq!(charms.rows.len(), 1);
+            assert_eq!(charms.rows[0].value, 0);
             let HighscoresReply::Result(accounts) = client_reply(h, 10, 0, 1, 0).await? else {
                 return Err("category 10 query was not accepted".into());
             };
@@ -1480,12 +1479,11 @@ fn category_eleven_is_withheld_without_an_activated_charm_point_source() -> Test
                 decode_highscores_result(&accounts).map_err(debug)?.category,
                 10
             );
-            // Withholding Charm removes exactly one category from each complete cut.
             planned_resets.send(()).await?;
             wait_for_passes(&job, 2).await;
             assert_eq!(
                 h.count("game_world_highscore_snapshots").await?,
-                2 * (SNAPSHOTS_PER_CUT - 1)
+                2 * SNAPSHOTS_PER_CUT
             );
             drop(planned_resets);
             Ok(())
@@ -1574,18 +1572,18 @@ fn boss_points_query_is_served_through_the_client_handler() -> TestResult {
     })
 }
 
-/// Migration 2801's extended guard on the cluster-global job group, as the migration runs it.
+/// Migration 3555's extended guard on the cluster-global job group, as the migration runs it.
 fn job_role_guard() -> &'static str {
-    const MIGRATION: &str = include_str!("../../migrations/2801_loyalty_highscore_category.sql");
+    const MIGRATION: &str = include_str!("../../migrations/3555_highscore_charm_points.sql");
     const END: &str = "END $highscore_role_guard$;";
     let start = MIGRATION
         .find("DO $highscore_role_guard$")
-        .expect("2801 extends its role guard");
+        .expect("3555 extends the role guard");
     let end = start + MIGRATION[start..].find(END).expect("the guard block ends") + END.len();
     &MIGRATION[start..end]
 }
 
-/// Runs `statements` and then the 2801 guard in one transaction. With `refusal` the guard must
+/// Runs `statements` and then the 3555 guard in one transaction. With `refusal` the guard must
 /// refuse with 42501 and that message, otherwise it must pass. The changes to the cluster-global
 /// group exist only in this transaction, so no other database on the shared cluster ever sees
 /// them; after the rollback the provisioned group passes the guard again.
@@ -1760,7 +1758,7 @@ fn job_role_guard_refuses_a_pre_existing_group_with_direct_privileges() -> TestR
     run("hsjobprivileges", async |h| {
         let guard = job_role_guard();
         assert!(guard.contains("pg_shdepend"));
-        // Provisioned: the table-level grants of 0129/0929/1105/2727/2801 plus exactly the
+        // Provisioned: the table-level grants through 3555 plus exactly the
         // closure predicate of 0996, no shared grants, and the group owns nothing.
         let grants: Vec<(String, String)> = sqlx::query_as(
             "SELECT c.relname::text, string_agg(a.privilege_type, ',' ORDER BY a.privilege_type COLLATE \"C\") \
@@ -1779,6 +1777,7 @@ fn job_role_guard_refuses_a_pre_existing_group_with_direct_privileges() -> TestR
             ("game_character_boss_difficulty_records", "SELECT"),
             ("game_character_bosstiary_progress", "SELECT"),
             ("game_character_build_state", "SELECT"),
+            ("game_character_echo_warden_rewards", "SELECT"),
             ("game_character_progression_state", "SELECT"),
             ("game_character_roots", "SELECT"),
             ("game_tibiadrome_scores", "SELECT"),
@@ -1841,6 +1840,9 @@ fn job_role_guard_refuses_a_pre_existing_group_with_direct_privileges() -> TestR
                 format!("GRANT EXECUTE ON FUNCTION {probe}() TO {job}"),
             ],
             vec![function, format!("ALTER FUNCTION {probe}() OWNER TO {job}")],
+            vec![format!(
+                "GRANT INSERT ON game_character_echo_warden_rewards TO {job}"
+            )],
             vec![format!("GRANT UPDATE ON game_character_roots TO {job}")],
             vec![format!(
                 "GRANT EXECUTE ON FUNCTION game_account_closure_detached(UUID) TO {job} WITH GRANT OPTION"

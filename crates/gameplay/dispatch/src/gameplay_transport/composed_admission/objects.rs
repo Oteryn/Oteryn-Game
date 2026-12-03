@@ -55,17 +55,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             {
                 return Some(UseOutcome::rejected());
             }
-            if !self
-                .states
-                .world_gate
-                .lock()
-                .is_ok_and(|mut gate| gate.admit(actor, self.clock_origin.elapsed()))
-            {
-                return Some(UseOutcome {
-                    disposition: oteryn_protocol_oteryn::world_object::UseDisposition::Exhausted,
-                    ..UseOutcome::rejected()
-                });
-            }
             let expected = runtime.borrow_movement_position().read(actor).ok()?;
             let position = expected.position();
             let actor_tile = TilePos {
@@ -80,6 +69,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 actor_tile,
                 action,
                 target,
+                || {
+                    self.states.world_gate.lock().is_ok_and(|mut gate| {
+                        gate.admit_use_with(actor, self.clock_origin.elapsed())
+                    })
+                },
             )
         };
         drop(permit);
@@ -134,11 +128,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     pub(in crate::gameplay_transport) async fn use_bundle_door(
         &self,
         actor: ExactActorRef,
-        session: GameSessionId,
+        command: UseCommand,
         map: &crate::map::boot::BundleMap,
         target: &oteryn_protocol_oteryn::world_object::WorldObjectTarget,
     ) -> UseOutcome {
         use oteryn_protocol_oteryn::world_object::UseDisposition;
+        let session = command.game_session_id;
         let key = target
             .placement
             .get(32..40)
@@ -158,13 +153,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         } else {
             None
         };
-        let mut runtime = self.runtime.lock().await;
+        let (mut runtime, mut spell_states) =
+            crate::gameplay_transport::lock_runtime_and_spell_states(
+                &self.runtime,
+                &self.states.spell_states,
+            )
+            .await;
         // Read the canonical actor-local Character facts through their owner, after taking the
         // runtime lock. `ChannelSpellStates::get` re-proves this exact actor/session against the
         // current runtime generation; a stale slot or superseded session therefore contributes
         // neither a level nor a door mutation. Keep the guard through the toggle so a level-up,
         // death or actor replacement cannot race the predicate.
-        let mut spell_states = self.states.spell_states.lock().await;
         if spell_states.is_dead(actor) {
             return UseOutcome::rejected();
         }
@@ -220,14 +219,43 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             && let Some(native) = self
                 .active_generation
                 .and_then(crate::content::ActiveGeneration::native_gameplay)
-            && let Some(disposition) = item_transform::rotate(
+            && let Some(rotation) = item_transform::plan_rotation(
                 map,
                 native,
                 runtime.content_pin().client_artifact_digest(),
+                self.reset_epoch,
                 actor_tile,
                 target,
+                false,
             )
         {
+            let disposition = match rotation {
+                Ok(_)
+                    if command.item_fence.is_some_and(|fence| {
+                        matches!(
+                            fence.runtime_scope,
+                            crate::foundation::RuntimeScopeRefV1::Channel { .. }
+                        )
+                    }) =>
+                {
+                    // Both forms of Rotate share one revision and one durable map writer.
+                    drop(spell_states);
+                    drop(runtime);
+                    drop(permit);
+                    crate::gameplay_transport::item_rotate::legacy_map_use(
+                        self, actor, command, target,
+                    )
+                    .await
+                    .unwrap_or(UseDisposition::Rejected)
+                }
+                Ok(rotation) => map.facts.rotate_base(
+                    rotation.key,
+                    target.expected_revision,
+                    rotation.before,
+                    rotation.after,
+                ),
+                Err(refused) => refused,
+            };
             return UseOutcome {
                 disposition,
                 ..UseOutcome::rejected()
@@ -522,9 +550,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             if let Some(outcome) = self.use_bundle_chest(actor, command, map, &target).await {
                 return outcome;
             }
-            return self
-                .use_bundle_door(actor, command.game_session_id, map, &target)
-                .await;
+            return self.use_bundle_door(actor, command, map, &target).await;
         }
         if let Some(chest) = Self::chest_target(self.chest, &target.placement) {
             return self.use_chest(actor, command, chest).await;

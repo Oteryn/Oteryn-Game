@@ -1,22 +1,41 @@
-//! Radiant respawn, combat, and durable kill settlement on the composed owner.
+//! Radiant respawn, combat, durable kill settlement, and loot custody.
 use super::fixture::{Harness, debug, id};
 use super::kill_reward_e2e_fixtures::scenario_thread;
-use super::{Dependencies, TestResult, prepare_current_session};
+use super::{
+    AdmittedSession, ComposedFreshAdmission, Dependencies, TestResult, prepare_current_session,
+};
+use crate::content::NativeEntryStart;
 use crate::content::channel_content_pin::ChannelContentPin;
 use crate::foundation::{
-    CharacterId, CharacterLease, GameSessionId, MovementLocalPosition, WorldId,
+    CharacterId, CharacterLease, CommandStatus, GameSessionId, MovementLocalPosition, WorldId,
+};
+use crate::gameplay_transport::capabilities::SelectedCapabilities;
+use crate::gameplay_transport::connection::{
+    FirstEntryOutcome, FreshAdmissionAuthority, UseCommand,
 };
 use crate::gameplay_transport::kill_reward::{
     DrainOutcome, KillSink, TakeOutcome, record_creature_kill,
 };
+use crate::map::overlay::TilePos;
 use oteryn_gameplay_entities::content_adapters::NativeGameplayRuntimeExt;
 use oteryn_gameplay_items::loot_plan::{LootPlanDeathKey, plan_creature_loot};
 use oteryn_protocol_oteryn::attack::AttackIntentDisposition;
-use oteryn_protocol_oteryn::world_spatial_entities::EntityRef;
+use oteryn_protocol_oteryn::item_view::CAPABILITY_ITEM_VIEW_MOVE_V1;
+use oteryn_protocol_oteryn::quick_loot::{
+    CAPABILITY_QUICK_LOOT_V1, COMMAND_TYPE_QUICK_LOOT, QuickLootAction, QuickLootRequest,
+    decode_quick_loot_result, encode_quick_loot_request,
+};
+use oteryn_protocol_oteryn::world_spatial_entities::{
+    CAPABILITY_WORLD_SPATIAL_ENTITIES, EntityRef,
+};
+use std::collections::BTreeMap;
 use std::time::Duration;
 
 #[test]
 fn summer_population_radiant_spawn_kill_claim_each() -> TestResult {
+    let Ok(_admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+        return Ok(());
+    };
     scenario_thread::run_async(async |admin| {
         use oteryn_gameplay_foundation::scheduled_events::{Schedule, test_clock};
         let _normal_rates = test_clock::set(Schedule::default(), 0);
@@ -47,15 +66,60 @@ fn summer_population_radiant_spawn_kill_claim_each() -> TestResult {
             "zealot",
         ] {
             let key = format!("oteryn:creature.radiant_{name}");
-            let respawn_ms = declarations
+            // The first authored Templar point has a provisional decoration.
+            // Use the next authored point so the two-cell combat crop resolves.
+            let point = declarations
                 .iter()
                 .filter_map(|shard| shard["records"].as_array())
                 .flatten()
                 .filter_map(|source| source["declaration"]["points"].as_array())
                 .flatten()
-                .find(|point| point["creature"] == key)
-                .and_then(|point| point["respawn_ms"].as_u64())
-                .ok_or_else(|| format!("{key} has no pinned respawn period"))?;
+                .filter(|point| point["creature"] == key)
+                .nth(usize::from(name == "templar"))
+                .ok_or_else(|| format!("{key} has no pinned spawn point"))?;
+            let respawn_ms = point["respawn_ms"]
+                .as_u64()
+                .ok_or("pinned respawn period")?;
+            let cell = &point["cell"];
+            let target_tile = TilePos {
+                x: u16::try_from(cell["x"].as_u64().ok_or("spawn x")?)?,
+                y: u16::try_from(cell["y"].as_u64().ok_or("spawn y")?)?,
+                floor: -i8::try_from(cell["floor"].as_u64().ok_or("spawn floor")?)?,
+            };
+            let entry_tile = TilePos {
+                x: target_tile.x.checked_sub(1).ok_or("spawn approach x")?,
+                ..target_tile
+            };
+            let bundle =
+                super::source_world_crop::world(entry_tile, target_tile, entry_tile, native)?;
+            assert!(
+                bundle.enterable(entry_tile),
+                "{key}: approach must be walkable"
+            );
+            assert!(
+                bundle.enterable(target_tile),
+                "{key}: spawn must be walkable"
+            );
+            let local =
+                |cell: TilePos| (i32::from(cell.x), i32::from(cell.y), -i16::from(cell.floor));
+            let player_start = local(entry_tile);
+            let spawn_cell = local(target_tile);
+            let frame = bundle.frame_binding_digest(world);
+            let qualified = pin.qualified_room();
+            let combat_room = qualified
+                .bundle_view(
+                    bundle
+                        .movement_cells(qualified.movement_cells())
+                        .map_err(debug)?,
+                    frame,
+                    bundle.map_revision_digest(),
+                    NativeEntryStart {
+                        x: player_start.0,
+                        y: player_start.1,
+                        floor: player_start.2,
+                    },
+                )
+                .ok_or("qualified Radiant combat map")?;
             let h = Harness::create_with_admission_seed(
                 admin.clone(),
                 "summer_radiant_full_run",
@@ -66,38 +130,34 @@ fn summer_population_radiant_spawn_kill_claim_each() -> TestResult {
             eprintln!("w16summer-marker: summer_population_radiant_spawn_kill_claim_each db ready");
             let started = std::time::Instant::now();
             prepare_current_session(&h).await?;
+            super::item_look_fixtures::seed_main_backpack(&h, &[]).await?;
             let seal = h.recovery.seal_current().map_err(debug)?;
             let authority = h
                 .root
                 .open_character_authority(&seal)
                 .await
                 .map_err(debug)?;
-            let room = pin.qualified_room().clone();
-            // Transplant one source point to the open Thalom combat tile. The
-            // bundle compiler's summer_population test covers actual map cells.
-            let player_start = (2, 11, -7);
-            let spawn_cell = (1, 11, -7);
             let mut deps = Dependencies::with_content_and_capacity(
                 ChannelContentPin::from_activation(
                     world,
                     pin.activation_sequence(),
                     active.identity().server_artifact_digest(),
                     active.identity().client_artifact_digest(),
-                    pin.frame_binding().digest(),
-                    room.map_revision_digest(),
+                    frame,
+                    bundle.map_revision_digest(),
                     player_start,
                 ),
-                room,
+                qualified.clone(),
                 crate::spell::cast::v1_spell_book().map_err(debug)?,
                 3, // One player, one creature, and activation headroom.
             )?;
-            deps.combat_room = Some(deps.room.clone());
+            deps.combat_room = Some(combat_room.clone());
             let actor = deps.actor;
             let session = deps.admitted.game_session_id;
             let mut owner = deps.owner(&h, &authority);
             owner.active_generation = Some(active);
             owner.quest_catalogue = Some(std::sync::Arc::clone(&quest_catalogue));
-            owner.movement_cells = deps.room.movement_cells().into();
+            owner.movement_cells = combat_room.movement_cells().into();
             sqlx::query("INSERT INTO game_character_equipment_state(character_id,revision) VALUES(encode($1,'hex')::uuid,1)")
                 .bind(id(41).as_slice()).execute(&h.pool).await?;
             sqlx::query("INSERT INTO game_control_scope_grants VALUES (session_user, encode($1,'hex')::uuid, encode($2,'hex')::uuid, 4)")
@@ -107,7 +167,7 @@ fn summer_population_radiant_spawn_kill_claim_each() -> TestResult {
                 .bind(pin.activation_sequence().to_string())
                 .bind(active.identity().server_artifact_digest().as_slice())
                 .bind(active.identity().client_artifact_digest().as_slice())
-                .bind(pin.frame_binding().digest().as_slice()).execute(&h.pool).await?;
+                .bind(frame.as_slice()).execute(&h.pool).await?;
             let reward = native.reward_table().row(&key).map_err(debug)?;
             let loot_ref = reward.loot_table_ref.as_ref().ok_or("pinned loot table")?;
             // Allocate a deterministic occurrence with a positive roll, preserving the
@@ -242,7 +302,7 @@ fn summer_population_radiant_spawn_kill_claim_each() -> TestResult {
                 assert_eq!(
                     attacks.set_target(
                         &runtime,
-                        Some(&deps.room),
+                        Some(&combat_room),
                         actor,
                         session,
                         owner.owner_now(),
@@ -305,6 +365,7 @@ fn summer_population_radiant_spawn_kill_claim_each() -> TestResult {
                 })
                 .collect::<Vec<_>>();
             let race = reward.race.as_ref().ok_or("pinned Radiant race")?;
+            let mut settled_corpse = None;
             for replay in [false, true] {
                 if replay {
                     let mut runtime = deps.runtime.lock().await;
@@ -348,6 +409,15 @@ fn summer_population_radiant_spawn_kill_claim_each() -> TestResult {
                     let corpses = deps.runtime.lock().await.visible_corpses();
                     assert_eq!(corpses.len(), 1, "{key} corpse count");
                     assert_eq!(
+                        corpses[0].position,
+                        MovementLocalPosition {
+                            x: spawn_cell.0,
+                            y: spawn_cell.1,
+                            floor: spawn_cell.2
+                        },
+                        "{key} corpse remains at the source encounter cell",
+                    );
+                    assert_eq!(
                         corpses[0].item.production_key,
                         reward
                             .corpse_item
@@ -357,6 +427,11 @@ fn summer_population_radiant_spawn_kill_claim_each() -> TestResult {
                     );
                     corpses[0].item.item_instance_id
                 };
+                assert_eq!(
+                    *settled_corpse.get_or_insert(corpse),
+                    corpse,
+                    "{key} corpse replay"
+                );
                 let actual: Vec<(i64, String, String, String, String, i64)> = sqlx::query_as(
                     "SELECT r.draw_ordinal,r.loot_purpose_key,i.definition_family,i.definition_production_key,i.definition_revision_ref,i.quantity
                      FROM game_item_corpse_container_entries e JOIN game_item_instances i USING(item_instance_id)
@@ -374,6 +449,33 @@ fn summer_population_radiant_spawn_kill_claim_each() -> TestResult {
                 // The durable level-one character receives the existing 100% low-level bonus.
                 assert_eq!(xp_awarded, 2 * reward.xp_amount.get(), "{key} native XP");
             }
+            let mut expected_carried = BTreeMap::new();
+            for (_, _, family, item, revision, quantity) in &expected {
+                *expected_carried
+                    .entry((family.as_str(), item.as_str(), revision.as_str()))
+                    .or_insert(0) += quantity;
+            }
+            let collected = loot_radiant_corpse(
+                &owner,
+                admitted,
+                &h,
+                settled_corpse.ok_or("settled Radiant corpse")?,
+                expected.len(),
+            )
+            .await?;
+            let carried = collected
+                .iter()
+                .map(|(family, item, revision, quantity)| {
+                    (
+                        (family.as_str(), item.as_str(), revision.as_str()),
+                        *quantity,
+                    )
+                })
+                .collect::<BTreeMap<_, _>>();
+            assert_eq!(
+                carried, expected_carried,
+                "{key} loot in the character backpack"
+            );
             drop(owner);
             drop(authority);
             drop(seal);
@@ -385,4 +487,83 @@ fn summer_population_radiant_spawn_kill_claim_each() -> TestResult {
         }
         Ok(())
     })
+}
+
+async fn loot_radiant_corpse(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    mut admitted: AdmittedSession,
+    h: &Harness,
+    corpse: [u8; 16],
+    planned_entries: usize,
+) -> TestResult<Vec<(String, String, String, i64)>> {
+    let (current, _) = super::FreshAdmissionStore::from_root(h.root.clone())
+        .current_session_at(admitted.game_session_id)
+        .await?;
+    admitted.first_entry = FirstEntryOutcome::Positioned;
+    admitted.item_fence =
+        Some(crate::gameplay_transport::item_fence_of(current).ok_or("loot item fence")?);
+    admitted.continuity.selected_capabilities = SelectedCapabilities::select(
+        owner.offered_capabilities(),
+        &[
+            CAPABILITY_ITEM_VIEW_MOVE_V1,
+            CAPABILITY_WORLD_SPATIAL_ENTITIES,
+            CAPABILITY_QUICK_LOOT_V1,
+        ],
+    )
+    .ok_or("Radiant loot capabilities")?;
+    let command = UseCommand {
+        game_session_id: admitted.game_session_id,
+        command_id: admitted.continuity.next_command_id,
+        item_fence: admitted.item_fence,
+    };
+    let request = QuickLootRequest {
+        action: QuickLootAction::Click,
+        corpse: Some(corpse),
+        category: None,
+        recipient: None,
+        recipient_id: None,
+        fallback_to_main: false,
+        filter_mode: None,
+        filter_definition_ref: None,
+    };
+    let command_bytes = encode_quick_loot_request(&request).map_err(debug)?;
+    let replies = super::questl2_fixture::wire_sequence(
+        owner,
+        &mut admitted,
+        vec![(command.command_id, COMMAND_TYPE_QUICK_LOOT, command_bytes)],
+    )
+    .await?;
+    let [reply] = replies.as_slice() else {
+        return Err("expected one Radiant quick loot result".into());
+    };
+    let result = decode_quick_loot_result(reply).map_err(debug)?;
+    assert_eq!(result.items.len(), planned_entries);
+    assert!(result.items.iter().all(|item| item.accepted));
+    assert_eq!(
+        owner.quick_loot(admitted, command, request).await,
+        Some((CommandStatus::Accepted, result)),
+        "retry of the same loot command replays the committed result"
+    );
+    let remaining: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM game_item_corpse_container_entries
+         WHERE parent_item_instance_id=encode($1,'hex')::uuid)",
+    )
+    .bind(corpse.as_slice())
+    .fetch_one(&h.pool)
+    .await?;
+    assert!(!remaining, "the accepted transfers emptied the corpse");
+
+    Ok(sqlx::query_as(
+        "SELECT i.definition_family,i.definition_production_key,i.definition_revision_ref,
+                sum(i.quantity)::bigint
+         FROM game_item_container_entries e JOIN game_item_instances i USING(item_instance_id)
+         JOIN game_item_container_slots s ON s.character_id=e.character_id
+             AND s.item_instance_id=e.parent_item_instance_id
+         WHERE e.character_id=encode($1,'hex')::uuid AND i.lifecycle=1
+         GROUP BY 1,2,3 LIMIT $2",
+    )
+    .bind(id(41).as_slice())
+    .bind(i64::try_from(planned_entries)? + 1)
+    .fetch_all(&h.pool)
+    .await?)
 }

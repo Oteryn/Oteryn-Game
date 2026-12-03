@@ -47,7 +47,7 @@ QUEST_PLAN_PLACEMENT_RELOCATIONS = {
         "86d294671104ff928bc6070e4fab19b68c2f1598fbddbf9e0496ee37eee33197",
     ): (
         "content/world/placements/index.json",
-        "e414fa9257ca4470a71567a3e0f1feda5f793620a3fd9e777e7b13bad2ad87c5",
+        "83754ac45340635fb45a27cfa1afb7c1b1190879577d4f5d764b835361ac782d",
     ),
     (
         "content/world/placements/region-z07-x130-y127.b3",
@@ -82,26 +82,47 @@ QUEST_PLAN_PLACEMENT_RELOCATIONS = {
 # (pinned path, pinned sha256) -> (current path, current sha256)
 RELOCATIONS = {
     **QUEST_PLAN_PLACEMENT_RELOCATIONS,
+    # Train 7c's Bear Cave replay helper now also verifies main's traversal shard.
+    (
+        "tools/content-schema/item-authoring/historical_world_owner_context.py",
+        "d8e971242c7d7a973d5f66e15879801017da041a291eced360e33d42f0355344",
+    ): (
+        "tools/content-schema/item-authoring/historical_world_owner_context.py",
+        "47637a700c90f2bbf5281c16c6a132464fdd2509c28b1c0a8a3e16b1dcf015e5",
+    ),
+    # Crystal traversal adds exact qualified map-only scenery to these indexes.
+    ("content/world/objects/index.json", "1a7e2a2a99b2dd5b59cb52970928e58d46296884c3fa519319da905d4b62bb30"): (
+        "content/world/objects/index.json",
+        "6520f27a874811fc407265e1393104fbc12031e6a31d6a70baa97021562b06d9",
+    ),
+    ("content/world/terrain/index.json", "a70c44e3dcd9c09d5bcc9bae6079cfc391e4a56f659ff8ec10123da89aa7401b"): (
+        "content/world/terrain/index.json",
+        "ed09ebad4cc01befd26a774364fe4eab811de24b395f30c3913a6009eb5778a4",
+    ),
+    ('tools/content-schema/item-authoring/historical_world_owner_context.py', "9da46301c8805ae2a1db85de498172383cc8e177ee3de78898c2319f0c4d1898"): (
+        'tools/content-schema/item-authoring/historical_world_owner_context.py',
+        "47637a700c90f2bbf5281c16c6a132464fdd2509c28b1c0a8a3e16b1dcf015e5",
+    ),
     (
         "content/world/terrain/index.json",
         "ce986ca83b92f5ea2b7aeaa5bdc75b591cb28d63ab1a93dce0077215ce90979f",
     ): (
         "content/world/terrain/index.json",
-        "a70c44e3dcd9c09d5bcc9bae6079cfc391e4a56f659ff8ec10123da89aa7401b",
+        "ed09ebad4cc01befd26a774364fe4eab811de24b395f30c3913a6009eb5778a4",
     ),
     (
         "tools/content-schema/item-authoring/historical_world_owner_context.py",
         "bb5e66f244a6a512baf9044e7accca7e4c74dfc642debc5d2ab28ea224cf0262",
     ): (
         "tools/content-schema/item-authoring/historical_world_owner_context.py",
-        "9da46301c8805ae2a1db85de498172383cc8e177ee3de78898c2319f0c4d1898",
+        "47637a700c90f2bbf5281c16c6a132464fdd2509c28b1c0a8a3e16b1dcf015e5",
     ),
     (
         "tools/content-schema/item-authoring/historical_world_owner_context.py",
         "96b24f0cbedb168d73aeca26644536693d97b7fe2d2f49ecbd150bdfd4f3037b",
     ): (
         "tools/content-schema/item-authoring/historical_world_owner_context.py",
-        "9da46301c8805ae2a1db85de498172383cc8e177ee3de78898c2319f0c4d1898",
+        "47637a700c90f2bbf5281c16c6a132464fdd2509c28b1c0a8a3e16b1dcf015e5",
     ),
     # The source-qualified Anomaly ground retains its pre-existing Item route;
     # the complete terrain row otherwise remains byte-identical.
@@ -119,7 +140,7 @@ RELOCATIONS = {
         "704991a60238795986358b6d2bcb7ac25f2172a04723b541e3f959a50eb9d768",
     ): (
         "content/world/terrain/index.json",
-        "a70c44e3dcd9c09d5bcc9bae6079cfc391e4a56f659ff8ec10123da89aa7401b",
+        "ed09ebad4cc01befd26a774364fe4eab811de24b395f30c3913a6009eb5778a4",
     ),
     (
         "content/world/terrain/terrain-05500-05999.json",
@@ -133,7 +154,7 @@ RELOCATIONS = {
         "db9150a3639c4d6bcd596c040b7d2ad39047fbc3f51c925761bebfbb6def26fd",
     ): (
         "tools/content-schema/item-authoring/historical_world_owner_context.py",
-        "9da46301c8805ae2a1db85de498172383cc8e177ee3de78898c2319f0c4d1898",
+        "47637a700c90f2bbf5281c16c6a132464fdd2509c28b1c0a8a3e16b1dcf015e5",
     ),
     (
         "tools/content-schema/item-authoring/lower_wiki_stack_default_packet.py",
@@ -175,12 +196,13 @@ RELOCATIONS = {
     ),
     # Numeric17 reuses the Mantra/Bond compiler's source readers. Their behavior
     # is unchanged by the exact Global overlay check on live Mantra/Bond rows.
+    # Content train 7a pins the v11 Mantra/Bond qualification proof and its digest.
     (
         "tools/content-schema/item-authoring/lower_mantra_bond_modifier_packet.py",
         "70b2a00b1fd6512a7ec02b6f0b6ecc4548a29d06bd093a93df607626df05cbea",
     ): (
         "tools/content-schema/item-authoring/lower_mantra_bond_modifier_packet.py",
-        "b56128eee9602582a3020db96e9dd003f733773921b532b2af89be3d3889a30e",
+        "66a571ee5d9d4cf96e661b5e95429c9f2624b49d3c0b1b04d1c896c89883be48",
     ),
     # The closed139 name packet changes only terrain fingerprints. Its Rust
     # consumer changes only that packet's digest; qualification and rows are exact.
@@ -189,21 +211,21 @@ RELOCATIONS = {
         "a3c59faa4b6ccab7e0b4029004c0a1bbe22a8e246c6029ae479d63029972d0f9",
     ): (
         "docs/agents/evidence/OTV2-20261002-item-name-promotion-v1.json",
-        "fd6f0d451bac28ba61a5dc079bf233d82fde28703987f375e2e6050cf4a4252a",
+        "a5ace3698ddc74b875e954b5d0f00d7efcc34ffb95d5b4567f1b39923e40cb5f",
     ),
     (
         "crates/gameplay/content/src/content/item_name_promotion.rs",
         "36b822f96bab04e4ac6566a5742ee29f8616d6c283fb67e92f1528ee8e8eee0d",
     ): (
         "crates/gameplay/content-promotion/src/content/item_name_promotion.rs",
-        "cee3ea944c8d2db4f72b16436d4c955b3f6bbb6199d368e87f701e851ef1da0a",
+        "b89cb1156dc9e25b152df8b128b0529dae7dc9f5a83a879d0bebdfba92ff9961",
     ),
     (
         "crates/gameplay/content-promotion/src/content/item_name_promotion.rs",
         "36b822f96bab04e4ac6566a5742ee29f8616d6c283fb67e92f1528ee8e8eee0d",
     ): (
         "crates/gameplay/content-promotion/src/content/item_name_promotion.rs",
-        "cee3ea944c8d2db4f72b16436d4c955b3f6bbb6199d368e87f701e851ef1da0a",
+        "b89cb1156dc9e25b152df8b128b0529dae7dc9f5a83a879d0bebdfba92ff9961",
     ),
     # QMINT3's tree-first reference view changes only the Forge289 compiler and
     # mapper fingerprints. All454 binding rows and289 literal promotions are
@@ -217,12 +239,13 @@ RELOCATIONS = {
         "69bf44d0e7aea723e634f2fba199bdd39b2e5c80a3a64a3d74597d68aafe95aa",
     ),
     # RewardClaim validator gains the bounded multi-item form; Item qualifiers stay unchanged.
+    # Native Item profiles may omit classification capabilities that decode as Unknown.
     (
         "crates/gameplay/content/src/content/reference_playable.rs",
         "f090002566f663b57fae0d37ab0a35e4db1117d8871d8aa021488ad8b90261c2",
     ): (
         "crates/gameplay/content/src/content/reference_playable.rs",
-        "e559f5bdff432d83198bfa4e4d447ec993abcad9ad928a4d86403b8793162593",
+        "b3679f5c39bf3ba56efbd3dd9c1f2bfd85d3b0dbcdd0a0309fd17067ebd2820a",
     ),
     # QMINT3: exact merged geometry footprints and compatibility-only producer
     # changes. Frozen record scopes and current ownership checks remain enforced.
@@ -234,63 +257,63 @@ RELOCATIONS = {
         "1e2f278f385c502dcd59e6859fab3bb096f71d6c3f327b1b2e56e85f85e1b431",
     ): (
         "content/world/objects/index.json",
-        "1a7e2a2a99b2dd5b59cb52970928e58d46296884c3fa519319da905d4b62bb30",
+        "6520f27a874811fc407265e1393104fbc12031e6a31d6a70baa97021562b06d9",
     ),
     (
         "content/world/objects/index.json",
         "a0dbd7f2c0c0b09b5457b189128c7cbd7dd2a4553e2a3c00063092372c3b65d7",
     ): (
         "content/world/objects/index.json",
-        "1a7e2a2a99b2dd5b59cb52970928e58d46296884c3fa519319da905d4b62bb30",
+        "6520f27a874811fc407265e1393104fbc12031e6a31d6a70baa97021562b06d9",
     ),
     (
         "content/world/objects/index.json",
         "f23cb0a1a89c20e9957834fe63e1e8a01531cbba6ecb76a1e0ffde5c90a6b7cc",
     ): (
         "content/world/objects/index.json",
-        "1a7e2a2a99b2dd5b59cb52970928e58d46296884c3fa519319da905d4b62bb30",
+        "6520f27a874811fc407265e1393104fbc12031e6a31d6a70baa97021562b06d9",
     ),
     (
         "content/world/terrain/index.json",
         "0549b3567749436b9e6f91f79751d32d9ea4431fe6b1be7505566d50b797e27d",
     ): (
         "content/world/terrain/index.json",
-        "a70c44e3dcd9c09d5bcc9bae6079cfc391e4a56f659ff8ec10123da89aa7401b",
+        "ed09ebad4cc01befd26a774364fe4eab811de24b395f30c3913a6009eb5778a4",
     ),
     (
         "content/world/terrain/index.json",
         "22cb600cca441ac68526501c8e3576ec9c1dd07f77b276db470c70b996028fec",
     ): (
         "content/world/terrain/index.json",
-        "a70c44e3dcd9c09d5bcc9bae6079cfc391e4a56f659ff8ec10123da89aa7401b",
+        "ed09ebad4cc01befd26a774364fe4eab811de24b395f30c3913a6009eb5778a4",
     ),
     (
         "content/world/terrain/index.json",
         "360e65beb939450179cb6c99b5c19a0e2842051fd9c3beaf21e6366b9c9245a4",
     ): (
         "content/world/terrain/index.json",
-        "a70c44e3dcd9c09d5bcc9bae6079cfc391e4a56f659ff8ec10123da89aa7401b",
+        "ed09ebad4cc01befd26a774364fe4eab811de24b395f30c3913a6009eb5778a4",
     ),
     (
         "content/world/terrain/index.json",
         "89ae879da01b6a81e1e6a1c6a06b2632a2678066e0eb71404a5a7882bd516c44",
     ): (
         "content/world/terrain/index.json",
-        "a70c44e3dcd9c09d5bcc9bae6079cfc391e4a56f659ff8ec10123da89aa7401b",
+        "ed09ebad4cc01befd26a774364fe4eab811de24b395f30c3913a6009eb5778a4",
     ),
     (
         "content/world/terrain/index.json",
         "abffe2dd83dfec1ce1afd657bd0fcaae3760a10a509f8e1034e35834a714ba79",
     ): (
         "content/world/terrain/index.json",
-        "a70c44e3dcd9c09d5bcc9bae6079cfc391e4a56f659ff8ec10123da89aa7401b",
+        "ed09ebad4cc01befd26a774364fe4eab811de24b395f30c3913a6009eb5778a4",
     ),
     (
         "content/world/terrain/index.json",
         "baf9f79b334c9478895ae824c67aad32e06eb4e7b09435570389dd64ad455836",
     ): (
         "content/world/terrain/index.json",
-        "a70c44e3dcd9c09d5bcc9bae6079cfc391e4a56f659ff8ec10123da89aa7401b",
+        "ed09ebad4cc01befd26a774364fe4eab811de24b395f30c3913a6009eb5778a4",
     ),
     (
         "content/world/terrain/terrain-08614-08668.json",
@@ -304,21 +327,21 @@ RELOCATIONS = {
         "00878d28eb56c84f57734956505f60eb1fe7d248b7d1002c19209172a5125cfd",
     ): (
         "tools/content-schema/item-authoring/historical_world_owner_context.py",
-        "9da46301c8805ae2a1db85de498172383cc8e177ee3de78898c2319f0c4d1898",
+        "47637a700c90f2bbf5281c16c6a132464fdd2509c28b1c0a8a3e16b1dcf015e5",
     ),
     (
         "tools/content-schema/item-authoring/historical_world_owner_context.py",
         "8e41e838db44b527e4a243d4be1dc5245fe74def7145d9a68cdfc1436d609d5c",
     ): (
         "tools/content-schema/item-authoring/historical_world_owner_context.py",
-        "9da46301c8805ae2a1db85de498172383cc8e177ee3de78898c2319f0c4d1898",
+        "47637a700c90f2bbf5281c16c6a132464fdd2509c28b1c0a8a3e16b1dcf015e5",
     ),
     (
         "tools/content-schema/item-authoring/historical_world_owner_context.py",
         "ae1a4f2c09345efbda4293eee96a93f9054bb33e40f658ab483b8b0c88027477",
     ): (
         "tools/content-schema/item-authoring/historical_world_owner_context.py",
-        "9da46301c8805ae2a1db85de498172383cc8e177ee3de78898c2319f0c4d1898",
+        "47637a700c90f2bbf5281c16c6a132464fdd2509c28b1c0a8a3e16b1dcf015e5",
     ),
     (
         "tools/content-schema/item-authoring/lower_wiki_stack_default_packet.py",
@@ -461,6 +484,52 @@ def read_pinned(root: Path, path: str, expected: str) -> bytes | None:
     data = target.read_bytes()
     if digest(data) == current_digest:
         return data
+    if (
+        current
+        == "tools/content-schema/item-authoring/historical_world_owner_context.py"
+    ):
+        # The earlier receipt pins the helper before its exact Bear Cave witness.
+        start = data.find(b"    import classic_quest_ground\n")
+        end = data.find(b"    for note in (\n", start)
+        if 0 <= start < end:
+            previous = data[:start] + data[end:]
+            if digest(previous) == current_digest:
+                return previous
+    if current == "content/world/terrain/index.json":
+        import sys
+
+        sys.path.insert(
+            0,
+            str(
+                Path(__file__).resolve().parents[1]
+                / "content-schema/world-object-authoring"
+            ),
+        )
+        try:
+            import classic_quest_ground
+        finally:
+            sys.path.pop(0)
+        try:
+            marker = json.loads(data)
+        except ValueError:
+            return None
+        notes = marker.get("notes") if isinstance(marker, dict) else None
+        if not isinstance(notes, str):
+            return None
+        note = classic_quest_ground.NOTE
+        shard = Path(root) / classic_quest_ground.SHARD
+        if notes.count(note) == 1 and shard.is_file():
+            generated = classic_quest_ground.outputs(Path(root), terrain_index=data)
+            if (
+                generated[current].encode() == data
+                and generated[classic_quest_ground.SHARD].encode() == shard.read_bytes()
+            ):
+                marker["notes"] = notes.replace(note, "", 1)
+                previous = (
+                    json.dumps(marker, indent=2, ensure_ascii=False) + "\n"
+                ).encode()
+                if digest(previous) == current_digest:
+                    return previous
     if current == "imports/tibiawiki/facts/items-stats.json":
         historical = historical_wiki_snapshot(data)
         if historical is not None and digest(historical) == current_digest:
