@@ -271,6 +271,7 @@ epoch_fence_file = "/missing/public.fence"
         .map_err(debug)?;
         Ok(Material {
             config,
+            platform_client_leaves: chain.clone(),
             gameplay_chain: chain,
             gameplay_key: key,
             evidence: FreshEvidenceSource::new(producer.clone()),

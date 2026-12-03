@@ -1,6 +1,7 @@
 //! World Board text projected from the current reset and live occurrence owners.
 use super::*;
 use oteryn_gameplay_world_change::{daily::DailyWorldChanges, owner::is_active};
+use std::borrow::Cow;
 
 impl DurabilityRoot {
     /// Read the current World's Board lines under the live player fence.
@@ -10,7 +11,7 @@ impl DurabilityRoot {
         node: &NodeIncarnationProof,
         fence: CurrentCharacterItemFence,
         epoch: u64,
-    ) -> Result<Vec<&'static str>, CharacterProgressionError> {
+    ) -> Result<Vec<Cow<'static, str>>, CharacterProgressionError> {
         let recovery = authority.record_for(self).map_err(|_| CharacterProgressionError::AuthorityRejected)?;
         let node = node.clone();
         self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
@@ -34,12 +35,27 @@ impl DurabilityRoot {
                 // Use the same occurrence gates as Channel boot for mutable world changes.
                 // Read them in key order, as the occurrence writers do.
                 let fury = change_active(&mut tx, world, "fury_gates").await?;
+                let granary: Option<(i64, i64, bool)> = sqlx::query_as(
+                    "SELECT counter,kill_goal,active FROM game_world_change_states
+                     WHERE world_id=encode($1,'hex')::uuid AND reset_epoch=$2::text::numeric
+                       AND change_key='granary_watch' AND kill_goal IS NOT NULL FOR SHARE"
+                ).bind(world.as_bytes().as_slice()).bind(epoch.to_string()).fetch_optional(&mut *tx).await?;
                 let grimvale = change_active(&mut tx, world, "grimvale").await?;
                 let lumberjack = change_active(&mut tx, world, "lumberjack").await?;
-                lines.extend(daily_lines(&day, fury, grimvale, lumberjack)?);
+                lines.extend(daily_lines(&day, fury, grimvale, lumberjack)?.map(Cow::Borrowed));
+                if let Some((count, goal, active)) = granary {
+                    if count > goal || active != (count < goal) {
+                        return Err(DurabilityError::InvalidStoredState);
+                    }
+                    lines.push(Cow::Owned(if active {
+                        format!("Granary Watch: defeat rats anywhere on this world before the next save. Cleared {count}/{goal}.")
+                    } else {
+                        format!("Granary Watch complete: {count}/{goal} rats cleared. The granaries are secure until the next save.")
+                    }));
+                }
             }
             if bank_robbery::announced(&mut tx, world, epoch).await? {
-                lines.push(bank_robbery::BOARD_LINE);
+                lines.push(Cow::Borrowed(bank_robbery::BOARD_LINE));
             }
             commit_semantic_transaction(tx, deadline).await?;
             Ok(Ok(lines))

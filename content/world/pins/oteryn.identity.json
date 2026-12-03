@@ -2,11 +2,11 @@
   "project_format_version": "OTERYN_WORLD_PROJECT_ROOT/v2",
   "world_schema_version": "reference-schema-v1",
   "content_revision": "cyclopedia-creatures-crystal-201189f-r1",
-  "content_lock_digest": "83a4af625ad8fb40158b2deb2f1ab2d7abe0478d0ee5bf80a05515eb9c77c740",
+  "content_lock_digest": "7f973b20b1021f34603cf7ce3b52269dd80789bccbfea4e50647c618d84bbc8c",
   "min_runtime_version": "5",
   "required_capabilities": [],
   "ruleset_compatibility": [
     "oteryn:ruleset/entry-r1"
   ],
-  "provenance_summary": "lock:cyclopedia-creatures-crystal-201189f-r1/8580adc412a6673e8a8c918660719111ac3164df6ca593a410d89c09a0b34a88"
+  "provenance_summary": "lock:cyclopedia-creatures-crystal-201189f-r1/1f1b1fa6fa3327a3d8ac2080ff8fc590348d7eb8cc0315b8a5b8c2e5835813fb"
 }

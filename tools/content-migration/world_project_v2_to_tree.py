@@ -721,7 +721,12 @@ def write_item_tree(
 def seed_item_prerequisites(items):
     """Retain accepted canonical headers for native source qualification in staging."""
     from grizzly_shop_profiles import accepted_first, known_conflict
+    from lower_global_item_admissions import (
+        PORTABLE_CUSTODY_GROUPS,
+        portable_custody_keys,
+    )
 
+    portable = portable_custody_keys(ROOT)
     pending = {
         target_id(row["identity"]): row for row in items if not row["materializable"]
     }
@@ -732,6 +737,8 @@ def seed_item_prerequisites(items):
             if row is None or not prior["materializable"]:
                 continue
             groups = ("physical", "stack")
+            if prior["identity"]["key"] in portable:
+                groups += PORTABLE_CUSTODY_GROUPS
             if row["stack_class"] not in ("Unknown", prior["stack_class"]) or any(
                 known_conflict(row["semantics"][g], prior["semantics"][g])
                 for g in groups
@@ -852,23 +859,32 @@ def refresh_item_registration_inputs(stage):
     import gathering_item_profiles
 
     gathering_item_profiles.refresh_qualified_proof(stage)
-    # These captured profiles select unchanged records from shared Item shards.
+    # Existing captures still prove selected rows. The quest batch also has
+    # exact captured custody facts for a subset of the newly admitted cohort.
+    from lower_global_item_admissions import portable_custody_keys
     from refresh_item_overlay_inputs import refresh
 
+    portable = portable_custody_keys(stage)
     for name in (
         "monk-reward-profiles.json",
         "qnpcfx-item-profiles.json",
         "quest-batch3-item-profiles.json",
+        "quests-2-emperor-item-profiles.json",
     ):
         relative = "tools/content-schema/native-gameplay/" + name
+        options = (
+            {"portable_custody_keys": portable}
+            if name == "quest-batch3-item-profiles.json"
+            else {}
+        )
         try:
-            packet = refresh(relative, root=stage, base=incoming or "HEAD")
+            packet = refresh(relative, root=stage, base=incoming or "HEAD", **options)
         except ValueError as error:
             if not incoming or str(error) != "ITEM_OVERLAY_SELECTED_FACT_DRIFT":
                 raise
             # Some selected rows retain Item admissions from the current parent.
             # The refresher still proves the exact capture and every selected row.
-            packet = refresh(relative, root=stage, base="HEAD")
+            packet = refresh(relative, root=stage, base="HEAD", **options)
         (stage / relative).write_bytes(packet)
     import m42_cooking_canonical
     from build_full_spell_artifact import ITEM_KEYS, LIMITS, item_keys
@@ -1881,6 +1897,19 @@ def convert_tree(stage) -> int:
     )
     # Static rulesets are outside the legacy DefinitionFamily registry. Restore
     # their separately qualified registration after rebuilding the legacy tree.
+    # Imbuement bindings pin the admitted Item definitions, including their
+    # custody headers. Rebuild that evidence from the published Item tree.
+    imbuement = ROOT / "tools/content-schema/imbuement-authoring"
+    subprocess.run(
+        [sys.executable, str(imbuement / "refresh_binding_evidence_pin.py")],
+        cwd=ROOT,
+        check=True,
+    )
+    subprocess.run(
+        [sys.executable, str(imbuement / "imbuement_authoring.py"), "build"],
+        cwd=ROOT,
+        check=True,
+    )
     subprocess.run(
         [
             sys.executable,

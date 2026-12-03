@@ -2372,7 +2372,7 @@
       "intricate": {
         "evidence": {
           "canonical": {
-            "definition_sha256": "05423f631232c096666fafdf341221c076a1908417baa9ddf3b4ccc99a779d3f",
+            "definition_sha256": "f0b913bedf9fe1b91bde2c9639c0df154ea00f3f4450f8f5d0d96c6890a5d1c5",
             "name": "intricate bash scroll",
             "path": "content/items/definitions/items-28000-28499.json"
           },
@@ -2404,7 +2404,7 @@
       "powerful": {
         "evidence": {
           "canonical": {
-            "definition_sha256": "6f1b2640d362ef1a560d9bbed6e1b28f8f784bcd5d19af1877ebb232c001bdc8",
+            "definition_sha256": "d3fbc714d3f511dd28f09fb09415684a9fe4207716f06373ec394b654749d371",
             "name": "powerful bash scroll",
             "path": "content/items/definitions/items-28000-28499.json"
           },
@@ -2470,7 +2470,7 @@
       "intricate": {
         "evidence": {
           "canonical": {
-            "definition_sha256": "e65112cd8007a59713ade326922ad3f8b3ecca977470b2b471253e63084b1e24",
+            "definition_sha256": "7f09457157208b8fb3c02abd87061cef795f2e41118c522312cbbffc197df10b",
             "name": "intricate blockade scroll",
             "path": "content/items/definitions/items-28000-28499.json"
           },
@@ -2502,7 +2502,7 @@
       "powerful": {
         "evidence": {
           "canonical": {
-            "definition_sha256": "f8d377a837d060fcfd8f7096b017e8e61247bd50c9b044f6ff5891f69da785e1",
+            "definition_sha256": "c1eeb5e11472a6ff2240074ba6aac576a32df4ecac34b460f4fb0d1126d1333c",
             "name": "powerful blockade scroll",
             "path": "content/items/definitions/items-28000-28499.json"
           },
@@ -2568,7 +2568,7 @@
       "intricate": {
         "evidence": {
           "canonical": {
-            "definition_sha256": "4f2a54235ec720df4da7f5520e72196b7120e1e45c3175204478cc1570e5c96f",
+            "definition_sha256": "4d640358dbc6013104f83b5ac4fe78c7ea2c5d145a9eb6b972e496ef4733918a",
             "name": "intricate chop scroll",
             "path": "content/items/definitions/items-28000-28499.json"
           },
@@ -2600,7 +2600,7 @@
       "powerful": {
         "evidence": {
           "canonical": {
-            "definition_sha256": "69d7a7df562d1e060c9c8df1e012a09134e6871ee2ef5726275dfa7c11bafad0",
+            "definition_sha256": "a73878b6527229c50803393034b4ea53162ebabe8c23b9dc290ea38c0a8f23e6",
             "name": "powerful chop scroll",
             "path": "content/items/definitions/items-28000-28499.json"
           },
@@ -2666,7 +2666,7 @@
       "intricate": {
         "evidence": {
           "canonical": {
-            "definition_sha256": "8b43c45bc07509a3d79810b0600a6cdc77b757de8a1bf85a43e077de563bb639",
+            "definition_sha256": "371806cc38631930864b68fe05ecf756d46fe4031f07cb901332ed89fb10c502",
             "name": "intricate cloud fabric scroll",
             "path": "content/items/definitions/items-28000-28499.json"
           },
@@ -2698,7 +2698,7 @@
       "powerful": {
         "evidence": {
           "canonical": {
-            "definition_sha256": "51ba81e05b9a0d6b3956364d28c78d7eccd08739cdf8944377fa5543c2adc019",
+            "definition_sha256": "477298114e3f7e02ef0e9edc9066b2e4ba565f7c637934021fbcae3d5eee9929",
             "name": "powerful cloud fabric scroll",
             "path": "content/items/definitions/items-28000-28499.json"
           },
@@ -2764,7 +2764,7 @@
       "intricate": {
         "evidence": {
           "canonical": {
-            "definition_sha256": "efbac4139ca1d6fb6a290cc488a9669019de865389a01ede6e7035b91099a9c5",
+            "definition_sha256": "f019b4282ea511bb16fd35a94c747ea84ee78af2f836b63ca52051e18e356cc3",
             "name": "intricate demon presence scroll",
             "path": "content/items/definitions/items-28000-28499.json"
           },
@@ -2796,7 +2796,7 @@
       "powerful": {
         "evidence": {
           "canonical": {
-            "definition_sha256": "054d1b32b8cf5f35108a3390531b229c90974b76e24794638d168dae48942264",
+            "definition_sha256": "ac7280bbc9fa7491b1a3ac36a31f451aa853e06756ad5a6e9039a36222223f77",
             "name": "powerful demon presence scroll",
             "path": "content/items/definitions/items-28000-28499.json"
           },
@@ -2862,7 +2862,7 @@
       "intricate": {
         "evidence": {
           "canonical": {
-            "definition_sha256": "9e716e5bc74fb0313adb7705bd186035976610881bbc566fd930b423cb7caded",
+            "definition_sha256": "51413183ad21a824b056bdd21434a2c8b9fe52e09a54d0af101dc0c0d5e0346c",
             "name": "intricate dragon hide scroll",
             "path": "content/items/definitions/items-28000-28499.json"
           },
@@ -2894,7 +2894,7 @@
       "powerful": {
         "evidence": {
           "canonical": {
-            "definition_sha256": "1f42c02b3898e9dd62f4033a1164a788f3d861aa07ca2f21ddfce6b1c0192095",
+            "definition_sha256": "52be82bf9889368ffdbac3c01d6e2db140edeaed4d25de566b33a6999a301532",
             "name": "powerful dragon hide scroll",
             "path": "content/items/definitions/items-28000-28499.json"
           },
@@ -2960,7 +2960,7 @@
       "intricate": {
         "evidence": {
           "canonical": {
-            "definition_sha256": "c37f171500ff80d8db914e4badabcc23175ca200876b504e366a8e2888bdde6b",
+            "definition_sha256": "22ba265374c810475ce2acdee4d18796932ef9ba4365b01f15ba9b225163d1b6",
             "name": "intricate electrify scroll",
             "path": "content/items/definitions/items-28000-28499.json"
           },
@@ -2992,7 +2992,7 @@
       "powerful": {
         "evidence": {
           "canonical": {
-            "definition_sha256": "078c9cf29e91cefce8d37bc730a435751ed20c716f23caef82ecd09a8a8eebc4",
+            "definition_sha256": "f03f7c6c8bb8e65b092522f5ef3d1ab61700d282002c5b86aec4f0cda4cb4463",
             "name": "powerful electrify scroll",
             "path": "content/items/definitions/items-28000-28499.json"
           },
@@ -3058,7 +3058,7 @@
       "intricate": {
         "evidence": {
           "canonical": {
-            "definition_sha256": "4a6e54611fc8994cdb5784a59629c91c0da2423c5307f7baa50940fa6d6341e7",
+            "definition_sha256": "c548645d2e5d7ed19cb2e4e75fdbf2c5d89ed96b236825192019ca8d20400426",
             "name": "intricate epiphany scroll",
             "path": "content/items/definitions/items-28000-28499.json"
           },
@@ -3090,7 +3090,7 @@
       "powerful": {
         "evidence": {
           "canonical": {
-            "definition_sha256": "3b7e7cd16187a254d85a8cd0f3069a8d29b9aaae1d1bdde6122b65b61a517eaa",
+            "definition_sha256": "15fc2506f0b4e61f92ed628190022e54bb8ed55c601b9694331b51320a854ca6",
             "name": "powerful epiphany scroll",
             "path": "content/items/definitions/items-28000-28499.json"
           },
@@ -3156,7 +3156,7 @@
       "intricate": {
         "evidence": {
           "canonical": {
-            "definition_sha256": "a06f1a4ac2cebe88a83a9d9c7fd35a74c12034de39e35c9dc7487ddd787a7510",
+            "definition_sha256": "5a5350396013b0f5792ab3f5e4bc5f01859ed8f85c7886d26c5a87a774c3572b",
             "name": "intricate featherweight scroll",
             "path": "content/items/definitions/items-28000-28499.json"
           },
@@ -3188,7 +3188,7 @@
       "powerful": {
         "evidence": {
           "canonical": {
-            "definition_sha256": "03a85f5db99bb9d41dba5e7d0568c97e460653c21b501b63448178c21e148f34",
+            "definition_sha256": "31f3d10193ebe6aff4c30f94b36f5b5163abd47a7ed039c15e3105cb2e2fcb64",
             "name": "powerful featherweight scroll",
             "path": "content/items/definitions/items-28000-28499.json"
           },
@@ -3254,7 +3254,7 @@
       "intricate": {
         "evidence": {
           "canonical": {
-            "definition_sha256": "d340547622ffef90227bac0fde88397cdcb05c179f4ee3237749535818950a87",
+            "definition_sha256": "5079c63125fcec95454702b5c012d1419d542f0a2270d0eaeac1300093561ca8",
             "name": "intricate frost scroll",
             "path": "content/items/definitions/items-28000-28499.json"
           },
@@ -3286,7 +3286,7 @@
       "powerful": {
         "evidence": {
           "canonical": {
-            "definition_sha256": "89a79fff29ffd9c8beada06731a80381101394a5202e7b37cac5c32f380d33ab",
+            "definition_sha256": "1f703d22f88c1a344b27435c241644298261ba4c1cee523bf8477fa0e03237ee",
             "name": "powerful frost scroll",
             "path": "content/items/definitions/items-28000-28499.json"
           },
@@ -3352,7 +3352,7 @@
       "intricate": {
         "evidence": {
           "canonical": {
-            "definition_sha256": "b7343290598db05f4f6dd11a64524ece776712ace07c9e841cc4d1c82a08cc86",
+            "definition_sha256": "3e19ef9995b2fa08fc2d21856bc01d75a24ab9418a8f1e1e7ac55ba45cf344dc",
             "name": "intricate lich shroud scroll",
             "path": "content/items/definitions/items-28000-28499.json"
           },
@@ -3384,7 +3384,7 @@
       "powerful": {
         "evidence": {
           "canonical": {
-            "definition_sha256": "b3cebeb77be602b1dafb6388f169834e502c58e91147ca84e3eee3e25909df91",
+            "definition_sha256": "308feeda1f48650d306f1c1d6b6f774c6a7b0476eae04b4e8c22c5c806f60c70",
             "name": "powerful lich shroud scroll",
             "path": "content/items/definitions/items-28000-28499.json"
           },
@@ -3450,7 +3450,7 @@
       "intricate": {
         "evidence": {
           "canonical": {
-            "definition_sha256": "4a2eaf8ba423512e337ce7eea427701fd4a4ca9bd017791d07ab7b147b98a569",
+            "definition_sha256": "1e6a97a5891fba97c867a4b2345574b0b66651304618f85c573d7cfd74fd7a26",
             "name": "intricate precision scroll",
             "path": "content/items/definitions/items-28000-28499.json"
           },
@@ -3482,7 +3482,7 @@
       "powerful": {
         "evidence": {
           "canonical": {
-            "definition_sha256": "cc26e28725b410a781b0e9a59ce5b4cd4a32a26eab7aefea53c02251d274c078",
+            "definition_sha256": "1d11f0ca50a7c6770fe1ec10ff972671528e93f418665ad6e4805817d8c281ef",
             "name": "powerful precision scroll",
             "path": "content/items/definitions/items-28000-28499.json"
           },
@@ -3548,7 +3548,7 @@
       "intricate": {
         "evidence": {
           "canonical": {
-            "definition_sha256": "47c911cd08151149b5fc2d3703bc4e9ad7d19b66072cbc88a74cc7e2062a5b41",
+            "definition_sha256": "ac081b88f0c126e9895ba29dd5c8f6b3a604ad366383d726fa654eaf112a7570",
             "name": "intricate punch scroll",
             "path": "content/items/definitions/items-28000-28499.json"
           },
@@ -3580,7 +3580,7 @@
       "powerful": {
         "evidence": {
           "canonical": {
-            "definition_sha256": "6bed585d8ae700d82688ee94eb9168350d3ffb5c195408fae48111e6721d14fd",
+            "definition_sha256": "640ec893025bec27ef8182dc3b992f270a0afc63aace4b6d8149a1059b63c9f6",
             "name": "powerful punch scroll",
             "path": "content/items/definitions/items-28000-28499.json"
           },
@@ -3646,7 +3646,7 @@
       "intricate": {
         "evidence": {
           "canonical": {
-            "definition_sha256": "1834eba8e3b5d395e282e6169b0fd3a696a2b2f86806d1cf891702fa9fcd3daa",
+            "definition_sha256": "f99c1c58ecb575d5681b138a9ddbebe7156063e60eebc01c6915383f1601b43d",
             "name": "intricate quara scale scroll",
             "path": "content/items/definitions/items-28000-28499.json"
           },
@@ -3678,7 +3678,7 @@
       "powerful": {
         "evidence": {
           "canonical": {
-            "definition_sha256": "10908e7d9b000a73a8b5b2c61d22a9104d9cc45838f3052be92a925ccfb12149",
+            "definition_sha256": "dcbb44f0e16abdd98cf0f7a1d2fcab427adc8e1b8c06fb08a99d1f654adcb9a8",
             "name": "powerful quara scale scroll",
             "path": "content/items/definitions/items-28000-28499.json"
           },
@@ -3744,7 +3744,7 @@
       "intricate": {
         "evidence": {
           "canonical": {
-            "definition_sha256": "c84ee814d6afd35708225e6dd275ad8907a0008d60c055913b82e6f7c0bb9ad6",
+            "definition_sha256": "1d85665ecdac0899700d5bd3fff76280c0137cae4292e6477d54934400e3ab26",
             "name": "intricate reap scroll",
             "path": "content/items/definitions/items-28000-28499.json"
           },
@@ -3776,7 +3776,7 @@
       "powerful": {
         "evidence": {
           "canonical": {
-            "definition_sha256": "696e99ee72c98b8aea3703bb3a5caabdb9c983f3b50d832858f9aff378c23d99",
+            "definition_sha256": "e823ac6011ba4634a5c7c0734b276e8227cf1abea22f049a3dfb4901b0755dda",
             "name": "powerful reap scroll",
             "path": "content/items/definitions/items-28000-28499.json"
           },
@@ -3842,7 +3842,7 @@
       "intricate": {
         "evidence": {
           "canonical": {
-            "definition_sha256": "49f373a3ff7fbe5abbc10e3e1cde2b7d66bf073eff5615650a2105eaeb8cadf4",
+            "definition_sha256": "d508951d63086a15399eff342c9e78b7801e3975f08c9d2a19505cfed780e0a3",
             "name": "intricate scorch scroll",
             "path": "content/items/definitions/items-28000-28499.json"
           },
@@ -3874,7 +3874,7 @@
       "powerful": {
         "evidence": {
           "canonical": {
-            "definition_sha256": "35017872f2e432ba4b79c4da0ed55ba4a24df22ec1062d97c38b3f110cd13a26",
+            "definition_sha256": "828326a3c702b953479bc8d66c474825bde0e7b7d29ee6eae9fa878ec44bef52",
             "name": "powerful scorch scroll",
             "path": "content/items/definitions/items-28000-28499.json"
           },
@@ -3940,7 +3940,7 @@
       "intricate": {
         "evidence": {
           "canonical": {
-            "definition_sha256": "d4e9abb284d056cb9513f20dec1cf95137f3ef1ed8e4bca6c083c4580e52758e",
+            "definition_sha256": "711b82fb86c872fd723827615869843d996325cff1527ce6230301ccd703ee76",
             "name": "intricate slash scroll",
             "path": "content/items/definitions/items-28000-28499.json"
           },
@@ -3972,7 +3972,7 @@
       "powerful": {
         "evidence": {
           "canonical": {
-            "definition_sha256": "6f01a9c07c6e59cbc8409fc625994a75fa926d84e903095254149d8e6981f010",
+            "definition_sha256": "fce6abc0d634b5d13e20b9ec685ed43173337db7b6fcf30765ccd8feebd01c99",
             "name": "powerful slash scroll",
             "path": "content/items/definitions/items-28000-28499.json"
           },
@@ -4038,7 +4038,7 @@
       "intricate": {
         "evidence": {
           "canonical": {
-            "definition_sha256": "076e4b134b8b013e51440232b84aef50235ea5be87e2d0f1b44cff0eaba53ab5",
+            "definition_sha256": "534e2d02c71b189364561a91c5750fe8e830e51562038716cba0e58be196c5ee",
             "name": "intricate snake skin scroll",
             "path": "content/items/definitions/items-28000-28499.json"
           },
@@ -4070,7 +4070,7 @@
       "powerful": {
         "evidence": {
           "canonical": {
-            "definition_sha256": "eb36b2cf6a82e1ddc5ca9c06bdb515b35d306bd3db22253e6dbd2c88b0e728dd",
+            "definition_sha256": "a20a63469155e54574e6bf169148dd91858a0c4bde11e7066277b1cdc57112ad",
             "name": "powerful snake skin scroll",
             "path": "content/items/definitions/items-28000-28499.json"
           },
@@ -4136,7 +4136,7 @@
       "intricate": {
         "evidence": {
           "canonical": {
-            "definition_sha256": "10171f6ffee4e5e4672b64ed3c346bd6c310f366c85c56e323bffcfef75563ef",
+            "definition_sha256": "330e5d9af6199d63dbe118a67e56147e818db83480ac74bc22f2c3bfdace5ebe",
             "name": "intricate strike scroll",
             "path": "content/items/definitions/items-28000-28499.json"
           },
@@ -4168,7 +4168,7 @@
       "powerful": {
         "evidence": {
           "canonical": {
-            "definition_sha256": "6db17cd0d5a9ba919fc59ad61fb2c44073aea395ecec874f800042ad20ab1e4f",
+            "definition_sha256": "9aaef381e475fc5a2bbc22fe505f63f2dc61293ce6627ac27f6d91f6ab1a5949",
             "name": "powerful strike scroll",
             "path": "content/items/definitions/items-28000-28499.json"
           },
@@ -4234,7 +4234,7 @@
       "intricate": {
         "evidence": {
           "canonical": {
-            "definition_sha256": "91125fa6fedf6eafa192cc56402a03fcf816695a236708b940185fa1df13bd19",
+            "definition_sha256": "38f061754165d13ca731759328a005faa734c31dc64d9714385db029eafd4197",
             "name": "intricate swiftness scroll",
             "path": "content/items/definitions/items-28000-28499.json"
           },
@@ -4266,7 +4266,7 @@
       "powerful": {
         "evidence": {
           "canonical": {
-            "definition_sha256": "99c2e54507941c7848dd582a197c9d8953a445bfeed7d03175ae2cb415f61085",
+            "definition_sha256": "4856f9fb6f38953faec166d321c5c8f9ce61f212157ad3f88be1e2a96a1a4ab2",
             "name": "powerful swiftness scroll",
             "path": "content/items/definitions/items-28000-28499.json"
           },
@@ -4332,7 +4332,7 @@
       "intricate": {
         "evidence": {
           "canonical": {
-            "definition_sha256": "d9c3ecab4697396f47ff42400acd451375a889908dffcf9d275d66a9820b2557",
+            "definition_sha256": "482c8d237cea82ff7f1dfbb9eff155af3bd5003f512051a45b7007bf68b8565f",
             "name": "intricate vampirism scroll",
             "path": "content/items/definitions/items-28000-28499.json"
           },
@@ -4364,7 +4364,7 @@
       "powerful": {
         "evidence": {
           "canonical": {
-            "definition_sha256": "18ed1b1ae32bb29c80ea65d2d4e7d66c4fb9be77a0abbf7580dac94d99cbbfd5",
+            "definition_sha256": "e0a8bade8d04a130763ec3d9f6cb05ac4a0d6772361a71b57ee0ba13bcc5356d",
             "name": "powerful vampirism scroll",
             "path": "content/items/definitions/items-28000-28499.json"
           },
@@ -4430,7 +4430,7 @@
       "intricate": {
         "evidence": {
           "canonical": {
-            "definition_sha256": "50404f56f094a78d89268e902e0c4d55edfdae0ce0c88a60738bb5d00899a276",
+            "definition_sha256": "f451b3ac7a0f7cccd0d856adedb5ae6ac5b96e2e0ea10e30b6082eeb21fd370c",
             "name": "intricate venom scroll",
             "path": "content/items/definitions/items-28000-28499.json"
           },
@@ -4462,7 +4462,7 @@
       "powerful": {
         "evidence": {
           "canonical": {
-            "definition_sha256": "2304a5caf4408ac3fc2447de67ef7a0dd287f7a65f0490393bb6e79f3163f514",
+            "definition_sha256": "d36fe95c69f6582e11870bd1f59046a90744813830ea2d7116cd5b0e32e26f62",
             "name": "powerful venom scroll",
             "path": "content/items/definitions/items-28000-28499.json"
           },
@@ -4528,7 +4528,7 @@
       "intricate": {
         "evidence": {
           "canonical": {
-            "definition_sha256": "8400a547c768a057d14585c6792907e2abc91bbaafdd138604a26c10f4d1fc90",
+            "definition_sha256": "d208efa01b84af5d5a257b32d779489315a863cecd082d7979d27b5efee4ce7d",
             "name": "intricate vibrancy scroll",
             "path": "content/items/definitions/items-28000-28499.json"
           },
@@ -4560,7 +4560,7 @@
       "powerful": {
         "evidence": {
           "canonical": {
-            "definition_sha256": "ce86b6ef9f8a1caaa301f8c19a1c77bde25537da56eba87dfa6948f16adb78c1",
+            "definition_sha256": "785b489a2b3728155f14b5029c24b1946c83be9e2a233e6828e26db6f8961893",
             "name": "powerful vibrancy scroll",
             "path": "content/items/definitions/items-28000-28499.json"
           },
@@ -4626,7 +4626,7 @@
       "intricate": {
         "evidence": {
           "canonical": {
-            "definition_sha256": "1dd8ce09a6d9cc5e8cc6c71cc7505438e40120977895d32e960456cf632f68d6",
+            "definition_sha256": "41bc2002c2db062686f9785211529779759b36c6e0004e10b345e8911e37e786",
             "name": "intricate void scroll",
             "path": "content/items/definitions/items-28000-28499.json"
           },
@@ -4658,7 +4658,7 @@
       "powerful": {
         "evidence": {
           "canonical": {
-            "definition_sha256": "8db864631f25393640a04458970f7053027655e6b192c75de238273127c33abe",
+            "definition_sha256": "380ae7b74a9a92a8721ca85aac053b0992abeedf49de2d058cc286a53e1493df",
             "name": "powerful void scroll",
             "path": "content/items/definitions/items-28000-28499.json"
           },
