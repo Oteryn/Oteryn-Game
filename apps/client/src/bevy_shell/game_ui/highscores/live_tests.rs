@@ -2,6 +2,7 @@
 use super::*;
 
 mod battleye;
+mod loyalty;
 use crate::{
     combat_input::{CombatCommand, CombatReport},
     play::{Stepper, play_channel, run_session},
@@ -108,7 +109,7 @@ fn settle(app: &mut App) -> Result {
         std::thread::yield_now();
     }
 }
-fn click(app: &mut App, kind: Kind) -> Result {
+fn activate_kind(app: &mut App, kind: Kind) -> Result {
     let entity = app
         .world_mut()
         .query::<(Entity, &Action)>()
@@ -117,6 +118,11 @@ fn click(app: &mut App, kind: Kind) -> Result {
         .ok_or("button")?;
     app.world_mut().trigger(Activate { entity });
     app.update();
+    Ok(())
+}
+
+fn click(app: &mut App, kind: Kind) -> Result {
+    activate_kind(app, kind)?;
     settle(app)
 }
 #[test]
@@ -200,25 +206,7 @@ fn open_highscores(link: crate::play::PlayLink) -> Result<App> {
         }],
         false,
     );
-    let mut app = App::new();
-    app.insert_non_send(owner)
-        .init_resource::<State>()
-        .init_resource::<InputFocus>()
-        .insert_resource(Skins {
-            buttons: source::ButtonImages {
-                up: Handle::default(),
-                down: Handle::default(),
-            },
-            checked: Handle::default(),
-            unchecked: Handle::default(),
-            frame: Handle::default(),
-            inset: Handle::default(),
-            font: Handle::default(),
-        })
-        .add_systems(Startup, setup)
-        .add_systems(Update, project)
-        .add_systems(PostUpdate, finish);
-    Ok(app)
+    Ok(highscores_app(owner))
 }
 
 fn scenario() -> Result {
@@ -324,4 +312,26 @@ fn scenario() -> Result {
     owner.close();
     assert!(owner.selection.known_worlds().is_empty());
     Ok(())
+}
+
+fn highscores_app(owner: HostOwner) -> App {
+    let mut app = App::new();
+    app.insert_non_send(owner)
+        .init_resource::<State>()
+        .init_resource::<InputFocus>()
+        .insert_resource(Skins {
+            buttons: source::ButtonImages {
+                up: Handle::default(),
+                down: Handle::default(),
+            },
+            checked: Handle::default(),
+            unchecked: Handle::default(),
+            frame: Handle::default(),
+            inset: Handle::default(),
+            font: Handle::default(),
+        })
+        .add_systems(Startup, setup)
+        .add_systems(Update, project)
+        .add_systems(PostUpdate, finish);
+    app
 }

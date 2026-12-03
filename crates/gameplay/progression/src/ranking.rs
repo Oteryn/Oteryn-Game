@@ -13,6 +13,8 @@ use oteryn_gameplay_domain::domain::CharacterId;
 
 /// HIGHSCORES0-RL-02: each filter has its own limit, applied after filtering.
 pub const RANKING_ROWS_MAX: usize = 1_000;
+/// Loyalty V2 admits the accounts at rank 300 and serves at most 300 per view.
+pub const LOYALTY_WORLD_ROWS_MAX: usize = 300;
 
 /// One eligible row at the snapshot's cut, not a live Character or an authority token.
 pub struct RankingRow<'a, Value, Id = CharacterId> {
@@ -47,6 +49,28 @@ pub fn ranked_lists<'a, Value: Ord, Id: Copy + Ord>(
     rows: &'a [RankingRow<'a, Value, Id>],
     vocation_filters: &[Option<&str>],
 ) -> Result<Vec<Vec<RankedRow<'a, Value, Id>>>, RankingError> {
+    ranked_lists_with_cut(rows, vocation_filters, RANKING_ROWS_MAX, usize::MAX)
+}
+
+/// World rank determines membership in every Loyalty view, including cutoff ties.
+pub fn ranked_loyalty_lists<'a, Value: Ord, Id: Copy + Ord>(
+    rows: &'a [RankingRow<'a, Value, Id>],
+    vocation_filters: &[Option<&str>],
+) -> Result<Vec<Vec<RankedRow<'a, Value, Id>>>, RankingError> {
+    ranked_lists_with_cut(
+        rows,
+        vocation_filters,
+        LOYALTY_WORLD_ROWS_MAX,
+        LOYALTY_WORLD_ROWS_MAX,
+    )
+}
+
+fn ranked_lists_with_cut<'a, Value: Ord, Id: Copy + Ord>(
+    rows: &'a [RankingRow<'a, Value, Id>],
+    vocation_filters: &[Option<&str>],
+    view_limit: usize,
+    world_rank_limit: usize,
+) -> Result<Vec<Vec<RankedRow<'a, Value, Id>>>, RankingError> {
     if vocation_filters
         .iter()
         .flatten()
@@ -80,13 +104,16 @@ pub fn ranked_lists<'a, Value: Ord, Id: Copy + Ord>(
         }
         if previous_value != Some(&row.value) {
             global_rank = position + 1;
+            if global_rank > world_rank_limit {
+                break;
+            }
         }
         previous_value = Some(&row.value);
         let base = base_vocation(row.vocation);
         for (filter, list) in vocation_filters.iter().zip(lists.iter_mut()) {
-            if list.len() < RANKING_ROWS_MAX && filter.is_none_or(|wanted| base == Some(wanted)) {
+            if list.len() < view_limit && filter.is_none_or(|wanted| base == Some(wanted)) {
                 list.push(RankedRow { global_rank, row });
-                if list.len() == RANKING_ROWS_MAX {
+                if list.len() == view_limit {
                     open -= 1;
                 }
             }
