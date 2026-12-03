@@ -487,7 +487,8 @@ async fn recover_mailbox_post(
     };
     assert!(committed, "the original Mail write reached PostgreSQL COMMIT");
     assert_eq!(lost.game_session_id, reference.game_session_id());
-    assert_eq!(lost.continuity.next_command_id, command_id);
+    // Reservation advances the next-ID cursor even though the original result is pending.
+    assert_eq!(lost.continuity.next_command_id, command_id + 1);
     super::super::maintain_ready(owner.root).await?;
 
     assert_eq!(
@@ -497,7 +498,7 @@ async fn recover_mailbox_post(
         ControlLossResult::Recorded
     );
     let fence = lost.item_fence.ok_or("original sender fence")?;
-    let (pending, _, UseReceipt::ItemMutation(marker)) = owner
+    let (pending, pending_wire, UseReceipt::ItemMutation(marker)) = owner
         .states
         .command_ingress
         .pending_use_receipt(lost.game_session_id)
@@ -507,6 +508,7 @@ async fn recover_mailbox_post(
         return Err("original Mail mutation marker".into());
     };
     assert_eq!(pending, reference);
+    assert_eq!(pending_wire, wire);
     let ItemMutationReceipt::MailboxPost { item, mailbox } = marker.as_ref() else {
         return Err("original Mail posting intent".into());
     };
