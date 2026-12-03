@@ -8,8 +8,8 @@ use super::{
     item_view::{ItemKey, SessionItemView},
 };
 use crate::content::{ReferenceItemField::Known, native_gameplay::ItemProfileRecord};
-use crate::durability::spell_owner_commit::{SpellLaneObservation, SpellLaneReadFence};
 use crate::durability::{inspection::ItemMetadata, item_mint::TypedDefinitionRef};
+use crate::durability::spell_owner_commit::{SpellLaneObservation, SpellLaneReadFence};
 use crate::foundation::{ChannelRuntimeV1, ExactActorRef, GameSessionId};
 use oteryn_protocol_oteryn::inspection::{InspectedItem, Reply, Request};
 use oteryn_protocol_oteryn::world_spatial_entities::EntityRef;
@@ -112,11 +112,9 @@ async fn retry_inspection<T>(
         let reply = attempt(&mut retry).await;
         let repeat = match retry {
             InspectionRetry::None => return reply,
-            InspectionRetry::Holder => {
-                budget
-                    .retries_unavailable(super::connection::AdmissionRefusal::Unavailable)
-                    .await
-            }
+            InspectionRetry::Holder => budget
+                .retries_unavailable(super::connection::AdmissionRefusal::Unavailable)
+                .await,
             InspectionRetry::Changed => budget.retries_changed_snapshot().await,
             InspectionRetry::LaneBusy => budget.retries_observation().await,
         };
@@ -179,15 +177,8 @@ async fn inspect_once(
             #[cfg(test)]
             pause_item_lookup(false).await;
             let (definition, count, _) = item_observation(
-                observe_item(
-                    owner,
-                    actor,
-                    admitted.game_session_id,
-                    admitted.item_fence,
-                    views,
-                    handle,
-                )
-                .await,
+                observe_item(owner, actor, admitted.game_session_id, admitted.item_fence, views, handle)
+                    .await,
                 retry,
             )?;
             let key = views.resolve(handle)?;
@@ -213,15 +204,8 @@ async fn inspect_once(
             #[cfg(test)]
             pause_item_lookup(true).await;
             let (after, after_count, _) = item_observation(
-                observe_item(
-                    owner,
-                    actor,
-                    admitted.game_session_id,
-                    admitted.item_fence,
-                    views,
-                    handle,
-                )
-                .await,
+                observe_item(owner, actor, admitted.game_session_id, admitted.item_fence, views, handle)
+                    .await,
                 retry,
             )?;
             if after != definition || after_count != count {
@@ -320,10 +304,7 @@ async fn inspect_once(
             let equipment = super::equipment_move::read_current_equipment(owner, session).await?;
             let character = crate::domain::CharacterId::from_bytes(equipment.character).ok()?;
             let backpack = item_observation(
-                owner
-                    .root
-                    .read_character_backpack(owner.character, character)
-                    .await
+                owner.root.read_character_backpack(owner.character, character).await
                     .map_err(ItemObservationError::corpse_read),
                 retry,
             )?;
@@ -367,13 +348,11 @@ async fn inspect_once(
             }
             items.sort_by_key(|item| item.slot);
             if item_observation(
-                owner
-                    .root
-                    .read_character_backpack(owner.character, character)
-                    .await
+                owner.root.read_character_backpack(owner.character, character).await
                     .map_err(ItemObservationError::corpse_read),
                 retry,
-            )? != backpack
+            )?
+                != backpack
                 || super::equipment_move::read_current_equipment(owner, session).await? != equipment
             {
                 return None;
@@ -435,10 +414,7 @@ async fn pause_item_lookup(verification: bool) {
 }
 
 impl InspectionRead {
-    fn begin(
-        lane: &crate::durability::spell_owner_commit::SpellLane,
-        retry: &mut InspectionRetry,
-    ) -> Option<Self> {
+    fn begin(lane: &crate::durability::spell_owner_commit::SpellLane, retry: &mut InspectionRetry) -> Option<Self> {
         let fence = lane.try_observe_read_fence();
         if fence.is_none() {
             *retry = InspectionRetry::LaneBusy;
@@ -463,9 +439,7 @@ impl InspectionRead {
             Err(error) => {
                 *retry = match error {
                     DurabilityError::RootUnavailable => InspectionRetry::Holder,
-                    DurabilityError::Database(SqlxFailureClass::RetryableStatement) => {
-                        InspectionRetry::Changed
-                    }
+                    DurabilityError::Database(SqlxFailureClass::RetryableStatement) => InspectionRetry::Changed,
                     _ => InspectionRetry::None,
                 };
                 return None;
@@ -1202,9 +1176,7 @@ pub(super) fn tier_description(record: &ItemProfileRecord, tier: u8) -> String {
         };
         match slot {
             Some(Slot::Head) => Some((
-                oteryn_gameplay_combat_rules::resolution::equipped_offence::helmet_momentum_bps(
-                    tier,
-                ),
+                oteryn_gameplay_combat_rules::resolution::equipped_offence::helmet_momentum_bps(tier),
                 "Momentum",
             )),
             Some(Slot::Torso) => Some((
@@ -1291,8 +1263,7 @@ mod tests {
     }
 
     #[test]
-    fn inspection_projects_mantra_for_reviewed_equipment() -> Result<(), Box<dyn std::error::Error>>
-    {
+    fn inspection_projects_mantra_for_reviewed_equipment() -> Result<(), Box<dyn std::error::Error>> {
         let source_ids = [50146, 50188, 50254, 50269];
         assert_eq!(
             inspection_profile_attributes(source_ids, "Mantra")?,
@@ -1662,9 +1633,7 @@ mod tests {
         let source = profiles
             .records
             .iter()
-            .find(|record| {
-                record.production_definition.production_key == "oteryn:item.tibia.i23398"
-            })
+            .find(|record| record.production_definition.production_key == "oteryn:item.tibia.i23398")
             .ok_or("selected decoration kit profile")?;
         assert!(source.admission.materializable);
         let Known(physical) = &source.semantics.physical else {
@@ -1672,16 +1641,8 @@ mod tests {
         };
         assert_eq!(physical.weight, Known(0));
         let zero = details(source, 0, 1, 1, None, None).ok_or("zero-weight catalogue details")?;
-        assert!(
-            zero.attributes
-                .contains(&("Weight".into(), "0.00 oz".into()))
-        );
-        assert!(
-            !zero
-                .attributes
-                .iter()
-                .any(|(label, _)| label == "Total Weight")
-        );
+        assert!(zero.attributes.contains(&("Weight".into(), "0.00 oz".into())));
+        assert!(!zero.attributes.iter().any(|(label, _)| label == "Total Weight"));
         let reply = Reply {
             status: 1,
             items: vec![zero],
@@ -1702,18 +1663,12 @@ mod tests {
             };
             physical.weight = state;
             let item = details(&record, 0, 1, 1, None, None).ok_or("unqualified weight details")?;
-            assert!(
-                !item
-                    .attributes
-                    .iter()
-                    .any(|(label, _)| label == "Weight" || label == "Total Weight")
-            );
+            assert!(!item
+                .attributes
+                .iter()
+                .any(|(label, _)| label == "Weight" || label == "Total Weight"));
         }
-        assert_eq!(
-            physical.weight,
-            Known(0),
-            "projection must retain the source state"
-        );
+        assert_eq!(physical.weight, Known(0), "projection must retain the source state");
         Ok(())
     }
 
@@ -1743,17 +1698,9 @@ mod tests {
         };
         assert_eq!(physical.weight, Known(3500));
         let positive = details(sword, 0, 1, 3, None, None).ok_or("positive stacked weight")?;
-        assert!(
-            positive
-                .attributes
-                .contains(&("Weight".into(), "105.00 oz".into()))
-        );
+        assert!(positive.attributes.contains(&("Weight".into(), "105.00 oz".into())));
         let template = details(container, 0, 1, 1, None, None).ok_or("zero container template")?;
-        assert!(
-            template
-                .attributes
-                .contains(&("Weight".into(), "0.00 oz".into()))
-        );
+        assert!(template.attributes.contains(&("Weight".into(), "0.00 oz".into())));
         let definition = |record: &ItemProfileRecord| TypedDefinitionRef {
             family: record.production_definition.family.clone(),
             production_key: record.production_definition.production_key.clone(),
@@ -1768,22 +1715,14 @@ mod tests {
             charges: None,
             remaining_ms: None,
         };
-        let empty =
-            details(container, 0, 1, 1, Some(&metadata), Some(0)).ok_or("known zero aggregate")?;
-        assert!(
-            empty
-                .attributes
-                .contains(&("Total Weight".into(), "0.00 oz".into()))
-        );
+        let empty = details(container, 0, 1, 1, Some(&metadata), Some(0))
+            .ok_or("known zero aggregate")?;
+        assert!(empty.attributes.contains(&("Total Weight".into(), "0.00 oz".into())));
         assert!(!empty.attributes.iter().any(|(label, _)| label == "Weight"));
         metadata.contents.push((definition(sword), 1));
         let loaded = details(container, 0, 1, 1, Some(&metadata), Some(3500))
             .ok_or("known nonzero contents aggregate")?;
-        assert!(
-            loaded
-                .attributes
-                .contains(&("Total Weight".into(), "35.00 oz".into()))
-        );
+        assert!(loaded.attributes.contains(&("Total Weight".into(), "35.00 oz".into())));
         assert!(!loaded.attributes.iter().any(|(label, _)| label == "Weight"));
         Ok(())
     }
@@ -1861,7 +1800,10 @@ async fn own_entity(
         .await;
     own_entity_for(&runtime, actor)
 }
-fn own_entity_for(runtime: &ChannelRuntimeV1, actor: ExactActorRef) -> Option<EntityRef> {
+fn own_entity_for(
+    runtime: &ChannelRuntimeV1,
+    actor: ExactActorRef,
+) -> Option<EntityRef> {
     let visible = runtime.visible_entities();
     let player = visible.players.iter().find(|p| p.actor == actor)?;
     Some(EntityRef {
@@ -1955,22 +1897,14 @@ mod item_lookup_tests {
     use crate::durability::{DurabilityError, item_transfer::ItemTransferError};
 
     #[test]
-    fn busy_inspection_lane_does_not_reserve_the_holder() -> Result<(), Box<dyn std::error::Error>>
-    {
+    fn busy_inspection_lane_does_not_reserve_the_holder() -> Result<(), Box<dyn std::error::Error>> {
         use crate::durability::{DurabilityRoot, spell_owner_commit::SpellLane};
         use crate::foundation::{ChannelId, WorldId};
-        use std::{
-            future::{Future, poll_fn},
-            task::Poll,
-        };
+        use std::{future::{Future, poll_fn}, task::Poll};
 
-        tokio::runtime::Builder::new_current_thread()
-            .enable_time()
-            .start_paused(true)
-            .build()?
+        tokio::runtime::Builder::new_current_thread().enable_time().start_paused(true).build()?
             .block_on(async {
-                let root =
-                    DurabilityRoot::connect_test_runtime("postgres://oteryn@127.0.0.1:1/oteryn")?;
+                let root = DurabilityRoot::connect_test_runtime("postgres://oteryn@127.0.0.1:1/oteryn")?;
                 let id = [1, 2, 3, 4, 5, 6, 0x70, 8, 0x80, 10, 11, 12, 13, 14, 15, 1];
                 let lane = SpellLane::new(
                     WorldId::decode(&id).map_err(|error| format!("{error:?}"))?,
@@ -1983,11 +1917,7 @@ mod item_lookup_tests {
                     Some(())
                 });
                 tokio::pin!(inspection);
-                assert!(
-                    poll_fn(|cx| Poll::Ready(inspection.as_mut().poll(cx)))
-                        .await
-                        .is_pending()
-                );
+                assert!(poll_fn(|cx| Poll::Ready(inspection.as_mut().poll(cx))).await.is_pending());
                 assert!(!root.has_holder_waiter());
                 drop(writer);
                 assert_eq!(inspection.await, Some(()));
@@ -2107,10 +2037,7 @@ mod item_lookup_tests {
             ])
             .map_err(|error| format!("{error:?}"))?;
             let mut outcomes = Vec::new();
-            for (lookup, busy) in ["carried item", "corpse entry"]
-                .into_iter()
-                .zip(busy_errors)
-            {
+            for (lookup, busy) in ["carried item", "corpse entry"].into_iter().zip(busy_errors) {
                 for (failing_read, phase) in ["initial", "verification"].into_iter().enumerate() {
                     let budget = super::super::AdmissionRetryBudget::new(&session);
                     let mut attempts = 0;

@@ -443,7 +443,7 @@ where
             None,
         )
     } else if command.command_type == COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT {
-        match route::step(authority, session, command, arrived_while_buffered).await {
+        match Box::pin(route::step(authority, session, command, arrived_while_buffered)).await {
             route::StepAction::Wait(due) => {
                 session
                     .commands
@@ -482,13 +482,13 @@ where
             route::StepAction::Dispatch(dispatch) => dispatch,
         }
     } else {
-        match crate::gameplay_transport::detect_parked_command(route::execute(
+        match crate::gameplay_transport::detect_parked_command(Box::pin(route::execute(
             stream,
             authority,
             session,
             command,
             &mut outcome,
-        ))
+        )))
         .await
         {
             Ok(dispatch) => dispatch?,

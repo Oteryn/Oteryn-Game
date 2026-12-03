@@ -97,6 +97,14 @@ impl FreshAdmissionAuthority for MoveOwner {
         })
     }
 
+    async fn committed_loop_move(
+        &self,
+        _: ExactActorRef,
+        _: UseCommand,
+    ) -> Option<crate::gameplay_transport::loop_move::LoopMoveReplay> {
+        Some(crate::gameplay_transport::loop_move::LoopMoveReplay::Absent)
+    }
+
     async fn hotkey_equip(
         &self,
         _: ExactActorRef,
