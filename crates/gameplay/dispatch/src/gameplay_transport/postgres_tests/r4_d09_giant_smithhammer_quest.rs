@@ -10,8 +10,8 @@ use super::{Dependencies, TestResult, prepare_current_session};
 use crate::content::channel_content_pin::ChannelContentPin;
 use crate::durability::{item_mint::TypedDefinitionRef, starter_grant::StarterTemplate};
 use crate::foundation::{ChannelRuntimeV1, CharacterId, CharacterLease};
-use crate::gameplay_transport::item_ref_admission::NativeItemWeights;
 use crate::gameplay_transport::connection::FirstEntryOutcome;
+use crate::gameplay_transport::item_ref_admission::NativeItemWeights;
 use crate::map::overlay::TilePos;
 
 const QUEST: &str = "oteryn:quest.giant_smithhammer_quest";
