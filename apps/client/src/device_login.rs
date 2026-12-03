@@ -173,10 +173,12 @@ impl DeviceLogin {
         if forget {
             let drain = async {
                 if !pending && attempt.state.vault_clear_failed {
-                    attempt.revoke_before_vault_clear(client).await
-                } else {
-                    self.finish_attempt_sign_out(&mut attempt, client).await
+                    #[cfg(target_os = "linux")]
+                    self.fence_remembered_revocation()?;
+                    #[cfg(not(target_os = "linux"))]
+                    return attempt.revoke_before_vault_clear(client).await;
                 }
+                self.finish_attempt_sign_out(&mut attempt, client).await
             };
             if !matches!(tokio::time::timeout_at(deadline, drain).await, Ok(Ok(true))) {
                 return Ok(None);
@@ -188,6 +190,12 @@ impl DeviceLogin {
             let revoke_first = sign_out && self.folder.is_some() && attempt.state.remembered;
             let drain = async {
                 if revoke_first {
+                    #[cfg(target_os = "linux")]
+                    {
+                        self.fence_remembered_revocation()?;
+                        return self.finish_attempt_sign_out(&mut attempt, client).await;
+                    }
+                    #[cfg(not(target_os = "linux"))]
                     return attempt.revoke_before_vault_clear(client).await;
                 } else if sign_out {
                     attempt.sign_out(client).await;

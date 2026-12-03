@@ -40,6 +40,11 @@ fn linux_sign_out_journals_while_retired_keyring_clear_holds_lock() -> TestResul
                 // running, just as when begin drops replay at its deadline.
             }
 
+            let deadline = tokio::time::Instant::now() + attempt::RECOVERY_REVOCATION_TIMEOUT;
+            let timed_out = first.begin(&server.client, MiscellaneousPreferences::default(), CancellationToken::new()).await?;
+            assert!(timed_out.is_none());
+            assert!(tokio::time::Instant::now() >= deadline);
+
             let lock_path = folder.path().join("revocations");
             let assert_worker_holds_lock = || {
                 let error = crate::atomic_file::try_lock(&lock_path).err().ok_or("worker released lock")?;
@@ -121,15 +126,18 @@ async fn recover_after_interrupted_sign_out(begin_first: bool) -> TestResult {
                 .stage_sign_out(std::slice::from_ref(credential))?
         );
     }
-    let digest = reference(credential);
-    let alternate = format!("sign-out-{digest}");
+    let marker = marker_path(folder.path(), credential);
+    let slot = std::fs::read_to_string(&marker)?;
+    assert!(slot.starts_with(&format!("{}.", reference(credential))));
     assert!(
-        folder
+        !folder
             .path()
-            .join(format!("revoke-credential-{alternate}"))
-            .is_file()
+            .join(format!(
+                "revoke-credential-sign-out-{}",
+                reference(credential)
+            ))
+            .exists()
     );
-    assert!(!marker_path(folder.path(), credential).exists());
     assert_eq!(
         vault::Vault::read(remembered.as_ref()).map_err(std::io::Error::other)?,
         Some(bytes)
@@ -169,6 +177,11 @@ async fn recover_after_interrupted_sign_out(begin_first: bool) -> TestResult {
             .map_err(std::io::Error::other)?
             .is_none()
     );
+    assert!(
+        vault::Vault::read(revocations.entry(&slot).as_ref())
+            .map_err(std::io::Error::other)?
+            .is_none()
+    );
     assert_slots_cleared(folder.path(), &revocations, credential)
 }
 
@@ -187,35 +200,35 @@ fn linux_replay_acknowledges_both_slots_with_one_revoke() -> TestResult {
             );
             let credential =
                 DeviceSession::from_vault(&enrollment_response()?, now()?)?.device_credential;
-            {
-                let _held = crate::atomic_file::try_lock(&folder.path().join("revocations"))?;
-                assert!(
-                    login
-                        .journal
-                        .stage_sign_out(std::slice::from_ref(&credential))?
-                );
-            }
-            // Older clients could stage the same credential again once the lock was free.
+            let digest = reference(&credential);
+            let legacy = format!("sign-out-{digest}");
+            let legacy_marker = folder.path().join(format!("revoke-credential-{legacy}"));
+            vault::Vault::write(
+                revocations.entry(&legacy).as_ref(),
+                credential.expose().as_bytes(),
+            )
+            .map_err(std::io::Error::other)?;
+            std::fs::write(&legacy_marker, &legacy)?;
+            // Older clients could stage the same credential in both slots.
             login.journal.stage(&credential)?;
 
-            let rejected = Server::start(vec![(401, Vec::new())]).await?;
+            let rejected = Server::start(vec![(503, Vec::new())]).await?;
             assert!(login.journal.replay(&rejected.client, &[]).await.is_err());
             assert_revocation_request(&rejected, &credential, 0)?;
             rejected.finish().await?;
-            let digest = reference(&credential);
-            for slot in [&digest, &format!("sign-out-{digest}")] {
-                assert!(
-                    folder
-                        .path()
-                        .join(format!("revoke-credential-{slot}"))
-                        .is_file()
-                );
-                assert_eq!(
-                    vault::Vault::read(revocations.entry(slot).as_ref())
-                        .map_err(std::io::Error::other)?,
-                    Some(credential.expose().as_bytes().to_vec())
-                );
-            }
+            assert!(!legacy_marker.exists());
+            let canonical = marker_path(folder.path(), &credential);
+            assert_eq!(std::fs::read_to_string(&canonical)?, legacy);
+            assert_eq!(
+                vault::Vault::read(revocations.entry(&legacy).as_ref())
+                    .map_err(std::io::Error::other)?,
+                Some(credential.expose().as_bytes().to_vec())
+            );
+            assert!(
+                vault::Vault::read(revocations.entry(&digest).as_ref())
+                    .map_err(std::io::Error::other)?
+                    .is_none()
+            );
 
             let server = server_rejecting_duplicate_revoke().await?;
             let replay = login.journal.replay(&server.client, &[]).await;
@@ -238,6 +251,8 @@ fn linux_process_and_remembered_sign_out_reuse_the_existing_slot() -> TestResult
             .journal
             .observe_process_credential(Some(&credential))?;
         let lock_path = folder.path().join("revocations");
+        let canonical = marker_path(folder.path(), &credential);
+        let slot;
         if fallback_first {
             {
                 let _held = crate::atomic_file::try_lock(&lock_path)?;
@@ -247,9 +262,11 @@ fn linux_process_and_remembered_sign_out_reuse_the_existing_slot() -> TestResult
                         .stage_sign_out(std::slice::from_ref(&credential))?
                 );
             }
+            slot = std::fs::read_to_string(&canonical)?;
             assert!(login.journal.record_process_intent()?);
         } else {
             assert!(login.journal.record_process_intent()?);
+            slot = std::fs::read_to_string(&canonical)?;
             let _held = crate::atomic_file::try_lock(&lock_path)?;
             assert!(
                 login
@@ -257,22 +274,20 @@ fn linux_process_and_remembered_sign_out_reuse_the_existing_slot() -> TestResult
                     .stage_sign_out(std::slice::from_ref(&credential))?
             );
         }
-        let digest = reference(&credential);
-        let alternate = format!("sign-out-{digest}");
-        for (slot, expected) in [(&digest, !fallback_first), (&alternate, fallback_first)] {
-            assert_eq!(
-                folder
-                    .path()
-                    .join(format!("revoke-credential-{slot}"))
-                    .is_file(),
-                expected
-            );
-            assert_eq!(
-                vault::Vault::read(revocations.entry(slot).as_ref())
-                    .map_err(std::io::Error::other)?,
-                expected.then(|| credential.expose().as_bytes().to_vec())
-            );
-        }
+        assert_eq!(std::fs::read_to_string(&canonical)?, slot);
+        assert_eq!(
+            vault::Vault::read(revocations.entry(&slot).as_ref()).map_err(std::io::Error::other)?,
+            Some(credential.expose().as_bytes().to_vec())
+        );
+        assert!(
+            !folder
+                .path()
+                .join(format!(
+                    "revoke-credential-sign-out-{}",
+                    reference(&credential)
+                ))
+                .exists()
+        );
     }
     Ok(())
 }
